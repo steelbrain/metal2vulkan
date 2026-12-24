@@ -28,7 +28,7 @@ use crate::air::error::{ContainerError, InputError, InputErrorKind, Location};
 use crate::bind::{ArgumentBufferLayout, ArgumentLayoutError};
 use crate::budget::{Budget, Meter};
 use crate::cache::Hash256;
-use crate::error::{invariant, DescriptorError, DiagName, Error};
+use crate::error::{invariant, DescriptorError, DiagName, Error, Feature, Unsupported};
 use crate::metal;
 use crate::reflection::{
     FunctionConstant as ReflectedConstant, FunctionProperties, FunctionReflection,
@@ -138,6 +138,10 @@ enum EntrySource {
     /// Visible function `index` the module exports (`!air.visible`, `AirAbi::visible_functions`
     /// order): linked into pipelines, never compiled as a stage.
     Visible { index: u32 },
+    /// Intersection function `index` of the module (`!air.intersection`,
+    /// `AirAbi::intersection_functions` order): a function an intersection function table holds,
+    /// never compiled as a stage.
+    Intersection { index: u32 },
 }
 
 /// The container tags of a metallib function that its compile cross-checks, and those Metal
@@ -179,9 +183,13 @@ impl Library {
     /// Bare AIR bitcode (wrapper or raw) as a library of every entry point it declares, in the
     /// order of its AIR metadata (`!air.kernel`, `!air.vertex`, `!air.fragment`), then every
     /// visible function it exports (`!air.visible`, [`FunctionStage::Visible`]), which a pipeline
-    /// links (`FunctionDescriptor::linked`). Decodes the module once under the standard budget;
-    /// nothing decoded is retained. A metallib is refused (`Container(BadMagic)`);
-    /// [`Library::parse`] takes every form.
+    /// links (`FunctionDescriptor::linked`), then every intersection function
+    /// (`!air.intersection`, [`FunctionStage::Intersection`]), which is no stage: a pipeline of
+    /// one is `Unsupported` (`Feature::Stage(6)`), as a metallib's is. Decodes the module once
+    /// under the standard budget; nothing decoded is retained. A metallib is refused
+    /// (`Container(BadMagic)`); [`Library::parse`] takes every form. A module that defines an
+    /// intersection function with a resource, a ray payload or an argument a function constant
+    /// gates is `Unsupported` (`Feature::Stage(6)`) whole, at that argument.
     pub fn from_air(bytes: &[u8]) -> Result<Library, Error> {
         crate::pipeline::compile::guarded(|| match container::parse(bytes)? {
             Container::Module(module) => from_module(bytes, module.hash),
@@ -558,7 +566,9 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             ty: c.data_type,
         })
         .collect();
-    let mut functions = Vec::with_capacity(abi.entries.len() + abi.visible_functions.len());
+    let mut functions = Vec::with_capacity(
+        abi.entries.len() + abi.visible_functions.len() + abi.intersection_functions.len(),
+    );
     for (index, e) in (0u32..).zip(&abi.entries) {
         let entry = FunctionEntry {
             name: e.name.to_string(),
@@ -579,22 +589,31 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
         };
         functions.push((entry, 0..bytes.len()));
     }
-    // The visible functions, by their symbol: the name a visible-function reference links.
-    for (index, v) in (0u32..).zip(&abi.visible_functions) {
+    // The visible functions, then the intersection functions, by their symbol: the name a
+    // visible-function reference and the linker know one by.
+    let visible = (0u32..).zip(&abi.visible_functions).map(|(index, v)| {
+        let source = EntrySource::Visible { index };
+        (v.func, FunctionStage::Visible, source)
+    });
+    let intersection = (0u32..).zip(&abi.intersection_functions).map(|(index, i)| {
+        let source = EntrySource::Intersection { index };
+        (i.func, FunctionStage::Intersection, source)
+    });
+    for (func, stage, source) in visible.chain(intersection) {
         let symbol = decoded
             .module
-            .func(v.func)
+            .func(func)
             .and_then(|f| decoded.module.symbols().get(f.name))
-            .ok_or_else(|| invariant("a visible function outside its module"))?;
+            .ok_or_else(|| invariant("a listed function outside its module"))?;
         let entry = FunctionEntry {
             name: String::from_utf8_lossy(symbol).into_owned(),
-            stage: FunctionStage::Visible,
+            stage,
             air_hash: hash,
             constants: constants.clone(),
             // Placed by `Library::split`.
             module: 0,
             bitcode: 0..0,
-            source: EntrySource::Visible { index },
+            source,
             post_tessellation: false,
         };
         functions.push((entry, 0..bytes.len()));
@@ -759,6 +778,7 @@ impl Function {
                 tags.tessellation.as_deref(),
             ),
             EntrySource::Visible { .. } => Ok(crate::reflection::visible_properties()),
+            EntrySource::Intersection { .. } => Ok(crate::reflection::intersection_properties()),
             EntrySource::Module { index } => {
                 let bitcode = self.bitcode();
                 let mut m = Meter::new(budget);
@@ -832,7 +852,9 @@ impl Function {
                 return crate::reflection::metallib_constants(&tags.constants);
             }
             _ if e.constants.is_empty() => return Ok(BTreeMap::new()),
-            EntrySource::Module { index } | EntrySource::Visible { index } => *index,
+            EntrySource::Module { index }
+            | EntrySource::Visible { index }
+            | EntrySource::Intersection { index } => *index,
         };
         let bitcode = self.bitcode();
         crate::pipeline::compile::guarded(|| {
@@ -843,6 +865,9 @@ impl Function {
                 EntrySource::Visible { .. } => {
                     i.and_then(|i| abi.visible_functions.get(i)).map(|v| v.func)
                 }
+                EntrySource::Intersection { .. } => i
+                    .and_then(|i| abi.intersection_functions.get(i))
+                    .map(|f| f.func),
                 _ => i.and_then(|i| abi.entries.get(i)).map(|ep| ep.func),
             }
             .ok_or_else(|| invariant("a library function outside its module"))?;
@@ -908,6 +933,12 @@ impl Function {
                 index: *index,
             },
             EntrySource::Visible { .. } => FunctionSource::Visible,
+            // As `AirAbi::check_container` refuses a metallib's.
+            EntrySource::Intersection { .. } => {
+                return Err(Unsupported::not_implemented(Feature::Stage(6))
+                    .naming(DiagName::new(e.name.as_str()))
+                    .into())
+            }
         })
     }
 }

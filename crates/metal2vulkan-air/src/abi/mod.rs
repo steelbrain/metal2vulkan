@@ -24,15 +24,16 @@
 //! sampler table passed as an `array_ref` is a thread-space pointer, and a read-only `device`
 //! buffer may be a constant-space pointer), and the outputs agree with
 //! the return type; likewise each `!air.visible` function binds every parameter once and has an
-//! output exactly when it returns a value, and each `!air.ci` Core Image kernel also binds every
-//! parameter once, with a role that agrees with the parameter's type, and has a scalar or vector
-//! output exactly when it returns a value. For typed-pointer bitcode, the `air.arg_type_size` of an
-//! argument buffer, a threadgroup argument, a buffer with a struct layout or a Core Image pointer
-//! equals the allocation size of its pointee under the DataLayout; a plain buffer's states its
-//! declared type, which may differ from the pointee (Apple's OpenGL front end declares byte buffers
-//! behind typed pointers). A buffer's `air.buffer_size` is a multiple of its declared type's size
-//! (a reference to an array), and every `air.struct_type_info` member starts inside its container,
-//! with arrays and nested structs wholly inside. `air.arg_type_align_size` is Metal's alignment, which the LLVM type does not carry
+//! output exactly when it returns a value, each `!air.intersection` function binds every parameter
+//! once and has an output for each value it returns, and each `!air.ci` Core Image kernel also binds
+//! every parameter once, with a role that agrees with the parameter's type, and has a scalar or
+//! vector output exactly when it returns a value. For typed-pointer bitcode, the
+//! `air.arg_type_size` of an argument buffer, a threadgroup argument, a buffer with a struct layout
+//! or a Core Image pointer equals the allocation size of its pointee under the DataLayout; a plain
+//! buffer's states its declared type, which may differ from the pointee (Apple's OpenGL front end
+//! declares byte buffers behind typed pointers). A buffer's `air.buffer_size` is a multiple of its
+//! declared type's size (a reference to an array), and every `air.struct_type_info` member starts
+//! inside its container, with arrays and nested structs wholly inside. `air.arg_type_align_size` is Metal's alignment, which the LLVM type does not carry
 //! (clang lowers many structs packed), so it is only required to be a power of two. A metallib
 //! function's container metadata is cross-checked by [`AirAbi::check_container`].
 //!
@@ -50,6 +51,7 @@
 mod args;
 mod check;
 mod core_image;
+mod intersection;
 mod keys;
 mod md;
 mod module;
@@ -123,6 +125,9 @@ pub struct AirAbi {
     pub visible_function_refs: Vec<VisibleFunctionRef>,
     /// `!air.visible`: the functions this module exports to the Metal linker, in list order.
     pub visible_functions: Vec<VisibleFunction>,
+    /// `!air.intersection`: the `[[intersection(...)]]` functions this module defines, in list
+    /// order.
+    pub intersection_functions: Vec<IntersectionFunction>,
     /// `!air.ci`: the Core Image kernels this module exports, in list order.
     pub core_image_kernels: Vec<CoreImageKernel>,
     /// `!air.signature`: stitching or linked-constant signatures (how the module was produced;
@@ -1310,6 +1315,17 @@ pub struct StitchingArgument {
 pub struct StitchingType {
     /// The four helper functions, in metadata order (`None`: a `null` operand).
     pub helpers: [Option<FuncId>; 4],
+}
+
+/// One `!air.intersection` entry: a function an intersection function table holds, which decides
+/// whether a ray's candidate is a hit. No translation of this module lowers one: its declaration is
+/// read (what it states it takes and returns, against its signature) and not kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntersectionFunction {
+    /// The function.
+    pub func: FuncId,
+    /// The function's name, for diagnostics.
+    pub name: DiagName,
 }
 
 /// One `!air.ci` entry: a function the module exports as a Core Image kernel. The declaration

@@ -60,6 +60,7 @@ pub(super) fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> A
         global_bindings: Vec::new(),
         visible_function_refs: Vec::new(),
         visible_functions: Vec::new(),
+        intersection_functions: Vec::new(),
         core_image_kernels: Vec::new(),
         linkage_signature: None,
         structs: Vec::new(),

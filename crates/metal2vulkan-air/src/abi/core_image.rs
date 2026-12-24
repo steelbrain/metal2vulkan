@@ -137,6 +137,7 @@ pub(super) struct Attrs {
     location_count: Option<u32>,
     size: Option<u32>,
     align: Option<u32>,
+    unused: bool,
 }
 
 /// Read attributes until the node ends. A key outside `allowed` is `UnknownKey`; a repeated key,
@@ -164,6 +165,7 @@ pub(super) fn attrs(
             Key::Read => a.access.replace(Access::Read).is_some(),
             Key::Write => a.access.replace(Access::Write).is_some(),
             Key::ReadWrite => a.access.replace(Access::ReadWrite).is_some(),
+            Key::ArgUnused => std::mem::replace(&mut a.unused, true),
             _ => return Err(ops.site.err(AbiError::UnknownKey, name)),
         };
         if repeated {

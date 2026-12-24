@@ -2891,6 +2891,7 @@ fn pointee_size_and_layout_checks() {
         global_bindings: vec![],
         visible_function_refs: vec![],
         visible_functions: vec![],
+        intersection_functions: vec![],
         core_image_kernels: vec![],
         linkage_signature: None,
         structs: vec![StructInfo { members }],
@@ -4187,6 +4188,256 @@ fn stitching_info_grammar_is_strict() {
 }
 
 // ---- Core Image kernels (`!air.ci`) ----
+
+/// A module whose `!air.intersection` entry names `f`, a function of parameter types `params`
+/// returning `fields` (one is a bare value, more are a struct), with the nodes `outputs` and
+/// `inputs` and the operands `tags`; an operand `O::Z` of `tags` stands for a user annotation.
+fn intersection(
+    fields: &[Ty],
+    params: &[Ty],
+    (outputs, inputs): (&[&[O<'_>]], &[&[O<'_>]]),
+    tags: &[O<'_>],
+) -> Result<AirAbi, Error> {
+    module_with(|b| {
+        let ty = |b: &mut ModuleBuilder, t: &Ty| {
+            let float = b.float();
+            match t {
+                Ty::Bool => b.int(1),
+                Ty::Uint => b.int(32),
+                Ty::Float => float,
+                Ty::Vector(n) => b.vector(float, *n),
+                Ty::Device => b.ptr(AddrSpace::Device),
+            }
+        };
+        let rets: Vec<_> = fields.iter().map(|t| ty(b, t)).collect();
+        let ret = match rets.as_slice() {
+            [] => b.void(),
+            [one] => *one,
+            many => b.struct_ty(many),
+        };
+        let params: Vec<_> = params.iter().map(|t| ty(b, t)).collect();
+        let f = entry_fn(b, "f", ret, &params);
+        let list = |b: &mut ModuleBuilder, nodes: &[&[O<'_>]]| {
+            let nodes: Vec<_> = nodes.iter().map(|n| N(node(b, n))).collect();
+            node(b, &nodes)
+        };
+        let (outputs, inputs) = (list(b, outputs), list(b, inputs));
+        let mut ops = vec![F(f), N(outputs), N(inputs)];
+        for t in tags {
+            ops.push(match *t {
+                S(s) => S(s),
+                I(v) => I(v),
+                _ => N(node(b, &[S("air.user_annotation"), S("note")])),
+            });
+        }
+        let e = node(b, &ops);
+        b.named_md("air.intersection", &[e]);
+    })
+}
+
+/// A type of [`intersection`]'s function.
+enum Ty {
+    Bool,
+    Uint,
+    Float,
+    Vector(u32),
+    Device,
+}
+
+const ACCEPT: &[O<'_>] = &[
+    S("air.accept_intersection"),
+    S("air.arg_type_name"),
+    S("bool"),
+];
+const CONTINUE: &[O<'_>] = &[
+    S("air.continue_search"),
+    S("air.arg_type_name"),
+    S("bool"),
+    S("air.arg_name"),
+    S("go_on"),
+];
+const DISTANCE: &[O<'_>] = &[S("air.distance"), S("air.arg_type_name"), S("float")];
+const BARYCENTRICS: &[O<'_>] = &[
+    I(0),
+    S("air.barycentric_coord"),
+    S("air.arg_type_name"),
+    S("float2"),
+    S("air.arg_name"),
+    S("barycentrics"),
+];
+const ORIGIN: &[O<'_>] = &[
+    I(0),
+    S("air.origin"),
+    S("air.arg_type_name"),
+    S("float3"),
+    S("air.arg_name"),
+    S("origin"),
+];
+const PRIMITIVE: &[O<'_>] = &[
+    I(1),
+    S("air.primitive_id"),
+    S("air.arg_type_name"),
+    S("uint"),
+    S("air.arg_name"),
+    S("id"),
+    S("air.arg_unused"),
+];
+
+/// An `!air.intersection` entry decodes as Apple's compiler writes it: a triangle function (a
+/// `bool` returned bare, the tags of `[[intersection(triangle, instancing, triangle_data)]]`), a
+/// bounding-box function (its results a struct, `max_levels` after its tag, an unused input, a
+/// user annotation) and a curve function without tags. Transcribed from `xcrun metal -S`
+/// (metalfe-32023.928).
+#[test]
+fn intersection_functions_decode() {
+    let named = |r: Result<AirAbi, Error>| {
+        let abi = r.unwrap();
+        assert!(abi.entries.is_empty() && abi.visible_functions.is_empty());
+        let names = abi.intersection_functions.iter();
+        names.map(|f| f.name.to_string()).collect::<Vec<_>>()
+    };
+    let triangle = [
+        S("air.triangle"),
+        S("air.instancing"),
+        S("air.triangle_data"),
+    ];
+    assert_eq!(
+        named(intersection(
+            &[Ty::Bool],
+            &[Ty::Vector(2)],
+            (&[ACCEPT], &[BARYCENTRICS]),
+            &triangle,
+        )),
+        ["f"]
+    );
+    let bounding_box = [
+        S("air.bounding_box"),
+        S("air.multi_level_instancing"),
+        I(3),
+        S("air.world_space_data"),
+        O::Z,
+    ];
+    assert_eq!(
+        named(intersection(
+            &[Ty::Bool, Ty::Bool, Ty::Float],
+            &[Ty::Vector(3), Ty::Uint],
+            (&[ACCEPT, CONTINUE, DISTANCE], &[ORIGIN, PRIMITIVE]),
+            &bounding_box,
+        )),
+        ["f"]
+    );
+    assert_eq!(
+        named(intersection(
+            &[Ty::Bool],
+            &[],
+            (&[ACCEPT], &[]),
+            &[S("air.curve")],
+        )),
+        ["f"]
+    );
+}
+
+/// The entry's grammar is closed, and it agrees with its function: an unknown primitive, tag,
+/// output, input or attribute, a tag or an annotation stated twice, a level count that is missing,
+/// an unbound or twice-bound parameter, an output the function does not return and a returned value
+/// without its output are errors.
+#[test]
+fn intersection_function_grammar_is_strict() {
+    let triangle = |outputs: &[&[O<'_>]], inputs: &[&[O<'_>]], tags: &[O<'_>]| {
+        intersection(&[Ty::Bool], &[Ty::Vector(2)], (outputs, inputs), tags)
+    };
+    let tagged = |tags: &[O<'_>]| triangle(&[ACCEPT], &[BARYCENTRICS], tags);
+    let kept = [S("air.triangle"), S("air.instancing")];
+    assert!(tagged(&kept).is_ok());
+    for (tags, want) in [
+        (&[][..], AbiError::MissingKey),
+        (&[S("air.quad")], AbiError::UnknownKey),
+        (&[S("air.instancing")], AbiError::UnknownKey),
+        (
+            &[S("air.triangle"), S("air.half_space_data")],
+            AbiError::UnknownKey,
+        ),
+        (
+            &[S("air.triangle"), S("air.instancing"), S("air.instancing")],
+            AbiError::BadValue,
+        ),
+        (&[S("air.triangle"), O::Z, O::Z], AbiError::BadValue),
+        (&[S("air.triangle"), I(1)], AbiError::BadValue),
+        (
+            &[S("air.triangle"), S("air.multi_level_instancing")],
+            AbiError::MissingKey,
+        ),
+    ] {
+        expect_abi(tagged(tags), want);
+    }
+    for output in [
+        &[S("air.position")][..],
+        &[S("air.accept_intersection"), S("air.flat")],
+    ] {
+        expect_abi(
+            triangle(&[output], &[BARYCENTRICS], &kept),
+            AbiError::UnknownKey,
+        );
+    }
+    for input in [
+        &[I(0), S("air.vertex_id")][..],
+        &[I(0), S("air.barycentric_coord"), S("air.center")],
+    ] {
+        expect_abi(triangle(&[ACCEPT], &[input], &kept), AbiError::UnknownKey);
+    }
+    for (outputs, inputs) in [
+        (&[ACCEPT][..], &[][..]),
+        (&[ACCEPT], &[BARYCENTRICS, BARYCENTRICS]),
+        (&[], &[BARYCENTRICS]),
+        (&[ACCEPT, CONTINUE], &[BARYCENTRICS]),
+    ] {
+        expect_abi(
+            triangle(outputs, inputs, &kept),
+            AbiError::SignatureMismatch,
+        );
+    }
+    // A function that returns nothing decides nothing.
+    expect_abi(
+        intersection(&[], &[], (&[], &[]), &kept),
+        AbiError::SignatureMismatch,
+    );
+}
+
+/// An intersection function's resource, payload or gated argument is not read: the module is
+/// `Unsupported` as an intersection function (stage 6), at that argument, not invalid input.
+#[test]
+fn an_intersection_functions_resource_is_unsupported() {
+    for role in [
+        "air.buffer",
+        "air.indirect_buffer",
+        "air.visible_function_table",
+        "air.user_data_buffer",
+        "air.payload",
+        "air.function_constant",
+    ] {
+        let input = [I(0), S(role), S("air.location_index"), I(0), I(1)];
+        let r = intersection(
+            &[Ty::Bool],
+            &[Ty::Device],
+            (&[ACCEPT], &[&input]),
+            &[S("air.triangle")],
+        );
+        let Err(Error::Unsupported(u)) = r else {
+            panic!("{role}: not a refusal: {r:?}")
+        };
+        assert_eq!(u.feature, Feature::Stage(6), "{role}");
+        assert_eq!(
+            u.location,
+            Some(Location::metadata(
+                Some(DiagName::new("f")),
+                Some(0),
+                Some("air.intersection")
+            )),
+            "{role}"
+        );
+        assert_eq!(u.symbol, Some(DiagName::new(role)));
+    }
+}
 
 /// The functions of [`core_image_module`]: `k` returns a `float4` from a texture wrapped in a
 /// struct, a sampler wrapped in a struct, a constant pointer, a `float2`, a bare and a wrapped

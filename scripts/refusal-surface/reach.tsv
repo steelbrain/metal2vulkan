@@ -3,7 +3,7 @@
 # public API), rare (specialized public API), none (no public API path). A judgment, kept by hand;
 # refusal_surface.py --check names every variant that has none.
 feature	LibraryKind	none	a metallib file type Apple's toolchain is not seen to write
-feature	Stage	none	a stage outside AIR's public stages
+feature	Stage	none	an intersection function, which no Metal pipeline takes as its stage, or a stage outside AIR's public stages
 feature	AddressSpace	none	Apple's AGX library address spaces
 feature	ModuleRecord	none	LLVM constructs AIR does not emit
 feature	Instruction	none	LLVM instructions AIR does not emit

@@ -88,7 +88,8 @@ pub(crate) use derive::{
     Channel, UnspecializedReads,
 };
 pub(crate) use function::{
-    entry_properties, metallib_constants, metallib_properties, module_constants, visible_properties,
+    entry_properties, intersection_properties, metallib_constants, metallib_properties,
+    module_constants, visible_properties,
 };
 pub use function::{Attribute, FunctionConstant, FunctionProperties};
 

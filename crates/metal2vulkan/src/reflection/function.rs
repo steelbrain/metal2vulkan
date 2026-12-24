@@ -266,6 +266,11 @@ pub(crate) fn visible_properties() -> FunctionProperties {
     properties(FunctionType::Visible, None, None)
 }
 
+/// The properties of an intersection function of a bitcode wrapper or raw module.
+pub(crate) fn intersection_properties() -> FunctionProperties {
+    properties(FunctionType::Intersection, None, None)
+}
+
 /// The properties of entry `ep`, from its AIR: its stage, its `air.patch`, and its stage-input
 /// parameters (`air.vertex_input`, `air.stage_in`, and a post-tessellation function's
 /// control-point fields and per-patch inputs) in declaration order, each active unless

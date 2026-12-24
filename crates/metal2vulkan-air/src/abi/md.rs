@@ -311,8 +311,8 @@ pub(super) fn kept_bytes(bytes: &[u8], meter: &mut Meter) -> Result<Box<[u8]>, E
     Ok(bytes.into())
 }
 
-/// The head the entries of `!air.<stage>`, `!air.visible` and `!air.ci` share: `!{ptr @fn,
-/// !outputs, !inputs, ...}`.
+/// The head the entries of `!air.<stage>`, `!air.visible`, `!air.intersection` and `!air.ci`
+/// share: `!{ptr @fn, !outputs, !inputs, ...}`.
 pub(super) struct EntryHead<'m> {
     pub func: FuncId,
     pub name: DiagName,

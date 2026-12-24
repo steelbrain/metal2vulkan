@@ -824,6 +824,7 @@ field	metal2vulkan-air::abi::AirAbi.core_image_kernels	pub core_image_kernels: V
 field	metal2vulkan-air::abi::AirAbi.entries	pub entries: Vec<EntryPoint>
 field	metal2vulkan-air::abi::AirAbi.function_constants	pub function_constants: Vec<FunctionConstantDecl>
 field	metal2vulkan-air::abi::AirAbi.global_bindings	pub global_bindings: Vec<GlobalBinding>
+field	metal2vulkan-air::abi::AirAbi.intersection_functions	pub intersection_functions: Vec<IntersectionFunction>
 field	metal2vulkan-air::abi::AirAbi.language	pub language: Option<LanguageVersion>
 field	metal2vulkan-air::abi::AirAbi.limits	pub limits: ModuleLimits
 field	metal2vulkan-air::abi::AirAbi.linkage_signature	pub linkage_signature: Option<LinkageSignature>
@@ -886,6 +887,8 @@ field	metal2vulkan-air::abi::IndirectArg.name	pub name: Option<DiagName>
 field	metal2vulkan-air::abi::IndirectArg.ordinal	pub ordinal: u32
 field	metal2vulkan-air::abi::IndirectArg.role	pub role: ParamRole
 field	metal2vulkan-air::abi::IndirectArg.ty	pub ty: ArgTypeInfo
+field	metal2vulkan-air::abi::IntersectionFunction.func	pub func: FuncId
+field	metal2vulkan-air::abi::IntersectionFunction.name	pub name: DiagName
 field	metal2vulkan-air::abi::LinkageSignature.kind	pub kind: LinkageSignatureKind
 field	metal2vulkan-air::abi::LinkageSignature.operands	pub operands: u32
 field	metal2vulkan-air::abi::Member.array_len	pub array_len: u32
@@ -6922,6 +6925,7 @@ struct	metal2vulkan-air::abi::GlobalBinding	#[derive(Clone, Debug, PartialEq, Eq
 struct	metal2vulkan-air::abi::Half	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Half(pub u16)
 struct	metal2vulkan-air::abi::ImageblockArg	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ImageblockArg
 struct	metal2vulkan-air::abi::IndirectArg	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct IndirectArg
+struct	metal2vulkan-air::abi::IntersectionFunction	#[derive(Clone, Debug, PartialEq, Eq)] pub struct IntersectionFunction
 struct	metal2vulkan-air::abi::LanguageVersion	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct LanguageVersion(pub Version)
 struct	metal2vulkan-air::abi::LinkageSignature	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct LinkageSignature
 struct	metal2vulkan-air::abi::Member	#[derive(Clone, Debug, PartialEq, Eq, Hash)] pub struct Member

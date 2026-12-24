@@ -33,6 +33,7 @@ enum Named {
     GlobalBindings,
     VisibleFunctionReferences,
     Visible,
+    Intersection,
     CoreImage,
     Signature,
     SourceFileName,
@@ -61,6 +62,7 @@ const NAMED: &[(&str, Named)] = &[
         Named::VisibleFunctionReferences,
     ),
     ("air.visible", Named::Visible),
+    (super::intersection::LIST, Named::Intersection),
     (super::core_image::LIST, Named::CoreImage),
     ("air.signature", Named::Signature),
     ("air.source_file_name", Named::SourceFileName),
@@ -108,6 +110,7 @@ pub(super) fn decode(
         global_bindings: Vec::new(),
         visible_function_refs: Vec::new(),
         visible_functions: Vec::new(),
+        intersection_functions: Vec::new(),
         core_image_kernels: Vec::new(),
         linkage_signature: None,
         structs: Vec::new(),
@@ -251,6 +254,14 @@ pub(super) fn decode(
                 for &id in ops {
                     abi.visible_functions
                         .push(super::visible::function(m, id, cx.meter)?);
+                }
+            }
+            Named::Intersection => {
+                cx.meter
+                    .reserve(&mut abi.intersection_functions, ops.len())?;
+                for &id in ops {
+                    abi.intersection_functions
+                        .push(super::intersection::function(m, id, cx.meter)?);
                 }
             }
             Named::CoreImage => {

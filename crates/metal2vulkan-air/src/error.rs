@@ -667,7 +667,9 @@ pub enum Feature {
     /// A metallib of a kind the container does not read: its header's `file_type` is none of 0 (an
     /// executable library), 1 (a Core Image kernel library) and 2 (a dynamic library).
     LibraryKind(u8),
-    /// A function stage the model does not cover.
+    /// A function stage the model does not cover: an intersection function (6), or a stage tag
+    /// outside AIR's public stages. A bitcode module is refused whole where one of its intersection
+    /// functions takes a resource, a ray payload or an argument a function constant gates.
     Stage(u8),
     /// An LLVM address space the typed model does not define (it defines AIR's `thread` 0
     /// through `threadgroup_imageblock` 4, `object_data` 6, the mesh output handle's 7 and MSL

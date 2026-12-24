@@ -53,7 +53,7 @@ Columns:
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
 | `LibraryKind` | A metallib of a kind the container does not read | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/container/mtlb.rs (parse)` | `none`: a metallib file type Apple's toolchain is not seen to write |
-| `Stage` | A function stage the model does not cover | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)` | `none`: a stage outside AIR's public stages |
+| `Stage` | A function stage the model does not cover | every device (not implemented) | `ours` | 3: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`, `crates/metal2vulkan-air/src/abi/intersection.rs (function)` (+1) | `none`: an intersection function, which no Metal pipeline takes as its stage, or a stage outside AIR's public stages |
 | `AddressSpace` | An LLVM address space the typed model does not define (it defines AIR's `thread` 0 through `threadgroup_imageblock` 4, `object_data` 6, the mesh... | every device (not implemented) | `ours` | 2: `crates/metal2vulkan-air/src/ir/types.rs (from_raw)`, `crates/metal2vulkan/src/memory/plan.rs (reprs)` | `none`: Apple's AGX library address spaces |
 | `ModuleRecord` | A module-level record outside the accepted subset (alias, ifunc, comdat, …) | every device (not implemented) | `ours` | via a helper: 3: `crates/metal2vulkan-air/src/bitcode/module.rs (function)`, `crates/metal2vulkan-air/src/bitcode/module.rs (global)` (+1) | `none`: LLVM constructs AIR does not emit |
 | `Instruction` | An instruction record outside the closed instruction set | every device (not implemented) | `ours` | via a helper: 9: `crates/metal2vulkan-air/src/bitcode/function.rs (call)`, `crates/metal2vulkan-air/src/bitcode/function.rs (record, 8 sites)` | `none`: LLVM instructions AIR does not emit |
@@ -408,7 +408,7 @@ Columns:
 Each refusal's sites, with the function that builds it.
 
 - `feature::LibraryKind`: `crates/metal2vulkan-air/src/container/mtlb.rs (parse)`
-- `feature::Stage`: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`
+- `feature::Stage`: `crates/metal2vulkan-air/src/abi/check.rs (unsupported_stage)`; `crates/metal2vulkan-air/src/abi/intersection.rs (function)`; `crates/metal2vulkan/src/library/function.rs (source)`
 - `feature::AddressSpace`: `crates/metal2vulkan-air/src/ir/types.rs (from_raw)`; `crates/metal2vulkan/src/memory/plan.rs (reprs)`
 - `feature::ModuleRecord`: `crates/metal2vulkan-air/src/bitcode/module.rs (function)`; `crates/metal2vulkan-air/src/bitcode/module.rs (global)`; `crates/metal2vulkan-air/src/bitcode/module.rs (record)`
 - `feature::Instruction`: `crates/metal2vulkan-air/src/bitcode/function.rs (call)`; `crates/metal2vulkan-air/src/bitcode/function.rs (record, 8 sites)`

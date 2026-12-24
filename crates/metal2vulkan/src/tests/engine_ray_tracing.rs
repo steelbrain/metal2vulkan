@@ -14,12 +14,19 @@
 //! A structure's instance count is the consumer's push field: it translates on every profile, and
 //! the interpreter runs it over the consumer's instantiated push bytes.
 
+use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
 use crate::error::{
     Capability, DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported,
 };
-use crate::pipeline::testing::{compile, llvm_assemble_text, HEADER};
+use crate::library::{FunctionConstantValues, FunctionStage, Library};
+use crate::lower::select::LowerInputs;
+use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
+use crate::pipeline::testing::{
+    compile, device, engine_fixture, llvm_assemble, llvm_assemble_text, meter, HEADER,
+};
+use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::testing::committed_profiles;
 
 /// The version metadata every module below ends with.
@@ -969,5 +976,121 @@ fn a_count_of_anything_but_an_instance_argument_is_refused() {
                 assert_eq!(u.symbol, Some(DiagName::new(call)), "{tag} on {stem}: {u}");
             }
         }
+    }
+}
+
+/// The public fixture whose one function is `[[intersection(triangle, instancing,
+/// triangle_data)]] bool accept_near_second_vertex(float2 [[barycentric_coord]])`, as Apple's
+/// compiler writes it.
+fn hit_filter() -> Vec<u8> {
+    llvm_assemble(&linked_dir().join("triangle_hit_filter.ll"))
+}
+
+/// The public modules a pipeline links.
+fn linked_dir() -> std::path::PathBuf {
+    metal2vulkan_devtools::fixtures_dir().join("linked")
+}
+
+/// A bitcode library lists an intersection function as one, and no function of another linked
+/// fixture. It is no stage: a pipeline of it is the typed refusal a metallib's has, naming it, not
+/// invalid input.
+#[test]
+fn a_library_lists_an_intersection_function() {
+    let name = "accept_near_second_vertex";
+    let lib = Library::from_air(&hit_filter()).expect("library");
+    let listed: Vec<_> = lib.functions().map(|f| (f.name, f.stage)).collect();
+    assert_eq!(listed, [(name, FunctionStage::Intersection)]);
+    for file in std::fs::read_dir(linked_dir()).expect("fixtures") {
+        let path = file.expect("fixture").path();
+        let file = path.to_string_lossy();
+        if !file.ends_with(".ll") || file.ends_with(".air.ll") {
+            continue;
+        }
+        let lib = Library::from_air(&llvm_assemble(&path)).expect("library");
+        assert_eq!(
+            lib.functions()
+                .any(|f| f.stage == FunctionStage::Intersection),
+            file.ends_with("triangle_hit_filter.ll"),
+            "{file}"
+        );
+    }
+    let f = lib.function(name).expect("listed");
+    let properties = f.properties(&Budget::standard()).expect("properties");
+    assert_eq!(
+        properties.function_type(),
+        crate::metal::FunctionType::Intersection
+    );
+    let want = Unsupported::not_implemented(Feature::Stage(6)).naming(DiagName::new(name));
+    let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
+    assert_eq!(
+        device("moltenvk-m3")
+            .compile_compute_pipeline(&d, &Budget::standard())
+            .map(|_| ()),
+        Err(Error::Unsupported(want))
+    );
+}
+
+/// Every fixture entry that takes an intersection function table is an intersection function table
+/// refusal where the stage links an intersection function, on every profile that traces rays: the
+/// entry's case is not implemented. Where it links none, a linked visible function being no entry
+/// of such a table, the table lowers (it holds nulls and Metal's opaque function alone), and the
+/// refusal left is the identity domains' of the structure, a resource bound through a descriptor.
+#[test]
+fn a_table_that_may_hold_an_intersection_function_is_refused() {
+    let none = FunctionConstantValues::defaults();
+    let (filter, visible) = (hit_filter(), engine_fixture("linked_visible_functions"));
+    let filter = LinkedSource::new("accept_near_second_vertex", &filter, &none);
+    let visible = LinkedSource::new("linked_scale", &visible, &none);
+    let public = metal2vulkan_devtools::fixtures_dir();
+    let mut taken = Vec::new();
+    for dir in [public.clone(), public.join("engine")] {
+        for file in std::fs::read_dir(&dir).expect("fixtures") {
+            let path = file.expect("fixture").path();
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let name = name.expect("a name");
+            if !name.ends_with(".ll") || name.ends_with(".air.ll") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("fixture");
+            if text.contains("!\"air.intersection_function_table\"") {
+                taken.push((name, llvm_assemble(&path)));
+            }
+        }
+    }
+    taken.sort();
+    assert!(taken.len() >= 3, "{}", taken.len());
+    for (name, bitcode) in &taken {
+        let mut traced = 0;
+        for (stem, p) in committed_profiles().expect("committed profiles") {
+            if !traces(&p) {
+                continue;
+            }
+            traced += 1;
+            let refused = |linked: &[LinkedSource<'_>]| {
+                let r = compile_bitcode_linked(
+                    bitcode,
+                    EntryRef::Index(0),
+                    (&none, linked),
+                    &p,
+                    &LowerInputs::new(),
+                    &mut meter(),
+                    SPIRV_WORDS,
+                );
+                match r {
+                    Err(Error::Unsupported(u)) => (u.feature, u.needs),
+                    r => panic!("{name} on {stem}: {:?}", r.map(|_| ())),
+                }
+            };
+            for (linked, feature) in [
+                (&[][..], Feature::IdentityDomains),
+                (&[visible], Feature::IdentityDomains),
+                (&[filter], Feature::IntersectionFunctionTable),
+                (&[visible, filter], Feature::IntersectionFunctionTable),
+            ] {
+                let want = (feature, Needs::NotImplemented);
+                assert_eq!(refused(linked), want, "{name} on {stem}");
+            }
+        }
+        assert!(traced > 0, "{name}");
     }
 }

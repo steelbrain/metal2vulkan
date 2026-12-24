@@ -331,8 +331,8 @@ impl Calls {
     }
 }
 
-/// Every opaque fixture, assembled once: it decodes into its text's shape, twice alike, and its
-/// intrinsic calls decode or are of a family the decoder lists as not decoded; an engine fixture's
+/// Every opaque fixture, assembled once: it decodes into its text's shape, twice alike, with an
+/// intersection function only where its text has the list, and its intrinsic calls decode or are of a family the decoder lists as not decoded; an engine fixture's
 /// printout is the recorded one ([`Printouts`]).
 ///
 /// The host's `llvm-as` assembles them. The printouts are of the pinned major's bitcode
@@ -370,6 +370,13 @@ fn every_public_fixture_decodes_as_recorded() {
         let text = std::fs::read_to_string(&ll).unwrap();
         assert_eq!(ir_shape(&d), text_shape(&text), "{ll:?}");
         assert!(d.pointees.is_empty(), "{ll:?}: opaque bitcode has pointees");
+        // What the linker asks of a linked module: a function of one without the list is no entry
+        // of an intersection function table.
+        assert_eq!(
+            d.abi.intersection_functions.is_empty(),
+            !text.contains("\n!air.intersection = "),
+            "{ll:?}"
+        );
         assert_eq!(Some(&d), decode_fixture(&bytes, &ll).as_ref(), "{ll:?}");
         calls.add(&d, &ll);
         if host_is_pinned && ll.starts_with(engine_dir()) {

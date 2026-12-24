@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::md::{abi_error, Site};
+use super::md::{abi_error, EntryHead, Site};
 use super::{
     Access, AirAbi, CoreImageKernel, CoreImageParam, CoreImageRole, EntryPoint, ParamBinding,
     ParamRole, PatchInput, Predicate, Stage, StructRef, VisibleFunction,
@@ -50,6 +50,18 @@ pub(super) fn module(
             return Err(site.err(AbiError::BadValue, Some("air.visible")));
         }
         visible_function(m, v, &site, meter)?;
+    }
+    let mut intersection = BTreeSet::new();
+    for f in &abi.intersection_functions {
+        meter.tick(1)?;
+        meter.charge(FUNC_ENTRY)?;
+        if !intersection.insert(f.func) {
+            let site = Site {
+                entry: Some(f.name.clone()),
+                arg: None,
+            };
+            return Err(site.err(AbiError::BadValue, Some(super::intersection::LIST)));
+        }
     }
     let mut core_image = BTreeSet::new();
     for k in &abi.core_image_kernels {
@@ -98,6 +110,7 @@ pub(super) fn module(
     }
     meter.release(FUNC_ENTRY.saturating_mul(funcs.len()));
     meter.release(FUNC_ENTRY.saturating_mul(visible.len()));
+    meter.release(FUNC_ENTRY.saturating_mul(intersection.len()));
     meter.release(FUNC_ENTRY.saturating_mul(core_image.len()));
     meter.release(INDEX_ENTRY.saturating_mul(indices.len()));
     Ok(())
@@ -222,6 +235,36 @@ fn visible_function(
     let (ret, _) = signature(m, v.func, bound, mismatch, meter)?;
     let returns = m.types().get(ret) != Some(&Type::Void);
     if v.outputs.len() != usize::from(returns) {
+        return Err(mismatch(None));
+    }
+    Ok(())
+}
+
+/// An intersection function against its IR signature: it is defined here, every LLVM parameter has
+/// exactly one binding (`bound`), and it has one output for each value it returns, the fields of
+/// a struct or a scalar.
+pub(super) fn intersection_function(
+    m: &Module,
+    head: &EntryHead<'_>,
+    bound: &[u32],
+    meter: &mut Meter,
+) -> Result<(), Error> {
+    let mismatch = |arg: Option<u32>| {
+        abi_error(
+            AbiError::SignatureMismatch,
+            Location::metadata(
+                head.site.entry.clone(),
+                arg,
+                Some(super::intersection::LIST),
+            ),
+        )
+    };
+    let (ret, _) = signature(m, head.func, bound.iter().copied(), mismatch, meter)?;
+    let returned = match m.types().get(ret) {
+        Some(Type::Struct { fields, .. }) => fields.len(),
+        ty => usize::from(ty != Some(&Type::Void)),
+    };
+    if head.outputs.len() != returned || returned == 0 {
         return Err(mismatch(None));
     }
     Ok(())

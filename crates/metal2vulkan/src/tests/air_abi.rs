@@ -176,6 +176,9 @@ fn renumber_functions(abi: &mut AirAbi, to: impl Fn(FuncId) -> FuncId) {
             }
         }
     }
+    for i in &mut abi.intersection_functions {
+        i.func = to(i.func);
+    }
     for k in &mut abi.core_image_kernels {
         k.func = to(k.func);
     }
