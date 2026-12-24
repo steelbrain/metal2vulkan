@@ -1,7 +1,7 @@
-//! CPU SPIR-V interpreter for L2 tests; never on a product path.
+//! CPU SPIR-V interpreter for the crate's tests; never on a product path.
 //!
 //! [`run`] executes the compute entry point of a finished [`TypedModule`] (before serialization)
-//! over a dispatch grid, with byte-array memory for every storage class the new core uses in
+//! over a dispatch grid, with byte-array memory for every storage class the translator uses in
 //! compute: `Function`, `Private`, `Input` (the compute builtins), `Workgroup`, `StorageBuffer`,
 //! `Uniform`, `PushConstant`, and `PhysicalStorageBuffer`. It is a test oracle, so it is strict
 //! where GPUs are silent: every behavior Vulkan leaves undefined that a test could depend on is a

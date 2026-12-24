@@ -258,7 +258,7 @@ fn prepare_access(
     let lowering = cx.plan.families.access.slots.get(t.slot).copied().flatten();
     let ops = WordOps::of(crate::lower::sync::memory_model::coherence(cx.plan));
     if let Some(SlotLowering::Psb { .. }) = lowering {
-        // A slot whose address the binder holds to an alignment is reached from that address as
+        // A slot whose address the consumer holds to an alignment is reached from that address as
         // it is (its biased word), a leaf at an offset proven a multiple of 8 or 16 accessed at
         // that alignment up to the address's; any other from the word below each access.
         let aligned = cx.plan.families.access.aligned.get(&t.slot).copied();

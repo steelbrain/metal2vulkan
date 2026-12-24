@@ -1,8 +1,7 @@
 //! The texture atomics the decoder refused previously end to end: family C, over the owned fixture
 //! `unk_atomic_ops` and small kernels, on every committed profile that compiles them (and
-//! `moltenvk-m3` and `lavapipe` without robustness). Every module links and passes L3 (`G-val`).
-//! The CPU interpreter does not model image texel pointers, so the tests check the emitted
-//! instructions:
+//! `moltenvk-m3` and `lavapipe` without robustness). Every module links and passes L3 . The CPU
+//! interpreter does not model image texel pointers, so the tests check the emitted instructions:
 //!
 //! - every operation (`fetch_{add,sub,and,or,xor,min,max}`, `exchange`, `load`, `store`,
 //!   `compare_exchange_weak`) on 1D, 1D array, 2D array, 3D, buffer, and 2D (16-bit coordinate)

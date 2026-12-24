@@ -18,8 +18,7 @@
 //! family plans and `finish`, module-scope `declare`, slot forms, descriptor counts, simd class,
 //! tangled instructions); `select` and `emit` only combine what the families contribute.
 
-// Panic-lint policy for the new core: product code in this tree may not unwrap or index unchecked;
-// tests are exempt.
+// Panic-lint policy: product code in this tree may not unwrap or index unchecked; tests are exempt.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 pub mod access;

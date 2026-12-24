@@ -434,8 +434,8 @@ fn staged_index_bytes(cx: &SelectCx<'_>) -> u64 {
 
 /// The workgroup memory limit of a `stage` entry on `profile` ([`arena::workgroup_limit`]), with
 /// its payload arena's bytes where it has a payload of `payload` bytes (`arena::payload_bytes`):
-/// an object or mesh entry's workgroup memory and payload share a limit. The binder
-/// checks an object function's arena with the encoder's lengths against it
+/// an object or mesh entry's workgroup memory and payload share a limit. The consumer is to check
+/// an object function's arena with the encoder's lengths against it
 /// (`RuntimeFact::ObjectThreadgroupArena`).
 pub fn stage_workgroup_limit(
     stage: Stage,

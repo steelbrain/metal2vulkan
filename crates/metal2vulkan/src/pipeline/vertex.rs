@@ -15,7 +15,7 @@ pub struct VertexInputState {
     pub bindings: Vec<VertexBinding>,
     /// Fixed-function attributes, in location order.
     pub attributes: Vec<VertexAttribute>,
-    /// Attributes fetched in the shader; the plan binds their source buffers.
+    /// Attributes fetched in the shader; the consumer binds their source buffers.
     pub pulled: Vec<PulledAttribute>,
 }
 
@@ -23,8 +23,8 @@ impl VertexInputState {
     /// Whether a fixed-function attribute can end past its binding's stride, which the
     /// portability subset gates on `vertexAttributeAccessBeyondStride`: a static stride below the
     /// attribute's end, or a per-bind one, which the bind sets. Where the subset withholds the
-    /// feature, link pulls the first and the binder a bound stride below the end, so a pipeline
-    /// names the feature only where the device has it.
+    /// feature, link pulls the first, and a bound stride below the end is the consumer's to refuse
+    /// or pull, so a pipeline names the feature only where the device has it.
     pub(crate) fn may_access_beyond_stride(&self) -> bool {
         self.attributes.iter().any(|a| {
             let end = a
@@ -94,7 +94,7 @@ pub struct PulledAttribute {
     pub offset: u32,
     pub step_function: metal::VertexStepFunction,
     pub step_rate: u32,
-    /// The layout's stride: the binder writes a static one, or the bind's `attributeStride` for
-    /// a per-bind one, into `PushField::VertexBufferStride`. A constant step reads none.
+    /// The layout's stride: the consumer writes a static one, or the bind's `attributeStride` for a
+    /// per-bind one, into `PushField::VertexBufferStride`. A constant step reads none.
     pub stride: VertexStride,
 }

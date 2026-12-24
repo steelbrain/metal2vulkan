@@ -70,12 +70,12 @@ pub enum LlvmIntOp {
 
 /// An Apple GPU (`llvm.agx<N>.*`) operation.
 ///
-/// The modeled operations are those whose contract was measured on device (the old engine's
-/// `agx_emask` and `matrix` lowerings): the `agx3` lane-masked accesses and their mask builder
-/// (lane `i` of an emask access is active exactly when bit `i` of the first `i16` mask is set; the
-/// second `i16` is a constant of the shape; the third, the element stride, has no effect), the
-/// `agx2` cluster number, the `agx2` distributed-register matrix multiply-adds, and the `agx2`
-/// bit interleave (measured on an M3 Max over every pair of operands).
+/// The modeled operations are those whose contract was measured on Apple GPUs: the `agx3`
+/// lane-masked accesses and their mask builder (lane `i` of an emask access is active exactly when
+/// bit `i` of the first `i16` mask is set; the second `i16` is a constant of the shape; the third,
+/// the element stride, has no effect), the `agx2` cluster number, the `agx2` distributed-register
+/// matrix multiply-adds, and the `agx2` bit interleave (measured on an M3 Max over every pair of
+/// operands).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgxOp {
     /// `llvm.agx2.cluster.num`: `i32 ()`, the physical GPU cluster the threadgroup runs on.

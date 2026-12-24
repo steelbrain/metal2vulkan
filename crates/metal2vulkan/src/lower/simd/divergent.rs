@@ -343,8 +343,8 @@ pub fn barriers(
     Ok(())
 }
 
-/// An object function's arena fact with the vote word in its static part, which the binder checks
-/// beside the encoder's lengths (`RuntimeFact::ObjectThreadgroupArena`).
+/// An object function's arena fact with the vote word in its static part, which the consumer is to
+/// check beside the encoder's lengths (`RuntimeFact::ObjectThreadgroupArena`).
 fn vote_in_object_arena(cx: &mut SelectCx<'_>) {
     let arena = cx.facts.iter().find_map(|f| match *f {
         RuntimeFact::ObjectThreadgroupArena {

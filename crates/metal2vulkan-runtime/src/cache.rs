@@ -1,139 +1,64 @@
-//! The device's caches: a kernel lowered and a `VkPipeline` compiled in one run cost little in
-//! the next. Compute and render pipelines.
+//! The device's caches: a kernel lowered and a `VkPipeline` compiled in one run cost little in the
+//! next. Compute and render pipelines. The README's "The cache directory" says what the directory
+//! holds, when each file is read, written and removed, and the bounds; this is what the code keeps
+//! to under it.
 //!
-//! **The pipeline cache.** A device makes every `VkPipeline` through one `VkPipelineCache` of its
-//! own, internally synchronized, which threads that create at once share. With a cache directory
-//! ([`DeviceOptions::pipeline_cache_dir`]) the cache starts from the device's blob there: the
-//! cache's data as `vkGetPipelineCacheData` gave it, after a magic, its length and its checksum,
-//! named `pipelines-` and the hex of the whole 32-byte pipeline cache header the device's driver
-//! writes, opaque bytes: a device or driver version whose header differs in any byte, its
-//! `pipelineCacheUUID` included, has a blob of its own. A directory keeps at most
-//! [`BLOBS_KEPT`] blobs: a device's seed removes the oldest past that, by last write, its own
-//! counted among the kept, and a blob's temporary file a write cut short left once it is older
-//! than [`STALE_TEMP`]. The reaper
-//! makes an empty cache first when it starts, which a creation that comes before it waits for
-//! (microseconds); then it reads the blob, makes a cache from it and makes that the cache
-//! creations take. So no creation waits for the blob's read or parse. What creations compiled in
-//! the empty cache meanwhile is not in this run's blob: the empty cache retires at the swap and is
-//! destroyed once no creation holds it, and a later run compiles those pipelines again, once. A
-//! blob that does not check, whose data does not begin with the device's header, or that the
-//! driver refuses, is removed, and the empty cache stays.
-//!
-//! The reaper writes the cache's data over the blob, a temporary file renamed over it and never
-//! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
-//! creation: at most once a quiet period, and only where the size the driver gives at least
-//! doubled since the last write, so a run that makes nothing new writes nothing. Where the blob
-//! lacks [`LATE_COMPILED`] of compile time or more, the creation calls' time the cache did not
-//! answer, the reaper looks once more after [`LATE_NANOS`] with no creation, and writes what grew
-//! at all: a late write. A device's late writes come to at most [`LATE_BYTES`]; the first that
-//! does not fit is the last asked for. It comes in the middle of a run, so it reads a cache of
-//! its own that the device's was merged into. The reaper's end,
-//! at a quiesce or at the device's teardown, writes it once more where the size changed at all,
-//! so a process that ends after a quiesce, with no drop, keeps what it made: where a creation
-//! still runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
-//! (`Metrics::pipeline_cache_writes_skipped`). The device's drop writes it where it changed since.
-//! So the data of a device's writes over its life comes to at most three times the data it
-//! leaves and the late writes' [`LATE_BYTES`], where the cache stays within its bound: the other
-//! looks' to at most twice the last one's, and the last write's to what it leaves. A process
-//! killed between writes loses the pipelines made since the last: less than [`LATE_COMPILED`] of
-//! compile time, and what was made since creation was last quiet for [`LATE_NANOS`]; once the late
-//! writes' bytes are spent, those made since the cache's size last doubled; and of a cache past
-//! the bound, all it made since the last write. No guest call waits for a write.
+//! **The pipeline cache** is one `VkPipelineCache` a device, internally synchronized. The reaper
+//! makes an empty one first, which a creation that comes before it waits for, and swaps in the one
+//! it makes of the blob; an empty cache retired at the swap, or one past [`PIPELINE_CACHE_BOUND`],
+//! is destroyed once no creation holds it. The blobs a directory keeps are [`BLOBS_KEPT`], and a
+//! temporary file left beside one goes once it is older than [`STALE_TEMP`]. The reaper looks at
+//! the cache [`QUIET_NANOS`] after creation went quiet. Its end, at a quiesce or at the device's
+//! teardown, writes the blob once more where the size changed at all: where a creation still runs,
+//! it waits for it until the quiesce's deadline, past which the write is skipped and counted
+//! (`Metrics::pipeline_cache_writes_skipped`). A write skipped for its size keeps that size as the
+//! last written, so the drop after it neither reads the same data again nor counts another skip.
+//! Where the blob lacks [`LATE_COMPILED`] of compile time or more, the creation calls' time the
+//! cache did not answer, the reaper looks once more after [`LATE_NANOS`] with no creation, and
+//! writes what grew at all: a late write, of at most [`LATE_BYTES`] over a device's life.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
-//! before it takes a cache until it ends, and the reaper's look holds it exclusive around its
-//! reads of the cache's size and data, taken by a try: where a creation began after
-//! creation was quiet, the look is skipped and counted (`Metrics::pipeline_cache_looks_skipped`),
-//! and the reaper looks again once creation is quiet again. So the reaper never waits for a
-//! creation, and a creation that begins during a look waits for that look alone, its wait counted
-//! (`Metrics::pipeline_cache_lock_wait_nanos`): for a late write only while the cache is merged
-//! into an empty one of the reaper's (`vkMergePipelineCaches`), whose data is read once the lock
-//! is let go, and which is destroyed before the file is written. A creation
-//! beside a read of 220 MB waits about 40 ms on an Iris Xe, with our lock or without it, and beside
-//! the merge under 5 ms. Vulkan lets a thread read an internally
-//! synchronized cache's data while another creates through it, but Intel's Windows driver
-//! (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
+//! before it takes a cache until it ends, and the reaper's look holds it exclusive around its reads
+//! of the cache's size and data, taken by a try. So the reaper never waits for a creation, and a
+//! creation that begins during a look waits for that look alone. Vulkan lets a thread read an
+//! internally synchronized cache's data while another creates through it, but Intel's Windows
+//! driver (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
+//! A late write reads a cache of the reaper's own that the device's was merged into
+//! (`vkMergePipelineCaches`), so a creation waits for the merge and not for the read.
 //!
-//! **The first creation runs alone.** Until the process's first creation has ended, on whichever
-//! device, one another thread begins waits for it ([`First`]), counted as a wait for a look is;
-//! every later one runs beside others, a later device's first among them. Vulkan lets threads
-//! create pipelines at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
-//! `vkCreateGraphicsPipelines` where the first ones of a process ran at once.
+//! **The first creation runs alone** ([`First`]): until the process's first creation has ended, on
+//! whichever device, one another thread begins waits for it, counted as a wait for a look is.
+//! NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside `vkCreateGraphicsPipelines`
+//! where the first ones of a process ran at once.
 //!
-//! The cache holds at most [`PIPELINE_CACHE_BOUND`]: a cache past it when the reaper looks is
-//! replaced by a fresh, empty one that creations take from then on, and destroyed once no creation
-//! holds it (counted in `Metrics::pipeline_caches_replaced`); the next write replaces the blob with
-//! the fresh cache's data, so the blob holds at most the bound too, with no second file. A write
-//! of data past the bound, the teardown's of a cache that grew past it after the last look, is
-//! skipped (`Metrics::pipeline_cache_writes_skipped`), and its size kept as the last written, so
-//! the drop after the reaper's last write skipped neither reads the same data again nor counts
-//! another skip. [`Gauges::pipeline_cache_bytes`] is the
-//! cache's size at the reaper's last look. Without a directory the cache is the same, and nothing is on disk.
-//!
-//! **The lowerings.** The store keeps one file per lowered function (a kernel, or a render
-//! pipeline's vertex or fragment function) under `translations/`, named by the hex of its
-//! `FunctionCompileKey`, which covers everything that changes the lowering's output: the
-//! function's AIR, entry, constants and linked functions, its lowering inputs, the device
-//! profile's fingerprint and the translator's semantics version. The bytes are the translator's
-//! self-checking encoding (`CompiledFunction::to_bytes`), and bytes that do not decode for the key
-//! are a miss. A partial-threadgroups variant the translator refused is kept too, as a marker of
-//! why (the vote word, the structure the refusal names, or another refusal), and
-//! so is the translator's answer that a kernel observes its threadgroup partition, under its
-//! variant's key, until that variant's lowering replaces it.
-//!
-//! **The records.** A render content whose functions a device lowered keeps a record under
-//! `renders/`, named by the hex of the translator's key of its descriptor
-//! (`Device::queried_render_descriptor_key`), which reads no function: the `FunctionCompileKey` of
-//! each of its functions' lowerings, and, on a device without the attachment feedback loop, of
+//! **The files of the store.** A lowering's bytes are the translator's self-checking encoding
+//! (`CompiledFunction::to_bytes`), and bytes that do not decode for the key are a miss. A
+//! partial-threadgroups variant the translator refused is kept as a marker of why (the vote word,
+//! the structure the refusal names, or another refusal), and so is the translator's answer that a
+//! kernel observes its threadgroup partition, under its variant's key, until that variant's
+//! lowering replaces it. A render content's record ([`record_bytes`], [`RECORD_LEN`] bytes) names
+//! each of its functions' lowerings and, on a device without the attachment feedback loop,
 //! its fragment function's lowering for the no inputs form where it has one ([`Lowerings`]). A
 //! state of a content the device does not hold
-//! reads its record in place of asking the inputs of its compile (`Device::render_stage_inputs`),
-//! which decodes and specializes both functions, and then reads the lowerings the record names. The
-//! record's name covers everything that can change either lowering: every field of the descriptor,
-//! the fields the specialization reads among them; each function by its library's AIR hash (the
-//! library's content), its entry, its constant values as supplied, its linked functions and its
-//! dynamic libraries; the device profile's fingerprint; and the translator's semantics version. Its
-//! bytes ([`record_bytes`]) hold the translator's semantics and artifact format versions and the
-//! descriptor's key again, under a checksum, so a record of another version or of another content,
-//! or one cut short, is a miss, and is removed. A record whose lowering the store no longer holds
-//! is a miss too, counted (`Metrics::render_records_stale`): the state takes the path of a content
-//! with no record, and keeps the record again. A record is [`RECORD_LEN`] bytes, written and
-//! counted as a lowering is, within the store's cap.
+//! reads it in place of asking the inputs of its compile (`Device::render_stage_inputs`),
+//! which decodes and specializes both functions.
 //!
-//! The files live in two generations, `g<N>/` (young) and `g<N-1>/` (old), which the consumer's cap
-//! ([`DeviceOptions::pipeline_cache_cap`]) bounds at half of it each. A lookup tries young, then
-//! old; a hit in old has the reaper rename the file into young, which is its mark of use.
-//! Generations start at 1, and the first has no old: a lookup there tries young alone. A write goes
-//! into young, made by the reaper: a state hands its lowering over ([`keep_translation`]) and
-//! returns, and a lowering that would take the ones waiting past [`PENDING_BYTES`] is dropped and
-//! counted, never waited for, except that one larger than that by itself is queued where nothing
-//! else waits. The bytes young holds are counted in `state`, 40 bytes beside the generations:
-//! young's number, its bytes and a checksum of both, then the newest translator versions a store
-//! opened the directory under ([`Versions`]) and a checksum of them, read and written under a lock
-//! on the file, which every store on the directory, in this process or another, holds open for its
-//! life. The write that takes young past half the cap makes the next generation young: young
-//! becomes old, and the old one is dead. A store keeps young's number as it last read or wrote the
-//! state, so a lookup reads no state: a move another store made is seen at this store's next write,
-//! and until then its lookups try the generations it knew, a miss at worst. A thread of the store's
-//! own removes the dead generation and ends, so no thread that submits, waits for or completes work
-//! removes files. So a file stays at least half the cap and at most the cap of other writes and
-//! moves after its last use, until a newer translator's open (below), and opening reads one file
-//! whatever the store holds. The same thread removes the `pipelines/` directories under young and
-//! old in which an earlier version kept one file of pipeline data per `VkPipeline`; their bytes
-//! stay counted in young until it moves on.
+//! **The generations.** A lookup reads no state: a store keeps young's number as it last read or
+//! wrote the `state` file, so a move another store made is seen at this store's next write, and
+//! until then its lookups try the generations it knew, a miss at worst. That holds too for a store
+//! still open under an older translator when a newer one ([`Versions`]) retires its generations. A
+//! state hands its lowering to the reaper ([`keep_translation`]) and returns; one that would take
+//! those waiting past [`PENDING_BYTES`] is dropped and counted. A thread of the store's own removes
+//! the dead generation and ends, so no thread that submits, waits for or completes work removes
+//! files. A write is counted in young before it is made and given back where it fails, so the count
+//! is never below what young holds.
 //!
 //! **The names.** A lookup of a file that is not there still takes the directory's lock in the
 //! kernel, which the reaper's own writes there hold while the filesystem makes them wait. So the
-//! store keeps the names of young's and old's files in memory, eight bytes and a set's room each,
-//! at most [`NAMES_KEPT`] a generation, and a lookup asks the disk for no file they lack: a state
-//! of a content no device lowered before makes no system call to learn that. The reaper reads them
-//! once, after the device's open, off every guest thread ([`Store::list`]), and each write and move
-//! of the store's own adds its file; the generations a store starts itself, a new directory's and
-//! a newer translator's first open's among them, begin empty and are never read. Until the read is
-//! done, and in a generation that holds more files, a lookup asks the disk. The names only spare
-//! the disk: a name whose file is gone is a miss once the disk is asked, and a file that another
-//! store, of this process or another, writes to a generation after this store read it is a miss
-//! here until this store's device is made again, which costs a lowering and never answers wrong.
+//! store keeps the names of young's and old's files in memory, at most [`NAMES_KEPT`] a generation,
+//! read once by the reaper ([`Store::list`]) and added to by each write and move of the store's
+//! own, and a lookup asks the disk for no file they lack. The names only spare the disk: a name
+//! whose file is gone is a miss once the disk is asked.
 //!
 //! **No creation changes the directory.** A lookup only reads: a file it finds in old, to be moved
 //! into young, and a torn one, to be removed, it leaves to the reaper ([`Store::tidy`]), at most
@@ -144,39 +69,11 @@
 //! removed with old. Where they do not all fit in half the cap, the rest are, and a file of a
 //! generation that another store's move left dead may be.
 //!
-//! **A newer translator.** Every lowering's and record's name holds the translator's semantics
-//! version, and a lowering decodes under its own artifact format version alone, so a store under
-//! a newer translator reads no file an older one wrote: in both generations they are dead. So a
-//! store whose translator is newer, in either version, than the newest the state records retires
-//! both at its open: under the lock, young moves two generations on, counted empty, so the young
-//! and old it found are both below old and the removal thread takes them, and the state records
-//! the higher of each version. A store at the versions the state records, or older ones, retires
-//! nothing and records nothing. So builds of two versions that share a directory, at once or in
-//! turn, keep each other's files after the newer one's first open: the older one's go into young
-//! and stay by use, as every store's do. Versions that are missing or do not check after young's
-//! number and bytes that do, as in an earlier version's state file, read as older than every
-//! translator's, so the first open of a store that records them retires both generations once.
-//! An earlier version writes only the first 24 bytes, at the file's start, and leaves the versions
-//! as they are. A store that is still open under an older translator when a newer one retires its
-//! generations misses in them until its next write reads the new young.
-//!
-//! Every write is a temporary file renamed over its name, counted before it is written and given
-//! back where it fails, so the count is never below what young holds. The store's temporaries are
-//! made in a directory of their own under the generation ([`NEW`]), which no lookup opens a file
-//! in: making a file holds its directory's lock in the kernel, for hundreds of milliseconds at
-//! times where the filesystem waits for its journal, and a lookup of a name the kernel does not
-//! hold takes that lock. The rename still takes the lock of the directory lookups read. One a
-//! killed write left goes with its generation. Every file checks itself (the translator's encoding,
-//! the blob's checksum): a file cut short, by a crash or a power loss, is a miss and is removed,
-//! and nothing unchecked reaches the driver. A failed read or write is a miss too: the caches never
-//! fail a call. A state file that does not check, or is missing, is rebuilt from the generations'
-//! names, with young counted full, so the next write moves on and the removal takes the rest. A
-//! removal cut short by the process's end is found by the next open, which looks for the generation
-//! below old.
-//!
-//! [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
-//! [`DeviceOptions::pipeline_cache_cap`]: crate::DeviceOptions::pipeline_cache_cap
-//! [`Gauges::pipeline_cache_bytes`]: crate::Gauges::pipeline_cache_bytes
+//! **The temporaries** of the store are made in a directory of their own under the generation
+//! ([`NEW`]), which no lookup opens a file in: making a file holds its directory's lock in the
+//! kernel, for hundreds of milliseconds at times where the filesystem waits for its journal, and a
+//! lookup of a name the kernel does not hold takes that lock. The rename still takes the lock of
+//! the directory lookups read. One a killed write left goes with its generation.
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};

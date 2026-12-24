@@ -18,8 +18,7 @@
 //!
 //! Measured on an Apple M3 Max under macOS 27.0.1 (26A434), plain Metal with no API validation
 //! layer: the `format-footprints-*` conformance recordings, 1581 (format, descriptor) answers
-//! over all 33 formats, and the probe sweep these rules were fitted against, which the runtime's
-//! `tests::heap_footprint_formats` replays.
+//! over all 33 formats, and the probe sweep these rules were fitted against.
 
 use super::packed_codes;
 use crate::metal::PixelFormat;
@@ -34,8 +33,8 @@ use crate::metal::PixelFormat;
 #[non_exhaustive]
 pub enum Footprint {
     /// Elements of `bytes` bytes, each covering `block` texels, in Metal's tiles: the layout of
-    /// every plain and block-compressed format, which the runtime's tiled model counts
-    /// (`texture/heap_tiled.rs`). `block` is `[1, 1]` where an element is one texel.
+    /// every plain and block-compressed format, which the runtime's tiled model counts. `block` is
+    /// `[1, 1]` where an element is one texel.
     Tiled {
         /// The bytes of one element: a texel, or a compressed format's block.
         bytes: u32,

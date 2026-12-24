@@ -1,9 +1,9 @@
 //! The texture tail: status words carried by copies, the residency their bit 0 reports, the texture
 //! atomic, and the refusals that stay typed.
 //!
-//! Every compiled module passes `spirv-val` under its profile (`G-val`); texels are checked on the
-//! CPU interpreter's image model where it models the instructions (reads and writes; the texel
-//! pointer of an image atomic is not modelled, so the atomic is checked structurally).
+//! Every compiled module passes `spirv-val` under its profile ; texels are checked on the CPU
+//! interpreter's image model where it models the instructions (reads and writes; the texel pointer
+//! of an image atomic is not modelled, so the atomic is checked structurally).
 //!
 //! `llvm-as` assembles the synthetic kernels; without it the tests skip visibly.
 
@@ -720,7 +720,7 @@ declare i32 @air.get_width_texture_cube_array(ptr addrspace(1), i32)
 "#;
 
 /// A cube-array write names the face before the array index (MSL `write(color, coord, face,
-/// array)`), and writes layer `face + 6 * cube` of the binder's 2D-array view; its width query
+/// array)`), and writes layer `face + 6 * cube` of the consumer's 2D-array view; its width query
 /// reads the view's width.
 #[test]
 fn cube_array_writes_address_face_then_cube() {

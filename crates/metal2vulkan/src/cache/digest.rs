@@ -3,8 +3,7 @@
 //!
 //! A cache key names an artifact by its inputs and versions, so every [`SEMANTICS_VERSION`] bump
 //! moves every key. A content digest names the artifact by its content instead: two builds whose
-//! artifacts for an input say the same thing give the same digest, whatever their versions. C3's
-//! currency compares the digest a row executed with the one this build compiles.
+//! artifacts for an input say the same thing give the same digest, whatever their versions.
 //!
 //! The digest is a tree of nodes. Every value is a node, and a node is either **zero** or a
 //! SHA-256:
@@ -26,10 +25,10 @@
 //! without moving every digest. That is sound only if **a field added to an encoded struct holds
 //! its zero value exactly when the artifact means what it meant before the field existed**: then
 //! equal digests still mean equal behaviour. A new field whose zero would mean new behaviour for an
-//! existing artifact breaks this, and the digest cannot see it: such an addition must also bump
-//! the runtime version (`RUNTIME_VERSION`) or the validation executor's ABI, which C3's currency
-//! holds beside the digest (`docs/VALIDATION.md`, "Artifact-keyed currency"). An enum field has no
-//! zero value, so adding one moves every digest that holds the struct.
+//! existing artifact breaks this, and the digest cannot see it: such an addition must also bump the
+//! runtime version (`RUNTIME_VERSION`), and whoever compares digests across builds compares that
+//! version beside them. An enum field has no zero value, so adding one moves every digest that
+//! holds the struct.
 //!
 //! [`SEMANTICS_VERSION`]: super::SEMANTICS_VERSION
 

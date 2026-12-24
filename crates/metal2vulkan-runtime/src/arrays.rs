@@ -1,77 +1,46 @@
 //! Set 1: the descriptor arrays every pipeline takes its textures and samplers from, each element
 //! at the index a `gpuResourceID` holds (`docs/RESOURCE-ID.md`), and the index grants the consumer
-//! chooses those indices from.
+//! chooses those indices from. The README's "Set 1 and index grants" states each binding's
+//! elements, what an element no object owns answers, who owns an index and when it goes back; this
+//! names what holds it.
 //!
-//! One descriptor set of the translator's identity domains' seven arrays, made at device creation
-//! and never rewritten for layouts: binding 0 the sampled textures and binding 1 the storage
-//! textures (65,536 each, element `i` of both the texture at index `i`; binding 1 then holds the
-//! level elements), bindings 2, 3 and 4 the
-//! samplers of each use, plain, depth comparison and integer texture (8,000 each: the 4,000 indices
-//! a resource ID reaches, then 4,000 variant elements), and bindings 5 and 6 the texture buffers'
-//! uniform and storage texel buffers (65,536 each, element `i` of both the texture buffer at index
-//! `i`). Every binding is partially bound and updated after bind, also while work that uses the
-//! set is pending, and each element has one owner, which writes it alone. Writes still take the
-//! grants' lock: Vulkan asks that the host's access to a set `vkUpdateDescriptorSets` writes be
-//! externally synchronized (`VUID-vkUpdateDescriptorSets-pDescriptorWrites-06993`), so a
+//! The set is made at device creation ([`Arrays::new`]), which writes every element once, and is
+//! never rewritten for layouts. Each element has one owner, which writes it alone. Writes still
+//! take the grants' lock: Vulkan asks that the host's access to a set `vkUpdateDescriptorSets`
+//! writes be externally synchronized (`VUID-vkUpdateDescriptorSets-pDescriptorWrites-06993`), so a
 //! placement or a vacating writes all its elements, set 2's among them, in one call under it, and
 //! no call leaves a view the last write of an image array ([`Arrays::update`]).
 //!
-//! A variant element holds a sampler state bound with LOD clamps of its own (`crate::sampler`): the
-//! runtime places it at an index from 4,000 to 7,999, which no grant reaches, and pushes that
-//! index to the slot that binds it. Shaders declare the arrays unsized, so their length is this
-//! layout's, and an argument buffer's sampler index of 4,000 or more reads element 0, so no
-//! program-written ID reaches a variant.
+//! A variant element of the sampler arrays, at an index from 4,000 to 7,999, holds a sampler state
+//! bound with LOD clamps of its own (`crate::sampler`), and the runtime pushes that index to the
+//! slot that binds it. Shaders declare the arrays unsized, so their length is this layout's, and an
+//! argument buffer's sampler index of 4,000 or more reads element 0, so no program-written ID
+//! reaches a variant.
 //!
-//! Every element no live object owns holds a defined value, so a nil, stale or forged index reads
-//! zeros or samples plainly on every device, where an element never written would be undefined
-//! behaviour. A texture or texel-buffer element is a null descriptor (`nullDescriptor`): it reads
-//! zeros, answers 0 to its size and level queries and drops its writes. The Metal Shading Language
-//! leaves every member function of a null texture undefined (section 6.13.18), so these are the
-//! runtime's answers, not Metal's. A sampler
-//! element is its array's default sampler, nearest, clamped to the edge and reaching every level
-//! (`maxLod` `VK_LOD_CLAMP_NONE`); the comparison array's compares with `NEVER`, so a comparison
-//! through it answers 0, as Metal's default comparison (`MTLCompareFunctionNever`) does. Vulkan
-//! has no null sampler. Element 0, which no index of a grant reaches, is a sampled cube's read by
-//! face: the translator samples the cube view there at the texel's centre and the read's level
-//! (docs/RESOURCE-ID.md). The device writes every element once at creation ([`Arrays::new`]).
+//! The answers of a null texture's member functions are the runtime's (`nullDescriptor`'s): the
+//! Metal Shading Language leaves every one undefined (section 6.13.18).
 //!
-//! The sampled-texture array holds 131,072 elements. Element `i + 65,536` is texture `i`'s second
-//! element, which a draw pushes in place of the texture's own while it reads an attachment of its
-//! pass through the texture (`crate::render_encoder`). Through the attachment feedback loop it is
-//! the texture's sampled view in the feedback layout, written with element `i` for a texture whose
-//! image a pass may move there; on a device without the loop it is the texture's view of its
-//! image's shadow, written at the first draw that reads through it where the texture still owns
-//! the index (`crate::shadow`). It is a null descriptor otherwise. No index of a grant reaches it.
+//! The sampled-texture array's second elements are written with the texture's own where the
+//! attachment feedback loop reads them (`crate::render_encoder`), or at the first draw that reads
+//! through the texture's shadow (`crate::shadow`). The storage-texture array's level elements are
+//! `floor::LEVEL_ELEMENTS`, in runs of `floor::LEVEL_RUN`, which `PushField::TextureLevelBase`
+//! names ([`Arrays::place_levels`]).
 //!
-//! Past its 65,536 textures the storage-texture array holds 65,536 level elements in runs of 16
-//! (`floor::LEVEL_ELEMENTS`, `floor::LEVEL_RUN`): a texture of more than one level bound to a slot
-//! a function writes or reads at a level other than the constant 0 takes a run at that bind, each
-//! element its own single-level storage view of a level, from its first, which the slot's
-//! `PushField::TextureLevelBase` names ([`Arrays::place_levels`]); the run is null again and free
-//! once the texture is released and its work retired. No grant and no resource ID reaches them.
-//!
-//! Set 2 is the second-plane array (`pipeline::SECOND_PLANE_SET`), on a device whose limits hold
-//! it beside set 1 (`DeviceProfile::second_planes`): binding 0, 65,536 sampled images, element `i`
-//! the sampled view of the second plane of the texture at index `i` whose format Metal holds in
-//! two planes, a null descriptor elsewhere and again with the index; then 256 more
-//! (`floor::PLANE_FETCHES`), each the alpha plane, in the attachment feedback layout, of a texture
-//! over a surface's two planes that a draw reads as its own attachment
-//! ([`Arrays::place_plane_fetch`]), which no resource ID reaches. Its layout is made with the
-//! device; its pool and its one set only with the first texture that has a second plane, kept
-//! until the device's drop ([`Gauge::SecondPlaneSets`]), so a device on which no such texture
-//! lives holds no descriptor of it. Only a pipeline whose functions read a second plane takes it.
+//! Set 2 is the second-plane array (`pipeline::SECOND_PLANE_SET`), its last `floor::PLANE_FETCHES`
+//! elements each the alpha plane, in the attachment feedback layout, of a texture over a surface's
+//! two planes that a draw reads as its own attachment ([`Arrays::place_plane_fetch`]). Its layout
+//! is made with the device; its pool and its one set only with the first texture that has a second
+//! plane, kept until the device's drop ([`Gauge::SecondPlaneSets`]).
 //!
 //! Set 3 is the input attachments (`pipeline::INPUT_ATTACHMENT_SET`), on a device without the
 //! attachment feedback loop: binding `c` the input attachment of colour attachment `c`, below
 //! `pipeline::IN_PLACE_COLORS`, which a fragment function reads at its own pixel
 //! (`crate::render_pass`). Its layout is made with the device ([`with_inputs_layout`]), and a pass
-//! writes a set of it (`crate::bound`). A pipeline that reads it takes set 2 too: the
-//! second-plane array's layout where the device holds it, else an empty one.
+//! writes a set of it (`crate::bound`). A pipeline that reads it takes set 2 too: the second-plane
+//! array's layout where the device holds it, else an empty one.
 //!
 //! The consumer names each range of indices it takes ([`Device::grant_indices`]), so resource IDs
-//! are chosen on the guest's side and reproduce in replay. Two classes: textures of every usage
-//! take 1 to 65,535, an index valid in both texture arrays; samplers 1 to 3,999. Index 0 is nil
-//! and never granted.
+//! are chosen on the guest's side and reproduce in replay.
 
 use crate::counters::{Counters, Gauge, Metric, Part};
 use crate::device::lock;

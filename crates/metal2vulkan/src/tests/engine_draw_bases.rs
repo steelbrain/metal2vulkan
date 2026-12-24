@@ -67,7 +67,7 @@ fn compile(bc: &[u8], entry: &str, p: &DeviceProfile) -> Result<Arc<FunctionArti
 }
 
 /// On every committed profile with `vertexPipelineStoresAndAtomics` (the fixture stores from its
-/// vertex functions), both vertex entries pass L3 and state the draw's bases as the binder must
+/// vertex functions), both vertex entries pass L3 and state the draw's bases as the consumer must
 /// supply them: `BaseVertex` and `BaseInstance`, needing `shaderDrawParameters`, which the
 /// runtime's floor requires, and the runtime fact. A profile without the stores refuses the entries
 /// for them alone.

@@ -2,8 +2,7 @@
 //!
 //! MSL has no spelling for `llvm.agx*`, so the kernels are hand-written AIR (`llvm-as`
 //! assembles them; a missing tool skips visibly). Each runs on the CPU interpreter against
-//! expectations computed here from the device-measured contracts (the old engine's records, and
-//! the bit interleave measured on an M3 Max):
+//! expectations computed here from the contracts measured on Apple GPUs:
 //!
 //! - `llvm.agx3.edgecheck` over signed and unsigned edge triples (negative lanes, `INT_MAX`
 //!   overflow, a nonzero `low`, count 0 and `u32::MAX`);
@@ -259,7 +258,7 @@ fn edgecheck_matches_the_measured_contract() {
     for (t, &(b, l, c)) in triples.iter().enumerate() {
         assert_eq!(got[t], edgecheck(b, l, c), "edgecheck({b}, {l}, {c})");
     }
-    // The measured examples of the old engine's note.
+    // Two measured examples.
     assert_eq!(edgecheck(0, 1, 3), 0b1110);
     assert_eq!(edgecheck(-2, 0, 4), 0b1100);
 }
@@ -447,7 +446,7 @@ fn local_emask_accesses_touch_exactly_their_active_lanes() {
 }
 
 /// An emask load on one side of a divergent branch, merged by a phi: the per-lane selections nest
-/// inside the structurized branch (the old engine's block-split concern).
+/// inside the structurized branch .
 #[test]
 fn a_divergent_emask_load_merges_through_a_phi() {
     let body = "  %o32 = shl i32 %t, 2\n  %o = zext i32 %o32 to i64\n  \

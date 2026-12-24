@@ -65,7 +65,7 @@ pub enum ConstKind {
 }
 
 /// The operations an [`ConstKind::SpecOp`] may apply: the subset of the `Shader`-capability
-/// `OpSpecConstantOp` opcodes the new core needs, all on integer or `bool` scalars.
+/// `OpSpecConstantOp` opcodes the translator needs, all on integer or `bool` scalars.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SpecOp {

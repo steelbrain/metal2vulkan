@@ -1,8 +1,8 @@
 //! Texture reads, writes, fences, queries, and null checks end to end.
 //!
 //! These are structural and L3 tests: every compiled module passes `spirv-val` under the
-//! profile (`G-val`), and the tests check the declarations, strategies, facts, and interface the
-//! lowering chose. Texel values are checked on the CPU interpreter's image model in
+//! profile , and the tests check the declarations, strategies, facts, and interface the lowering
+//! chose. Texel values are checked on the CPU interpreter's image model in
 //! `src/tests/engine_texture_interp.rs`.
 //!
 //! - The storage-image format follows the slot's `StorageImageChoice`: without one, a formatless
@@ -142,7 +142,7 @@ fn uses(a: &FunctionArtifact, name: &str) -> u32 {
 
 /// Without a choice, a profile that writes storage images without a format (every committed one)
 /// declares the write-only storage image `Unknown`, and any other needs the slot's format. With
-/// the planner's rgba8 choice, a formatless choice compiles, and a declared format is refused: the
+/// the consumer's rgba8 choice, a formatless choice compiles, and a declared format is refused: the
 /// identity arrays hold formatless storage images only.
 #[test]
 fn storage_format_follows_the_choice_and_the_profile() {
@@ -683,7 +683,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 "#;
 
 /// VUID-StandaloneSpirv-Image-04965: a storage slot only queried is declared `Unknown` whatever the
-/// choice (the planner's own `R32Uint` choice, and choices whose numeric type or width disagree
+/// choice (the consumer's own `R32Uint` choice, and choices whose numeric type or width disagree
 /// with the declared `float`), so every committed profile validates; a read or written slot whose
 /// choice disagrees with its texel class or width is `NotRepresentable`.
 #[test]

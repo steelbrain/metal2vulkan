@@ -183,7 +183,7 @@ impl MemAccess {
     }
 }
 
-/// An instruction. A closed enum over the opcodes the new core emits; there is no generic
+/// An instruction. A closed enum over the opcodes the translator emits; there is no generic
 /// operand-list escape hatch. Opcodes are grouped by family; each family enum in
 /// [`inst`](super::inst) names one opcode per variant.
 #[non_exhaustive]
@@ -1203,10 +1203,9 @@ pub struct InstNode {
 
 // Every instruction is as large as the largest variant of [`Inst`], so a field added to one form,
 // or to an operand struct several forms hold, grows every instruction of every module and the
-// translation's peak memory with it (four texel fields in `ImageOperands` made it 104 bytes, and
-// the ledger peak of about 9,600 corpus rows grew). The size is pinned here; growing it is a
-// decision to record, not a side effect. (Pointer-width bound: the boxed slices of `Inst::Call` and
-// others make it 8-byte aligned.)
+// translation's peak memory with it (four texel fields in `ImageOperands` make it 104 bytes). The
+// size is pinned here; growing it is a decision to record, not a side effect. (Pointer-width bound:
+// the boxed slices of `Inst::Call` and others make it 8-byte aligned.)
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     assert!(std::mem::size_of::<Inst>() == 88);
@@ -1436,7 +1435,7 @@ impl Unrolling {
     }
 }
 
-/// The execution models the new core emits.
+/// The execution models the translator emits.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExecModel {

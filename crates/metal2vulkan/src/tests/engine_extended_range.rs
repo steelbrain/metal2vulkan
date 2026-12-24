@@ -12,8 +12,6 @@
 //! - `ARGB8Unorm`'s storage slot rotates its bytes in the shader (`RotateArgb`), and a half-float
 //!   storage slot leaves each written `float` to the device's conversion, noting where it is not
 //!   measured to be Metal's.
-//! - The binder joins a slot bound in an extended-range format to the plan's variant, the
-//!   variant's plan states the same key, and it views the image in the raw format.
 //! - A sample of such a slot's texture is refused under the one form, its mip filters' included
 //!   (`levels`); `samples` builds the sample kernels the other modules compile.
 //! - A two-plane 3D texture reads its first texel, writes its first slice and answers Metal's

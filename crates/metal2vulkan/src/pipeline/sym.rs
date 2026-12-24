@@ -52,7 +52,7 @@ pub enum SlotClass {
     Sampler,
 }
 
-/// A Metal argument slot of one stage: the unit the binder binds and runtime facts name.
+/// A Metal argument slot of one stage: the unit the consumer binds and runtime facts name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SlotRef {
@@ -185,7 +185,7 @@ pub enum ResourceKind {
     InputAttachment(u32),
 }
 
-/// What a bound acceleration structure holds: the binder binds a top-level structure, so a
+/// What a bound acceleration structure holds: the consumer binds a top-level structure, so a
 /// primitive structure is bound through a one-instance top-level structure over it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -195,7 +195,7 @@ pub enum AccelerationStructureLevel {
     Primitive,
     /// `instance_acceleration_structure`: instances of acceleration structures, primitive ones
     /// or, under a multi-level intersector, instance ones. A Vulkan top-level structure holds one
-    /// level of instances, so the binder builds instances of primitive structures only.
+    /// level of instances, so the consumer builds instances of primitive structures only.
     Instance,
 }
 
@@ -340,9 +340,9 @@ pub enum SpecKey {
     /// is dead code at pipeline creation; where it is true each access tests its texture's word
     /// and takes the words' routine where the device holds the format as words. `handles`: the
     /// stage reaches a texture buffer through a handle (an argument buffer's texture), which no
-    /// texture slot of it names. A binder sets it true for a draw or dispatch that binds a texture
-    /// buffer held as words at a texture buffer slot the stage declares, or, where `handles`, while
-    /// a texture buffer held as words may be reached through a handle.
+    /// texture slot of it names. A consumer sets it true for a draw or dispatch that binds a
+    /// texture buffer held as words at a texture buffer slot the stage declares, or, where
+    /// `handles`, while a texture buffer held as words may be reached through a handle.
     TexelBufferWords { stage: Stage, handles: bool },
     /// Boolean: the stage reads and writes the 2D textures that are rows of their buffers (default
     /// false). Declared only by a stage compiled under `LoweringInputs::texture_rows` that reads,
@@ -414,7 +414,7 @@ pub enum PushField {
     /// function compiled under `LoweringInputs::indirect_range` reads in its first block: an
     /// invocation of a command outside it ([`PushField::IndirectSequence`]) returns before the
     /// body, its `[[position]]` outside every clip volume, so the command draws nothing. The
-    /// binder points it at the range an execution reads from a buffer, and at a range of every
+    /// consumer points it at the range an execution reads from a buffer, and at a range of every
     /// command (location 0, length `u32::MAX`) for a direct draw or an execution over a range
     /// the CPU gives. Placed with the other addresses.
     IndirectRange,
@@ -543,7 +543,7 @@ pub enum PushField {
     /// w`.
     ViewportFold,
     /// The channel widths of the storage texture bound to the slot (`u32`;
-    /// `metal::format::integer_channels_word`, 0 where the binder binds a neutral): byte `c`
+    /// `metal::format::integer_channels_word`, 0 where the consumer binds a neutral): byte `c`
     /// holds `32 - bits` of channel `c` (red to alpha) of an integer format narrower than 32 bits,
     /// else 0, and an integer texel's write saturates each lane to that range in the image's
     /// signedness, as Metal stores it (a slot whose storage choice declares no format).

@@ -39,7 +39,7 @@
 //!   instruction reads, and a field Metal marks `air.arg_unused`, is zero and fetches nothing.
 //! - `[[base_instance]]`, which needs `shaderDrawParameters`, is a `uint` patch input at
 //!   the fixed location `TessellationStage::BASE_INSTANCE_LOCATION`, which the control stage
-//!   writes from the vertex stage's `BaseInstance` (the draw's first instance, which the binder
+//!   writes from the vertex stage's `BaseInstance` (the draw's first instance, which the consumer
 //!   draws as Metal's `baseInstance`): an evaluation shader has no `BaseInstance`. Every patch of
 //!   every instance reads the draw's `baseInstance` (measured on an Apple M3 Max, two patches of
 //!   two instances from base instance 3). A `ushort` parameter holds its low 16 bits.

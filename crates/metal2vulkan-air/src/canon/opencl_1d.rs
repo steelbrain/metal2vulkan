@@ -17,7 +17,7 @@
 //! built here, and inlines it: the same operation of a 2D texture, or a 2D array texture for a 1D
 //! array, its coordinate `(x, 0)`, a sampled coordinate `(x, 0.5)` (the row's centre in
 //! normalized and unnormalized coordinates alike), its offset `(o, 0)` or, where the 1D form has
-//! none, `(0, 0)`. Lowering then declares the slot, and the binder binds it, as the 2D texture
+//! none, `(0, 0)`. Lowering then declares the slot, and the consumer binds it, as the 2D texture
 //! Metal's OpenCL binds; a 1D texture bound there, which Apple's OpenCL never binds, is the
 //! consumer's to refuse. Not rewritten: `get_num_mip_levels`, whose 1D answer (0) a 2D texture's is
 //! not, and the image format queries, which read a hidden buffer whatever the shape

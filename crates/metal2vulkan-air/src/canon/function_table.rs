@@ -14,7 +14,7 @@
 //! (`LinkedName::handle` of each [`LinkedModule`](super::LinkedModule)'s functions): each case
 //! calls one of them, inlined. A null entry, a word no linked function has, or a function of
 //! another type than the call's reaches the switch's default, which calls nothing and yields zero.
-//! This layout is the translator's own: the translator numbers the handles, and its binder writes
+//! This layout is the translator's own: the translator numbers the handles, and the consumer writes
 //! a table's words in this layout.
 
 /// Word 0: whether a table is bound.

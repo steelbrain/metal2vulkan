@@ -1,13 +1,12 @@
 //! Which texture slots a fragment module reads only at the fragment's own pixel.
 //!
 //! A runtime that serves a draw's read of a texture its own render pass renders through a copy
-//! (the runtime's `texture/attached_reads.rs`) needs to copy only the texels the draw can read.
-//! A fragment reads at its own pixel when every texel access of the slot is an `OpImageFetch` of
-//! a single-sampled, non-arrayed 2D image at level 0, with no offset, whose coordinate is, lane
-//! for lane, Metal's saturating `uint(x)` of `FragCoord`'s x and y, or that clamped below the
-//! image's level-0 size less one (the shader's containment, `lower::texture`'s `clamp_below`,
-//! where the device's robustness does not return Metal's out-of-bounds texel; its level clamp
-//! `UMin(0, levels - 1)` is level 0).
+//! needs to copy only the texels the draw can read. A fragment reads at its own pixel when every
+//! texel access of the slot is an `OpImageFetch` of a single-sampled, non-arrayed 2D image at level
+//! 0, with no offset, whose coordinate is, lane for lane, Metal's saturating `uint(x)` of
+//! `FragCoord`'s x and y, or that clamped below the image's level-0 size less one (the shader's
+//! containment, `lower::texture`'s `clamp_below`, where the device's robustness does not return
+//! Metal's out-of-bounds texel; its level clamp `UMin(0, levels - 1)` is level 0).
 //!
 //! - **The conversion** is the one `lower::arith::math`'s `ToInt` emits for `uint(x)`:
 //!   `ConvertFToU(NClamp(x, 0, largest float below 2^32))`, then, where they are emitted, the

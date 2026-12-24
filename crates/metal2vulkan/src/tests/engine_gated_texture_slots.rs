@@ -4,9 +4,8 @@
 //! Metal compiles `[[texture(fc_expr)]]` into a running sum over the arguments the constants
 //! enable, a global the module's `air.static_init` constructor computes. The sum is an argument's
 //! slot only while the argument is enabled; for one the constants leave out, the same global holds
-//! wherever the sum stopped, which is a live argument's slot. The old engine read it anyway and put
-//! two resources on one binding in 338 of 14579 corpus sources, 250 of them for this reason alone
-//! (`tests/gated_texture_descriptor_slots.rs`, deleted with the old engine in 0.2.0).
+//! wherever the sum stopped, which is a live argument's slot: read as a slot, it would put two
+//! resources on one binding.
 //!
 //! The engine drops a gated-off argument before its slot global resolves (`pipeline::interface`'s
 //! entry). A write to a gated-off texture is dropped, as Metal drops it, and an observed read of
@@ -18,8 +17,8 @@
 //!   `texture2d`; the constructor computes the running sum, so with `x` false both slot globals
 //!   hold 0. Off, the function has one texture slot, 0, the live texture's; on, the two take
 //!   slots 0 and 1. Each module passes L3. Written unconditionally with `x` false, the gated
-//!   texture's write is dropped rather than landing on the live texture's slot, where the old
-//!   engine's store landed, and a read of it is an absent read.
+//!   texture's write is dropped rather than landing on the live texture's slot, and a read of it is
+//!   an absent read.
 //! - **Literal slots**, the control: the two textures written down at `[[texture(0)]]` under `x`
 //!   and `!x`, Metal's own spelling of mutually exclusive alternatives. Under each value the one
 //!   alternative left keeps slot 0, so "drop every gated texture" cannot pass the test above.

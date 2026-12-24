@@ -165,7 +165,7 @@ fn le_words(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// The binder stand-in's memory: the kernel's buffers (each bound at its start, at its Metal
+/// The stand-in consumer's memory: the kernel's buffers (each bound at its start, at its Metal
 /// address, which under the identity domains is its device address) and extra allocations.
 struct Memory {
     slots: Vec<Vec<u8>>,
@@ -1455,7 +1455,7 @@ fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
         };
         assert_eq!(b0.form, form, "{what}");
         // The harness places a slot inside an allocation only at its device address: a bound
-        // view's buffer is the binder's to place (`resources_bound`).
+        // view's buffer is the consumer's to place (`resources_bound`).
         if form == BufferForm::Descriptor {
             continue;
         }

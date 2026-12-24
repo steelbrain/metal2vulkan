@@ -113,7 +113,7 @@ pub fn emit(
         | RayTracingStrategy::PrimitiveData
         | RayTracingStrategy::UnreadStore => Ok(()),
         RayTracingStrategy::Intersect(p) => intersect(cx, fb, at, p),
-        // The binder's count of the bound structure.
+        // The consumer's count of the bound structure.
         RayTracingStrategy::InstanceCount(slot) => {
             let x = cx.push_field(fb, PushField::InstanceCount(*slot))?;
             define(cx, at, x)
@@ -403,8 +403,8 @@ fn intersect(
         return Err(cx.fail("a multi-level traversal without its ids"));
     };
     let (hit, id, user) = (*hit, *id, *user);
-    // A hit traversed one instance (the binder builds one level): Metal writes its ids at the first
-    // element of each array; a miss writes none.
+    // A hit traversed one instance (the consumer builds one level): Metal writes its ids at the
+    // first element of each array; a miss writes none.
     fb.if_(
         cx,
         hit,

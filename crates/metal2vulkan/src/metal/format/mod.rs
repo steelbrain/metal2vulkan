@@ -2445,8 +2445,7 @@ pub fn swizzle_reads_unchanged(pf: PixelFormat, swizzle: TextureSwizzleChannels)
 /// The non-storage format usages a texture created with Metal `usage` needs: `ShaderRead` →
 /// sampled image; `RenderTarget` → color or depth/stencil attachment, except on a block-compressed
 /// format. Metal accepts that bit on the texture but the format cannot be a render attachment.
-/// Shader writes and atomics go through [`storage_image_choice`], and filtering is checked against
-/// the sampler at plan time.
+/// Shader writes and atomics go through [`storage_image_choice`].
 pub fn texture_usages(pf: PixelFormat, usage: TextureUsage) -> BTreeSet<FormatUsage> {
     let mut out = BTreeSet::new();
     if usage.contains(TextureUsage::SHADER_READ) {
@@ -2632,8 +2631,7 @@ pub(crate) fn without_format_gaps(
 /// `Unsupported{Format}`. A read-and-write choice serves any access to a storage image, so a
 /// caller that does not know the function's accesses uses it. It does not serve a texture
 /// buffer: Vulkan implies no buffer bit, so a format formatless as an image can need a declared
-/// format as a texel buffer. The binder's plan chooses for the slot's own uses, image or texel
-/// buffer, and names the variant it needs wherever that choice differs.
+/// format as a texel buffer.
 pub fn storage_image_choice(
     pf: PixelFormat,
     profile: &DeviceProfile,
@@ -2793,8 +2791,8 @@ fn held_storage_choice(
 
 /// The SPIR-V `Image Format` a storage image of Vulkan format `format` is declared with (Vulkan
 /// spec "Compatibility Between SPIR-V Image Formats and Vulkan Formats"); `None` for formats only
-/// a formatless (`Unknown`) declaration can access. Crate-private: only the lowering and the
-/// planner read it, and its result is the grammar module's (`spv`) type.
+/// a formatless (`Unknown`) declaration can access. Crate-private: only the lowering reads it, and
+/// its result is the grammar module's (`spv`) type.
 pub(crate) fn spirv_image_format(format: vk::Format) -> Option<crate::spv::ImageFormat> {
     use crate::spv::ImageFormat as I;
     use vk::Format as F;

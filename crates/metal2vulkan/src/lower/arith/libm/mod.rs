@@ -233,9 +233,9 @@ impl E<'_, '_> {
     }
 
     /// Metal's NaN at a domain error of precise `fmod` (an infinite dividend or a zero or denormal
-    /// divisor, Metal's rows of case 087758cb, every such lane): the quiet NaN `0x7fc00000` by
-    /// its bits, selected as a constant, so no device's NaN encoding reaches it; a NaN operand's
-    /// answer stays the device's arithmetic's (`PrecisionNote::DeviceNanEncoding`).
+    /// divisor): the quiet NaN `0x7fc00000` by its bits, selected as a constant, so no device's NaN
+    /// encoding reaches it; a NaN operand's answer stays the device's arithmetic's
+    /// (`PrecisionNote::DeviceNanEncoding`).
     pub fn metal_nan(&mut self) -> BResult<Value> {
         self.c(f32::from_bits(METAL_NAN))
     }

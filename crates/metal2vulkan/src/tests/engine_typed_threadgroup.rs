@@ -339,7 +339,7 @@ fn the_array_stays_in_the_arena_where_the_structure_does_not_allow_a_typed_objec
 }
 
 /// A `[[threadgroup(0)]]` region beside the array keeps it in the arena: the encoder's length
-/// must fit beside the static length Metal reports, which the binder checks.
+/// must fit beside the static length Metal reports, which the consumer checks.
 #[test]
 fn a_threadgroup_region_keeps_the_array_in_the_arena() {
     let text = r#"@h = internal addrspace(3) global [64 x half] undef, align 2

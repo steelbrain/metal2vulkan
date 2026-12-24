@@ -220,7 +220,7 @@ fn device_accesses_claim_at_most_the_proven_alignment() {
                 Some(align),
                 "{what}: claimed {claimed:?}, proven {align}"
             );
-            // Both arguments state their alignment, which the binder holds their addresses to.
+            // Both arguments state their alignment, which the consumer holds their addresses to.
             let stated: Vec<u32> = (a.facts.iter())
                 .filter_map(|f| match f {
                     RuntimeFact::AddressAlignment { align, .. } => Some(*align),

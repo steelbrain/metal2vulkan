@@ -11246,73 +11246,40 @@ impl Buffer {
     /// refuses, by [`Device::minimum_linear_texture_alignment`], before it makes one.
     /// [`Texture::replace_region`] writes the buffer's bytes, and
     /// of a Managed buffer's device copy copies the rows' span into it as
-    /// [`Buffer::did_modify_range`] does; [`Texture::get_bytes`] reads the buffer's bytes, of a
+    /// [`Buffer::did_modify_range_only`] does; [`Texture::get_bytes`] reads the buffer's bytes, of a
     /// Managed buffer the consumer's, as Metal reads a Managed texture's CPU copy. The texture
     /// holds the buffer.
     ///
-    /// Over a buffer in a dma-buf's one import (`Device::import_dma_buf`, on Unix), the image is
-    /// so where the device's external image query takes a linear image made for the dma-buf
-    /// (importable, compatible and not dedicated-only) and the device enables
-    /// `VK_EXT_queue_family_foreign`: made undefined, as Vulkan requires of an image for imported
-    /// memory (`VUID-VkImageCreateInfo-pNext-01443`), and moved home by the acquire, from the
-    /// foreign queue family, of the image (preinitialized to general) and of the buffer's range
-    /// under it, in one barrier, which keeps the bytes (Vulkan's external resource sharing),
-    /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires). Where the
-    /// device makes no such linear image for the texture, the image is an explicit
-    /// `DRM_FORMAT_MOD_LINEAR` image (`VK_EXT_image_drm_format_modifier`), its one plane at the
-    /// texture's place in the dma-buf with rows `bytes_per_row` apart, bound at the start of an
-    /// import of its own of the dma-buf, dedicated to it, where the device lists that modifier
-    /// with one memory plane and the features for the texture's formats, its external image query
-    /// takes that modifier's image for the dma-buf, and the block holds a duplicate of the
-    /// dma-buf's fd (`Device::import_dma_buf`, on Unix); it is made undefined and moved home as the
-    /// linear one is. That import is one more of the device's allocations while the texture lives,
-    /// counted in [`Gauges::blocks`](crate::Gauges::blocks) and
-    /// [`Gauges::over_imports`](crate::Gauges::over_imports); Metal makes none.
-    ///
-    /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
-    /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
-    /// image query takes a linear image made for host memory's handle (importable, compatible and
-    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory, and
-    /// moved home once, inside the make, between a copy of the bytes under it into a block of the
-    /// runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
-    /// discard them. The make has them go at once, in the submit thread's next submission (the
-    /// runtime's own, or a group's, in a batch of their own ahead of its command buffers), after
-    /// the GPU work already submitted, and returns once that batch completed: one pair of copies in
-    /// the texture's life, counted in
-    /// [`Metrics::over`](crate::Metrics::over) of
-    /// [`OverCause::HostMemoryRestore`], and none at its uses. A host write to those bytes from
-    /// another thread while the make runs may be lost, and a host read of them then may see them
-    /// undefined; one before the make or after it returns holds. A caller that can have such a
-    /// writer makes the texture with [`Buffer::new_texture_in_place_fenced`], and the runtime calls
-    /// the caller's [`RestoreFence`] around that span; where that call refuses the texture as not
-    /// in place, this one makes the counted copy, which needs no fence. Metal copies nothing here.
-    /// A texture in place over either import counts in
+    /// Over a buffer in an import of one dma-buf (`Device::import_dma_buf`, on Unix) the image lies
+    /// in place too where the device's queries take one for the dma-buf, as a linear image or an
+    /// explicit `DRM_FORMAT_MOD_LINEAR` one, which takes an import of its own, one more of the
+    /// device's allocations while the texture lives
+    /// ([`Gauges::over_imports`](crate::Gauges::over_imports)); Metal makes none. Over a buffer in
+    /// host memory's import ([`Device::import_host_memory`]) it does on an integrated or CPU device
+    /// ([`Device::has_unified_memory`]), where the make copies the bytes under it out and back
+    /// once, since Vulkan lets the image's first move discard them, and returns once that is done
+    /// ([`Metrics::over`](crate::Metrics::over) of [`OverCause::HostMemoryRestore`]).
+    /// A host write to those bytes from another thread while the make runs may be lost, and a host
+    /// read of them then may see them undefined; one before the make or after it returns holds. A
+    /// caller that can have such a writer makes the texture with
+    /// [`Buffer::new_texture_in_place_fenced`], and the runtime calls the caller's [`RestoreFence`]
+    /// around that span; where that call refuses the texture as not in place, this one makes the
+    /// counted copy, which needs no fence. A texture in place over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
+    /// The crate's README ("Imported blocks") has what each asks of the device.
     ///
-    /// Where the device's linear image does not take the texture (another pitch, an offset off
-    /// its memory alignment, a format or usage its linear tiling lacks, memory that spilled, a
-    /// render target whose backing passes its rows or the buffer, an import the
-    /// external query does not take, a dma-buf's on a device without the foreign queue family,
-    /// host memory's on a discrete or virtual device, whose shaders would read it across the
-    /// device's link at each use, a texture whose optimal image is extended for its views' storage
-    /// where the linear image is made plain alone ([`OverCause::ViewStorage`]: a texture shaders
-    /// write whose own format the device does not store, through a view of a format it does,
-    /// `PixelFormatView` with `ShaderWrite` or an 8-bit sRGB texture's unorm sibling, which a
-    /// plain image would give no storage element), an explicit `DRM_FORMAT_MOD_LINEAR` image's
-    /// plane that ends past the dma-buf, that the driver refuses, or that the driver lays at
-    /// another offset or row pitch than the texture's, read once at the making
-    /// ([`OverCause::PlaneLayout`], its [`PlaneLayoutCause`] saying which), or
-    /// its import past half the device's `maxMemoryAllocationCount` in such imports, past its
-    /// `maxMemoryAllocationCount`, or with no fd to spare ([`OverCause::Allocations`])),
-    /// over a buffer in an import over several dma-bufs
-    /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
-    /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
-    /// texture is an optimal image of its own, which the device copies the bytes shaders reach
-    /// into and back (`crate::over`): over a Shared buffer once a submission; over a Private
-    /// buffer, or one in an exported block, whose bytes no host write reaches, once after each
-    /// event that changes them (the crate's README, Textures over a buffer); over a Managed
-    /// buffer's device copy only at Metal's Managed events. Each copy counts in
-    /// [`Metrics::over_copies`](crate::Metrics::over_copies).
+    /// Where the device's linear image does not take the texture ([`OverCause`] and
+    /// [`PlaneLayoutCause`] name why: another pitch, a place off its memory alignment, a format or
+    /// usage its linear tiling lacks, a render target whose backing passes its rows or the buffer,
+    /// an import its queries do not take, and the like), over a buffer in an import over several
+    /// dma-bufs (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in
+    /// an exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer),
+    /// the texture is an optimal image of its own, which the device copies the bytes shaders reach
+    /// into and back: over a Shared buffer once a submission; over a Private buffer, or one in an
+    /// exported block, whose bytes no host write reaches, once after each event that changes them;
+    /// over a Managed buffer's device copy only at Metal's Managed events. Each copy counts in
+    /// [`Metrics::over_copies`](crate::Metrics::over_copies). The crate's README ("Textures") has
+    /// every cause and when each copy is made.
     ///
     /// A 4:2:2 texture (`GBGR422`, `BGRG422`) is made over the buffer as any other 2D texture,
     /// its image `R8G8_UNORM` of the bytes at the buffer's pitch, which the functions lowered for

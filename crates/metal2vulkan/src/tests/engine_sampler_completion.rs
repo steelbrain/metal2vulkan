@@ -1,8 +1,8 @@
 //! Sampler and texture completion end to end.
 //!
 //! Structural and L3 tests over the owned fixture `engine/sampling_completion`: every compiled
-//! module passes `spirv-val` under the profile (`G-val`) and links through `pipeline::link`. The
-//! CPU interpreter does not model sampling, so no texel value is checked here; the pixel fetch's
+//! module passes `spirv-val` under the profile and links through `pipeline::link`. The CPU
+//! interpreter does not model sampling, so no texel value is checked here; the pixel fetch's
 //! arithmetic (floor, clamp to edge, layer clamp) is checked structurally.
 //!
 //! - A sampler selected among a runtime and a constexpr sampler is a switch at the use with one

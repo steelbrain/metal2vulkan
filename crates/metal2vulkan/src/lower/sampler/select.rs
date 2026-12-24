@@ -544,10 +544,10 @@ fn prelude(
 /// Select sampling call `inst` (sample, gather, or LOD query) decoded as `t` on element `handle`
 /// of heap group `group` (a texture loaded from an argument buffer): the heap element through a
 /// separate heap sampler. The sampler is one constexpr sampler, or one runtime `[[sampler(n)]]`,
-/// whose heap sampler binding the binder writes with the sampler bound at the slot, or a sampler
-/// loaded from an argument buffer, whose element of the sampler array of the use the binder writes
-/// with it; a sampler of several static candidates beside a heap image is a switch-at-use over
-/// them ([`select_heap_switch`]), and the null sampler has no defined result.
+/// whose heap sampler binding the consumer writes with the sampler bound at the slot, or a sampler
+/// loaded from an argument buffer, whose element of the sampler array of the use the consumer
+/// writes with it; a sampler of several static candidates beside a heap image is a switch-at-use
+/// over them ([`select_heap_switch`]), and the null sampler has no defined result.
 pub fn select_heap_sampling(
     cx: &mut SelectCx<'_>,
     at: InstId,

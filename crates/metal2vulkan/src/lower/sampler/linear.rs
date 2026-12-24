@@ -22,8 +22,8 @@ use crate::spirv::ir::BinOp;
 use super::bicubic::{Tap, Tys};
 
 /// The census words a runtime sampler's emulation adds once per sample: the word's filter test and
-/// each axis's mode test (`reaches_word`), each axis's mode and the coordinates' extraction, the
-/// border color's selection, and a 3D sample's reflected-axis test, with their constants.
+/// each axis's mode test, each axis's mode and the coordinates' extraction, the border color's
+/// selection, and a 3D sample's reflected-axis test, with their constants.
 pub(super) const WORD_WORDS: u32 = 448;
 
 /// The census words a runtime sampler's tap adds to a constexpr sampler's: the tap's index under

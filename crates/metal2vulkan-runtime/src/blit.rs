@@ -2640,7 +2640,7 @@ pub(crate) fn buffer_copy(
     // the region's rows `bytes_per_row` apart. Bytes of a texture placed in a heap, whose texels
     // the device lays out as it chooses, are an alias of the region's, and Metal's validation
     // stops a copy between a buffer and a texture that alias in a placement heap (probe
-    // `overlapping_alias_copies.m` in the conformance crate, job 81486).
+    // `overlapping_alias_copies.m` in the conformance crate).
     let region = Span {
         buffer,
         base: start,
@@ -2803,10 +2803,9 @@ pub(crate) fn texture_copy(
         // chooses (a texture placed in a heap), which the two then alias. Metal's validation takes
         // a copy between aliases in a placement heap only between buffers, between linear
         // textures of one row stride (rows in place, above), or of entire texture surfaces
-        // (probe `overlapping_alias_copies.m` in the conformance crate, jobs 81486 and
-        // 81493): anything else is refused as Metal refuses it. A whole level into a whole
-        // level between two heap textures, which is how `copyFromTexture:toTexture:` reaches the
-        // runtime: no order.
+        // (probe `overlapping_alias_copies.m` in the conformance crate): anything else is refused
+        // as Metal refuses it. A whole level into a whole level between two heap textures, which is
+        // how `copyFromTexture:toTexture:` reaches the runtime: no order.
         _ if !same && (source.bound.zip(destination.bound)).is_some_and(|(a, b)| a.meets(b)) => {
             let surface = |side: &Side<'_>, placed: &Placed| {
                 side.rows.is_none() && whole_level(side.descriptor, side.base[0], placed)

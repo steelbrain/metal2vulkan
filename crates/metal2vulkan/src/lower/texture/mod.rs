@@ -29,7 +29,7 @@
 //! separate heap sampler (`lower::sampler`); a sampled cube group is a cube class when it is only
 //! sampled. A texture buffer group is a texel-buffer class: a uniform texel buffer array where its
 //! members are read only, a formatless storage texel buffer array where they are written, each of
-//! its numeric type. Heap cube reads, writes, and queries are not implemented yet.
+//! its numeric type. Reads, writes and atomics of a heap cube by its face are not implemented.
 //!
 //! **Slots** ([`SlotPlan`]). Every texture slot the function uses is declared once, as one
 //! `OpTypeImage` derived from the typed operand positions of the intrinsics that use it (the ABI
@@ -103,7 +103,7 @@
 //! **Storage levels**. A storage access reaches its view's base level only
 //! (`OpImageRead`/`OpImageWrite` take no `Lod`). A storage slot that is read or written at a level
 //! other than the constant 0 is declared as an array of `N` storage images, `N` the most levels a
-//! texture of its type can have on the device (`⌊log2 maxImageDimension⌋ + 1`), which the binder
+//! texture of its type can have on the device (`⌊log2 maxImageDimension⌋ + 1`), which the consumer
 //! fills with single-level views of the bound texture's levels and neutrals past them. Every access
 //! of such a slot indexes the array: by a constant level below `N` as is (the neutral where the
 //! texture lacks that level), else by the level clamped below the bound texture's level count
@@ -199,7 +199,7 @@
 //! (`slot::declare_heap`); only lane 0 of its result may be read.
 //!
 //! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads and writes of a heap
-//! storage image at a level other than the constant 0, and read offsets.
+//! storage image at a level other than the constant 0.
 
 mod alpha;
 mod atomic;
@@ -562,8 +562,8 @@ pub enum IntRange {
     Full,
     /// The width of each channel (red to alpha) of the format the slot's storage choice declares.
     Widths([u32; 4]),
-    /// A slot whose storage choice declares no format: the widths the binder pushes for the
-    /// bound texture (`PushField::TextureIntegerChannels`).
+    /// A slot whose storage choice declares no format: the widths the consumer pushes for the bound
+    /// texture (`PushField::TextureIntegerChannels`).
     SlotWord(SlotRef),
 }
 
@@ -2404,7 +2404,7 @@ fn select_write(
 
 /// How a write of `texel` (the image's own class's form) to `image` saturates its lanes
 /// ([`IntRange`]): an integer texel's to the widths of the format the slot's storage choice
-/// declares, or, where it declares none, to those the binder pushes for the bound texture. A
+/// declares, or, where it declares none, to those the consumer pushes for the bound texture. A
 /// 16-bit lane, held extended to the word by the image's signedness, needs no saturation into a
 /// channel of 16 bits or more. A heap element's write is not saturated: its handle names no
 /// integer format's widths (the classes), so the device's conversion stores its out-of-range lanes

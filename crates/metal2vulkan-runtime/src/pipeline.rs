@@ -1363,7 +1363,7 @@ impl crate::Device {
     ///
     /// Err: [`Error::Translation`], the translator's typed refusal or a descriptor Metal refuses,
     /// naming the kernel; [`Gap::KernelInput`] for a kernel that reads what the
-    /// compute encoder does not supply yet; [`Refusal::SamplerIds`] where
+    /// compute encoder does not supply; [`Refusal::SamplerIds`] where
     /// `sampler_ids` answers another count; [`Refusal::IndicesNotGranted`] for a constexpr
     /// sampler's index; [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers);
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
@@ -1953,7 +1953,7 @@ pub(crate) fn interface(
     let stage = &pipeline.stage;
     // Every argument is a pushed address, a pushed resource ID or index, a specialization, or, on
     // a device that binds a kernel's buffers, a storage buffer of set 0 with its pushed bind
-    // offset: no other descriptor but set 1's and no table the binder builds; the stage's flags
+    // offset: no other descriptor but set 1's and no table of the translator's own; the stage's flags
     // are its subgroups'. A `[[stage_in]]` attribute is fetched in the shader from its layout's
     // buffer slot, at that slot's pushed address, by the pushed stage-in and dispatch regions.
     let robust = (pipeline.dependencies.iter())

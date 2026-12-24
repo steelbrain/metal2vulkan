@@ -18,7 +18,7 @@
 //! its share of those profiles (every eighth, by position), so the parts together compile each
 //! fixture on each profile once and no fixture's compiles fall to one part. Each part counts the
 //! modules whose threadgroup arena is sized at run time (a `Workgroup` array whose length is a
-//! specialization constant: the `[[threadgroup(n)]]` regions the binder sizes from the encoder's
+//! specialization constant: the `[[threadgroup(n)]]` regions the consumer sizes from the encoder's
 //! threadgroup memory lengths) apart from those with only fixed-size `Workgroup` variables. A
 //! refusal is the fixture's on that profile and is counted.
 //!

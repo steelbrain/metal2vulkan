@@ -2,10 +2,10 @@
 //!
 //! **Local size.** The local size is never a translation input. It is the specialization constants
 //! `sx, sy, sz` (`SpecKey::LocalSize`, default 1), which are also Metal's `threads_per_threadgroup`
-//! for the region being dispatched. In the tiers without flattening (`NoSubgroup`, `Linear`,
-//! `PartialFragment`) the Vulkan workgroup size is their `WorkgroupSize` composite
+//! for the region being dispatched. In the tiers without flattening (`NoSubgroup`, `Emulated`,
+//! `Linear`, `PartialFragment`) the Vulkan workgroup size is their `WorkgroupSize` composite
 //! ([`LocalSizeForm::Spec`]); in the flattened tiers (`Direct`, `Cluster32`) it is `(sn, 1, 1)`
-//! with `sn = sx·sy·sz` a specialization constant the planner writes (`SpecKey::FlatLocalSize`,
+//! with `sn = sx·sy·sz` a specialization constant the consumer writes (`SpecKey::FlatLocalSize`,
 //! [`LocalSizeForm::Flat`]), so no `OpSpecConstantOp` is placed in `WorkgroupSize` and no
 //! `maintenance4` is needed. An object function's constants are keys of its own
 //! (`SpecKey::ObjectLocalSize`, `ObjectFlatLocalSize` and `ObjectMultiRegion`,
@@ -39,8 +39,7 @@
 //! - the simdgroup builtins are `lin & 31`, `lin >> 5`, 32, and `⌈N / 32⌉` with `N = sx·sy·sz`, and
 //!   the compute quad builtins `lin & 3`, `lin >> 2`, and `⌈N / 4⌉` (Metal compute quads are four
 //!   consecutive linear threads), in every tier;
-//! - the grid builtins come from `WorkgroupId`, `NumWorkgroups`, and, for a multi-region
-//!   dispatch, the region push field (below).
+//! - the grid builtins come from `WorkgroupId`, `NumWorkgroups`, and the region push field (below).
 //!
 //! **Tile functions**. Metal's tile dispatch lays its threads out as a fragment pass does, measured
 //! on an Apple M3 Max for every threadgroup of 1 to 32 threads a side, in 16x16, 32x16 and 32x32
@@ -52,9 +51,9 @@
 //! across its whole width, so for a 16-wide threadgroup it is not `sg · 32 + lane`. A tile function
 //! therefore takes `lin` as Metal's `sg · 32 + lane` (its simd builtins and operations are
 //! unchanged) and derives its position from it by that order (`KernelDecl::tile_pos`), and its
-//! thread and quadgroup indices from the position (`KernelDecl::tile_index`). The binder runs a
-//! tile function only over threadgroups whose lanes it fills, both sides even, or the single
-//! thread (`bind::dispatch`).
+//! thread and quadgroup indices from the position (`KernelDecl::tile_index`). A consumer is to run
+//! a tile function only over threadgroups whose lanes it fills, both sides even, or the single
+//! thread.
 //!
 //! **Regions**. A kernel that reads a grid builtin (`thread_position_in_grid`,
 //! `threadgroup_position_in_grid`, `threads_per_grid`, `threadgroups_per_grid`, and the
@@ -68,15 +67,10 @@
 //!   partial object threadgroup's draw or a kernel's ragged grid on its partial-threadgroups
 //!   variant (below).
 //!
-//! With `MultiRegion = 0` (a single-region `dispatchThreadgroups:` and every indirect one) the push
-//! field is not read: the region base is 0, `L = (sx, sy, sz)`, `threadgroups_per_grid =
-//! NumWorkgroups`, and `threads_per_grid = NumWorkgroups · L`, so GPU-written indirect arguments
-//! work. With `MultiRegion = 1` (the edge regions of `dispatchThreads` and group-count splits,
-//! each dispatched with its exact local size) `threadgroup_position_in_grid = base + WorkgroupId`,
-//! `thread_position_in_grid = (base + WorkgroupId) · L + position in threadgroup` (an edge axis
-//! has one group), and `threadgroups_per_grid = ⌈threads_per_grid / L⌉`. Both forms are
-//! evaluated and selected by the specialization constant; the packing never yields a zero divisor,
-//! so the unselected form is always defined.
+//! With `base = region[0].xyz`, `threadgroup_position_in_grid = base + WorkgroupId` and
+//! `thread_position_in_grid = (base + WorkgroupId) · L + position in threadgroup` (an edge axis has
+//! one group). `threadgroups_per_grid` is `⌈threads_per_grid / L⌉` where the region states its grid
+//! and `NumWorkgroups` where it does not; the packing of `L` never yields a zero divisor.
 //!
 //! Every dispatch states its region, and the region's grid selects the grid builtins' form: a
 //! dispatch the host knows (`dispatchThreads`, `dispatchThreadgroups`, and each piece of a split of
@@ -86,7 +80,7 @@
 //! size. So one pipeline runs every dispatch of a threadgroup size. The base is `region[0].xyz` on
 //! every dispatch (0 for one that is not split and for an indirect one), and `MultiRegion` says
 //! only whether `L` is the region's nominal size (1, a region whose threadgroup size is not its
-//! pipeline's, as the binder's edge regions are) or the pipeline's `(sx, sy, sz)` (0, the
+//! pipeline's, as the consumer's edge regions are) or the pipeline's `(sx, sy, sz)` (0, the
 //! default): a dispatch at its pipeline's size computes its positions from that size and the base
 //! alone, and the driver folds the region's decode away when it specializes.
 //!
@@ -114,7 +108,7 @@
 //! last along an axis running only the threads left, as `dispatchThreads` runs a kernel's
 //! (measured on an M3 Max, macOS 27.0.1: 6 threads in threadgroups of 4 run a threadgroup of 4
 //! and one of 2, whose `threads_per_threadgroup` is 2). A draw is one dispatch of a local size,
-//! so the binder draws the threadgroups at the whole size `L` with `MultiRegion` 1, Metal's
+//! so the consumer draws the threadgroups at the whole size `L` with `MultiRegion` 1, Metal's
 //! threads as `region[1].xyz`, and `region[1].w` [`NONUNIFORM`]. Where that flag is set, an
 //! object function whose body holds no workgroup barrier answers its threadgroup's threads,
 //! `min(L, threads_per_grid − position · L)` per axis, as `threads_per_threadgroup` and in its
@@ -129,12 +123,12 @@
 //!
 //! **Partial threadgroups of a kernel** (`LoweringInputs::partial_threadgroups`). A kernel's
 //! `dispatchThreads` whose grid is not a whole number of threadgroups runs the same way on the
-//! kernel's partial-threadgroups variant: the binder dispatches the threadgroups its threads fill,
-//! rounded up, at the call's size `L`, per chunk of group counts, each region `MultiRegion` 1 with
-//! `region[1].w` [`NONUNIFORM`], and the kernel's last threadgroup along an axis answers Metal's
-//! partial threadgroup as an object function's does (measured on an M3 Max, macOS 27.0.1, as for
-//! the split it replaces: `threads_per_threadgroup` is the threads left), its invocations past
-//! them returning before the body or walking it predicated. Its simdgroups are `lin`'s, so the
+//! kernel's partial-threadgroups variant: the consumer dispatches the threadgroups its threads
+//! fill, rounded up, at the call's size `L`, per chunk of group counts, each region `MultiRegion` 1
+//! with `region[1].w` [`NONUNIFORM`], and the kernel's last threadgroup along an axis answers
+//! Metal's partial threadgroup as an object function's does (measured on an M3 Max, macOS 27.0.1,
+//! as for the split it replaces: `threads_per_threadgroup` is the threads left), its invocations
+//! past them returning before the body or walking it predicated. Its simdgroups are `lin`'s, so the
 //! last one of a partial threadgroup is Metal's partial simdgroup: its lanes past the threads are
 //! inactive, and every lane read ballots its live lanes (`simd::partly_live`). One variant of
 //! the call's threadgroup size runs every ragged grid, where the split runs an edge region of each
@@ -233,7 +227,7 @@ pub enum KernelBuiltin {
     DispatchSimdgroupsPerThreadgroup,
     DispatchQuadgroupsPerThreadgroup,
     /// A tile function's `[[render_target_array_index]]`: 0, the pass being one that is not layered
-    /// (the binder refuses a layered pass of a tile function).
+    /// (a layered pass of a tile function is the consumer's to refuse).
     RenderTargetArrayIndex,
 }
 
@@ -1567,7 +1561,7 @@ impl KernelDecl {
     /// 2 quads (the last 1 where `qh` is odd), within such a row over its blocks 4 quads wide (the
     /// last narrower), and within a block over its quads row-major: so a full column is `8 · qh`
     /// quads, its row `2 · cw` for a column `cw` wide, and its block `4 · rh` for a row `rh` high.
-    /// Every divisor is at least 1 for any local size, so the shapes the binder refuses never
+    /// Every divisor is at least 1 for any local size, so the shapes the consumer refuses never
     /// divide by zero.
     fn tile_pos(&self, fb: &mut FunctionBuilder<'_>, lin: SValue) -> BResult<SValue> {
         let bin = |fb: &mut FunctionBuilder<'_>, op, a, n: u32| -> BResult<SValue> {
@@ -1812,8 +1806,8 @@ impl KernelDecl {
     }
 
     /// Metal's threads per threadgroup: the region's nominal size where the tile function's
-    /// threadgroup is the tile (which the binder's regions set to the tile), the threads a partial
-    /// object threadgroup runs ([`Self::partial_threads`]), else the threadgroup that runs.
+    /// threadgroup is the tile (which the consumer's regions set to the tile), the threads a
+    /// partial object threadgroup runs ([`Self::partial_threads`]), else the threadgroup that runs.
     fn threadgroup_size(
         &self,
         fb: &mut FunctionBuilder<'_>,

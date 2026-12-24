@@ -309,7 +309,7 @@ pub struct ComputePipelineMetalInfo {
     /// (`KernelFacts::static_threadgroup_bytes`), as Metal reports it: rounded up to a multiple of
     /// 16 bytes. The threadgroup memory of
     /// ours beside it, an emulated simdgroup's scratch and the arena's minimum or a predicated
-    /// walk's vote word, is not counted: the planner counts it in each dispatch's total and
+    /// walk's vote word, is not counted: the consumer counts it in each dispatch's total and
     /// refuses a threadgroup whose `[[threadgroup(n)]]` lengths fit beside this length and not
     /// beside it (`ThreadgroupMemorySize`, the device's gap).
     pub static_threadgroup_memory_length: u32,

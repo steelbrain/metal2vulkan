@@ -1,30 +1,24 @@
-//! The old engine's must-fallback specifics that no other engine test pins.
+//! Inputs that must be refused, or lowered exactly, that no other engine test pins.
 //!
-//! `tests/must_fallback.rs` pinned the old engine's clean refusals until 0.2.0 deleted both: an
-//! unsupported input gives an
-//! `Err`, never valid-looking SPIR-V that computes something else. Most of its classes are pinned
-//! for the engine elsewhere (`src/tests/engine_refused_families.rs`, the truncation tests of
-//! `air::bitstream` and `air::container`, the ABI strictness tests of `air::abi`, and the
+//! An unsupported input gives an `Err`, never valid-looking SPIR-V that computes something else.
+//! Most classes are pinned elsewhere (`src/tests/engine_refused_families.rs`, the truncation tests
+//! of `air::bitstream` and `air::container`, the ABI strictness tests of `air::abi`, and the
 //! function-constant and function-table boundaries of `air::canon`), or the engine lowers them
-//! (execution masks, texture atomics, function tables, intersection function buffers). Three were
-//! pinned nowhere:
+//! (execution masks, texture atomics, function tables, intersection function buffers). The others:
 //!
 //! - **A module with no function definitions.** It is a library with no functions, and asking it
 //!   for one is a typed refusal, not an empty module.
-//! - **A byte-view vector store into a word block** was the old engine's GAP, pinned because its
-//!   two tempting lowerings are wrong: a non-atomic read-modify-write of the surrounding words
-//!   races another thread writing the neighbouring bytes, and a plain word store is byte-exact
-//!   only at a four-byte-aligned offset. The engine's leaf model (`memory::leaf`) decides the
-//!   path from the access's own alignment and writes a partial word's bytes with two relaxed
-//!   atomics, so the gap is closed, and this pins the closed form: the old input's shape, made
-//!   well-formed, stores exactly its bytes on the CPU interpreter from eight threads writing
-//!   neighbouring 12-byte vectors, aligned and unaligned, in both scheduling orders.
-//! - **A kernel whose only write is into an imageblock** was refused because the old engine had no
-//!   attachment to resolve the imageblock into, so a tile clear kernel compiled to a module that
-//!   cleared nothing. The engine compiles a tile function as a tile pipeline whose staging
-//!   stores the cells to the attachments (`src/tests/engine_tile.rs`'s
+//! - **A byte-view vector store into a word block.** Its two tempting lowerings are wrong: a
+//!   non-atomic read-modify-write of the surrounding words races another thread writing the
+//!   neighbouring bytes, and a plain word store is byte-exact only at a four-byte-aligned offset.
+//!   The engine's leaf model (`memory::leaf`) decides the path from the access's own alignment and
+//!   writes a partial word's bytes with two relaxed atomics: the store writes exactly its bytes on
+//!   the CPU interpreter from eight threads writing neighbouring 12-byte vectors, aligned and
+//!   unaligned, in both scheduling orders.
+//! - **A kernel whose only write is into an imageblock.** The engine compiles a tile function as a
+//!   tile pipeline whose staging stores the cells to the attachments (`src/tests/engine_tile.rs`'s
 //!   `every_tile_stages_its_pixels`), and a compute kernel's imageblock is threadgroup staging
-//!   whose only output is the slices it writes, as in Metal. There is no refusal left to pin.
+//!   whose only output is the slices it writes, as in Metal, so nothing is refused here.
 //!
 //! `llvm-as` assembles the inputs; without it the tests skip visibly.
 
@@ -106,9 +100,8 @@ fn a_module_with_no_function_definitions_is_an_empty_library() {
     }
 }
 
-/// The old engine's reduced input (a `device uchar*` view of a buffer the kernel also reads as
-/// `uint`, the pointer kept in a private struct and reached across a call), made well-formed: the
-/// kernel's arguments match its signature, and each thread stores its own `<3 x float>` at byte
+/// A `device uchar*` view of a buffer the kernel also reads as `uint`, the pointer kept in a
+/// private struct and reached across a call. Each thread stores its own `<3 x float>` at byte
 /// offset `BASE + 12 * gid` (`ALIGN` is the alignment that offset has). The vectors start past a
 /// 16-byte header, whose first word the kernel loads and nothing writes.
 const BYTE_VIEW: &str = r#"%struct.view = type { ptr addrspace(2), ptr addrspace(1) }
@@ -208,8 +201,7 @@ fn resources(plan: &Plan, bytes: Vec<u8>) -> Resources {
 /// with the two atomics each.
 const PROFILES: [&str; 2] = ["runtime-floor", "moltenvk-m3"];
 
-/// The old engine refused this rather than write it wrongly; the engine lowers it, and every
-/// thread's twelve bytes land exactly while every byte around them keeps its value.
+/// Every thread's twelve bytes land exactly while every byte around them keeps its value.
 #[test]
 fn a_byte_view_vector_store_into_a_word_block_is_exact() {
     for (base, align) in [(16u32, 4u32), (17, 1)] {

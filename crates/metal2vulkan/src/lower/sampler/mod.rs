@@ -265,8 +265,8 @@ pub struct ConstexprArray {
     pub samplers: Vec<[u64; 2]>,
 }
 
-/// The SPIR-V words of one element of a constexpr sampler array's word selection
-/// (`emit::array_word`): its comparison, its select, and their constants.
+/// The SPIR-V words of one element of a constexpr sampler array's word selection: its comparison,
+/// its select, and their constants.
 const TABLE_ELEMENT_WORDS: u32 = 5 + 6 + 2 * 4;
 
 /// The SPIR-V words of one reading of a constexpr sampler array's element index
@@ -1078,7 +1078,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let mut heap_uses = BTreeMap::new();
     for key in &cx.families.sampler.heap {
         let use_ = heap_use(&cx.families, key.group, key.compare)?;
-        // A runtime heap sampler is the sampler bound at its slot, which the binder writes for
+        // A runtime heap sampler is the sampler bound at its slot, which the consumer writes for
         // this use.
         if let SamplerRef::Constexpr(words) = key.sampler {
             constexpr_desc(words, use_, cx.profile)?;

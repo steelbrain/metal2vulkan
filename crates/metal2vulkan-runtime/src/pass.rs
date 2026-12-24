@@ -1,52 +1,32 @@
-//! Render pass descriptors: what a render command encoder renders into
-//! ([`RenderPassDescriptor`]), checked against its textures into the one dynamic rendering the
-//! encoder begins ([`Pass`]).
+//! Render pass descriptors: what a render command encoder renders into ([`RenderPassDescriptor`]),
+//! checked against its textures into the one dynamic rendering the encoder begins ([`Pass`]). The
+//! README's "Render encoders" states the load and store actions, the resolves and the two render
+//! areas; this names what holds them.
 //!
 //! Each attachment is one level and slice of its texture, viewed through an image view of that
-//! level and layer with the identity swizzle, which the texture keeps. Its load actions are
-//! Vulkan's of the same name: `Load`, `Clear` and `DontCare`; a `Clear` of a unorm, snorm or sRGB
-//! attachment stores the device's conversion of the clear colour
-//! ([`PrecisionNote::DeviceColorConversion`], [`RenderPassDescriptor::precision_notes`]). A memory
-//! barrier after a draw that wrote memory, or a copy a draw needs first, may end the rendering
-//! early. The next rendering loads what the first stored. So a `DontCare` store keeps the texels,
-//! one of the outcomes Metal allows. An `Unknown` one, which the encoder sets later, stores too.
+//! level and layer with the identity swizzle, which the texture keeps. A `Clear` of a unorm, snorm
+//! or sRGB attachment stores the device's conversion of the clear colour
+//! ([`PrecisionNote::DeviceColorConversion`], [`RenderPassDescriptor::precision_notes`]).
 //!
 //! A texture of a format the device samples but does not render, whose word's integer format it
-//! renders (`metal::format::WordAttachment`: `RGB9E5Float`, a packed 16-bit format, or an 8-bit
-//! sRGB format of one or two channels), is attached through a view of its word
+//! renders (`metal::format::WordAttachment`), is attached through a view of its word
 //! ([`Attachment::word`]), the format the translator gives a pipeline's attachment of it: its
 //! `Load` and store keep the bits, and its `Clear` writes the word of the clear ([`word_clear`]).
 //! Such an attachment is never multisampled, so no resolve reads it.
 //!
-//! A pass has two areas. Metal's render area (`Pass::area`) is the smallest attachment's level, cut
-//! to `renderTargetWidth` and `renderTargetHeight` where they are set: every scissor, the default
-//! viewport and scissor, the areas a draw reads of its own attachments and the shadows are cut to
-//! it, so no draw rasterises past it. Vulkan's render area (`Pass::reach`), where the load, store
-//! and resolve operations act, is Metal's rounded up to [`REACH`] pixels a side and cut to the
-//! smallest attachment's level, in every pass, with no call, barrier or pass of its own. A Mac
-//! clears that band too: Apple's page for the `Clear` load says "The GPU writes a value to every
-//! pixel in the attachment at the start of the render pass", and on an M3 Max and an M4 a `Clear`
-//! pass that draws cleared its area rounded up to 32 pixels a side, clipped to the attachment. So a
-//! `Clear` pass's band holds its clear value, a `Load` keeps the band, and a `DontCare` leaves it
-//! undefined, as Metal allows any value there. A resolving pass resolves the band too, from the
-//! samples its load left there. A pass whose attachments differ in size reaches the smallest level
-//! only in its main rendering. A two-plane RGB attachment's separate store reaches the rounded
-//! area cut to that attachment's own size (see [`YCbCrTarget`]).
+//! Metal's render area is `Pass::area`; Vulkan's, where the load, store and resolve operations act,
+//! is `Pass::reach`, Metal's rounded up to [`REACH`] pixels a side and cut to the smallest
+//! attachment's level. A two-plane RGB attachment's separate store reaches the rounded area cut to
+//! that attachment's own size (see [`YCbCrTarget`]).
 //!
-//! A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and
-//! `Unknown` where the attachment names a resolve texture) resolves in the same rendering, by
-//! Vulkan's own resolve: the attachment's `VkRenderingAttachmentInfo` names a view of the resolve
-//! texture's `resolveLevel` and `resolveSlice` and a resolve mode. A color attachment resolves by
-//! `AVERAGE`, the device's average ([`PrecisionNote::DeviceRoundedResolve`]); a depth attachment
-//! by its [`MultisampleDepthResolveFilter`]'s mode and a stencil attachment by its
-//! [`MultisampleStencilResolveFilter`]'s, where the device's resolve modes offer them. Each
-//! rendering resolves as it ends, so the last resolve holds the pass's whole result. An
-//! uninterrupted `MultisampleResolve` of transient colours can discard the samples at that end
-//! ([`crate::render_pass::transient_resolve`]). Other resolves store them too.
-//! A texture in place over a buffer whose linear image takes no attachment usage is
-//! resolved into through its resolve image (`Resolve::copy`): the pass moves the image from
-//! undefined, resolves into it, moves it to the transfer source layout as it ends, and the
-//! encoder's end copies Vulkan's render area of it into the buffer's bytes at the texture's pitch.
+//! A color attachment resolves by `AVERAGE` ([`PrecisionNote::DeviceRoundedResolve`]), a depth
+//! attachment by its [`MultisampleDepthResolveFilter`]'s mode and a stencil attachment by its
+//! [`MultisampleStencilResolveFilter`]'s. An uninterrupted `MultisampleResolve` of transient
+//! colours can discard the samples ([`crate::render_pass::transient_resolve`]). A texture in place
+//! over a buffer whose linear image takes no attachment usage is resolved into through its resolve
+//! image (`Resolve::copy`): the pass moves the image from undefined, resolves into it, moves it to
+//! the transfer source layout as it ends, and the encoder's end copies Vulkan's render area of it
+//! into the buffer's bytes at the texture's pitch.
 //!
 //! A surface plane that renders as a linear colour attachment alone ([`Attachment::linear`]:
 //! `VK_NV_linear_color_attachment`'s `LINEAR` image, `crate::surface`) renders in place only in a
@@ -55,11 +35,8 @@
 //! render pass instance have VK_IMAGE_TILING_LINEAR tiling", and an RTX 3090 lost the device
 //! rendering one beside a depth attachment. A pass that mixes one with another attachment
 //! ([`mixes_linear`], decided by the mark alone) renders or resolves into the plane's stand-in
-//! instead ([`StandIn`], an optimal image of the runtime's of the plane's format and size): its
-//! begin copies the plane's render area into the stand-in where the plane's load action is
-//! `Load`, and its end copies the stand-in's render area into the plane where its store action
-//! stores (all but `DontCare`) and where the pass resolves into it, each copy counted, a copy
-//! Metal does not make.
+//! instead ([`StandIn`]), copied from and to the plane at its begin and end as its actions ask (the
+//! README's "Linear attachments").
 //!
 //! A device without the attachment feedback loop begins a render pass object in place of the
 //! dynamic rendering ([`Pass::objects`], `crate::render_pass`), of the same attachments, loads,

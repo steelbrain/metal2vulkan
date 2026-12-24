@@ -2161,9 +2161,8 @@ mod tests {
 
     /// Settling slot copies is metered by what it reads. A cell's data accesses are read once, so
     /// 1024 more of them in the copied cell cost at least 1024 units and at most a few per access
-    /// whether 64 or 1024 copies read the cell. Previously the copies' checks re-read every slot
-    /// and data access of both cells per copy and round, unticked: 1024 more data accesses cost no
-    /// work unit at all.
+    /// whether 64 or 1024 copies read the cell. Checks that read every slot and data access of both
+    /// cells again per copy and round, unticked, would charge 1024 more data accesses nothing.
     #[test]
     fn settling_slot_copies_reads_each_cell_s_data_once_and_charges_it() {
         for copies in [64, 1024] {

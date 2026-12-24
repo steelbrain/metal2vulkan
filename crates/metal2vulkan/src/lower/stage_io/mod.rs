@@ -33,14 +33,14 @@
 //!   draw ([`store_primitive_id`]).
 //! - A `bool` varying (a vertex output or a fragment input) is a flat `uint` variable: written as
 //!   1 or 0, read as `!= 0`.
-//! - Vertex amplification: `[[amplification_id]]` is `ViewIndex` (the binder's view mask makes view
-//!   `a` amplification `a`; without multiview both are 0), `[[amplification_count]]` the
+//! - Vertex amplification: `[[amplification_id]]` is `ViewIndex` (the consumer's view mask makes
+//!   view `a` amplification `a`; without multiview both are 0), `[[amplification_count]]` the
 //!   `SpecKey::AmplificationCount` constant (default 1), and a `[[shared]]` output (`air.shared`)
 //!   is stored like any other: each view computes it again. A vertex function that writes
-//!   `[[render_target_array_index]]` is never drawn amplified (the binder refuses a pipeline
-//!   declaring `Layer` at a count above 1), so its `[[amplification_id]]` is 0, not `ViewIndex`:
-//!   SPIRV-Cross gives a vertex function that reads `ViewIndex` a second
-//!   `[[render_target_array_index]]` output, which Metal refuses.
+//!   `[[render_target_array_index]]` is never drawn amplified in views (a multiview pipeline cannot
+//!   declare `Layer`), so its `[[amplification_id]]` is 0, not `ViewIndex`: SPIRV-Cross gives a
+//!   vertex function that reads `ViewIndex` a second `[[render_target_array_index]]` output, which
+//!   Metal refuses.
 //! - A vertex function's `[[render_target_array_index]]` selects a slice only in a render pass of
 //!   at least two layers. The function depends on the pass's length
 //!   (`PushField::RenderTargetArrayLength`) and stores `Layer` as `index < length ? index : 0`, as
@@ -81,8 +81,8 @@
 //! or a struct with one member per output) apart and stores each part. A vertex function without
 //! a point-size output writes `PointSize = 1.0`; one with it stores a size past Metal's largest
 //! point, 511 pixels, as 511 ([`metal_point_size`]), where a Vulkan device clamps only to its own
-//! `pointSizeRange`. Fragment functions declare `OriginUpperLeft` (Vulkan's only origin; the binder
-//! flips y with a negative viewport) and their depth and stencil modes.
+//! `pointSizeRange`. Fragment functions declare `OriginUpperLeft` (Vulkan's only origin; the
+//! consumer flips y with a negative viewport) and their depth and stencil modes.
 //!
 //! A vertex function's position is decorated `Invariant`, `[[invariant]]` in Metal or not: every
 //! pipeline that draws a vertex function computes its position the same way, so a draw run
@@ -122,10 +122,9 @@
 //! measured answers.
 //!
 //! Refused as `NotImplemented`: array varyings, an `interpolant` used other than as the operand of
-//! its interpolation functions (one chosen at run time), and a fragment position or barycentric
-//! input sampled other than at the pixel center.
-//! A 64-bit interface value is invalid input. A post-tessellation vertex function's inputs are
-//! `lower::tessellation`'s; its outputs are planned here.
+//! its interpolation functions (one chosen at run time), and a fragment position sampled other than
+//! at the pixel center. A 64-bit interface value is invalid input. A post-tessellation vertex
+//! function's inputs are `lower::tessellation`'s; its outputs are planned here.
 //!
 //! Its hooks into `select` and `lower::emit`: the entry ([`plan_entry`], [`finish`]), stage-IO
 //! parameters ([`select_param`], [`param_value`]), the work before the body ([`emit_entry`]), the
@@ -1628,9 +1627,9 @@ pub fn interpolate_at_every_sample(
 }
 
 /// `[[amplification_count]]` into an integer of `form`: the `SpecKey::AmplificationCount`
-/// specialization constant, default 1 (Metal's count without amplification), which the binder sets
-/// to the encoder's count. The count is at most 8 (Metal's largest), so a `ushort` holds it; the
-/// mask keeps the narrow representation whatever the value.
+/// specialization constant, default 1 (Metal's count without amplification), which the consumer
+/// sets to the encoder's count. The count is at most 8 (Metal's largest), so a `ushort` holds it;
+/// the mask keeps the narrow representation whatever the value.
 pub(crate) fn amplification_count(fb: &mut FunctionBuilder<'_>, form: Form) -> BResult<SValue> {
     let u32_ = fb.uint_ty(32)?;
     let c = fb
@@ -2067,7 +2066,7 @@ enum NanDrop {
 /// taken as 0, and converted to an 8-bit unorm code from the exact product with 255 rounded to
 /// nearest, as Metal stores an 8-bit unorm channel, whatever the attachment's format; the codes
 /// are compared, and a fragment whose comparison fails writes nothing and counts no visibility.
-/// The reference's code is `PushField::AlphaTestReference`, which the binder converts
+/// The reference's code is `PushField::AlphaTestReference`, which the consumer converts
 /// (`bind::alpha_test_code`); `Never` kills every fragment and reads no reference. Inside an
 /// interlocked body the failure is recorded in the `discarded` predicate, as a NaN depth's is
 /// ([`nan_drop`]).
@@ -2270,9 +2269,9 @@ fn fold_viewport(
 /// where it is below the `u32` count push field `count`, and 0 where it is not:
 ///
 /// - the viewport index below the draw's viewport count (`PushField::ViewportCount`), as Metal
-///   draws an index at or past it through viewport 0. A count of 0, which the binder writes for an
-///   encoder whose viewports were never set, keeps every index 0, as Metal's one default viewport
-///   does;
+///   draws an index at or past it through viewport 0. A count of 0, which the consumer writes for
+///   an encoder whose viewports were never set, keeps every index 0, as Metal's one default
+///   viewport does;
 /// - the render target slice index below the pass's `renderTargetArrayLength`
 ///   (`PushField::RenderTargetArrayLength`), as Metal renders the pass's first layer for an index
 ///   at or past it. Only a pass of at least two layers runs the variant that reads it.

@@ -3,7 +3,7 @@
 //! A storage slot read, written, slice-written, or size-queried at a level other than the
 //! constant 0 is declared as its level views: an array of single-level storage views, element
 //! `i` the bound texture's level `i` and every element past its last level the neutral, as many
-//! elements as the device's largest texture of the slot's type has levels. The binder pushes the
+//! elements as the device's largest texture of the slot's type has levels. The consumer pushes the
 //! bound level count (`PushField::TextureLevels`), which also answers `get_num_mip_levels` of a
 //! storage texture. A write at a level past the count is out of bounds and dropped, as Metal
 //! ignores it (MSL 4.1 §6.13); a read there is Metal's out-of-bounds texel, zero components with
@@ -12,10 +12,8 @@
 //! texture's level count is always 0.
 //!
 //! The fixtures (`validation/fixtures/public/engine/txt_level_*.metal`) run on the CPU
-//! interpreter's image model with the views bound as the binder binds them, in both scheduling
-//! orders; every compiled module passes `spirv-val` under its profile (`G-val`). The binder
-//! itself is checked end to end on two devices: the plan's level views and pushed count drive the
-//! interpreter run.
+//! interpreter's image model with the views bound as the consumer binds them, in both scheduling
+//! orders; every compiled module passes `spirv-val` under its profile .
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -167,7 +165,7 @@ fn tslot(index: u32) -> SlotRef {
 /// A texel the kernels never write.
 const POISON: [u32; 4] = [0xDEAD_0001, 0xDEAD_0002, 0xDEAD_0003, 0xDEAD_0004];
 
-/// The `n` level views of slot `index` as the binder binds them: element `i < levels` is level
+/// The `n` level views of slot `index` as the consumer binds them: element `i < levels` is level
 /// `i` of an `extent` texture of `layers` layers alone, every later element the 1x1 neutral.
 /// Every texel holds [`POISON`].
 fn views(index: u32, extent: [u32; 3], layers: u32, levels: u32, n: u32) -> Vec<Image> {
@@ -801,7 +799,7 @@ impl Lanes {
 }
 
 /// A level read's texture: its type, its level-0 extent and layers, and the layers of the
-/// neutral the binder binds past its last level (one per view layer: 6 for a cube's 2D-array
+/// neutral the consumer binds past its last level (one per view layer: 6 for a cube's 2D-array
 /// view).
 #[derive(Clone, Copy, Debug)]
 struct Tex {
@@ -1430,4 +1428,4 @@ fn under_the_identity_domains_a_write_at_a_run_time_level_is_lowered() {
     }
 }
 
-// ---- The binder, end to end ----
+// ---- End to end ----

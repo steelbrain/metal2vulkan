@@ -299,8 +299,7 @@ fn compiles(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
 /// `absent_source` is an absent read. Metal wrote zero for that read into `dest`, but its compiler
 /// drops a buffer store of the same read and gives arithmetic on it NaN: the fallout of undefined
 /// behaviour, not a rule, so a run of the read fails the command buffer. (With `provide_absent`
-/// true the two gated textures' computed slots coincide, a set the specialization planner keeps
-/// apart.)
+/// true the two gated textures' computed slots coincide, a set specialization keeps apart.)
 #[test]
 fn an_observed_operation_on_an_absent_texture_is_an_absent_read() {
     let Some(bc) = assemble(&fixtures_dir().join("kernel_absent_texture_reads_zero.ll")) else {

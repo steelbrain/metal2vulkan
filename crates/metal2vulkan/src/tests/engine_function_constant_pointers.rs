@@ -1,14 +1,12 @@
 //! A function constant reached through any pointer path is the same constant: omitted, it is
 //! undefined and the function compiles; supplied, its value is what the shader reads.
 //!
-//! The old engine's `tests/function_constant_pointers.rs` (deleted with it in 0.2.0) pinned this
-//! for the paths a front end and
-//! the optimizer produce: a direct load, a bitcast alias, a byte `getelementptr`, a call that
-//! takes the constant's address, and an address kept in a private slot. Before, a path the
-//! specializer did not follow left the load in place and the module read an undefined constant.
-//! The engine specializes in `air::canon`, whose own tests use a direct load
-//! (`a_surviving_value_of_an_unsupplied_constant_is_zero`); these tests run each path
-//! through the public API:
+//! The paths a front end and the optimizer produce: a direct load, a bitcast alias, a byte
+//! `getelementptr`, a call that takes the constant's address, and an address kept in a private
+//! slot. A path the specializer does not follow would leave the load in place, and the module would
+//! read an undefined constant. The engine specializes in `air::canon`, whose own tests use a direct
+//! load (`a_surviving_value_of_an_unsupplied_constant_is_zero`); these tests run each path through
+//! the public API:
 //!
 //! - Without a value, each path compiles.
 //! - With the values 0 and 29, each path compiles, and what the two compiles read differs. Four

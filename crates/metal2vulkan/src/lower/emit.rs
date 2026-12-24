@@ -733,10 +733,9 @@ impl<'a> EmitCx<'a> {
     }
 
     /// Value `part` of the pixel-coordinate scaling of texture slot `texture` sampled through
-    /// runtime sampler slot `sampler`, for sites of `lanes` plane lanes
-    /// (`lower::sampler::emit::pair_scaling`): made by `make` once, in the function's first block,
-    /// which dominates every site; its operands are the slots' push fields, the texture's image and
-    /// constants.
+    /// runtime sampler slot `sampler`, for sites of `lanes` plane lanes: made by `make` once, in
+    /// the function's first block, which dominates every site; its operands are the slots' push
+    /// fields, the texture's image and constants.
     pub(crate) fn pixel_pair(
         &mut self,
         fb: &mut FunctionBuilder<'_>,

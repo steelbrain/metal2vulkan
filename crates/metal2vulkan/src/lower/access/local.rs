@@ -824,8 +824,8 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
             }
             zero_threadgroup(cx)?;
             shape.check(crate::lower::mesh::workgroup_limit(cx))?;
-            // An object function's arguments, whose lengths the render encoder sets: the binder
-            // checks them beside its arena's static part and its payload.
+            // An object function's arguments, whose lengths the render encoder sets: the consumer
+            // is to check them beside its arena's static part and its payload.
             if cx.stage == Stage::Object && !shape.regions.is_empty() {
                 let word = |bytes: u64| u32::try_from(bytes).unwrap_or(u32::MAX);
                 cx.facts.insert(RuntimeFact::ObjectThreadgroupArena {
@@ -994,13 +994,13 @@ fn literal_address(cx: &SelectCx<'_>, mut c: ConstId) -> Option<u64> {
 /// last references, each aligned, from 0, and an integer address reaches that byte (measured on
 /// an M3 Max and an M4: an atomic subtract at byte 1024 and a store at bytes 16, 1024 and 2064,
 /// each the byte of the object the layout puts there); the threadgroup arena is that layout
-/// (`memory::plan`), so the byte is the arena's own. Where the planner could not fix Metal's
-/// order (an instruction naming two objects, `ArenaLayout::metal_layout`) the address is
-/// refused. Past the static objects Metal pads its allocation to 16 bytes where a regionless
-/// arena ends, and past the allocation its answer was measured only for one threadgroup, so
-/// such an address stays refused, as does one a `getelementptr` displaces. So does every one in
-/// a module that declares function constants: Metal lays out the specialized function, whose
-/// references a constant may remove (`Entry::function_constants`).
+/// (`memory::plan`), so the byte is the arena's own. Where the memory planner could not fix Metal's
+/// order (an instruction naming two objects, `ArenaLayout::metal_layout`) the address is refused.
+/// Past the static objects Metal pads its allocation to 16 bytes where a regionless arena ends, and
+/// past the allocation its answer was measured only for one threadgroup, so such an address stays
+/// refused, as does one a `getelementptr` displaces. So does every one in a module that declares
+/// function constants: Metal lays out the specialized function, whose references a constant may
+/// remove (`Entry::function_constants`).
 pub(super) fn access_ptr(
     cx: &SelectCx<'_>,
     v: Value,

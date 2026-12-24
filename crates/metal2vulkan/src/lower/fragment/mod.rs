@@ -16,11 +16,11 @@
 //!   (`Unsupported{Imageblocks, NotImplemented}`, `ImageblockCause::FragmentData`).
 //! - **Sample count** (`get_num_samples`): Metal's header spells `get_num_samples()` as the call
 //!   with operand 0, the pipeline's rasterization sample count. It reads the `SpecKey::SampleCount`
-//!   specialization constant (default 1), which the binder sets to the pipeline's
-//!   `rasterizationSamples`. A call with another operand is refused: no other operand's meaning is
-//!   established.
+//!   specialization constant (default 1), which the consumer sets to the
+//!   pipeline's `rasterizationSamples`. A call with another operand is refused: no other operand's
+//!   meaning is established.
 //! - **Sample positions** (`get_sample_position`): Vulkan has no instruction that reads where a
-//!   sample lies, so the function reads the sample's sixteenths from the words the binder pushes
+//!   sample lies, so the function reads the sample's sixteenths from the words the consumer pushes
 //!   (`PushField::SamplePositions`). An index past the pass's samples, undefined in Metal, reads
 //!   one of the eight samples the words hold. Metal's header spells the call with second operand 0;
 //!   another is refused, as the count's is.

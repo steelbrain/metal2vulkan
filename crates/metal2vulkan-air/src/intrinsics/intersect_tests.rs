@@ -193,8 +193,8 @@ fn intersect_tags_follow_the_abi_order() {
 }
 
 /// Every tag combination the grammar admits has a consistent layout: the base operands, one
-/// optional operand per tag in the documented place, the nine settings, and the flags. The
-/// counts match an independent formula (the old engine's `meta::intersections` knowledge).
+/// optional operand per tag in the documented place, the nine settings, and the flags. The counts
+/// match an independent formula.
 #[test]
 fn intersect_layouts_follow_the_tags() {
     let mut seen = 0;

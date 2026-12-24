@@ -1766,7 +1766,8 @@ fn a_handle_array_load_laid_out_before_its_gep_is_not_dynamic() {
 }
 
 /// A chain of `blocks` blocks, each a pointer phi and `triples` offset/load/store triples on
-/// buffer 0: `1 + blocks·(1 + triples)` pointer values (the spike's shape).
+/// buffer 0: `1 + blocks·(1 + triples)` pointer values (the shape of
+/// [`analysis_at_the_largest_row_size`]).
 fn chain_kernel(blocks: u32, triples: u64) -> Entry {
     let mut k = Kernel::new();
     k.param(AddrSpace::Device, buffer(0, AddrSpace::Device, None));
@@ -1869,14 +1870,14 @@ fn the_ledger_peak_covers_every_input_scaled_table() {
     assert_eq!(m.ledger(), plan.retained_bytes() as u64);
 }
 
-/// The budget spike, part 2 (G-rel): memory analysis of a synthetic entry the size of the corpus's
-/// largest inlined row (about 1.35M instructions: 1,000 blocks, each a pointer phi and 450
-/// offset/load/store triples). The corpus's own largest row stops in canon before analysis (it
-/// needs function constants, and with zero constants it is a linked function), so this is the
-/// analysis cost at that size. Reports wall time, work units, and the ledger peak.
+/// The cost of memory analysis on a synthetic entry the size of the corpus's largest inlined row
+/// (about 1.35M instructions: 1,000 blocks, each a pointer phi and 450 offset/load/store triples).
+/// The corpus's own largest row stops in canon before analysis (it needs function constants, and
+/// with zero constants it is a linked function), so this is the analysis cost at that size. Reports
+/// wall time, work units, and the ledger peak.
 #[test]
-#[ignore = "G-rel: run in release with --ignored (an analysis cost spike)"]
-fn spike_analysis_at_the_largest_row_size() {
+#[ignore = "a measurement: run in release with --ignored"]
+fn analysis_at_the_largest_row_size() {
     const BLOCKS: u32 = 1000;
     const TRIPLES: u64 = 450;
     let e = chain_kernel(BLOCKS, TRIPLES);
@@ -1890,7 +1891,7 @@ fn spike_analysis_at_the_largest_row_size() {
     let plan = analyze_memory(&e, &addressed(), &mut m).expect("analyze");
     let wall = start.elapsed();
     eprintln!(
-        "spike: {insts} instructions, analyze {} ms, work {} units, ledger peak {} bytes, retained {} bytes",
+        "{insts} instructions, analyze {} ms, work {} units, ledger peak {} bytes, retained {} bytes",
         wall.as_millis(),
         m.work(),
         m.ledger_peak(),

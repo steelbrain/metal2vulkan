@@ -387,7 +387,7 @@ pub struct LoweringInputs {
     /// position in the grid is `threadgroup · tile + position in threadgroup`, its threads per grid
     /// the tiles times the tile, and its thread index in the threadgroup `simdgroup · 32 + lane`
     /// (its quadgroups four consecutive of those). Under it a tile function reads those from the
-    /// region's nominal threadgroup, which the binder sets to the tile, and states
+    /// region's nominal threadgroup, which the consumer sets to the tile, and states
     /// `RuntimeFact::TileThreadgroup` with `tile_sized`. `Device::compile_tile_pipeline` sets it
     /// from the descriptor, and a tile function compiled on its own for such a pipeline compiles
     /// under it: the pipeline refuses one compiled under the other as
@@ -555,7 +555,7 @@ pub struct LoweringInputs {
     /// visible-function table reaches, and that every access reaches at a translation-time
     /// constant offset at or past the argument's address. Such a uniform view's descriptor starts
     /// at the bind address, so the kernel pushes no `PushField::SlotBindOffset` for it and reads it
-    /// at constant offsets. A binder that asks for it runs, for a dispatch that binds such an
+    /// at constant offsets. A consumer that asks for it runs, for a dispatch that binds such an
     /// argument where no uniform range holds it (an address off the uniform base alignment
     /// included), the kernel lowered again with that slot in
     /// [`storage_constant_buffers`](Self::storage_constant_buffers), which needs the function. False

@@ -54,7 +54,7 @@
 //! **`maxComputeSharedMemorySize`** ([`TgShape::check`]): the static part (the objects, and the
 //! aligned start of the regions when there are any) is checked here against the profile; the
 //! specialized total, [`TgShape::static_bytes`] plus each region's length rounded up to 16, is
-//! the binder's check when it specializes. An object or mesh function's is
+//! the consumer's check when it specializes. An object or mesh function's is
 //! `maxTaskSharedMemorySize` or `maxMeshSharedMemorySize`, which its entry wrapper's own words
 //! share ([`workgroup_limit`]).
 
@@ -81,9 +81,9 @@ pub const REGION_ALIGN: u64 = 16;
 
 /// The grain of a kernel's threadgroup memory on Apple silicon, as Metal keeps it without shader
 /// validation: the threadgroup arguments' total rounded up to 64 bytes. A write up to there reads
-/// back, and past it is dropped and reads 0 (the oracle recordings of jobs 95599 and 95616,
-/// Apple M3 Max, macOS 27.0.1, build 26A434: totals of 16 to 32768 bytes kept 64 to 32768, each
-/// the total rounded up to 64). The threadgroup arena's end is rounded the same way ([`sink_at`]).
+/// back, and past it is dropped and reads 0 (an Apple M3 Max, macOS 27.0.1, build 26A434: totals of
+/// 16 to 32768 bytes kept 64 to 32768, each the total rounded up to 64). The threadgroup arena's
+/// end is rounded the same way ([`sink_at`]).
 pub const END_ALIGN: u64 = 64;
 
 /// The sink of a threadgroup arena of composed words: the widest leaf ([`MIN_ARENA_BYTES`]), so
@@ -168,7 +168,7 @@ impl TgShape {
     }
 
     /// The check of the static part of an entry's arena against its workgroup memory limit `w`
-    /// ([`workgroup_limit`]). The specialized regions add their lengths, which the binder checks
+    /// ([`workgroup_limit`]). The specialized regions add their lengths, which the consumer checks
     /// when it specializes.
     pub fn check(&self, w: WorkgroupLimit) -> Result<(), Error> {
         w.check(self.static_bytes().unwrap_or(u64::MAX))
@@ -506,9 +506,9 @@ impl Word {
 ///   end leaves no sink before `room` (an arena that ends within one sink of the device's limit),
 ///   the array is `room`: an access clamped there ([`clamp_bound`]) meets the arena's last bytes,
 ///   so a store past the end may change them and a load past it reads them
-///   (`lower::access::local`). `room` is at least Metal's `size` wherever the binder specializes it,
-///   so the array holds every byte of the arena. Both are multiples of 4: `room` and the rounded
-///   end are.
+///   (`lower::access::local`). `room` is at least Metal's `size` wherever the consumer specializes
+///   it, so the array holds every byte of the arena. Both are multiples of 4: `room` and the
+///   rounded end are.
 fn sink_at(mb: &mut ModuleBuilder, size: Word, room: Word, sink: u64) -> BResult<(Word, Word)> {
     let rounded = size
         .add(mb, Word::Plain(END_ALIGN - 1))?
@@ -537,7 +537,7 @@ pub fn clamp_bound(
 /// Declare the threadgroup arena of `shape`. Without regions its length is a plain constant. With
 /// regions, region `i` starts at `off_i`: `off_0` is the static size rounded up to 16, and
 /// `off_{i+1} = (off_i + len_i + 15) & ~15` with `len_i` the specialization constant
-/// `SpecKey::TgLength(n_i)` (default 0: the binder always specializes it). The imageblock is one
+/// `SpecKey::TgLength(n_i)` (default 0: the consumer always specializes it). The imageblock is one
 /// more region after them, of length `width · height · cell_bytes` from its specialization
 /// constants (default 0 by 0). Metal's size is the last region's end; the arena's end, its sink and
 /// its array follow from it ([`sink_at`]), all `OpSpecConstantOp`s where a region is. The array is

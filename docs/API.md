@@ -366,7 +366,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   buffer where it writes one, the element of set 1's texel-buffer array at its ID's index; where
   the ID's word names a format the profile holds as words for the usage its bit 11 tells,
   `metal::format::texel_buffer_form`, that element is a view of `R32_UINT` and the function converts its texels itself, under the
-  stage's `SpecKey::TexelBufferWords`, which a binder sets true where such a texture buffer may
+  stage's `SpecKey::TexelBufferWords`, which a consumer sets true where such a texture buffer may
   be reached and under which, false, each access is the element's own view's:
   RESOURCE-ID.md, the texture buffer word), and
   samples its texture slots
@@ -489,7 +489,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   ANV compiles the first through a uniform view to more registers, with spills, and a uniform view
   holds none of the bytes before the bind address, which the buffer's storage view reaches as Metal
   does. A slot in `LoweringInputs::storage_constant_buffers` keeps
-  its storage buffer too: the binder's choice for a binding no uniform range holds, an address off
+  its storage buffer too: the consumer's choice for a binding no uniform range holds, an address off
   the uniform base alignment included. The query is Vulkan's alone: `binds_kernel_buffers`; the
   uniform-buffer limits of set 0 (`maxPerStageDescriptorUniformBuffers`,
   `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;

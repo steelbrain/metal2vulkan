@@ -810,28 +810,28 @@ impl Buffer {
     /// macOS 26.7.1, 8 rounds each, takes a named range at the first commit whose encoders bind
     /// the buffer in a compute or a vertex slot (with a draw), declare it by `useResource:` or read
     /// it in a blit's copy, with its bytes as of that commit; an unrelated commit takes nothing;
-    /// and a buffer no encoder names, reached through its address, keeps its last synced bytes
-    /// (jobs 81602 and 81644). The other ways of naming it hold to the same rule unaudited on
-    /// Metal. The copy reads the consumer's bytes as it runs, so a write made after the commit may
-    /// reach it, where Metal leaves the range undefined for the GPU. Of any other buffer it does
-    /// nothing, as the GPU reads the consumer's bytes, as it does on an Intel UHD Graphics 630,
-    /// whose Managed buffers are one copy (jobs 81603 and 81645). It allocates nothing.
+    /// and a buffer no encoder names, reached through its address, keeps its last synced bytes. The
+    /// other ways of naming it hold to the same rule unaudited on Metal. The copy reads the
+    /// consumer's bytes as it runs, so a write made after the commit may reach it, where Metal
+    /// leaves the range undefined for the GPU. Of any other buffer it does nothing, as the GPU
+    /// reads the consumer's bytes, as it does on an Intel UHD Graphics 630, whose Managed buffers
+    /// are one copy. It allocates nothing.
     ///
     /// The copy-in takes the whole buffer in place of the ranges named, up to
     /// [`WHOLE_COPY_IN`] bytes of buffer, while no command recorded so far may have written the
     /// device copy: then every byte of it is one the consumer's block held, and a byte the
     /// consumer changed and never named is there too. Metal's contract leaves such a byte
     /// undefined for the GPU. The 5300M uploads the whole of a buffer of 4 KiB and of 64 MiB for a
-    /// range of 256 bytes named, and the named bytes alone once the GPU wrote the buffer (jobs
-    /// 22553 and 44786), and a program Apple ships names its matrices so. What may write the device
-    /// copy: a slot a function writes, a declaration by `useResource:` for writing, a blit's
-    /// destination, a visibility result buffer, a texture over the buffer that a command writes or
-    /// renders, and every buffer named in a command buffer that may write through an address or
-    /// that executes an indirect command buffer. From the first of them on, the ranges are taken
-    /// alone for the buffer's life, and so while a texture over the buffer in an image of its own
-    /// lives ([`Buffer::new_texture`]). A consumer that keeps more of its bytes elsewhere asks
-    /// first ([`modified_range`](Self::modified_range)), and one that knows no other byte changed
-    /// says so ([`did_modify_range_only`](Self::did_modify_range_only)).
+    /// range of 256 bytes named, and the named bytes alone once the GPU wrote the buffer, and a
+    /// program Apple ships names its matrices so. What may write the device copy: a slot a function
+    /// writes, a declaration by `useResource:` for writing, a blit's destination, a visibility
+    /// result buffer, a texture over the buffer that a command writes or renders, and every buffer
+    /// named in a command buffer that may write through an address or that executes an indirect
+    /// command buffer. From the first of them on, the ranges are taken alone for the buffer's life,
+    /// and so while a texture over the buffer in an image of its own lives
+    /// ([`Buffer::new_texture`]). A consumer that keeps more of its bytes elsewhere asks first
+    /// ([`modified_range`](Self::modified_range)), and one that knows no other byte changed says so
+    /// ([`did_modify_range_only`](Self::did_modify_range_only)).
     ///
     /// Err: [`Refusal::ModifiedRange`] for a range that leaves the buffer; for a copy,
     /// [`Error::Quiesced`].

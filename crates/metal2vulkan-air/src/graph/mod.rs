@@ -1,6 +1,6 @@
 //! The single generic graph-algorithm module: RPO, dominators, loop forest, SCC.
 //!
-//! Every graph algorithm of the new core lives here and runs over the [`Graph`] trait: the AIR IR
+//! Every graph algorithm of the two crates lives here and runs over the [`Graph`] trait: the AIR IR
 //! (`air::ir`), the structurizer (`structurize`), and the SPIR-V verifier (`spirv::verify`) all
 //! use these implementations and keep no private copy.
 //!

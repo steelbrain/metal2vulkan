@@ -71,8 +71,8 @@
 //! 8. **Post-check**: no unknown or unbound intrinsic, indirect call, or call to an undefined
 //!    non-intrinsic function survives, and no reachable branch tests `undef`. A table call's refused candidate,
 //!    a table call no linked function answers, and a function pointer used as a value are refused
-//!    here, as stubs are. Indirect calls, calls to functions of a dynamic library, and ray
-//!    intersection are refused as their typed features, not implemented yet, naming the callee; a
+//!    here, as stubs are. Indirect calls, calls to functions of a dynamic library and intrinsics of
+//!    a known family that do not decode are refused as their typed features, naming the callee; a
 //!    call through a function's constant address at another type is classified by that function. A
 //!    call to a visible-function reference linking did not resolve is `NeedsInput(LinkedFunction)`,
 //!    or the reason the linked function of its name cannot resolve it. The one call to a

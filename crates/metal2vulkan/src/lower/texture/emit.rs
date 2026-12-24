@@ -1697,7 +1697,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
         flagged,
     } = image_as(cx, fb, &r.image, view, r.extended.is_some())?;
     // A sampled cube's element is its cube view, whose read samples it ([`cube_face_texel`]),
-    // checked in the shader; the planner gives such a read no other form.
+    // checked in the shader; selection gives such a read no other form.
     if decl.dim == Dim::Cube {
         let other = !r.checked()
             || volume
@@ -2245,8 +2245,8 @@ fn query_value(
             }
         }
         QueryKind::Levels => {
-            // A slot's storage image's level count is the binder's; a heap element's is the sampled
-            // view's at its element.
+            // A slot's storage image's level count is the consumer's; a heap element's is the
+            // sampled view's at its element.
             let n = match storage {
                 true => match q.image {
                     ImageRef::Slot(index) => {

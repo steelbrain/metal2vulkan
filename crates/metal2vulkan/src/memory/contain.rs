@@ -1,6 +1,6 @@
 //! The bounds of a buffer-slot access at a run-time offset, and the side-effect guard.
 //!
-//! A descriptor view's access stays inside the range the binder supplied, by the in-shader check
+//! A descriptor view's access stays inside the range the consumer supplied, by the in-shader check
 //! on every profile: loads read at `select(inb, off, 0)` and yield `select(inb, v, 0)`; stores and
 //! atomics sit in a builder-closed `if_(inb)`. No buffer robustness is enabled, so none bounds the
 //! access in its place.

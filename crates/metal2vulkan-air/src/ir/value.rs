@@ -2,7 +2,7 @@
 //!
 //! [`ValueId`] is the one index type for AIR values: dense over an `Entry`, covering arguments,
 //! instructions (void ones included), and constants. Side tables keyed by value
-//! (`MemoryPlan.repr`, `Plan.strategy`, `ValueEnv`) index by it. [`ValueIndex`] is the numbering.
+//! (`MemoryPlan.repr`, `Plan.strategy`) index by it. [`ValueIndex`] is the numbering.
 
 use super::id::{ArgIdx, ConstId, InstId};
 use super::inst::Value;

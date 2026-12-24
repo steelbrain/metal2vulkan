@@ -12,8 +12,8 @@
 //! reports every ray query instruction unmodelled, so what the translation computes is measured
 //! on a device (the measurement plan), not here.
 //!
-//! A structure's instance count is the binder's push field: it translates on every profile, and the
-//! interpreter runs it over the binder's instantiated push bytes.
+//! A structure's instance count is the consumer's push field: it translates on every profile, and
+//! the interpreter runs it over the consumer's instantiated push bytes.
 
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
@@ -882,7 +882,7 @@ fn count_of(name: &str, structure: &str) -> String {
     )
 }
 
-/// A count of a structure that is not an entry argument has no slot the binder knows, so it is
+/// A count of a structure that is not an entry argument has no slot the consumer knows, so it is
 /// refused, typed, on every committed profile, never translated: through a `select` or a `phi`
 /// of two arguments (where the device traces rays, the merge itself; elsewhere the arguments,
 /// which then need their descriptors), through a `getelementptr` (a handle used as a pointer),

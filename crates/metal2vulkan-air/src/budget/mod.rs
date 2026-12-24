@@ -18,35 +18,32 @@ use std::time::{Duration, Instant};
 
 use crate::error::{BudgetExceeded, Error, InternalError, InternalKind, Limit};
 
-/// Instructions after inlining. Frozen by the spike: 1.55x the 1,353,686-instruction corpus
-/// maximum.
+/// Instructions after inlining: 1.55x the 1,353,686 of the corpus's largest entry.
 pub const INLINED_INSTRUCTIONS: u64 = 1 << 21;
 /// Irreducible nesting depth.
 pub const IRREDUCIBLE_DEPTH: u64 = 8;
-/// Emitted SPIR-V words (64 MiB of output). Provisional: 8 words per instruction at
-/// [`INLINED_INSTRUCTIONS`], twice the 3.9 words per instruction of the largest analyzed entry's
-/// stub estimate, so no entry the inline cap admits is refused on size alone; phase 6 re-sets it to
-/// 2x the old translator's maximum output.
+/// Emitted SPIR-V words (64 MiB of output). 8 words per instruction at [`INLINED_INSTRUCTIONS`],
+/// twice the 3.9 words per instruction estimated for the corpus's largest entry, so no entry the
+/// inline cap admits is refused on size alone.
 pub const SPIRV_WORDS: u64 = 1 << 24;
 /// Deterministic work units per attempt. A unit is the weight its kind of work is given
 /// ([`Meter::weighted`]): `metal2vulkan`'s lowering stages weigh theirs from their release cost,
 /// so that the cap is about 16 s of lowering on the slowest CPU measured, under the 20 s ceiling;
 /// a tick outside them counts a whole unit.
 pub const WORK_UNITS: u64 = 1 << 27;
-/// Ledger bytes per attempt: 450 MiB, under the 500 MiB attempt budget. Frozen by the spike at 1.9x
-/// the corpus peak; since the ledger charges grown capacity and the SPIR-V builder the corpus peak
-/// is 331 MB (the largest row with every function constant zero), 1.43x under the cap.
+/// Ledger bytes per attempt: 450 MiB, under the 500 MiB attempt budget. The corpus's peak is 331 MB
+/// (its largest row with every function constant zero), and the cap 1.43 times that.
 pub const LEDGER_BYTES: u64 = 450 * 1024 * 1024;
-/// Bitcode types per module. Provisional.
+/// Bitcode types per module.
 pub const TYPE_COUNT: u64 = 1 << 20;
-/// Metadata nodes per module. Provisional.
+/// Metadata nodes per module.
 pub const METADATA_NODES: u64 = 1 << 24;
-/// Bitstream block nesting depth. Provisional.
+/// Bitstream block nesting depth.
 pub const BITSTREAM_NESTING: u64 = 64;
-/// Decoded instructions per module. Provisional.
+/// Decoded instructions per module.
 pub const INSTRUCTION_COUNT: u64 = 1 << 24;
-/// Nesting depth of ABI struct layouts. Provisional: the decoder and every consumer that walks a
-/// layout recurse at most this deep.
+/// Nesting depth of ABI struct layouts: the decoder and every consumer that walks a layout recurse
+/// at most this deep.
 pub const LAYOUT_NESTING: u64 = 64;
 /// Nesting depth of the structured constructs P8 emits. The builder nests constructs by closure
 /// scope, so emission recurses once per level; at this cap the recursion fits a 2 MiB thread stack

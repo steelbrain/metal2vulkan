@@ -22,8 +22,7 @@
 //! wrap back into the buffer) the read lies outside the buffer and yields zero bytes on every
 //! device (`within_reach`, `access::pulled::prepare_within`), as plain Metal on an M3 Max reads a
 //! vertex buffer bound at a stride of `2^31 + 4` (`metal2vulkan-conformance`'s
-//! `attribute-stride-vertex-buffer`): the runtime refuses a draw that may fetch there from a buffer
-//! that holds those bytes. The steps:
+//! `attribute-stride-vertex-buffer`) (no buffer the runtime makes is longer than 2 GiB). The steps:
 //!
 //! - `PerVertex`: `VertexIndex` (it includes the base vertex in Vulkan as `[[vertex_id]]` does in
 //!   Metal);
@@ -64,11 +63,9 @@
 //! in, or for a layout of `MTLBufferLayoutStrideDynamic` the one the encoder binds the buffer with,
 //! from `PushField::StageInStride(buffer_index)`, where `element` is the step's ([`Step::Grid`],
 //! [`Step::Indexed`], [`Step::Constant`]; `super::stage_in` plans them), with the same reach as a
-//! vertex attribute's: the runtime refuses a dispatch that may fetch past `2^32` bytes from a
-//! buffer that holds those bytes. A
-//! dynamic layout bound with `MTLAttributeStrideStatic`, a vertex layout's or a kernel's, reads at
-//! its low 32 bits, `2^32 - 1`, so its first element is the one at the bind offset and every
-//! element past it reads zero, as plain Metal on an M3 Max answers both.
+//! vertex attribute's. A dynamic layout bound with `MTLAttributeStrideStatic`, a vertex layout's or
+//! a kernel's, reads at its low 32 bits, `2^32 - 1`, so its first element is the one at the bind
+//! offset and every element past it reads zero, as plain Metal on an M3 Max answers both.
 //!
 //! **Source buffers**. This family records which Metal buffer indices the fetch reads
 //! ([`super::StageIoPlan::buffers`]); their slots are the access family's (`lower::access::pulled`,
@@ -351,7 +348,7 @@ impl IndexRead {
 /// Where a pulled read's layout stride comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stride {
-    /// The `u32` push field the binder writes: a vertex layout's
+    /// The `u32` push field the consumer writes: a vertex layout's
     /// (`PushField::VertexBufferStride`), static or per bind, or a kernel stage-in layout's
     /// per-bind one (`PushField::StageInStride`).
     Push(PushField),

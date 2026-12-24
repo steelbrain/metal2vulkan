@@ -21,10 +21,9 @@
 //! texture is filtered bilinearly over taps `i` and `i + 1` whatever its format, with the same
 //! fraction.
 //!
-//! **Small levels and mirrored axes** (Apple M3 Max, macOS 26.7, the primary Metal reference; the
-//! probes probes, every lane of each run with and without Metal's validation layer,
-//! `r8Unorm`, `rgba8Unorm`, and `rgba16Float` on random texels at dyadic coordinates from 2.5
-//! periods below to 3.5 above):
+//! **Small levels and mirrored axes** (Apple M3 Max, macOS 26.7, the primary Metal reference; every
+//! lane of each run with and without Metal's validation layer, `r8Unorm`, `rgba8Unorm`, and
+//! `rgba16Float` on random texels at dyadic coordinates from 2.5 periods below to 3.5 above):
 //! - A 2D level below four texels on either axis (1x1 to 13x4, 15 sizes) is filtered by Metal's
 //!   linear filter under the sampler's address modes: its sample equals a linear sampler's with
 //!   the same modes on all 4,096 lanes of each run, under `clamp_to_edge`, `repeat`,
@@ -653,7 +652,7 @@ fn mirrored(fb: &mut FunctionBuilder<'_>, t: &Tys, m: SValue, extent: SValue) ->
 
 /// Metal's texel at the border for color `b` of the bound texture, whose treatment is `bits`:
 /// channel `c` is 1 where its [`BicubicTexels::BORDER`] bit for `b` is set, else 0 (the format's
-/// channels and the texture's swizzle, which the binder states).
+/// channels and the texture's swizzle, which the consumer states).
 fn border_texel(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,

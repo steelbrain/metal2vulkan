@@ -135,7 +135,7 @@ fn class_format(
 }
 
 /// The stride the Vulkan binding of `fetch` on `layout` is emitted with (`None`: set per bind, a
-/// runtime fact the binder owns): **0** for a fixed-function fetch of Metal's constant step, and
+/// runtime fact the consumer owns): **0** for a fixed-function fetch of Metal's constant step, and
 /// `layout`'s own otherwise.
 ///
 /// Metal's constant step fetches the layout's first element for every vertex and instance,
@@ -153,7 +153,7 @@ fn binding_stride(fetch: AttributeFetch, layout: &VertexBufferLayoutDescriptor) 
 }
 
 /// Whether Vulkan's fixed-function attribute address can be aligned for `format` at `offset` in
-/// a layout of static stride `stride` (`None`: set per bind, a runtime fact the binder owns).
+/// a layout of static stride `stride` (`None`: set per bind, a runtime fact the consumer owns).
 fn aligned(format: VertexFormat, offset: u32, stride: Option<u32>) -> Result<bool, Error> {
     let a = vertex_alignment(format)?;
     Ok(offset.is_multiple_of(a) && stride.is_none_or(|s| s.is_multiple_of(a)))

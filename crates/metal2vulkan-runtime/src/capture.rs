@@ -116,7 +116,7 @@ struct Named {
 /// its encoders keep each object, the first time (`ByKind::managed`), so a commit visits only them:
 /// no other buffer can have a range named. A heap use names none: Metal refuses a Managed heap (an
 /// AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 fail its descriptor's
-/// validation, jobs 81602 and 81603).
+/// validation).
 pub(crate) struct Names<'a> {
     managed: &'a [usize],
 }

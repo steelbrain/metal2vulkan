@@ -683,10 +683,10 @@ fn probe_texels() -> Vec<[f32; 4]> {
 /// `textureWriteRoundingMode`, bit for bit: over the 65,536 texels of the conformance crate's
 /// probe `texture_write_rounding_storage` (`probe_texels`), as `float` texels and rounded to
 /// `half`, the FNV-1a hash of the words (each word's bytes, texel by texel) is the hash of the
-/// texture Metal wrote for the same texels (an Apple M3 Max under macOS 27.0.1, job 82824):
-/// toward zero at the default mode, and at mode 2 (`half_up`, a fragment function's write) each
-/// mantissa rounded half up, the exponent moved up where the largest rounds to 512. The probe's
-/// hashes of its inputs hold the texels to its own.
+/// texture Metal wrote for the same texels (an Apple M3 Max under macOS 27.0.1): toward zero at the
+/// default mode, and at mode 2 (`half_up`, a fragment function's write) each mantissa rounded half
+/// up, the exponent moved up where the largest rounds to 512. The probe's hashes of its inputs hold
+/// the texels to its own.
 #[test]
 fn rgb9e5_words_are_metals_at_either_mode() {
     use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
@@ -888,13 +888,13 @@ fn half_and_small_float_words_convert_only_values_in_range() {
 /// crate's probe `texture_buffer_write_rounding` (`probe_texels`, the texels of
 /// `texture_write_rounding_storage`), the FNV-1a hash of the words of each texel (its bytes, texel
 /// by texel) is the hash of the texture buffer Metal wrote for the same texels (an Apple M3 Max
-/// under macOS 27.0.1, job 83395): toward zero at the default mode, and at mode 2 (`half_up`,
-/// a fragment function's write) to nearest even, a half-float channel past the largest finite
-/// value to the infinity, an `RG11B10Float` one held at the largest finite value. Metal's texture
-/// buffer was `RGBA16Float`, which no device holds as words: its texel is the words of
-/// `RG16Float`, the half-float format held as words, of red and green and then of blue and alpha.
-/// `RG11B10Float` is held to Metal's words for `float` texels and for texels rounded to `half`; a
-/// `half` texel into a half-float format is exact at either mode.
+/// under macOS 27.0.1): toward zero at the default mode, and at mode 2 (`half_up`, a fragment
+/// function's write) to nearest even, a half-float channel past the largest finite value to the
+/// infinity, an `RG11B10Float` one held at the largest finite value. Metal's texture buffer was
+/// `RGBA16Float`, which no device holds as words: its texel is the words of `RG16Float`, the
+/// half-float format held as words, of red and green and then of blue and alpha. `RG11B10Float` is
+/// held to Metal's words for `float` texels and for texels rounded to `half`; a `half` texel into a
+/// half-float format is exact at either mode.
 #[test]
 fn half_and_small_float_words_are_metals_at_either_mode() {
     use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};

@@ -37,21 +37,21 @@ pub enum RuntimeFact {
     /// (signed or unsigned) of its pixel format, which nothing in the function states: an integer
     /// imageblock slice element spells no signedness, and no other operation on the slot names
     /// one. The type is the slot's `StorageImageChoice` input (`StorageImageChoice::numeric` where
-    /// the choice declares no format), so the binder keys the slot's choice even where a formatless
-    /// declaration would serve its format.
+    /// the choice declares no format), so the consumer keys the slot's choice even where a
+    /// formatless declaration would serve its format.
     StorageTextureNumericType { slot: SlotRef },
     /// The function reads the instance count of the instance acceleration structure bound at the
     /// buffer slot (`get_instance_count()`, `PushField::InstanceCount`): no Vulkan instruction
     /// reads a structure's instance count, and the consumer that built the Metal structure knows
-    /// it, so the binder writes the count of the structure bound at the slot, and 0 for an unbound
-    /// slot (the structure of no instances the binder stands in for one). A slot read only this way needs no acceleration-structure descriptor, so no ray
-    /// tracing feature.
+    /// it, so the consumer writes the count of the structure bound at the slot, and 0 for an
+    /// unbound slot (the structure of no instances the consumer stands in for one). A slot read
+    /// only this way needs no acceleration-structure descriptor, so no ray tracing feature.
     AccelerationStructureInstanceCount { slot: SlotRef },
     /// The kernel's predicated walk votes in a workgroup word of its own
     /// (`lower::simd::divergent::VOTE_BYTES`, 4 bytes beside its threadgroup arena): it runs a
     /// workgroup barrier that part of the workgroup skips in the source in every invocation, and
-    /// a loop holding one iterates while any invocation is still in it. The planner counts the word
-    /// with the arena's static part and `[[threadgroup(n)]]` lengths against
+    /// a loop holding one iterates while any invocation is still in it. The consumer counts the
+    /// word with the arena's static part and `[[threadgroup(n)]]` lengths against
     /// `maxComputeSharedMemorySize`, and the reflected static threadgroup length includes it. A
     /// kernel in the emulated tier votes in its scratch instead
     /// (`RuntimeFact::SimdgroupEmulation`).
@@ -83,9 +83,9 @@ pub enum RuntimeFact {
     /// An object function's `[[threadgroup(n)]]` arguments, whose lengths the render encoder sets
     /// (`setObjectThreadgroupMemoryLength:atIndex:`), each a `SpecKey::TgLength`: the
     /// static part of its threadgroup arena (`memory::arena::TgShape::static_bytes`) and its
-    /// payload's bytes (`lower::mesh::payload_extent`), beside which the binder places the
-    /// lengths, each rounded up to 16, and checks the total against the object stage's workgroup
-    /// memory limit (`lower::mesh::stage_workgroup_limit`).
+    /// payload's bytes (`lower::mesh::payload_extent`), beside which the consumer places the
+    /// lengths, each rounded up to 16, and is to check the total against the object stage's
+    /// workgroup memory limit (`lower::mesh::stage_workgroup_limit`).
     ObjectThreadgroupArena {
         static_bytes: u32,
         payload: Option<u32>,
@@ -112,8 +112,8 @@ pub enum RuntimeFact {
     /// (`pipeline::grid_tile`); where it is 0, the kernel runs at its pipeline's size. Under
     /// either, where the region is flagged `lower::dispatch::NONUNIFORM`, which a runtime sets for
     /// a grid its workgroups do not divide, an invocation past the region's grid returns before the
-    /// body; an unflagged region runs no test of the grid's edge. Its plans run a `dispatchThreads`
-    /// grid in such tiles, flagged where the tile does not divide it.
+    /// body; an unflagged region runs no test of the grid's edge. A consumer runs a
+    /// `dispatchThreads` grid in such tiles, flagged where the tile does not divide it.
     GridTiles,
     /// The kernel's private memory past the floor every device holds
     /// (`device::function_storage::FLOOR`) lives in memory the runtime owns: a slot of

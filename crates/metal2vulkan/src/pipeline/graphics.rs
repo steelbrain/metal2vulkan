@@ -61,8 +61,8 @@ pub struct GraphicsState {
     pub max_vertex_amplification_count: u32,
     /// A stage declares `Layer`: the vertex function chooses its render target slice, or the
     /// fragment function reads it. Such a pipeline cannot be multiview
-    /// (`VUID-VkGraphicsPipelineCreateInfo-renderPass-06050`, `-06059`), so the binder refuses its
-    /// draws at an amplification count above 1.
+    /// (`VUID-VkGraphicsPipelineCreateInfo-renderPass-06050`, `-06059`), so its draws at an
+    /// amplification count above 1 are the consumer's to refuse.
     pub declares_layer: bool,
     /// The tessellation state of a pipeline whose vertex function is a post-tessellation vertex
     /// function; `None` otherwise. Such a pipeline's `topology` is `PATCH_LIST` (never dynamic) and
@@ -191,7 +191,7 @@ pub struct GraphicsState {
     pub max_total_threads_per_mesh_threadgroup: Option<u32>,
 }
 
-/// What a consumer and the binder need of a tessellation pipeline.
+/// What a consumer and the consumer need of a tessellation pipeline.
 ///
 /// Metal draws `patchCount` patches of `instanceCount` instances from `patchStart` and
 /// `baseInstance`; the pipeline draws each patch as one vertex of a `PATCH_LIST` of

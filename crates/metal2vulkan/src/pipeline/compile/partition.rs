@@ -250,11 +250,8 @@ entry:
         }
 
         /// The kernel's bitcode, assembled straight out of memory: the text goes down a pipe
-        /// into `llvm-as` and the bitcode comes back, so this helper writes no file and has
-        /// nothing to clean up. It used to assemble through `k.ll` in a directory under the OS
-        /// temp directory and remove only the inner of the two directories it made, leaving
-        /// `<temp>/m2v-partition-<pid>-<name>-<thread>` behind for every kernel of every test here
-        /// (`the_bitcode_helper_leaves_nothing_under_the_temp_directory`).
+        /// into `llvm-as` and the bitcode comes back, so this helper writes no file and has nothing
+        /// to clean up (`the_bitcode_helper_leaves_nothing_under_the_temp_directory`).
         fn bitcode(&self, name: &str) -> Option<Vec<u8>> {
             match llvm_assemble_text(&self.text()) {
                 Ok(b) => Some(b),
@@ -273,13 +270,9 @@ entry:
         profile("lavapipe").expect("profile")
     }
 
-    /// **Making a kernel's bitcode leaves nothing under the OS temp directory.** The helper used
-    /// to write `k.ll` into `<temp>/m2v-partition-<pid>-<name>-<thread>/<name>` and remove only
-    /// the inner directory, so every kernel of every test in this module left the outer one
-    /// behind -- on a machine whose disk writes the owner has asked twice to cut, and against
-    /// AGENTS.md's rule that scratch goes as soon as the tool is done with it. The fix is that
-    /// there is no file: restore the file-and-`remove_dir_all` body and this test fails naming the
-    /// directory it finds.
+    /// **Making a kernel's bitcode leaves nothing under the OS temp directory.** AGENTS.md: scratch
+    /// goes as soon as the tool is done with it. A helper that assembled through a file in a
+    /// directory of its own there, named by this prefix, would leave it to be found.
     ///
     /// The prefix carries this process's id, so the check sees this process's leftovers and never
     /// another run's.

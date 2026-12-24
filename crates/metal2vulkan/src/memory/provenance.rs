@@ -1353,7 +1353,7 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Refuse vectors of pointers: no corpus row needs them and memory has no model for them.
+    /// Refuse vectors of pointers: memory has no model for them.
     fn check_ty(&self, t: TypeId) -> Result<(), Error> {
         match self.ty(t) {
             Some(Type::Vector { elem, .. }) if matches!(self.ty(*elem), Some(Type::Ptr { .. })) => {

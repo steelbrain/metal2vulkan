@@ -118,8 +118,7 @@ fn llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Vec<u8> {
 }
 
 /// `None` when this `llvm-as` rejects the text: a few legacy top-level fixtures are not valid
-/// LLVM for every version (their text, not bitcode, was the old engine's input). The
-/// engine fixtures must always assemble.
+/// LLVM for every version The engine fixtures must always assemble.
 fn try_llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Option<Vec<u8>> {
     let out = scratch.path().join("fixture.bc");
     let bytes = assemble(tool, &[ll.as_os_str()], &out);
@@ -167,8 +166,7 @@ fn all_opaque_fixtures() -> Vec<PathBuf> {
 
 /// Decode a public fixture; `None` when a legacy top-level fixture's hand-written metadata is not
 /// the AIR ABI grammar, which decode refuses as an ABI error (the ABI is decoded with the module).
-/// The old engine read that text its own way; the engine fixtures must decode, and any other
-/// refusal fails.
+/// The engine fixtures must decode, and any other refusal fails.
 fn decode_fixture(bytes: &[u8], what: &Path) -> Option<Decoded> {
     let mut m = Meter::new(&Budget::default());
     match decode(bytes, &mut m) {

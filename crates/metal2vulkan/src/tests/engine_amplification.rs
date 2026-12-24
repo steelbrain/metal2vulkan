@@ -162,9 +162,9 @@ fn amplification_id_needs_multiview() {
     }
 }
 
-/// A vertex function that writes its render target slice is never drawn amplified: the binder
-/// refuses a pipeline declaring `Layer` at a count above 1. Its `[[amplification_id]]` is therefore
-/// 0, not `ViewIndex`: SPIRV-Cross gives a vertex function that reads `ViewIndex` a second
+/// A vertex function that writes its render target slice is never drawn amplified in views: a
+/// multiview pipeline cannot declare `Layer`. Its `[[amplification_id]]` is therefore 0, not
+/// `ViewIndex`: SPIRV-Cross gives a vertex function that reads `ViewIndex` a second
 /// `[[render_target_array_index]]` output, which Metal refuses (authored case 013406ac failed
 /// MoltenVK pipeline creation so). Without `ViewIndex` it needs neither `MultiView` nor
 /// `multiview`. Each fixture's slice is stored to `Layer`, and its `moltenvk-m3` module compiles

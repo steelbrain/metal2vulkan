@@ -1,63 +1,35 @@
 //! Shared memory's host coherence: the flushes and invalidates Vulkan asks of mapped memory of a
-//! Shared type that is not host-coherent.
+//! Shared type that is not host-coherent. The README's "Shared memory's coherence" states at which
+//! points they are made, over what, and what counts them; this names what holds it.
 //!
-//! Shared storage lives in the first host-visible, host-cached memory type a buffer can use, a
-//! host-coherent one first (`floor::choose`). Vulkan makes the host's writes to mapped memory of a
-//! type without `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` available to the device only through
-//! `vkFlushMappedMemoryRanges`, and the device's writes visible to the host only through
-//! `vkInvalidateMappedMemoryRanges` ("Host Access to Device Memory Objects"). The device's make
-//! reads the chosen type's `HOST_COHERENT` flag once ([`Coherence::of`]): where the type is
-//! host-coherent, the device holds no [`Coherence`], keeps no ranges and makes neither call, as
-//! Vulkan has them "unnecessary" there; where it is not, the device makes both calls, over the
-//! ranges commands reach, as below.
+//! The device's make reads the chosen type's `HOST_COHERENT` flag once ([`Coherence::of`]): where
+//! the type is host-coherent, the device holds no [`Coherence`], keeps no ranges and makes neither
+//! call.
 //!
-//! - **Before each submission**, the Shared memory its command buffers reach is flushed: each
-//!   buffer, texture over a buffer, texture placed in a Shared heap's block, heap, and block
-//!   declared read (`CommandBuffer::declare_read_block`) a command buffer with a segment in it
-//!   keeps, as its commit found them ([`Ranges::of`]), so the host's writes up to that submission
-//!   reach the GPU, those made after a commit and before the host value its segment waits for
-//!   among them; and
-//!   the ranges each Managed copy-in it carries reads (`crate::capture`). A Managed buffer with a
-//!   device copy counts for none of its bytes: its commands reach the copy, and the block of its
-//!   bytes only its copy-ins read and its synchronize writes, each naming its own bytes there.
-//! - **Before the host can see the GPU's progress**, the Shared memory a command buffer may write
-//!   is flushed, then invalidated ([`Coherence::settle`]): as it retires, before its status reads
-//!   completed, a wait for it returns or its completed handlers run; and, for every command buffer
-//!   in flight, before a shared event's value a GPU signal raised reaches a listener,
-//!   `signaledValue` or a wait for it. The flush first keeps the host's own writes to those ranges, which Vulkan leaves
-//!   undefined when a range written by the host is invalidated without a flush.
-//! - **The runtime's own host accesses** of the Shared type: the bytes `replace_region` writes into
-//!   a staging span are flushed before the copy is recorded, and those a copy into a span wrote are
-//!   invalidated before `get_bytes` reads them.
+//! - **Before each submission**, what its command buffers reach is flushed as their commits found
+//!   it ([`Ranges::of`]), the bytes each Managed copy-in it carries reads among it
+//!   (`crate::capture`).
+//! - **Before the host can see the GPU's progress**, what a command buffer may write ([`Writes`])
+//!   is flushed, then invalidated ([`Coherence::settle`]). The flush first keeps the host's own
+//!   writes to those ranges, which Vulkan leaves undefined when a range written by the host is
+//!   invalidated without a flush.
+//! - **Around the runtime's own host accesses** of the Shared type, the staging spans of
+//!   `replace_region` and `get_bytes`.
 //!
-//! What a command buffer may write ([`Writes`]): each Shared buffer a command writes, or a texture
-//! over one or placed in a Shared heap's block, as the command names it (a blit's destination, a
-//! binding its function's interface writes, a `use_resource` with a write, a render pass's
-//! attachment, a visibility result buffer, a synchronize's target); each heap's block it uses;
-//! and, where a command may write through something other than its bound slots
-//! (`CommandBuffer::writes_unbound`), each texture over a Shared buffer in an image of its own
-//! that it keeps. A texture over a Shared buffer counts as the whole buffer it lies over
-//! (`TextureObject::shared_range`), not only its own bytes in it; one placed in a heap's block, as
-//! its image's bytes there. A texture in an image of its own needs no rule of its own: the copy
-//! back that brings its image to its buffer is owed only by a command of the command buffer that
-//! wrote it, which names the texture, and is recorded in that command's segment, before the next
-//! command that reaches the buffer or at the segment's end (`crate::over`). A range a command
-//! reaches only through an address, with no binding or declaration naming it, is neither flushed
-//! nor invalidated.
+//! A texture over a Shared buffer counts as the whole buffer it lies over
+//! (`TextureObject::shared_range`), not only its own bytes in it. One in an image of its own needs
+//! no rule of its own: the copy back that brings its image to its buffer is owed only by a command
+//! of the command buffer that wrote it, which names the texture, and is recorded in that command's
+//! segment, before the next command that reaches the buffer or at the segment's end
+//! (`crate::over`).
 //!
-//! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole,
-//! widened to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block
-//! starts and ends at multiples of 64 KiB and the atom is a power of two of at most 256. An import
-//! is never flushed, and Vulkan maps none of it: a pointer import's type is host-coherent, and on
-//! a device that holds a [`Coherence`] the runtime imports no dma-buf (`crate::import`), whose
-//! pages the consumer writes through its own cached mapping, which no flush reaches.
-//! Each call is counted, with its bytes, in [`Metrics`](crate::Metrics)'s `shared_flushes`,
-//! `shared_flushed_bytes`, `shared_invalidates` and `shared_invalidated_bytes`; a call that fails
-//! in `shared_coherence_failures`. Each flush's bytes are counted once more by its [`Point`], so
-//! `shared_reach_flushed_bytes`, `shared_retire_flushed_bytes`, `shared_event_flushed_bytes`
-//! and `shared_staging_flushed_bytes` sum to `shared_flushed_bytes`, a settle's flush counted
-//! once at its point; and the host time inside each call, read by [`host_time`] at its call and
-//! at its return, in `shared_flush_nanos` or `shared_invalidate_nanos`.
+//! Ranges are of the pool's Shared allocations and the runtime's own, which it maps whole, widened
+//! to whole multiples of the device's `nonCoherentAtomSize`: within a block, since a block starts
+//! and ends at multiples of 64 KiB and the atom is a power of two of at most 256. An import is
+//! never flushed, and Vulkan maps none of it (`crate::import`).
+//!
+//! Each flush's bytes are counted once more by its [`Point`], a settle's flush once at its point,
+//! and the host time inside each call is read by [`host_time`] at its call and at its return.
 
 use crate::device::{lock, Core};
 use crate::memory::{Memory, MemoryClass};

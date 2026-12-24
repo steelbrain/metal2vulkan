@@ -41,8 +41,8 @@
 //!
 //! A heap element is written as a heap `write` writes it: through its group's formatless storage
 //! class, at level 0, the write dropped through the null element, a narrower element as a slot's is
-//! (the texel does not depend on the member's format, so no binder check is needed). An integer
-//! element's class is the group's from another operation (no slot has a format input to give it).
+//! (the texel does not depend on the member's format, so nothing checks it). An integer element's
+//! class is the group's from another operation (no slot has a format input to give it).
 
 use crate::air::intrinsics::{Elem, TexRole, Texture};
 use crate::air::ir::{InstId, Value, ValueId};
@@ -118,7 +118,7 @@ fn is_flag(cx: &SelectCx<'_>, v: Value, b: bool) -> bool {
 /// `StorageImageChoice` (an input on every profile: `NeedsInput(StorageTextureFormat)` without
 /// one). The choice's declared format gives the type, or, for a formatless choice, the type it
 /// keeps (`StorageImageChoice::numeric`); the function then depends on it
-/// (`RuntimeFact::StorageTextureNumericType`), so the binder keys the slot's choice even where a
+/// (`RuntimeFact::StorageTextureNumericType`), so the consumer keys the slot's choice even where a
 /// formatless declaration serves its format. A bound float format leaves the element's texels
 /// undefined: refused.
 fn integer_class(cx: &mut SelectCx<'_>, slot: SlotRef) -> Result<TexelClass, Error> {

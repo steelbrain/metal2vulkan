@@ -11,15 +11,14 @@
 //! exponent field, a denormal one by its bits), with `x`'s sign: so a zero remainder is the zero of
 //! `x`'s sign, and the device's denormal mode does not touch it.
 //!
-//! **Special operands** (as C99 and Metal answer, case 087758cb, and the half reading for `half`):
-//! `|x|` below `|y|` gives `x` itself, which covers a zero `x` and an infinite `y` (`fmod(x,
-//! ±inf) = x`); an infinite or NaN `x`, a NaN `y`, or a zero `y` gives a NaN of the device's
-//! arithmetic.
+//! **Special operands** (as C99 and Metal answer, and the half reading for `half`): `|x|` below
+//! `|y|` gives `x` itself, which covers a zero `x` and an infinite `y` (`fmod(x, ±inf) = x`); an
+//! infinite or NaN `x`, a NaN `y`, or a zero `y` gives a NaN of the device's arithmetic.
 //!
-//! **Denormal operands**, as Metal reads them (case 087758cb): a denormal dividend as itself
-//! (`fmod(2^-149, -1) = 2^-149`, `fmod(2^-127, 8) = 2^-127`) and a denormal divisor as a zero
-//! (`fmod(2, 2^-149)` and `fmod(-6588397.5, 2^-149)` are NaN), decided on the divisor's exponent
-//! field, so the answer is Metal's whatever the device's denormal mode.
+//! **Denormal operands**, as Metal reads them: a denormal dividend as itself (`fmod(2^-149, -1) =
+//! 2^-149`, `fmod(2^-127, 8) = 2^-127`) and a denormal divisor as a zero (`fmod(2, 2^-149)` and
+//! `fmod(-6588397.5, 2^-149)` are NaN), decided on the divisor's exponent field, so the answer is
+//! Metal's whatever the device's denormal mode.
 
 use crate::lower::arith::libm::E;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};

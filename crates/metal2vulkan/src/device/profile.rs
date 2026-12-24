@@ -226,7 +226,7 @@ impl DeviceProfile {
     /// The alignment of a constant-space argument's uniform descriptor range
     /// ([`binds_constant_buffers`](Self::binds_constant_buffers)), which starts at the argument's
     /// address: `max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`.
-    /// A binder reaches an argument bound at an address off it through its storage buffer
+    /// A consumer reaches an argument bound at an address off it through its storage buffer
     /// (`LoweringInputs::storage_constant_buffers`).
     pub fn uniform_base_alignment(&self) -> u64 {
         let l = &self.fields.limits;
@@ -244,7 +244,7 @@ impl DeviceProfile {
         u32::try_from(range / 4).unwrap_or(u32::MAX)
     }
 
-    /// The alignment at which a binder starts a buffer argument's descriptor range in the
+    /// The alignment at which a consumer starts a buffer argument's descriptor range in the
     /// `VkBuffer` it binds: `max(minStorageBufferOffsetAlignment, 16)`. With that buffer's first
     /// byte at a multiple of 16 in the Metal address space, a descriptor byte is congruent to its
     /// Metal address modulo 16, which a view's `uvec4` and `uvec2` units take (`docs/API.md`

@@ -74,7 +74,7 @@ pub enum Error {
         /// device and a dispatch's variant of a kernel name none.
         functions: Box<[String]>,
     },
-    /// A Metal feature the runtime does not build yet: a typed known gap.
+    /// A Metal feature the runtime does not build: a typed known gap.
     Unsupported(Gap),
     /// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state), a
     /// dispatch, or [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch):
@@ -1478,13 +1478,12 @@ pub enum Refusal {
     /// into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1 slices`, and for a
     /// resolve at depth plane 3 of one, `depth plane is 3, but the texture has a depth of 1 at mip
     /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. The conformance
-    /// recording `layered-volume-past-depth`, record job 99014: a pass of two layers from
-    /// the last of a 3D texture's four planes, which Metal's validation layer stops
-    /// (`depth plane + renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level
-    /// 0.`), and which plain Metal renders, layer 0 into the last plane and the layer past the
-    /// depth dropped, no other plane changed and the command buffer completed. A level past the
-    /// texture's was not run: that part is ours, as no texel of the texture is there to render
-    /// into).
+    /// recording `layered-volume-past-depth`: a pass of two layers from the last of a 3D texture's
+    /// four planes, which Metal's validation layer stops (`depth plane + renderTargetArrayLength is
+    /// 5, but the texture has a depth of 4 at mip level 0.`), and which plain Metal renders, layer
+    /// 0 into the last plane and the layer past the depth dropped, no other plane changed and the
+    /// command buffer completed. A level past the texture's was not run: that part is ours, as no
+    /// texel of the texture is there to render into).
     AttachmentPlace {
         /// The level asked for.
         level: u32,
@@ -1497,12 +1496,11 @@ pub enum Refusal {
     /// stencil.
     ///
     /// Basis: metal-measured (Metal's API validation: not color renderable. On an Apple M3 Max,
-    /// macOS 27.0.1, record job 99665, plain Metal makes a render encoder with a
-    /// `BC1_RGBA` or `ASTC_4x4_LDR` color attachment, and Metal's API validation layer reports
-    /// "PixelFormat MTLPixelFormatBC1_RGBA at color attachment 0 is not color renderable", the
-    /// same for the ASTC format; a color attachment takes a color-renderable format, a depth
-    /// attachment a format with depth and a stencil attachment a format with stencil, and Metal's
-    /// validation stops the descriptor).
+    /// macOS 27.0.1, plain Metal makes a render encoder with a `BC1_RGBA` or `ASTC_4x4_LDR` color
+    /// attachment, and Metal's API validation layer reports "PixelFormat MTLPixelFormatBC1_RGBA at
+    /// color attachment 0 is not color renderable", the same for the ASTC format; a color
+    /// attachment takes a color-renderable format, a depth attachment a format with depth and a
+    /// stencil attachment a format with stencil, and Metal's validation stops the descriptor).
     AttachmentFormat {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -1692,26 +1690,23 @@ pub enum Refusal {
     },
 }
 
-/// A Metal feature the runtime does not build yet, with what it was asked. Each is refused until a
-/// replay stream needs it, never run in a near form. Metal has no counterpart: Metal runs each.
+/// A Metal feature the runtime does not build, with what it was asked. Metal has no counterpart:
+/// Metal runs each.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gap {
     /// An indirect command buffer or its execution, of what the runtime does not build, `kind`
-    /// naming it. Built: draws, indexed draws and patch draws, encoded by the CPU or, of
-    /// triangles, by a function, with the executing encoder's pipeline state or states of their
-    /// own, on a device with `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`) or as
-    /// indirect draws over the commands' records.
+    /// naming it.
     ///
-    /// Basis: ours (each other kind is built when a replay stream makes one).
+    /// Basis: ours (what `IndirectCommandsKind` lists).
     IndirectCommandBuffers {
         /// What is not built.
         kind: IndirectCommandsKind,
     },
-    /// A kernel that reads something the compute encoder does not supply yet, `kind` naming what:
-    /// an intersection-function table, a visible-function table an argument buffer holds, a
-    /// parameter the runtime does not fill, or a specialization the runtime does not set, among
-    /// others. Buffers, `setBytes` data, textures and sampler states by their resource IDs,
+    /// A kernel that reads something the compute encoder does not supply, `kind` naming what: an
+    /// intersection-function table, a visible-function table an argument buffer holds, a parameter
+    /// the runtime does not fill, or a specialization the runtime does not set, among others.
+    /// Buffers, `setBytes` data, textures and sampler states by their resource IDs,
     /// visible-function tables at buffer indices, constexpr samplers by their indices, an integer
     /// write's channel widths, threadgroup memory lengths, an explicit imageblock's size, the
     /// dispatch's grid, the stage-in region, `[[stage_in]]` attributes of a fixed layout stride
@@ -1729,7 +1724,7 @@ pub enum Gap {
     /// region the GPU reads. Metal's counterpart is
     /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`.
     ///
-    /// Basis: ours (no replay stream sets a stage-in region indirectly).
+    /// Basis: ours (not built).
     StageIn {
         /// The form, named where the runtime found it.
         kind: StageInKind,
@@ -1786,7 +1781,7 @@ pub enum Gap {
     /// ([`ComputeCommandEncoder::set_stage_in_region`](crate::ComputeCommandEncoder::set_stage_in_region)):
     /// what such a kernel reads on Metal is not established, and is not invented.
     ///
-    /// Basis: ours (no replay stream dispatches such a kernel without setting a region).
+    /// Basis: ours (Metal's answer is not established).
     NoStageInRegion,
     /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` of a
     /// kernel whose private memory lives in the runtime's arena, past the translator's floor
@@ -1794,7 +1789,7 @@ pub enum Gap {
     /// size the arena for the dispatch nor split it under the arena's budget. Metal runs it.
     /// Refused at the dispatch; the state's direct dispatches run.
     ///
-    /// Basis: ours (no replay stream dispatches such a kernel indirectly).
+    /// Basis: ours (not built).
     IndirectPrivateArena,
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) made with a swizzle
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or a view of one made with one
@@ -1917,8 +1912,7 @@ pub enum Gap {
     /// 8 x 4), which plain Metal copies whole and one command's one extent cannot stop at one
     /// image's edge alone.
     ///
-    /// Basis: ours (no one command of Vulkan 1.3 makes these copies right; each is built when a
-    /// replay stream makes one).
+    /// Basis: ours (no one command of Vulkan 1.3 makes these copies right).
     TextureCopy {
         /// The source texture's pixel format.
         source: PixelFormat,
@@ -1946,9 +1940,7 @@ pub enum Gap {
     ///
     /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
     /// and its twins, and the device's layout of two heap textures leaves no cut; rows of two
-    /// pitches that cross are built, in an order of rows from where they cross, when a replay
-    /// stream or a walk counts one; the whole level between two heap textures is built through
-    /// an image of the runtime's, counted, when a guest's run counts one).
+    /// pitches that cross, and the whole level between two heap textures, are not built).
     OverlappingCopy {
         /// The textures' pixel format.
         pixel_format: PixelFormat,
@@ -2016,7 +2008,7 @@ pub enum Gap {
     /// whole number of a compressed format's blocks.
     ///
     /// Basis: ours (Vulkan 1.3 places a copy's rows in a buffer by a count of texels from an
-    /// aligned offset; each is built when a replay stream makes one).
+    /// aligned offset).
     BufferCopyAlignment {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -2027,9 +2019,9 @@ pub enum Gap {
         /// The bytes from one image's start to the next's.
         bytes_per_image: u64,
     },
-    /// A render pipeline state of something the runtime does not build yet: what `kind` names.
+    /// A render pipeline state of something the runtime does not build: what `kind` names.
     ///
-    /// Basis: ours (each kind is built when a replay stream makes one).
+    /// Basis: ours (what `RenderPipelineKind` lists).
     RenderPipeline {
         /// What the pipeline asks for.
         kind: RenderPipelineKind,
@@ -2045,7 +2037,7 @@ pub enum Gap {
     /// (`TextureSlot::storage` with a read). A write is not swizzled: Apple defines the swizzle
     /// for reads and samples.
     ///
-    /// Basis: ours (built when a replay stream counts one).
+    /// Basis: ours (not built).
     SwizzledReadWrite {
         /// The function's texture slot.
         slot: u32,
@@ -2128,7 +2120,7 @@ pub enum Gap {
     /// texture (`metal2vulkan::metal::format::bicubic_texels_word`). Found when the pipeline
     /// state or a binding changes.
     ///
-    /// Basis: ours (each refused format's treatment is built when a guest binds one).
+    /// Basis: ours (each refused format's treatment is not established).
     BicubicTexels {
         /// The function's texture slot.
         slot: u32,
@@ -2138,34 +2130,26 @@ pub enum Gap {
     /// [`Texture::new_texture_view`](crate::Texture::new_texture_view) of a kind Metal makes and
     /// the runtime does not build: what `kind` names.
     ///
-    /// Basis: ours (the replay streams' views that compute binds are same-format views of every
-    /// slice, 2D views of one slice of a 2D array, and level subranges, swizzled or not; each
-    /// other kind is built when a replay stream binds one).
+    /// Basis: ours (what `TextureViewKind` lists).
     TextureView {
         /// What the view changes that is not built.
         kind: TextureViewKind,
     },
-    /// A render pass of something the runtime does not build yet
+    /// A render pass of something the runtime does not build
     /// ([`CommandBuffer::render_command_encoder`](crate::CommandBuffer::render_command_encoder)):
     /// what `kind` names.
     ///
-    /// Basis: ours (the replay streams' passes render into one to two color attachments and a
-    /// stencil or a depth attachment, each a level of a 2D texture of one sample, with no resolve
-    /// and a clear depth of 1, none naming two textures for its depth and stencil; each other kind
-    /// is built when a replay stream makes one; `DepthStencilViews` and `ClearDepth` are what
+    /// Basis: ours (what `RenderPassKind` lists; `DepthStencilViews` and `ClearDepth` are what
     /// Vulkan's rendering under the floor takes no form of).
     RenderPass {
         /// What the pass asks for.
         kind: RenderPassKind,
     },
-    /// A draw or render encoder state the runtime does not build yet
+    /// A draw or render encoder state the runtime does not build
     /// ([`RenderCommandEncoder`](crate::RenderCommandEncoder)): what `kind` names.
     ///
-    /// Basis: ours (the replay streams draw lines and triangles through one viewport Vulkan's is,
-    /// with pipeline states of their pass's formats, filled and clipped; each other kind is built
-    /// when a replay stream draws one), and device for
-    /// [`DrawKind::DividedBaseInstance`] (a device that does not report
-    /// `supportsNonZeroFirstInstance`).
+    /// Basis: ours (what `DrawKind` lists; `DividedBaseInstance` is the device's, which does not
+    /// report `supportsNonZeroFirstInstance`).
     Draw {
         /// What the draw asks for.
         kind: DrawKind,
@@ -2432,8 +2416,8 @@ pub enum RenderPipelineKind {
     /// A Vulkan feature or extension the translator's pipeline needs (its `Requirements`) that
     /// device creation does not enable.
     DeviceFeature,
-    /// A function that reads what a draw does not supply yet, `cause` naming what: a function
-    /// table, a table the binder builds, a parameter block longer than a parameter ring chunk
+    /// A function that reads what a draw does not supply, `cause` naming what: a function
+    /// table, a table of the translator's own, a parameter block longer than a parameter ring chunk
     /// (64 KiB), or a push field or bind-time fact the render encoder does not fill, among the rest
     /// [`DrawInputCause`] lists.
     DrawInput {
@@ -2442,9 +2426,9 @@ pub enum RenderPipelineKind {
     },
 }
 
-/// What a render pipeline state's functions read that a draw does not supply yet
-/// ([`RenderPipelineKind::DrawInput`]), named where the runtime finds it in the translator's
-/// render pipeline. Metal supplies each: every variant names its Metal counterpart.
+/// What a render pipeline state's functions read that a draw does not supply
+/// ([`RenderPipelineKind::DrawInput`]), named where the runtime finds it in the translator's render
+/// pipeline. Metal supplies each: every variant names its Metal counterpart.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DrawInputCause {
@@ -2495,9 +2479,9 @@ pub enum DrawInputCause {
     PushBytes,
 }
 
-/// What a kernel reads that the compute encoder does not supply yet ([`Gap::KernelInput`]),
-/// named where the runtime finds it in the translator's compute pipeline. Metal supplies each:
-/// every variant names its Metal counterpart.
+/// What a kernel reads that the compute encoder does not supply ([`Gap::KernelInput`]), named where
+/// the runtime finds it in the translator's compute pipeline. Metal supplies each: every variant
+/// names its Metal counterpart.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KernelInputKind {

@@ -4,19 +4,17 @@
 //! attributes in one place: extra operands on the root node, past the `(function, outputs,
 //! inputs)` triple. They do not state them in one form. `air.max_work_group_size` and `air.patch`
 //! are references to a keyed node, and `early_fragment_tests` is a bare string operand on the root
-//! itself. The old engine's decode once read the tail for one stage only, and two attributes went
-//! unread: 51 of a 2880-source sample declared early depth testing and were emitted with Vulkan's
-//! late test, which runs every store of a depth-rejected fragment (`tests/stage_root_attributes.rs`,
-//! deleted with the old engine in 0.2.0).
+//! itself. A tail read for one stage only leaves an attribute unread: a fragment function that
+//! declares early depth testing would take Vulkan's late test, which runs every store of a
+//! depth-rejected fragment.
 //!
 //! The engine reads the tail in one place (`air::abi`'s `stage_attribute`): each attribute is
 //! read only by the stage that models it, and anything else is
 //! `InvalidInput(Abi(UnknownStageAttribute(key)))` at the entry's metadata, naming the key the root
-//! states, as the old engine's refusal named it. These tests hold that from the public API, for both forms of operand and
-//! for every stage: an attribute nobody models, and one that another stage models (a kernel
-//! carrying `early_fragment_tests` is not a kernel with early depth testing). Each template
-//! compiles with a bare root and with the attribute its own stage models, so each refusal is the
-//! attribute's.
+//! states. These tests hold that from the public API, for both forms of operand and for every
+//! stage: an attribute nobody models, and one that another stage models (a kernel carrying
+//! `early_fragment_tests` is not a kernel with early depth testing). Each template compiles with a
+//! bare root and with the attribute its own stage models, so each refusal is the attribute's.
 //!
 //! The attributes that are read reach their effect end to end: `early_fragment_tests` is the
 //! module's `EarlyFragmentTests` execution mode, and only when declared (early testing is
@@ -293,8 +291,8 @@ fn each_stage_reads_the_attribute_it_models() {
     }
 }
 
-/// An attribute no stage models is refused by every stage, in both operand forms. Silence here is
-/// what let `early_fragment_tests` and `air.max_work_group_size` go unread in the old engine.
+/// An attribute no stage models is refused by every stage, in both operand forms. Silence here
+/// would let an attribute like `early_fragment_tests` or `air.max_work_group_size` go unread.
 #[test]
 fn an_attribute_no_stage_models_is_refused_by_every_stage() {
     let device = device();

@@ -76,8 +76,8 @@ impl Shape {
         }
     }
 
-    /// An upper estimate of the routine's words: its body's, which the site counted previously, and
-    /// the function's own.
+    /// An upper estimate of the routine's words: its body's, which the site counted, and the
+    /// function's own.
     pub fn words(&self) -> u32 {
         match self {
             Shape::Extended(e) => e.words + ROUTINE_WORDS,

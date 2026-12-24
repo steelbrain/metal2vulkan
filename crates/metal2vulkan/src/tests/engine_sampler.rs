@@ -1,9 +1,9 @@
 //! Sampling, gathers, and LOD queries end to end.
 //!
 //! These are structural and L3 tests: every compiled module passes `spirv-val` under the profile
-//! (`G-val`) and links through `pipeline::link`, and the tests check the combined bindings, the
-//! strategies, the facts, the specialization constants, and the interface the lowering chose.
-//! The CPU interpreter does not model sampling, so no texel value is checked here.
+//! and links through `pipeline::link`, and the tests check the combined bindings, the strategies,
+//! the facts, the specialization constants, and the interface the lowering chose. The CPU
+//! interpreter does not model sampling, so no texel value is checked here.
 //!
 //! - Every sampling entry of `engine/sampling` compiles and validates, or is refused with a
 //!   typed error, on every committed profile.

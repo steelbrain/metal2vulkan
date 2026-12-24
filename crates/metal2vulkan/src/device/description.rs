@@ -256,7 +256,7 @@ impl FormatProperties {
     }
 
     /// Whether these properties support `usage`. Image usages read optimal tiling (the tiling the
-    /// binder creates images with); vertex and texel-buffer usages read buffer features. The
+    /// consumer creates images with); vertex and texel-buffer usages read buffer features. The
     /// without-format usages read the bits as reported; the profile adds what the specification
     /// implies for them.
     pub fn supports(&self, usage: FormatUsage) -> bool {

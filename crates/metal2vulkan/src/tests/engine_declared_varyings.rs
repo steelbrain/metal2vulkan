@@ -1,12 +1,8 @@
 //! A varying AIR declares reaches the module even when the shader never writes it.
 //!
-//! The old engine skipped the store of an output whose value was statically undefined. Its
-//! unreferenced-global cleanup then removed the output variable, its `Location` and its interface
-//! entry, and the fragment compiled from the same Metal struct consumed an input nothing produced
-//! (27 vertex and 3 tessellation-evaluation sources of a 2880-source sample). AIR declares the
-//! member because Metal declares it; that the shader leaves it undefined makes its value
-//! undefined, not its existence (`tests/vertex_output_declared_locations.rs`, deleted with the old
-//! engine in 0.2.0).
+//! AIR declares the member because Metal declares it; that the shader leaves it undefined makes its
+//! value undefined, not its existence. Dropped with its store, the output variable would leave the
+//! fragment function of the same Metal struct an input nothing produces.
 //!
 //! The engine declares a stage's interface from its AIR signature (`pipeline::link::contract`
 //! requires the module's interface variables to be exactly the interface list), and its serializer

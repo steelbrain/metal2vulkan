@@ -12,9 +12,9 @@
 //! after that. Neither `vkFreeMemory`, nor `vkDeviceWaitIdle`, nor a `vkQueueSubmit2` with no
 //! command buffer waits for the import there, and nor does a submission that has returned and not
 //! completed. A completed one with a command buffer does, whether or not it uses the import (one
-//! barrier in it is enough: no loss in 14,712 imports, where a completed submission with no
-//! command buffer lost the device in 9 runs of 10; job 110591). No Vulkan query tells such a
-//! driver from another, so every device keeps the one rule, and no clock is in it.
+//! barrier in it is enough: no loss in 14,712 imports, where a completed submission with no command
+//! buffer lost the device in 9 runs of 10). No Vulkan query tells such a driver from another, so
+//! every device keeps the one rule, and no clock is in it.
 //!
 //! So each making of such an import has a number, and each submission that is the first to follow
 //! a making is a step that settles every making before it, once it completes. An import a command
@@ -245,7 +245,7 @@ impl Settle {
         };
         let (timeline, value) = (own.timeline, own.last + 1);
         // Never empty: a completed `vkQueueSubmit2` with no command buffer settles nothing on the
-        // driver the module names (job 110591).
+        // driver the module names.
         let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(own.command)];
         let signals = [vk::SemaphoreSubmitInfo::default()
             .semaphore(timeline)

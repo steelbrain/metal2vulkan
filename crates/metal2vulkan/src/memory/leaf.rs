@@ -118,7 +118,7 @@
 //! Metal's API validation fails that last bind ("must be a multiple of 16"): a buffer's bind
 //! offset is a multiple of its argument's `air.arg_type_align_size`. An alignment of at least 4
 //! carries to the offset in a word memory, because every word memory's base is 4-byte aligned in
-//! the Metal address space (the binder's descriptor bases are): the words at `off/4` are those
+//! the Metal address space (the consumer's descriptor bases are): the words at `off/4` are those
 //! Metal reads, for each row of the table. A `uvec4` unit at `off/16` is exact only where `off` is
 //! a multiple of 16, and a `uvec2` unit at `off/8` only where it is a multiple of 8, which the
 //! access's `align` does not say (the `half4` row), so each is taken only where the offset is

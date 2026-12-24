@@ -1,4 +1,4 @@
-//! Images: bound images, texel addressing, and the image instructions the new core emits for
+//! Images: bound images, texel addressing, and the image instructions the translator emits for
 //! textures (`OpImageFetch`, `OpImageRead`, `OpImageWrite`, `OpImageQuery*`). A combined image
 //! sampler binds its image, and `OpImage` of it is that image (a pixel sampler's exact fetch); an
 //! `OpSampledImage` of an image and a sampler (one of the identity domains' sampler arrays) is the

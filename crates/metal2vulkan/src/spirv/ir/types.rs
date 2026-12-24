@@ -15,7 +15,7 @@ use crate::spirv::ids::{ConstId, TypeId};
 use crate::spirv::ir::constant::Consts;
 use crate::spirv::ir::intern::FxHashMap;
 
-/// The storage classes the new core emits.
+/// The storage classes the translator emits.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StorageClass {

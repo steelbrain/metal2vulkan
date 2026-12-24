@@ -172,10 +172,9 @@ fn fmod_routine_is_exact() {
     );
 }
 
-/// Metal's precise `fmod` reads a denormal dividend as itself and a denormal divisor as a zero
-/// (case 087758cb, every such lane): `fmod(2, 2^-149)` and `fmod(-6588397.5, 2^-149)` are NaN,
-/// `fmod(±2^-149, y)` is the dividend, and so is `fmod(2^-127, 8)`; on every device, since the
-/// routine decides on the operands' bits.
+/// Metal's precise `fmod` reads a denormal dividend as itself and a denormal divisor as a zero:
+/// `fmod(2, 2^-149)` and `fmod(-6588397.5, 2^-149)` are NaN, `fmod(±2^-149, y)` is the dividend,
+/// and so is `fmod(2^-127, 8)`; on every device, since the routine decides on the operands' bits.
 #[test]
 fn fmod_routine_reads_metals_denormal_operands() {
     let f = float(32);

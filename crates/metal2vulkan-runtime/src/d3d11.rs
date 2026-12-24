@@ -86,74 +86,22 @@ impl Device {
     /// image's. Each import counts in [`Gauges::surface_imports`](crate::Gauges::surface_imports)
     /// while its texture lives.
     ///
-    /// **The image is the texture Direct3D 11 made.** Its usage is what the texture's
-    /// [`bind_flags`](D3d11Plane::bind_flags) give, and nothing more, on every device: copied from
-    /// and into, as Direct3D 11 copies any texture of default usage; sampled for
-    /// `D3D11_BIND_SHADER_RESOURCE`, rendered for `D3D11_BIND_RENDER_TARGET` and storage for
-    /// `D3D11_BIND_UNORDERED_ACCESS`; each where the descriptor's format holds it and the import
-    /// query (`vkGetPhysicalDeviceImageFormatProperties2`) offers it, the handle importable and
-    /// among the image's compatible handle types. Vulkan's import of memory
-    /// another API made states no rule for an image of other usage or flags than the texture's;
-    /// its rules for an import of Vulkan's own export ask the same image
-    /// (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`). So the image never takes the attachment
-    /// feedback loop's usage, which the description has no counterpart for: a draw that reads a
-    /// plane as an attachment of its own pass reads it through a copy into the plane's shadow, on
-    /// a device with the loop as on one without it, a copy Metal does not make
-    /// ([`Metrics::attachment_read_copies`](crate::Metrics::attachment_read_copies)).
+    /// Each image takes the usage the texture's [`bind_flags`](D3d11Plane::bind_flags) give, and
+    /// nothing more, on every device, so a draw that reads a plane as an attachment of its own pass
+    /// reads it through a copy into the plane's shadow, a copy Metal does not make
+    /// ([`Metrics::attachment_read_copies`](crate::Metrics::attachment_read_copies)). It lists its
+    /// own format, the descriptor's and that one's sRGB sibling for its views; a view of any other
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)) is [`Gap::TextureView`] of
+    /// [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
     ///
-    /// **Views of another format.** The image is mutable where it lists more than its own
-    /// format, and lists at most two more, the two places it asks beyond the texture Direct3D 11
-    /// made: the descriptor's format where it differs from the texture's (a chroma plane of
-    /// `R16Uint` under an `RG8Unorm` texture), and the descriptor's sRGB sibling, which a guest
-    /// may view the plane through (`R8Unorm_sRGB` of an 8-bit luma), where the device holds it as
-    /// a view of the texture and the import query takes the list with the image's usage. A
-    /// 10-bit luma (`R16Unorm`) lists none and is not mutable. A view of any other format
-    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)) is [`Gap::TextureView`]
-    /// of [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
-    ///
-    /// **Layout.** The call makes no submission and waits for nothing, and no upload moves a
-    /// plane. Each plane's image is made in the undefined layout
-    /// (`VUID-VkImageCreateInfo-pNext-01443`). Vulkan 1.4, section 12.5.2 (Image Layout Rules
-    /// with External Memory): "When images created with external memory handle types listed in
-    /// the external image implied layouts table are accessed outside of Vulkan, they must be in
-    /// the layout specified in the table, and can be assumed to be in that layout when they are
-    /// accessed in Vulkan after external access", and its Table 17 gives
-    /// `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` the layout `VK_IMAGE_LAYOUT_GENERAL`.
-    /// Section 12.10.1 (External Resource Sharing) says of an image bound to memory another
-    /// API owns: "Such an image is not usable until it acquires ownership of its memory from the
-    /// existing owner. Therefore, the layout specified as part of this transition will be the
-    /// true initial layout of the image. The undefined layout specified when creating it is a
-    /// placeholder to simplify valid usage requirements." Direct3D 11 made the texture, so it is
-    /// that owner, and every acquire of a plane, the first included, names the general layout
-    /// as its old layout, whether or not the consumer called [`Surface::external_writes_done`]
-    /// before the commit: a move from the undefined layout would not preserve what Direct3D 11
-    /// wrote (section 12.5.1). The Khronos validation layer does not track this import's layout:
-    /// on the UHD 630 its 1.4.363.0 reported neither a first acquire from the general layout nor
-    /// one from the undefined layout, so its silence is no evidence of either.
-    ///
-    /// **Ownership.** Each `vkQueueSubmit2` whose command buffers or uploads use a plane acquires
-    /// it from `VK_QUEUE_FAMILY_EXTERNAL` in a command buffer of rt's own ahead of everything in
-    /// it, from and to the general layout (`VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`),
-    /// and releases it to that family in another after everything in it, in the general layout
-    /// (`...-dstQueueFamilyIndex-12331`), which takes that call's last signals, its progress value
-    /// among them, so it adds no submit info and a command buffer that uses a plane is seen
-    /// complete only once the plane's release has run: Direct3D 11 owns the planes' memory
-    /// between rt's submissions, each counted in
-    /// [`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions). A group of
-    /// command buffers rt sends member by member, one `vkQueueSubmit2` a member, hands each
-    /// member's planes over in that member's call
-    /// ([`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)); uploads the host
-    /// waits for that go ahead of a group's command buffers hand their planes over in a part of
-    /// their own at the head of the group's first call. The acquire follows
-    /// a global barrier from and to every stage, so an earlier submission's release on rt's one
-    /// queue happens before it (Vulkan 1.4, section 7.7.6).
-    /// [`Surface::external_writes_done`] records nothing for such a surface and changes nothing.
-    /// No keyed mutex is used, by rt or on
-    /// the textures: each is made with
-    /// `D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE`, not
-    /// `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`, whose mutex the device that makes the texture and
-    /// each device that opens it must acquire before rendering to it; the consumer orders the two
-    /// APIs' work by its waits.
+    /// The call makes no submission and waits for nothing. Direct3D 11 owns the planes' memory
+    /// between rt's submissions: each that uses a plane acquires it ahead of everything in it and
+    /// releases it after everything in it, both in the general layout
+    /// ([`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions),
+    /// [`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)). So
+    /// [`Surface::external_writes_done`] changes nothing for such a surface, and no keyed mutex is
+    /// used, by rt or on the textures. The crate's README ("Exported surfaces") has the usage, the
+    /// views, the layouts and the hand-over, with Vulkan's words for them.
     ///
     /// **The consumer's precondition.** Direct3D 11's work that accesses a plane has completed
     /// before the consumer commits the command buffers that use it, and rt's command buffers that

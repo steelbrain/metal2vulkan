@@ -1,151 +1,70 @@
 //! Render command encoders: one dynamic rendering a Metal render encoder, begun at the encoder's
-//! first command that needs it and ended as it ends, and the draws recorded into it.
+//! first command that needs it and ended as it ends, and the draws recorded into it. What each
+//! command records, when the rendering begins, ends and begins again, and what is refused is the
+//! README's "Render encoders"; this is how the code holds it.
 //!
-//! The rendering begins at the first draw, a visibility result mode's end (its query is inside
-//! it), or the encoder's end where the pass owes one: a load action that clears, a resolve, or an
-//! open mode's query. Work an encoder records outside the rendering before then (a move to the
-//! feedback layout, a copy into a shadow or of a texture over a buffer, an execution's count
-//! kernel) goes ahead of it, ending nothing, but where it reads or writes an image the
-//! rendering's load clears or its end resolves into, for which the rendering begins first. An
-//! encoder that owes none and draws nothing records no rendering: its loads keep the texels and
-//! its stores store them, which no rendering changes (`Metrics::renderings_not_begun`).
-//! Where the driver drops a drawless colour resolve, a pass that only loads and resolves
-//! can resolve its images directly (`RenderCommandEncoder::resolve_loaded`).
+//! A pass that only loads and resolves resolves its images directly where the driver drops a
+//! drawless colour resolve (`RenderCommandEncoder::resolve_loaded`).
 //!
-//! The pass orders itself as a blit's copy does. Its first barrier runs it after every earlier
-//! command, makes their writes visible to it, and moves each attachment whose home is
-//! shader-read-only to the attachment layout; an attachment whose home is general or the
-//! attachment layout renders in it. It pays the barrier an earlier encoder owed, and the hazard
-//! sets start again. It is recorded as the rendering begins, or before an execution's count kernel
-//! ahead of it; a pass with a stand-in, a two-plane load or a wider clear records it as the
-//! encoder is made, before those. An attachment a copy into a shadow or a move to the feedback
-//! layout takes ahead of the rendering leaves home in that work's own barrier instead, which
-//! orders every earlier command too. A pass with no attachment left to move records none after
-//! such work, after a blit, nor where it opens its segment's command buffer: every earlier command
-//! is then ordered before every later one already (`Building::order`; an earlier command buffer's
-//! by its end barrier, `record::end`). An encoder that begins no rendering records none either,
-//! and moves home only what such work took. Its second, after `vkCmdEndRendering`, moves those
-//! attachments home and makes the pass's writes visible to every later command. Where none moves,
-//! that barrier is owed instead (`Building::owe_pass`): the segment's next command records it
-//! first, reaching every later command, and where none follows, the segment's end barrier is it.
-//! What the pass's barriers and the one after it name of the memory is `crate::unordered`'s: the
-//! images earlier renderings wrote where they wrote nothing else, every write where they may have.
-//! So a command buffer of one pass whose attachments render at home records one barrier, its
-//! end's. Under unified image layouts (`Core::home`) every attachment's home is general, so no
-//! pass moves one but to the feedback layout and back.
+//! The pass's first barrier is recorded as the rendering begins, or before an execution's count
+//! kernel ahead of it; a pass with a stand-in, a two-plane load or a wider clear records it as the
+//! encoder is made, before those. An attachment that a copy into a shadow or a move to the feedback
+//! layout takes ahead of the rendering leaves home in that work's own barrier instead, which orders
+//! every earlier command too. A pass with no attachment left to move records none after such work,
+//! after a blit, nor where it opens its segment's command buffer: every earlier command is then
+//! ordered before every later one already (`Building::order`; an earlier command buffer's by its
+//! end barrier, `record::end`). The second barrier, where it moves nothing, is owed
+//! (`Building::owe_pass`) to the segment's next command. What the pass's barriers and the one after
+//! it name of the memory is `crate::unordered`'s: the images earlier renderings wrote where they
+//! wrote nothing else, every write where they may have. An attachment's home is `Core::home`'s
+//! answer.
 //!
-//! Draws record into the rendering with no barrier between them, as Metal orders the memory
-//! accesses of no two draws of one encoder: what a draw writes, a later draw of the encoder sees
-//! after a memory barrier. A memory barrier after a draw that wrote memory ends the rendering,
-//! records one barrier and begins the rendering again, loading what it stored; so does a draw that
-//! needs a copy first (a texture over a buffer in an image of its own, or one over a Managed
-//! buffer's device copy, `crate::over`), recording the copy between. A memory barrier after no
-//! such draw records nothing: everything before the pass is ordered before it.
+//! A memory barrier after a draw that wrote memory ends the rendering, records one barrier and
+//! begins the rendering again, loading what it stored; so does a draw that needs a copy first (a
+//! texture over a buffer in an image of its own, or one over a Managed buffer's device copy,
+//! `crate::over`), recording the copy between. A memory barrier after no such draw records nothing:
+//! everything before the pass is ordered before it.
 //!
-//! A draw may read an attachment of its own pass through a texture, as Metal reads a render target,
-//! from its vertex function or its fragment function, on every device: through the attachment
-//! feedback loop where the device has it, else through a copy. A mesh draw's object or mesh
+//! A draw's read of an attachment of its own pass goes through the attachment feedback loop where
+//! the device has it, the image's textures then read through their second elements
+//! (`crate::arrays`), else through a copy (`crate::shadow`). A mesh draw's object or mesh
 //! function's read of the level and layer the pass renders is refused
-//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]). A slot a function only
-//! queries (its width, height, depth, array length, level count or sample count) reads no texel and
-//! is no such read: it moves, copies and refuses nothing. Its image is a colour render target not
-//! in place over a buffer, whose home is general where it has a storage view, shader-read-only
-//! where shaders read it, else the attachment layout, and general whatever its usage under unified
-//! image layouts. An attachment renders at home general or attachment, and a move to the feedback
-//! layout and back is from and to its home.
+//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]), and so is, through a
+//! copy, a 3D texture's whose depth plane the pass renders
+//! ([`AttachmentReadCause::DepthPlaneShadow`]), as a shadow's copies are of layers.
 //!
-//! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
-//! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
-//! attachment layout, or from home before the pass's first barrier, the rest from home), and the rendering begins again with the attachment in
-//! that layout; the pass's second barrier moves the whole image home. While it is there, every
-//! draw of the pass reads the image's textures through their elements in that layout
-//! (`crate::arrays`). Every render pipeline takes the loop's enable as dynamic state
-//! (`VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT`) and no create flag of the loop's, so
-//! no draw makes a pipeline for the loop. Each draw sets it
-//! (`vkCmdSetAttachmentFeedbackLoopEnableEXT`) to the colour aspect where it reads an attachment
-//! through the loop (a texture that reaches the attachment, a texture whose image the pass moved,
-//! read through its element in the feedback layout, or a colour the fragment function fetches
-//! other than in place), and to none for any other draw: the enable is recorded before the command
-//! buffer's first draw and after that only where it changes, and set back to none before a
-//! rendering ends after a draw that set the colour aspect, so each rendering whose draw reads
-//! through the loop records it as a change. A read beyond a draw's slots (an argument buffer's
-//! texture, a resource ID) names a texture's own element, in its home layout, never through the
-//! loop (`Metrics::unslotted_attachment_reads`).
-//!
-//! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on such a
-//! device (`crate::texture`'s `Plan::plane_loop`), and its pass renders it there, so a draw whose
-//! `[[color(n)]]` read takes the attachment's alpha (`PushField::FetchedPlane`) reads the plane
-//! through its set-2 element with no move; the global barriers that order the colour plane's reads
-//! order the plane's too.
+//! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on a device
+//! with the loop (`crate::texture`'s `Plan::plane_loop`), and its pass renders it there, so a draw
+//! whose `[[color(n)]]` read takes the attachment's alpha (`PushField::FetchedPlane`) reads the
+//! plane through its set-2 element with no move; the global barriers that order the colour plane's
+//! reads order the plane's too.
 //!
 //! What such a draw reads that an earlier draw of the pass rendered, Metal orders by a memory
-//! barrier between the two, and a colour read after every earlier fragment of its pixel. A memory
-//! barrier after draws that wrote no memory, where the pass moved an image, is owed to the next
-//! draw that reads an attachment, and so is a colour read's order. A draw whose reads through the
-//! loop are at its fragments' own pixels alone (its fragment function's slots that read only there;
-//! a vertex function's read is beyond them), in a pass of one layer and one sample, or that reads
-//! through it colours alone (`[[color(n)]]`), in a layered pass of one sample, pays it by one
-//! by-region barrier inside the rendering, from the colour attachments' writes to the fragment
-//! shader's sampled reads, which `dynamicRenderingLocalRead` allows in a dynamic rendering (it is
-//! enabled with the loop): a global memory barrier, as an image barrier there names no image in
-//! the feedback layout. It orders the draw's own pixels alone, so the memory barrier stays owed to
-//! a later draw that reads beyond them. A draw that reads beyond them, reads a texture's slot in a
-//! layered pass or reads in a multisampled one pays it by the rendering ended, one global barrier
-//! and the rendering begun again, which orders every pixel. A move orders everything before it, so
-//! a barrier before the pass's first move records nothing.
+//! barrier between the two, and a colour read after every earlier fragment of its pixel. Both are
+//! owed to the next draw that reads an attachment. A draw whose reads through the loop are at its
+//! fragments' own pixels alone, in a pass of one layer and one sample, or whose reads through it
+//! are of colours alone (`[[color(n)]]`), in a layered pass of one sample, pays by one by-region
+//! barrier inside the rendering, which `dynamicRenderingLocalRead` allows in a dynamic rendering: a
+//! global memory barrier, as an image barrier there names no image in the feedback layout. It
+//! orders the draw's own pixels alone, so the memory barrier stays owed to a later draw that reads
+//! beyond them. Any other pays by the rendering ended, one global barrier and the rendering begun
+//! again, which orders every pixel. A move orders everything before it, so a barrier before the
+//! pass's first move records nothing. A draw that reads a colour at its fragments' own pixels and
+//! writes none owes the next draw that writes that colour an execution dependency
+//! ([`RenderCommandEncoder::writes_ordered`]).
 //!
-//! Metal orders such a read before a later draw's write too. A draw that reads a colour at its
-//! fragments' own pixels and writes none owes the next draw that writes that colour an execution
-//! dependency, by region inside the rendering, on a device with the loop or without it
-//! ([`RenderCommandEncoder::writes_ordered`]); one that writes a colour owes nothing, as
-//! rasterization order holds its own write before the later draw's.
+//! Vulkan's query begins and ends inside one rendering, so a command that ends the rendering while
+//! a visibility result mode counts ends the query first, and the mode's next draw begins the next;
+//! the pass writes each mode's result, its queries' counts added, after the rendering ends
+//! (`crate::visibility`). A draw whose fragment function's `[[stencil]]` output is drawn by bits is
+//! counted by one of its draws alone (`BitDraws::counted`), the draw that writes the depth where
+//! there is one, else the first: a query ends after the first, or, before a depth draw, the query
+//! that counts ends before the first and the depth draw begins the next, all in the one rendering.
 //!
-//! Through a copy, on a device without the feedback loop (`crate::shadow`): a texture that reaches
-//! the attachment's level and layer reads the image's shadow through its second element, and one
-//! that reaches neither reads the image at home. Where a draw reads what the shadow does not hold,
-//! the rendering ends, one barrier orders every earlier command before the copies and moves what
-//! they copy to the transfer layouts (the image's rendered level and layer from the attachment
-//! layout, or from home before the pass's first barrier, the rest of it from home, the shadow from
-//! home), the copies are recorded, one barrier
-//! moves both back, and the rendering begins again. At the pass's first draw, what it reads of the
-//! level and layer the pass cleared, inside Metal's render area, is a clear of the shadow's to the
-//! pass's clear colour instead, between the same barriers. Each draw keeps, for each shadow, the
-//! bounds of the scissors it records, the only pixels it renders. A memory barrier after draws
-//! leaves what each shadow holds out of date there, so the next draw that reads an attachment
-//! copies what it reads of those areas again, after what the earlier draws rendered; where a draw
-//! since the last barrier may have written the image other than as its attachment (it writes
-//! memory, or executes an indirect command buffer), or the pass wrote memory outside its draws or
-//! resolves into the image, the barrier leaves the shadow holding nothing instead. It records
-//! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
-//! whose depth plane its pass renders is refused ([`AttachmentReadCause::DepthPlaneShadow`]).
-//!
-//! A `Boolean` or `Counting` visibility result mode counts the draws after it in occlusion
-//! queries, a `Counting` mode's precise, the first begun before its first draw and the last ended
-//! in the rendering as the next mode set or the encoder's end ends it. Vulkan's query begins and
-//! ends inside one
-//! rendering, so a command that ends the rendering while a query counts ends the query first, and
-//! the mode's next draw begins the next. A draw whose fragment function's `[[stencil]]` output is
-//! drawn by bits is counted by one of its draws alone (`BitDraws::counted`), the draw that writes
-//! the depth where there is one, else the first: a query ends after the first, or, before a depth
-//! draw, the query that counts ends before the first and the depth draw begins the next, all in
-//! the one rendering. After the rendering ends, the pass writes each mode's result, its queries'
-//! counts added, into the visibility result buffer (`crate::visibility`).
-//!
-//! A draw sets Metal's state as dynamic state: every state at the encoder's first draw, Metal's
-//! defaults where the encoder set none, and after that what changed. A viewport is Vulkan's with
-//! its height negated (from `y + height`), so framebuffer rows, the fragment position and
-//! derivatives follow Metal's clip space, whose y points up; Metal's front-facing winding is then
-//! Vulkan's front face of the same name. Metal clips a draw to the pixels its viewport covers, so
-//! the scissor is Metal's rectangle cut to those pixels.
-//!
-//! The depth-stencil state's depth test, write and compare operation and the depth bias are
-//! dynamic state too, so a change of either makes no pipeline: a pipeline bakes the depth
-//! attachment's format alone. In a pass without a depth attachment Vulkan skips the depth test and
-//! writes nothing, where Metal's documentation states no answer. Metal biases triangles alone, so
-//! a draw of lines records the bias disabled; a draw of triangles records it enabled where the
-//! bias or the slope scale is not zero. The slope measure, and a fixed-point attachment's unit,
-//! are the device's ([`PrecisionNote::DeviceDepthBias`]); a state that tests or writes depth
-//! carries [`PrecisionNote::DepthDenormals`].
+//! Metal's state is dynamic state: every state at the encoder's first draw, Metal's defaults where
+//! the encoder set none, and after that what changed. A depth-stencil state that tests or writes
+//! depth carries [`PrecisionNote::DepthDenormals`], and a biased draw
+//! [`PrecisionNote::DeviceDepthBias`].
 
 use crate::alias;
 use crate::away::{self, Away};

@@ -16,8 +16,8 @@
 //!   refusing tangled irreducible regions (`IrreducibleConvergent`), nesting deeper than
 //!   `Limit::IrreducibleDepth`, and output above `Limit::OutputBlocks`.
 //! - **P2** ([`loops`]): the loops of the reducible graph, its natural loops.
-//! - **P3** is retired: no loop-exit tail joins its loop. AGX runs a tail
-//!   after the loop it leaves, with every invocation that left through it, and so does P5's exit
+//! - No pass has the number P3. No loop-exit tail joins its loop: an Apple GPU runs a tail after
+//!   the loop it leaves, with every invocation that left through it, and so does P5's exit
 //!   dispatch.
 //!
 //! Then, over [`Prepared`]:
@@ -39,8 +39,7 @@
 //! input-scaled container is charged before it is reserved, and a pass that fails leaves the
 //! ledger as it found it. [`Prepared::release`] returns what the result keeps charged.
 
-// Panic-lint policy for the new core: product code in this tree may not unwrap or index unchecked;
-// tests are exempt.
+// Panic-lint policy: product code in this tree may not unwrap or index unchecked; tests are exempt.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 pub mod cfg;

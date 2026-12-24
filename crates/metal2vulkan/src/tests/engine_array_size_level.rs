@@ -6,8 +6,8 @@
 //!   with the query declared without the operand, word for word, or meets the same typed outcome
 //!   (a runtime input the profile needs, or a capability it lacks), whatever level the call passes
 //!   (the constant 0, the constant 9, or a value the kernel loads). Every module links and passes
-//!   L3 (`G-val`), and each size query in it is at the constant level 0 (`OpImageQuerySizeLod`) or
-//!   of a storage view (`OpImageQuerySize`): the operand's value reaches no query.
+//!   L3 , and each size query in it is at the constant level 0 (`OpImageQuerySizeLod`) or of a
+//!   storage view (`OpImageQuerySize`): the operand's value reaches no query.
 //! - Of a multisampled array, which has one level, the operand is no form of the query: decode
 //!   refuses the call `InvalidInput` (`DeclaredSignatureMismatch`, naming the declaration and the
 //!   function that calls it), on every profile.

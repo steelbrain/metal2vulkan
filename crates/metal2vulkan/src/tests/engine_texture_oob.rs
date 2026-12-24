@@ -1273,8 +1273,8 @@ fn resources(
 }
 
 /// The images slot 0 binds for `image` under `plan`: `image` itself, or, where the slot is declared
-/// as level views (a storage texture read at a level), its views as the binder binds them, element
-/// `i` level `i` of `image` alone where it has that level, else a 1x1 neutral.
+/// as level views (a storage texture read at a level), its views as the consumer binds them,
+/// element `i` level `i` of `image` alone where it has that level, else a 1x1 neutral.
 fn bound(plan: &Plan, image: &Image) -> Vec<Image> {
     let views = plan.families.texture.slots[&0]
         .decl

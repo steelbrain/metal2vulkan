@@ -112,9 +112,9 @@ fn robust(p: &DeviceProfile, buffer: bool) -> Option<[u32; 4]> {
     }
 }
 
-/// The plan and module of `entry` on `p`; every module also links and passes L3 (`G-val`).
-/// `None` when `p` lacks a capability it needs (a typed device gap); any other refusal, a
-/// runtime input included (a `ulong` slot's format is Metal's one), fails the test.
+/// The plan and module of `entry` on `p`; every module also links and passes L3 . `None` when `p`
+/// lacks a capability it needs (a typed device gap); any other refusal, a runtime input included (a
+/// `ulong` slot's format is Metal's one), fails the test.
 fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan, TypedModule)> {
     match typed_module(bc, entry, p) {
         Ok(m) => {

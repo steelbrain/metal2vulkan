@@ -119,7 +119,7 @@ fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
 }
 
 /// Run `module` over `n` threads with `table` bound at buffer 1 (none: an unbound slot, which
-/// the binder fills with a zero-filled neutral): the words it writes.
+/// the consumer fills with a zero-filled neutral): the words it writes.
 fn dispatch(module: &crate::spirv::ir::TypedModule, n: u32, table: Option<&[u8]>) -> Vec<u32> {
     let table = table.map_or_else(|| vec![0u8; 16], <[u8]>::to_vec);
     let res = Resources {

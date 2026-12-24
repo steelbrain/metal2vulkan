@@ -8,28 +8,26 @@
 //! the driver may act on (read-only memory, a skipped barrier), and `spirv-val` does not check it
 //! against the module's writes, so a wrong one is silent all the way to the device.
 //!
-//! This file supplies the check `spirv-val` does not, as `tests/nonwritable_covers_the_module.rs`
-//! did for the old engine until 0.2.0 deleted both: an independent walk of the final words that roots every derived
-//! pointer and image at the variables it may come from, and fails when a store, a copy, an atomic,
-//! or an image write may land on a decorated variable, or on another variable of its descriptor
-//! binding (views of one binding are one memory). A written pointer or image the walk cannot root
-//! counts as a write to every variable of its storage class. On a profile without the two features
-//! it also requires the other direction, which the VUIDs make a validity rule there: every storage
-//! resource of a compiled graphics module is decorated.
+//! This file supplies the check `spirv-val` does not: an independent walk of the final words that
+//! roots every derived pointer and image at the variables it may come from, and fails when a store,
+//! a copy, an atomic, or an image write may land on a decorated variable, or on another variable of
+//! its descriptor binding (views of one binding are one memory). A written pointer or image the
+//! walk cannot root counts as a write to every variable of its storage class. On a profile without
+//! the two features it also requires the other direction, which the VUIDs make a validity rule
+//! there: every storage resource of a compiled graphics module is decorated.
 //!
-//! The same walk also holds the access a compiled function reports for each slot to what its
-//! module does, as `tests/reflection_access_covers_the_module.rs` did for the old engine's
-//! reflection until 0.2.0 deleted both. A consumer reads the reported access to decide what to stage, what to read back
-//! and which barriers to place, so an access narrower than the module's is a missing barrier, or a
-//! write to memory placed read-only. The interface takes it from what the body does
-//! (`memory::plan`), with what loaded pointers may do to a slot whose address escapes, and from the
-//! stores emission merged into their words; the sweep checks it against the final words: a buffer
-//! slot whose variables a store, copy or atomic may write reports `write`, and one a load, copy or
-//! atomic may read reports `read` (every atomic read-modify-write reads its word, a sub-word
-//! store's two included). It checks the slots whose memory is a variable of their own: a kernel's
-//! buffers on a device that binds them. A texture is an element of its class's set-1 array, and
-//! every other buffer is reached at its device address. The other direction is not checked: a
-//! reported access wider than the module's is legal.
+//! The same walk also holds the access a compiled function reports for each slot to what its module
+//! does. A consumer reads the reported access to decide what to stage, what to read back and which
+//! barriers to place, so an access narrower than the module's is a missing barrier, or a write to
+//! memory placed read-only. The interface takes it from what the body does (`memory::plan`), with
+//! what loaded pointers may do to a slot whose address escapes, and from the stores emission merged
+//! into their words; the sweep checks it against the final words: a buffer slot whose variables a
+//! store, copy or atomic may write reports `write`, and one a load, copy or atomic may read reports
+//! `read` (every atomic read-modify-write reads its word, a sub-word store's two included). It
+//! checks the slots whose memory is a variable of their own: a kernel's buffers on a device that
+//! binds them. A texture is an element of its class's set-1 array, and every other buffer is
+//! reached at its device address. The other direction is not checked: a reported access wider than
+//! the module's is legal.
 //!
 //! One sweep ([`check_part`]) compiles every entry point of every committed opaque-pointer fixture
 //! once on each of its four profiles, and holds each module to the rules its profile is there for.

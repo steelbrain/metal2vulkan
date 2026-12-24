@@ -1,61 +1,38 @@
-//! Textures over a buffer in an image of their own: where the device's linear image does not hold
-//! a texture over a buffer in place ([`Buffer::new_texture`](crate::Buffer::new_texture)), its
-//! texels live in an optimal image of the runtime's, and the device copies the bytes shaders
-//! reach (a Managed buffer's device copy, where it has one) into it and back, one
-//! `vkCmdCopyBufferToImage` or `vkCmdCopyImageToBuffer` region a texture, with no CPU copy. A copy
-//! in writes the image's whole level and slice, so its move starts from the undefined layout and
-//! discards what the image held first; a copy back's move starts from the image's home layout,
+//! Textures over a buffer in an image of their own: where the device's linear image does not hold a
+//! texture over a buffer in place ([`Buffer::new_texture`](crate::Buffer::new_texture)), its texels
+//! live in an optimal image of the runtime's, and the device copies the bytes shaders reach (a
+//! Managed buffer's device copy, where it has one) into it and back, one `vkCmdCopyBufferToImage`
+//! or `vkCmdCopyImageToBuffer` region a texture, with no CPU copy. When each copy is made, by the
+//! buffer's storage, and what counts it are the README's "Textures"; this names what holds it.
+//!
+//! A copy in writes the image's whole level and slice, so its move starts from the undefined layout
+//! and discards what the image held first; a copy back's move starts from the image's home layout,
 //! which keeps it. Over a Managed buffer's device copy, only Metal's Managed events copy
 //! ([`ManagedOvers`]); over any other buffer, the Shared rules, but for a buffer in a block no host
-//! write reaches (a Private block of the pool, or an exported block), whose leading copy waits for
-//! an event that changes its bytes, until a heap texture's image or a Managed buffer's device copy
-//! is placed in the block ([`PrivateOvers`]):
+//! write reaches, whose leading copy waits for an event that changes its bytes ([`PrivateOvers`]).
 //!
-//! - **In, once a submission.** The upload that leads a submission copies the bytes into the
-//!   image of every such texture a segment of the submission uses before any command of the
-//!   segment wrote the buffer (the segment leans on the leading copy), all between one pair of
-//!   barriers. Metal reads Shared
-//!   memory when the command buffer executes; every member of a group was committed before the
-//!   group was submitted and none has been seen complete, so a CPU write between two members'
-//!   commits races an uncompleted command buffer, and Metal does not define which bytes it sees;
-//!   the bytes at the group's execution are one of the allowed outcomes. A guest that waits for a
-//!   completion before writing has, by that fact, a command buffer not in a held group.
-//! - **In again, after a write of the buffer.** A command that uses the texture after a command
-//!   of its segment wrote the buffer copies the bytes in first, as it is encoded. A segment that
-//!   leans on the leading copy for a buffer an earlier segment of the held group wrote leads a new
-//!   group, the one held going first (`submit`), so its leading copy follows the write.
-//! - **Back, after a write of the texture.** A command that wrote the texture leaves its image to
-//!   be copied back: before the next command of the segment that reaches the buffer, that uses
-//!   another such texture over bytes it holds, or that reaches memory through an address outside
-//!   its resources, and at the segment's end, whose end barrier then reaches the host for a
-//!   Shared buffer. A segment's end is a submission's edge, so the next submission's leading copy
-//!   reads what the image held.
-//! - **None before a whole write.** A render pass whose load action writes the texture whole
-//!   before anything reads it (`Clear` or `DontCare` over its one level and slice) takes neither
-//!   copy in: its first use in the segment leans on no leading copy, and a stale image takes no
-//!   copy, the load overwriting what either would bring ([`Reached::Whole`]). Nor does a later
-//!   segment of the submission that leans on the leading copy take it for such a texture: the copy
-//!   would go ahead of the load, which overwrites it too ([`Leans::writes_first`]).
-//! - **Across textures over the same bytes.** Two textures over one buffer whose bytes meet alias,
-//!   as in Metal: a write through one makes the other's image stale, and the other's next use
-//!   takes the first's copy back, then its own copy in. Textures over bytes that do not meet owe
-//!   each other nothing.
+//! Under the Shared rules a segment leans on the leading copy of its submission for each such
+//! texture it uses before any of its commands wrote the buffer. A command that writes the texture
+//! whole before anything reads it (a render pass's load action, or a blit from another texture or a
+//! buffer) takes neither copy in ([`Reached::Whole`]), nor does a later segment of the submission
+//! that leans on the leading copy take it for such a texture: the copy would go ahead of that write
+//! ([`Leans::writes_first`]).
 //!
-//! Each copy is counted (`Metrics::over_copies`, and its bytes in `Metrics::over_copy_bytes`
-//! and `Metrics::bytes_copied`; a copy over a buffer in an imported block in
-//! `Metrics::over_copies_imported` and `Metrics::over_copy_bytes_imported` too). What a command
-//! reaches is tracked by the memory it lies in ([`Span`]): a block and the bytes of it, never a
-//! buffer's id, so textures over two buffers over the same bytes of a block alias as textures
-//! over one buffer do, and a write of a buffer makes stale every such texture whose bytes meet
-//! the buffer's, over whichever buffer it lies.
+//! Two textures over one buffer whose bytes meet alias, as in Metal: a write through one makes the
+//! other's image stale, and the other's next use takes the first's copy back, then its own copy in.
+//! Textures over bytes that do not meet owe each other nothing. What a command reaches is tracked
+//! by the memory it lies in ([`Span`]): a block and the bytes of it, never a buffer's id, so
+//! textures over two buffers over the same bytes of a block alias as textures over one buffer do,
+//! and a write of a buffer makes stale every such texture whose bytes meet the buffer's, over
+//! whichever buffer it lies.
 //!
 //! A command hands over what it reaches ([`Reached`]): each texture says itself whether it is such
 //! a texture, and a buffer it only reads owes nothing while no texture the segment used has an
-//! image ahead of its buffer ([`Overs::ahead`]), so a command looks at nothing else. What a
-//! segment wrote is kept in sets by block ([`Written`]), with the spans written last beside them,
-//! so a write costs one lookup however many the segment made, and a write of a span written just
-//! before costs a scan of a few spans. A command an encoder runs again with nothing set since finds
-//! the writes its last run left, and walks none of its own ([`Overs::changes()`]).
+//! image ahead of its buffer ([`Overs::ahead`]), so a command looks at nothing else. What a segment
+//! wrote is kept in sets by block ([`Written`]), with the spans written last beside them, so a
+//! write costs one lookup however many the segment made, and a write of a span written just before
+//! costs a scan of a few spans. A command an encoder runs again with nothing set since finds the
+//! writes its last run left, and walks none of its own ([`Overs::changes()`]).
 
 use crate::buffer::{BufferInner, BufferObject};
 use crate::copy_out;

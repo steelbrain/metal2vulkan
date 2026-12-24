@@ -36,6 +36,12 @@ if grep -nE '\bm3-max-[0-9]+|\b[Jj]obs? [0-9]{3,}' "${prose[@]}" >&2; then
   exit 1
 fi
 
+sources=(crates/metal2vulkan/src crates/metal2vulkan-air/src crates/metal2vulkan-runtime/src)
+if grep -rnE '\bm3-max-[0-9]+|\b[Jj]obs? [0-9]{3,}|\b(the binder|new core|old engine)\b' "${sources[@]}" >&2; then
+  echo "scripts/api-docs: the published crates' sources above name a lab job, or a part of an earlier design" >&2
+  exit 1
+fi
+
 target_dir=$(cargo metadata --format-version 1 --no-deps |
   sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
 doc="$target_dir/doc/metal2vulkan"

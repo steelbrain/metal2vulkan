@@ -14,9 +14,9 @@
 //! `shaderInt16`, `storageBuffer8BitAccess` and `shaderInt8`) and an access of the slot reads or
 //! writes a leaf in one such unit. A unit holds exactly the leaf's bytes, so it is loaded and
 //! stored plainly, without the word's shift or the sub-word store's two atomics (`memory::leaf`).
-//! The binder contract (descriptor bases congruent to the Metal address modulo 16) carries a leaf's
-//! alignment of 1 or 2 to the unit index, and the word view's `OpArrayLength` still contains every
-//! access.
+//! The consumer's contract (descriptor bases congruent to the Metal address modulo 16) carries a
+//! leaf's alignment of 1 or 2 to the unit index, and the word view's `OpArrayLength` still contains
+//! every access.
 //!
 //! A slot may also have a **`uvec4` view** or a **`uvec2` view** ([`VecView`]): `StorageBuffer {
 //! uvec4[] }` or `StorageBuffer { uvec2[] }` at the slot's binding, declared where an access of
@@ -24,7 +24,7 @@
 //! `residual + m` proven a multiple of 16 (8) (`memory::leaf`'s placement: the residual's alignment
 //! is the bind offset's, and `m`'s is its structure's), and the `uvec4` view also where four word
 //! stores of one block at consecutive words of the slot are one 16-byte store at an offset each
-//! invocation finds a multiple of 16 (`lower::access::quad`). The binder's 16-byte-aligned
+//! invocation finds a multiple of 16 (`lower::access::quad`). The consumer's 16-byte-aligned
 //! descriptor bases carry that alignment to the unit index `(residual + m) / 16` or `/ 8`. A bound
 //! range ends at its bind offset plus the buffer's length, rounded up only to
 //! `robustStorageBufferAccessSizeAlignment` (at most 4), so such a unit can straddle the range's
@@ -47,7 +47,7 @@ pub struct View {
     pub u32_ty: TypeId,
 }
 
-/// The least alignment of a Metal buffer slot's descriptor base: the binder starts every view's
+/// The least alignment of a Metal buffer slot's descriptor base: the consumer starts every view's
 /// range at a multiple of `max(minStorageBufferOffsetAlignment, 16)` bytes from the allocation's
 /// start ([`base_alignment`]), so with the allocation's first byte at a 16-byte-aligned Metal
 /// address, a descriptor byte is congruent to its Metal address modulo 16 and a 16-byte leaf whose

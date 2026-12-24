@@ -1,7 +1,7 @@
 //! A device without `samplerAnisotropy` filters nothing anisotropically, so a sampler of
 //! `maxAnisotropy` above 1 is refused there by name (`Feature::SamplerAnisotropy`, needing the
 //! feature): a constexpr sampler where the function that samples through it is compiled, a runtime
-//! sampler where it is made for a slot (`metal::sampler::vk_sampler`, the binder's check). A
+//! sampler where it is made for a slot (`metal::sampler::vk_sampler`, the consumer's check). A
 //! runtime slot's sample compiles as the plain sample, which is Metal's for every sampler the slot
 //! can then be bound with. Never an internal error.
 //!

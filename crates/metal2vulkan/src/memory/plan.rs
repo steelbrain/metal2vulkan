@@ -1236,7 +1236,7 @@ impl Planner<'_> {
                     // A thread-local global is each thread's own object (the reader reads one only
                     // in the thread space).
                     AddrSpace::Thread if global.thread_local => {}
-                    // No corpus row has device or other thread-space globals; memory has no model.
+                    // Memory has no model of a device or another thread-space global.
                     _ => return Err(not_lowered(AccessCause::GlobalVariable)),
                 }
                 let Some(init) = global.init else {
@@ -1647,7 +1647,7 @@ impl Planner<'_> {
     ///
     /// Only a kernel's static objects, without `[[threadgroup(n)]]` regions or an imageblock: Metal
     /// reports its static length (`tg_metal_static`), and the encoder's lengths must fit beside
-    /// it, which the binder checks against the reported length. A held object may take more bytes
+    /// it, which the consumer checks against the reported length. A held object may take more bytes
     /// than Metal's (a `half`'s four), so an object is typed only while the function's workgroup
     /// memory stays within the device's limit with the whole arena counted, and only where the
     /// held object takes at most twice its own bytes (no 8-bit leaf held in four times them).

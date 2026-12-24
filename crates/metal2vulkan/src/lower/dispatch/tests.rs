@@ -188,7 +188,7 @@ fn module(dp: &DispatchPlan) -> TypedModule {
     mb.finalize().expect("finalize")
 }
 
-/// What the planner writes for one Vulkan dispatch of a Metal dispatch.
+/// What the consumer writes for one Vulkan dispatch of a Metal dispatch.
 #[derive(Clone, Copy, Debug)]
 struct Region {
     /// The exact local size (`sx, sy, sz`).
@@ -832,7 +832,7 @@ fn builtin_facts_and_projections() {
     }
 }
 
-/// G-val: both local-size forms, with and without regions, pass L3 on the committed profiles
+/// Both local-size forms, with and without regions, pass `spirv-val` on the committed profiles
 /// whose kernel stage has subgroups (the flattened form reads subgroup builtins).
 #[test]
 fn derivation_modules_are_valid() {

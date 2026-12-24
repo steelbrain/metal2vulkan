@@ -9,10 +9,10 @@
 //! units are then about 16 s of lowering there whichever stages spend them, under the 20 s ceiling
 //! of an attempt.
 //!
-//! The costs, from the lowerings of one recorded stream's first 217 frames (95 on a Radeon 780M
-//! host's 7840HS, 77 on an RTX 2080 host's 7940HS): each stage's average over all of them or over
-//! the lowering that ticked the stage most, whichever is higher. Work outside these stages (the
-//! front end's decoding, a refusal location's analysis) counts a whole unit a tick.
+//! The costs, from the lowerings of one recorded program (95 on a Radeon 780M host's 7840HS, 77 on
+//! an RTX 2080 host's 7940HS): each stage's average over all of them or over the lowering that
+//! ticked the stage most, whichever is higher. Work outside these stages (the front end's decoding,
+//! a refusal location's analysis) counts a whole unit a tick.
 //!
 //! | stage | ns per ticked unit | weight |
 //! |---|---|---|

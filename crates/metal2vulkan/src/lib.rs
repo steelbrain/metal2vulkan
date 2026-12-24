@@ -6,14 +6,13 @@
 // without improving clarity, so both are accepted crate-wide rather than scattered per-site.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-// The re-architected core. Its public modules are the API: `error`, `device`, `library`,
-// `reflection`, `pipeline`, `bind`, `cache`, `metal`, `vk`, and `ash_interop` under feature `ash`,
-// with `Budget` and `CancelToken` at the root. The AIR front end is the `metal2vulkan-air` crate, a
-// documented library of its own that validation depends on directly; this crate names it `air`, and
-// its `budget` and `graph` modules at its root, as when they were modules here, all crate-private.
-// The translator core (`lower`, `memory`, `spirv`, `structurize`) and every submodule of a public
-// module are crate-private: nothing outside the crate reaches them, this workspace's validation and
-// dev tools included.
+// The public modules are the API: `error`, `device`, `library`, `reflection`, `pipeline`, `bind`,
+// `cache`, `metal`, `vk`, and `ash_interop` under feature `ash`, with `Budget` and `CancelToken` at
+// the root. The AIR front end is the `metal2vulkan-air` crate, a documented library of its own that
+// validation depends on directly; this crate names it `air`, and its `budget` and `graph` modules
+// at its root, all crate-private. The translator core (`lower`, `memory`, `spirv`, `structurize`)
+// and every submodule of a public module are crate-private: nothing outside the crate reaches them,
+// this workspace's validation and dev tools included.
 //
 // `tests/api_surface.rs` pins which crate-root items are which.
 

@@ -1,107 +1,55 @@
 //! Render pipeline states: the translator's render pipeline of a descriptor's content, its shader
-//! modules, and its `VkPipeline`s, one for each topology class drawn.
+//! modules, and its `VkPipeline`s, one for each topology class drawn. The README's "Render pipeline
+//! states" says what a state compiles, what its pipelines bake and what waits for a make; this
+//! names what holds it.
 //!
-//! What a state compiles is its content, never the state: the translator's key of its descriptor
-//! (`Device::queried_render_descriptor_key`: every field of the descriptor, each function by its AIR,
-//! entry, constant values, linked functions and dynamic libraries, with the device's profile and
-//! the translator's semantics version), which reads no function, as a compute state's key reads
-//! none. Every state of one content shares one [`RenderCompiled`]: the translation, its shader
-//! modules and their `VkPipeline`s. The device's one map of contents (`kernel_map`), which compute
-//! states use too, holds each content's, so a state of a content the map holds costs the key and a
-//! lookup. A content the map does not hold is decoded, for the inputs its functions compile under
-//! (`Device::render_stage_inputs`), and lowered, and its record, the keys of its two lowerings, is
-//! kept in the cache directory under the descriptor's key (`crate::cache`): a device after it on
-//! the directory reads the record and the two lowerings in place of decoding and lowering
-//! the content. The cost of keying on the descriptor: two descriptors that differ only in a field
-//! their compile does not read are two contents, each compiled.
+//! Every state of one content, the translator's key of its descriptor
+//! (`Device::queried_render_descriptor_key`), shares one [`RenderCompiled`]: the translation, its
+//! shader modules and their `VkPipeline`s. The device's one map of contents (`kernel_map`), which
+//! compute states use too, holds each. A content the map does not hold is decoded, for the inputs
+//! its functions compile under (`Device::render_stage_inputs`), and lowered, and its record is kept
+//! in the cache directory (`crate::cache`).
 //!
-//! What a `VkPipeline` bakes is what Vulkan 1.3 cannot leave dynamic: the content, the topology
-//! class (point, line or triangle) of the draws it serves, the encoder's depth clip mode and
-//! triangle fill mode, and whether its pass sets sample positions ([`Raster`]). Everything Metal
-//! sets on the encoder that Vulkan 1.3 makes dynamic without a feature is dynamic state: the
-//! viewports and scissors with their count, cull mode, front face, the primitive topology within
-//! its class and primitive restart, the depth test, write and compare, the stencil test,
-//! operations, masks and reference, depth bias and blend constants; a pass's sample positions are
-//! the dynamic state of the pipelines made for them. Vertex buffer strides are the descriptor's,
-//! so the content's, and baked, but where a layout's stride is set per bind
-//! (`MTLBufferLayoutStrideDynamic`): a content with such a fixed-function binding takes every
-//! binding's stride as dynamic state (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, Vulkan 1.3),
-//! which each draw binds from its slot, and a pulled layout reads the stride a draw pushes. A draw under
-//! the depth clip mode `Clamp` or the triangle fill mode `Lines` takes a `VkPipeline` of its class
-//! made for that raster state, by the first such draw of the content, which waits for it, as a
-//! draw of a class not made yet does: Metal sets both per encoder and compiles nothing for them.
-//! The fill mode is a triangle's alone, in Metal and in Vulkan, so the line and point classes take
-//! the clip mode alone. A draw in a pass that sets sample positions of its own takes a `VkPipeline`
-//! of its class made for custom locations the same way, one that serves every set of positions.
+//! What a `VkPipeline` bakes beside the content is its draws' topology class and [`Raster`]: the
+//! depth clip mode, the triangle fill mode, and whether its pass sets sample positions, which one
+//! pipeline then serves whatever the positions, dynamic state. A draw in such a pass takes a
+//! `VkPipeline` of its class made for custom locations by the first that needs it, as a draw under
+//! `Clamp` or `Lines` does.
 //!
-//! What a draw supplies is the content's [`Draws`]: each function's slots with their accesses,
-//! its push fields (addresses, resource IDs and indices of the slots, in the floor's one push
-//! range, the fragment function's after the vertex function's), and the vertex buffers its
-//! fixed-function vertex input reads. A state numbers its functions' samplers as a compute state
-//! numbers its kernel's, the vertex function's first.
+//! What a draw supplies is the content's [`Draws`]: each function's slots with their accesses, its
+//! push fields (addresses, resource IDs and indices of the slots, the fragment function's after the
+//! vertex function's), and the vertex buffers its fixed-function vertex input reads.
 //!
-//! A descriptor names no topology class unless it sets `inputPrimitiveTopology`, and the replay
-//! streams' never do, while nearly every content draws only triangles (527 of the 537 contents
-//! gb and b2 draw). So the triangle class's `VkPipeline` is the content's main one, which Metal
-//! compiles with the state, and so is the line or the point class's where the descriptor names
-//! that class; otherwise each comes with the draws, made by the first draw of lines or of points,
-//! as only a draw gives the class (one `VkPipeline` for several classes would need a dynamic
-//! topology across classes, which Vulkan 1.3 does not give). The cost: a content drawn only as
-//! lines or points makes a triangle `VkPipeline` it never uses (8 contents of the 537). The state's
-//! make does everything up to the driver's create of the main ones and answers; the consumer's
+//! The main `VkPipeline`s are the triangle class's and that of the class the descriptor names. The
+//! state's make does everything up to the driver's create of them and answers; the consumer's
 //! [`RenderPipelineState::finish_pipeline`] call makes them after, on a thread of its own, or else
-//! the first draw that needs each, which waits for it ([`Main`]).
+//! the first draw that needs each, which waits for it ([`Main`]). No other class is made before a
+//! draw of it, as only a draw gives the class.
 //!
-//! How a `VkPipeline` is made is one Vulkan query's choice (`floor::Capabilities::pipeline_libraries`:
-//! `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, fast linking and
-//! independent interpolation decorations). With it, each of a content's `VkPipeline`s, the
-//! triangle class's included, is a link of two graphics pipeline libraries, never a link-time
-//! optimized one: a front, the vertex input interface with the pre-rasterization shaders, for its
-//! class and raster state, and a back, the fragment shader with the fragment output interface
-//! ([`Part`]), each made by the first make that takes it and kept with the content ([`Parts`]). So
-//! a first draw of another class compiles the vertex stage alone, and the fragment stage once a
-//! content. Without it, each `VkPipeline` is made whole, and that draw compiles the content again
-//! wherever the driver keeps the class in a pipeline (`dynamicPrimitiveTopologyUnrestricted`
-//! false).
+//! With graphics pipeline libraries (`floor::Capabilities::pipeline_libraries`), each `VkPipeline`
+//! is a link of a front and a back ([`Part`]), each made by the first make that takes it and kept
+//! with the content ([`Parts`]). Without them each is made whole, and a first draw of another class
+//! compiles the content again wherever the driver keeps the class in a pipeline
+//! (`dynamicPrimitiveTopologyUnrestricted` false).
 //!
-//! A point's size is the `PointSize` the vertex module writes: the function's `[[point_size]]`,
-//! at most Metal's 511 pixels, or 1.0 for a function without one, which the device draws with
-//! `largePoints` (Floor), clamped to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
-//! the range ends below 511). Metal draws a point of a function without a size only under the point
-//! class; under any other class it rasterizes nothing and runs the vertex function all the same,
-//! so the encoder draws such points behind an empty scissor.
+//! A post-tessellation content's one `VkPipeline` is the patch class's, its main one. Its draws
+//! push the factors' address ([`FieldValue::TessellationFactors`]), the patch indices'
+//! ([`FieldValue::PatchIndices`]) and the control points' ([`FieldValue::ControlPointIndices`]),
+//! the strides of the descriptor's layouts ([`FieldValue::Word`]), the factor buffer's instance
+//! stride ([`FieldValue::TessellationFactorStride`]) and the encoder's factor scale
+//! ([`FieldValue::TessellationFactorScale`]). A state made for indirect command buffers with either
+//! of the last two is refused ([`RenderPipelineKind::Tessellation`]), as no command carries them.
 //!
-//! A line is drawn by Bresenham's rule, which is Metal's (`bresenhamLines`, Floor): the line
-//! class's `VkPipeline`, and that of a mesh function that emits lines, chains
-//! `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`, except under alpha to coverage or alpha to one,
-//! which the mode does not take, where the device's default rule draws it. Either way its pixels
-//! are the device's, within Vulkan's allowance of the diamond-exit rule, which a draw of lines
-//! records (`RenderCommandEncoder::LINE_NOTE`).
-//!
-//! A content whose vertex function is post-tessellation draws patches alone, so its one
-//! `VkPipeline` is the patch class's, its main one: the translator's synthesized vertex and
-//! control stages, the function as the evaluation stage, and a `PATCH_LIST` of one control point
-//! per patch. Its control stage reads each patch's factors through their address, which a draw
-//! pushes ([`FieldValue::TessellationFactors`]), and through the addresses a draw pushes for them
-//! its patch indices ([`FieldValue::PatchIndices`]) and, under a control-point index type, its
-//! control points' indices ([`FieldValue::ControlPointIndices`]); the evaluation stage reaches
-//! its control points' and patches' buffers through their pushed addresses, at the strides of the
-//! descriptor's layouts ([`FieldValue::Word`]). Under a per-instance factor step function the
-//! control stage reads the factor buffer's instance stride
-//! ([`FieldValue::TessellationFactorStride`]), and under an enabled factor scale the encoder's
-//! scale ([`FieldValue::TessellationFactorScale`]); a state made for indirect command buffers with
-//! either is refused ([`RenderPipelineKind::Tessellation`]), as no command carries them.
-//!
-//! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`) is a content of its
-//! own, compiled at each creation (`Device::compile_mesh_pipeline`), as the translator gives no
-//! key of a mesh descriptor before its compile: the device's map of contents and the cache
-//! directory's records hold none. Its stages are the object function's (or the translator's
-//! launcher, where it has none), the mesh function's and the fragment function's, whose tables
-//! are [`OBJECT`], [`MESH`] and [`FRAGMENT`]. Each of its object and mesh stages runs every draw
-//! in one workgroup of the state's maximum ([`MeshThreads`]), specialized at the creation, so its
-//! one `VkPipeline` is its main one, made as a triangle class's: a mesh pipeline takes no vertex
-//! input, input assembly or dynamic topology. The encoder's mesh draws draw it
-//! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
+//! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`) is a content of its own,
+//! compiled at each creation (`Device::compile_mesh_pipeline`), as the translator gives no key of a
+//! mesh descriptor before its compile: the device's map of contents and the cache directory's
+//! records hold none. Its stages are the object function's (or the translator's launcher, where it
+//! has none), the mesh function's and the fragment function's, whose tables are [`OBJECT`],
+//! [`MESH`] and [`FRAGMENT`]. Each of its object and mesh stages runs every draw in one workgroup
+//! of the state's maximum ([`MeshThreads`]), specialized at the creation, so its one `VkPipeline`
+//! is its main one, made as a triangle class's: a mesh pipeline takes no vertex input, input
+//! assembly or dynamic topology. The encoder's mesh draws draw it (`crate::mesh_draw`), and only
+//! they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
 use crate::constants::Constants;
@@ -1583,18 +1531,9 @@ impl crate::Device {
     /// by its record there, kept under the translator's key of the descriptor, which names its two
     /// lowerings, so its functions are neither decoded nor specialized
     /// ([`Metrics::render_records_read`](crate::Metrics::render_records_read)). The
-    /// `completionHandler:` forms are not built (no replay stream calls them).
+    /// `completionHandler:` forms are not built.
     ///
     /// [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
-    ///
-    /// Built: one vertex and at most one fragment function, colour attachments of any format the
-    /// translator maps for the device, a depth and a stencil attachment of a format the device
-    /// renders depth or stencil in (its format query, through the translator's mapping; another
-    /// is the translator's refusal), the raster sample count with the private sample mask and
-    /// sample coverage, the private logic operation, and every blend state, write mask and
-    /// vertex descriptor of static strides Vulkan's fixed-function state takes with
-    /// what device creation enables; what else the translator states is refused at the creation,
-    /// by kind.
     ///
     /// The state numbers samplers as Metal's pipeline creation does
     /// (`PipelineInterface::numbered_samplers`), as

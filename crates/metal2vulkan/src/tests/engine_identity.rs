@@ -1821,7 +1821,7 @@ fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_d
 
 /// A kernel that reads the stage-in region (`stage_in_region_short`: `out[t] = (origin.xy,
 /// size.xy)` as `ushort`s) reads it from its pushed `StageInRegion` field, two `uvec4`s of the
-/// origin and the size as the binder writes them, beside its output's address and the dispatch's
+/// origin and the size as the consumer writes them, beside its output's address and the dispatch's
 /// region, with no descriptor; every thread of the grid stores the region's origin and size.
 #[test]
 fn the_stage_in_region_is_read_from_its_pushed_field() {
@@ -3302,7 +3302,7 @@ const OUT: u64 = 0x6_0000_0000;
 /// (`IdentityRegion::Sized`): the kernel declares `MultiRegion`, default 0, and reads its base
 /// from every region and its threadgroup size from its pipeline unless `MultiRegion` is 1. At 0 a
 /// whole dispatch, one split in two pieces and an indirect one store Metal's answers; a ragged
-/// grid split as the binder splits it, a region of the threadgroup size at 0 and an edge region
+/// grid split as the consumer splits it, a region of the threadgroup size at 0 and an edge region
 /// of fewer threads at 1, stores Metal's answers for the ragged grid.
 #[test]
 fn from_queries_reads_every_regions_base_and_its_size_by_multi_region() {
@@ -4556,7 +4556,7 @@ fn a_storage_read_the_formats_bits_grant_is_formatless_under_the_identity_domain
 /// the UHD Graphics 630 answers), is declared without a format: the kernel compiles and passes L3,
 /// requires the SPIR-V capability and not the feature, plans the words' routines (every format
 /// with a word layout is held as words there), and its interface states the read-written slot
-/// and the written one formatless, so the binder checks each bound own view's bits at the
+/// and the written one formatless, so the consumer checks each bound own view's bits at the
 /// dispatch. Its read-only slot stays a uniform texel buffer.
 #[test]
 fn a_texture_buffer_read_and_written_at_a_slot_is_formatless_where_no_buffer_format_reads_so() {

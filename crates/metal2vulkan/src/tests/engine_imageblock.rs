@@ -20,10 +20,7 @@
 //!   are discarded, so they are exercised by the authored GPU cases instead.
 //! - An integer slice names no signedness: its class is the numeric type of the format bound at
 //!   the slot, the slot's storage-format input on every profile, which a formatless choice keeps
-//!   and the binder then keys; with a signed format, it is written signed.
-//! - The binder specializes the extent, refuses an unset or unanswerable one, charges the
-//!   imageblock to `maxComputeSharedMemorySize` after the threadgroup regions, and plans a narrow
-//!   slice against any bound format: its texel is the element's lanes and zeros.
+//!   and the consumer then keys; with a signed format, it is written signed.
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
@@ -863,7 +860,7 @@ fn array_slices_land_at_their_layer() {
     }
 }
 
-/// The storage-image choices the binder makes for an entry's bound pixel formats on `p`.
+/// The storage-image choices the consumer makes for an entry's bound pixel formats on `p`.
 fn choices(p: &DeviceProfile, slots: &[(u32, PixelFormat)]) -> Option<LowerInputs> {
     let mut inputs = LowerInputs::new();
     for &(index, pf) in slots {

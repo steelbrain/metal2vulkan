@@ -21,7 +21,7 @@
 //! `[-150, 126]`, so a huge positive bias saturates at a finite level past every texture's top
 //! level and a huge negative one at zero gradients (magnified), never `0 · ∞`. The interpreter
 //! does not model `Exp2` (the device's precision), so these are shape tests on the emitted
-//! SPIR-V, every module validated by `spirv-val` under its profile (`G-val`).
+//! SPIR-V, every module validated by `spirv-val` under its profile .
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 

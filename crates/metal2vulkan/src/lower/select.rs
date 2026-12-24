@@ -644,7 +644,7 @@ pub fn param_family(stage: Stage, role: &ParamRole) -> Result<LowerFamily, Error
             LowerFamily::StageIo
         }
         // A mesh function's amplification is a render stage's: its id from the push word the
-        // binder writes for each amplification it draws, its count the specialization constant.
+        // consumer writes for each amplification it draws, its count the specialization constant.
         ParamRole::Builtin(Builtin::AmplificationId | Builtin::AmplificationCount)
             if stage == Stage::Mesh =>
         {
@@ -782,7 +782,7 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         A::FunctionTable(_) => {
             Route::Refuse(Unsupported::not_implemented(Feature::DynamicCall).into())
         }
-        // A structure's instance count is the binder's.
+        // A structure's instance count is the consumer's.
         A::AccelerationStructure(crate::air::intrinsics::AccelerationStructure::InstanceCount) => {
             Route::Family(LowerFamily::RayTracing)
         }

@@ -228,9 +228,7 @@ pub(crate) fn query_min_level(desc: &SamplerDescriptor) -> u32 {
 }
 
 /// Whether a sampler of `shape` (the descriptor's facts, [`SamplerDescriptor::shape`]) used as
-/// `use_` can be a Vulkan sampler on `profile`. The binder's plan checks the bound shape with this
-/// at plan time for the binding's use; [`vk_sampler`] checks its descriptor with it, so the two
-/// never disagree.
+/// `use_` can be a Vulkan sampler on `profile`.
 ///
 /// Refusals, in this order: `MirrorClampToEdge` without `samplerMirrorClampToEdge`; comparison on
 /// a portability-subset device without `mutableComparisonSamplers`; `maxAnisotropy` above 1 for a
@@ -286,8 +284,7 @@ pub fn check_sampler(
 /// maximum reduction so on an Apple GPU whose `supportsSamplerReductionMode` answers no (an Apple
 /// M4 on macOS 27.0.1, without its validation layer, which refuses such a sampler: every channel
 /// of `rgba8Unorm`, `rgba16Float` and `r32Float` linear samples through runtime samplers), and the
-/// runtime answers that query no on every device
-/// (`DeviceProperties::supports_sampler_reduction_mode`).
+/// runtime answers that query no on every device.
 ///
 /// Without a mip filter it reads the base level, and its clamp keeps Metal's choice between the
 /// two filters (`not_mipmapped_lods`).

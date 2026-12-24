@@ -223,8 +223,7 @@ impl FunctionBuilder<'_> {
     /// No 64-bit `MulExtended` is emitted: Intel's Windows driver
     /// (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS` 101.2145 on the UHD Graphics 630) answers garbage
     /// high words for both, different from run to run, while its 32-bit forms and its 64-bit
-    /// divisions are exact there (the runtime's device test
-    /// `a_kernel_s_64_bit_multiply_high_and_division_are_exact`).
+    /// divisions are exact there.
     fn mul_extended_from_halves(
         &mut self,
         op: BinOp,

@@ -838,8 +838,8 @@ pub struct TileRenderPipelineDescriptor {
     /// index of `simdgroup · 32 + lane`. Metal's API validation stops a dispatch whose threads per
     /// tile are not the tile. The tile function compiles under it
     /// (`LoweringInputs::threadgroup_size_matches_tile_size`), and the dispatch still runs the
-    /// threadgroup it gives (`Dispatch::Threadgroups`), which the binder checks against the shapes
-    /// whose layout is measured.
+    /// threadgroup it gives (`Dispatch::Threadgroups`), which the consumer is to hold to the shapes
+    /// whose layout is measured (both sides even, or the single thread).
     pub threadgroup_size_matches_tile_size: bool,
     /// `maxTotalThreadsPerThreadgroup`: `None` for Metal's 0 (the pipeline's own maximum). It
     /// limits the compiled pipeline's `metal_info.max_total_threads_per_threadgroup`, as a compute

@@ -1,64 +1,46 @@
 //! The submit thread: each queue's FIFO of command buffers, the holds at event waits, the groups
 //! held while a queue's earlier submissions run, the upload that goes ahead of later commits, and
-//! the submissions it passes to `vkQueueSubmit2`.
+//! the submissions it passes to `vkQueueSubmit2`. The README's "Queues, command buffers and events"
+//! says when a command buffer goes, what a group holds and what sends it, and why; this names what
+//! holds it.
 //!
-//! Each queue groups on its own. While the queue has room ([`room`]), each of its command buffers
-//! goes at once, with the command buffers of its queue already committed and ready behind it that
-//! its group takes, each the next staged in commit order ([`WorkState::takes_next`]); none waits
-//! for a commit that has not come. Without room, the ones committed meanwhile are held in one group of at
-//! most [`GROUP`], each scheduled as it joins; one the group does not take waits in the queue's
-//! list, not staged, with the queue's later commits behind it, each scheduled there as it would
-//! be in the group, in commit order with every queue's, once its waits are met
-//! ([`WorkState::hold`]), while other queues' go on. Only its `vkQueueSubmit2` waits for room.
-//! The group goes when a completion leaves room (the completion thread wakes the thread as
-//! it retires; a round of it sees no completion until it ends, and sends nothing), when the host
-//! is to wait for one of them or one waiting behind it
-//! ([`Work::send`]), when a command buffer of another queue that waits on a fence one of them
-//! updates is to go (`crate::fence`), or at teardown. The
-//! driver runs a submission's command buffers as one kernel job, which a job timeout ends as a
-//! whole (Linux's amdgpu ends a job past its timeout and resets the ring), so a command buffer
-//! joins the group only while the group's expected GPU runs, summed, stay within [`GROUP_RUN`];
-//! one whose queue has no run yet, or whose run is past the bound, goes alone, the group held
-//! going first where the queue has room. The
-//! bound is tested again as the group goes, with the expected run as it then stands (a completion
-//! between a join and the send may have raised it): a group past it goes member by member, one
-//! `vkQueueSubmit2` each, each signalling a progress value of its own, so each command buffer is
-//! seen complete at its own end, not the last's. At most [`UNSEEN_JOINS`] command buffers join
-//! a group while none of the queue's retires, so command buffers that turn long all at once join
-//! no more than that many on the estimate of the short ones before them. A segment that
-//! signals an event ends its group, which goes at once, so a command buffer that signals waits
-//! unstaged until its queue has room for it ([`Awaits::Room`]): a signal staged is
-//! one its waiters take as submitted. One that waits on a semaphore leads a new
-//! group, the one held going first. A group is one submission with one signal of the progress
-//! semaphore, or member by member one a member, which the completion thread follows in commit
-//! order; its queue counts it one submission in flight. Uploads the host waits for that go with a
-//! group ([`Work::flush`]) end a batch of their own ahead of the group's, in the same
-//! `vkQueueSubmit2`, with a signal of their own, the value below the group's, so that wait waits
-//! for none of the group's command buffers; where they use memory another API shares, they go as
-//! a part of their own in that call, which acquires that memory at its head and releases at its
-//! end what the group's first part does not use, ahead of that part, which acquires only what
-//! they did not. A command buffer that takes no
-//! submission of its own (one with nothing for the GPU that no copy-in waits for, or one ended
-//! with an error) and finds a
-//! group held joins it, and the group goes at once: what it retires behind is then submitted, so
-//! its completion waits on nothing that only a later completion or wait would send.
+//! While a queue has room ([`room`]), each of its command buffers goes with the ones already
+//! committed and ready behind it that its group takes, each the next staged in commit order
+//! ([`WorkState::takes_next`]). Without room, a group of at most [`GROUP`] is held; one it does not
+//! take waits in the queue's list, not staged, with the queue's later commits behind it, each
+//! scheduled there once its waits are met ([`WorkState::hold`]). A round of the completion thread
+//! sees no completion until it ends, and sends nothing. The host's wait for a command buffer sends
+//! what is held up to it ([`Work::send`]), and a command buffer of another queue that waits on a
+//! fence one of the group updates sends the group as it goes (`crate::fence`).
 //!
-//! The upload is cut at commits: the calls made between two commits record into an upload of
-//! their own, numbered as the later commit ([`WorkState::current`]), which goes ahead of
-//! everything in the first submission whose command buffers' last was committed at or after that
-//! number. So a call goes ahead of every command buffer committed after it, and never in a
-//! submission whose command buffers were all committed before it, whenever the submit thread
-//! takes it: what each submission carries follows the program's calls and commits and the
-//! submission's command buffers alone, by the copy-ins' rule (`crate::capture`).
-//! A commit only takes its number; the first call after it begins the next upload. The last
-//! upload a submission carries ends with the one barrier that makes their writes visible.
+//! A command buffer joins a group while the members' expected GPU runs, summed, stay within
+//! [`GROUP_RUN`], and at most [`UNSEEN_JOINS`] join while none of the queue's retires. A segment
+//! that signals an event ends its group, so a command buffer that signals waits unstaged until its
+//! queue has room for it ([`Awaits::Room`]): a signal staged is one its waiters take as submitted.
+//! One that waits on a semaphore leads a new group, the one held going first.
 //!
-//! The uploads not yet submitted are bounded: a call that finds them holding [`UPLOAD_ENTRIES`]
-//! calls, or [`UPLOAD_BYTES`] of memory they alone keep, has them submitted and waits for them to
-//! complete before it records. The release of a texture or a block one of them holds has them go
-//! at once, with no wait ([`Work::release`]), so its memory goes back once they complete, with no
-//! later call. A new texture's move to its home layout holds nothing until the
-//! submission that takes the upload of its commit, which records the moves of every upload it
+//! A group is one submission with one signal of the progress semaphore, or, past [`GROUP_RUN`] as
+//! it goes, member by member one a member; its queue counts it one submission in flight. Uploads
+//! the host waits for that go with a group ([`Work::flush`]) end a batch of their own ahead of the
+//! group's, in the same `vkQueueSubmit2`, with a signal of their own, the value below the group's,
+//! so that wait waits for none of the group's command buffers; where they use memory another API
+//! shares, they go as a part of their own in that call, which acquires that memory at its head and
+//! releases at its end what the group's first part does not use, ahead of that part, which acquires
+//! only what they did not.
+//!
+//! A command buffer that takes no submission of its own (one with nothing for the GPU that no
+//! copy-in waits for, or one ended with an error) and finds a group held joins it, and the group
+//! goes at once: what it retires behind is then submitted, so its completion waits on nothing that
+//! only a later completion or wait would send.
+//!
+//! An upload is numbered as the commit that ended its calls ([`WorkState::current`]), and goes
+//! ahead of everything in the first submission whose command buffers' last was committed at or
+//! after that number, as a copy-in does (`crate::capture`): what each submission carries follows
+//! the program's calls and commits and the submission's command buffers alone, whenever the submit
+//! thread takes it. The uploads not yet submitted are bounded by [`UPLOAD_ENTRIES`] calls and
+//! [`UPLOAD_BYTES`] of memory they alone keep, and the release of an object one of them holds has
+//! them go at once ([`Work::release`]). A new texture's move to its home layout holds nothing until
+//! the submission that takes the upload of its commit, which records the moves of every upload it
 //! takes in one barrier where the textures still live. Copies stage their bytes in the device's
 //! staging regions ([`crate::staging`]), which a lock of their own guards ([`Staging`]): a copy
 //! takes its span under it alone, and the work lock once, to record its copy; the uploads go
@@ -107,26 +89,25 @@ use std::time::{Duration, Instant};
 pub(crate) const GROUP: usize = 16;
 
 /// The most expected GPU run, in nanoseconds, of the command buffers one group holds, summed, and
-/// of a queue's submissions behind its oldest not seen complete ([`room`]): 16 ms, the owner's
-/// line for an intolerable wait. Each command buffer's
-/// expected run is its queue's (`QueueInner::expected_run`), from the GPU times of the queue's
-/// command buffers as they retire. Command buffers each within the driver's job timeout may pass
-/// it summed in one job.
+/// of a queue's submissions behind its oldest not seen complete ([`room`]): 16 ms, under one frame
+/// at 60 Hz. Each command buffer's expected run is its queue's (`QueueInner::expected_run`), from
+/// the GPU times of the queue's command buffers as they retire. Command buffers each within the
+/// driver's job timeout may pass it summed in one job.
 pub(crate) const GROUP_RUN: u64 = 16_000_000;
 
 /// The most command buffers that join one group while none of their queue's retires with its GPU
 /// times: they join on an expected run no completion has updated, so a program whose command
 /// buffers turn long all at once puts at most this many of them in one job before the estimate
 /// rises. Four: the most GPU time summed over consecutive
-/// command buffers of one queue in a replay stream on an RTX 3090 was 385.1 ms over four, within
+/// command buffers of one queue in a recorded program on an RTX 3090 was 385.1 ms over four, within
 /// a quarter of amdgpu's default job timeout of 2,000 ms, and 1,536.6 ms over sixteen, past it.
 ///
 /// Its measured price, against sixteen, is paid where command buffers come faster than they
 /// complete. On the UHD 630, a burst of 2,000 command buffers of one dispatch each made 344
 /// submissions a run against 127 and took 40.2 ms against 19.8. A burst of 160 command buffers of
 /// two dispatches made 27 against 10 and took 3.28 ms against 1.85. On an RTX 3090, sixteen ran
-/// such bursts 5.1-6.5% faster. No replay stream pays it: glbench, gb and windrag on a 780M made
-/// the same submissions in every frame under both, as none of their groups passed four.
+/// such bursts 5.1-6.5% faster. The three recorded programs played on a Radeon 780M do not pay it:
+/// each frame made the same submissions under both, as none of their groups passed four.
 pub(crate) const UNSEEN_JOINS: usize = 4;
 
 /// The run a queue expects, in nanoseconds, where a command buffer of it ran untimed and none has

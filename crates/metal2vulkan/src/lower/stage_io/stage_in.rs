@@ -1,7 +1,7 @@
 //! Kernel `[[stage_in]]`: each attribute a kernel reads is fetched once at entry, as a pulled
 //! vertex attribute is (`super::fetch`), from the buffer its compute pipeline's stage-input
 //! descriptor (`LoweringInputs::stage_input`) names in the kernel's buffer argument table, and the
-//! stage-in region's `[[grid_origin]]` and `[[grid_size]]` are read from the region the binder
+//! stage-in region's `[[grid_origin]]` and `[[grid_size]]` are read from the region the consumer
 //! writes (`PushField::StageInRegion`).
 //!
 //! **The element** of a layout's step, from Metal's definitions and what an M4 and an M3 Max read
@@ -33,7 +33,7 @@
 //! the buffer with: Metal reads a bound stride only for a layout of
 //! `MTLBufferLayoutStrideDynamic` (an M4 read a fixed 16 under a bound 8).
 //! Such a layout (`StageInputLayoutDescriptor::stride` `None`) reads the bound one from
-//! `PushField::StageInStride`, which the binder writes, as 0 for a buffer bound without one; an
+//! `PushField::StageInStride`, which the consumer writes, as 0 for a buffer bound without one; an
 //! element whose bytes lie past the first `2^32` bytes from the bind offset reads zero
 //! (`fetch::within_reach`), which is what `MTLAttributeStrideStatic`'s `2^32 - 1` gives every
 //! element past the first.
@@ -65,7 +65,7 @@ use super::fetch::{self, IndexRead, PulledRead, Step, Stride};
 use super::plan::{io_form, io_type, param_ty};
 use super::{refuse, PlannedParam, Source};
 
-/// Record that the kernel reads the stage-in region, which the binder writes into
+/// Record that the kernel reads the stage-in region, which the consumer writes into
 /// `PushField::StageInRegion`.
 fn read_region(cx: &mut SelectCx<'_>) {
     cx.push.insert(PushField::StageInRegion);
@@ -205,7 +205,7 @@ fn select(
         true,
     );
     // A fixed stride is the descriptor's, whatever the bind's; a dynamic layout's is the one the
-    // encoder binds the buffer with, which the binder pushes. A constant step's is `Some(0)`
+    // encoder binds the buffer with, which the consumer pushes. A constant step's is `Some(0)`
     // (`StageInFetch::of`): it reads none.
     let stride = match f.stride {
         Some(s) => Stride::Static(s),

@@ -72,7 +72,7 @@ pub struct Uses {
     /// Its level count is queried (`get_num_mip_levels` of a storage texture).
     pub levels: bool,
     /// A cube's texels are fetched by face (an emulated linear cube sample): the slot is declared
-    /// as the binder's 2D-array view of its faces.
+    /// as the consumer's 2D-array view of its faces.
     pub faces: bool,
     /// An integer texel's write reads the widths of the bound texture's channels
     /// (`IntRange::SlotWord`): the slot's storage choice declares no format.
@@ -115,7 +115,7 @@ pub struct ImageDecl {
     pub usage: ImageUsage,
     pub format: crate::spv::ImageFormat,
     pub texel: TexelClass,
-    /// A cube texture declared as the 2D array the binder views it as (layer = face + 6 · cube).
+    /// A cube texture declared as the 2D array the consumer views it as (layer = face + 6 · cube).
     pub cube_as_array: bool,
     /// The storage image's class; `Identity` for sampled images.
     pub class: StorageImageClass,
@@ -423,12 +423,12 @@ fn declare_heap_as(
     };
     let buffer = shape.dim == ImageDim::Buffer;
     // A depth texture read without comparison is a member of the float class of its shape: the
-    // binder holds a depth texture there through its depth-aspect view, whose
-    // texel's first component is the depth, and the class is declared without `Depth`, an operand
-    // Vulkan ignores. A group compared anywhere is the depth-comparison class of its shape, as a
-    // compared slot is (the depth-comparison classes, 2D and cube): the binder holds only depth
-    // formats there, through the same view, and the class is declared `Depth`. Metal has no
-    // writable depth texture.
+    // consumer holds a depth texture there through its depth-aspect view, whose texel's first
+    // component is the depth, and the class is declared without `Depth`, an operand Vulkan ignores.
+    // A group compared anywhere is the depth-comparison class of its shape, as a compared slot is
+    // (the depth-comparison classes, 2D and cube): the consumer holds only depth formats there,
+    // through the same view, and the class is declared `Depth`. Metal has no writable depth
+    // texture.
     let compare = shape.depth && h.uses.compare;
     if shape.depth && storage {
         return Err(refuse());
@@ -477,13 +477,12 @@ fn declare_heap_as(
                 VkFeature::DescriptorBindingStorageImageUpdateAfterBind,
             );
         }
-        // A heap's storage classes are declared without a format, and the binder views its members
-        // for every access the device's features grant (`bind::heap`). The features name storage
-        // texel buffers too. A read needs `shaderStorageImageReadWithoutFormat`, or the formats'
-        // own bits (`DeviceProfile::storage_reads_by_format_bits`): the binder then holds a member
-        // whose view's format lacks the read bit for its writes alone, flagged, and a read through
-        // its handle reads the null element, where no read-write tier format's view lacks it
-        // (below).
+        // A heap's storage classes are declared without a format. The features name storage texel
+        // buffers too. A read needs `shaderStorageImageReadWithoutFormat`, or the formats' own bits
+        // (`DeviceProfile::storage_reads_by_format_bits`), by which a read of a member whose view's
+        // format lacks the read bit is outside Vulkan's valid usage
+        // (`VUID-vkCmdDispatch-OpTypeImage-07028`): it compiles where no read-write tier format's
+        // view lacks it (below).
         need(
             !h.uses.read
                 || images.storage_read_without_format
@@ -861,7 +860,7 @@ fn storage_format(
 /// so at all, as the slot does (`DeviceProfile::accesses_without_format`: the features, or Vulkan
 /// 1.3 or `VK_KHR_format_feature_flags2`, which enable the SPIR-V capabilities). Vulkan asks the
 /// format's bits of each view the access reaches (`VUID-vkCmdDispatch-OpTypeImage-07029`,
-/// `-07030`), and the binder answers per texture buffer at the draw or dispatch that binds it
+/// `-07030`), and the consumer answers per texture buffer at the draw or dispatch that binds it
 /// (the slot's interface states it formatless, `TextureSlot::declared_format`): one held as its own
 /// view whose format's buffer features lack the access's bit is refused there, and one held as
 /// words (`metal::format::texel_buffer_form`) is reached through the words' `R32ui` array, never
@@ -881,7 +880,7 @@ fn texel_buffer_without_format(cx: &SelectCx<'_>, s: &SlotPlan) -> bool {
 /// writes without a format where the slot writes, and the class's neutral format, which an unbound
 /// slot reads, and the view of every read-write tier format the slot can hold, whose reads Metal
 /// defines, have the format's read bit (`bind::heap::tier_read_gaps`). A storage cube is the
-/// binder's 2D-array view. A texture buffer's slot is [`texel_buffer_without_format`]'s, which
+/// consumer's 2D-array view. A texture buffer's slot is [`texel_buffer_without_format`]'s, which
 /// takes every profile this would.
 fn reads_by_format_bits(cx: &SelectCx<'_>, s: &SlotPlan, texel: TexelClass) -> bool {
     let profile = cx.profile;
@@ -919,7 +918,7 @@ fn reads_by_format_bits(cx: &SelectCx<'_>, s: &SlotPlan, texel: TexelClass) -> b
 /// texture to a `ulong` texture parameter (its API validation rejects every other format as
 /// incompatible with `MTLDataTypeULong`), viewed as `RG32_UINT`, which the profile must support for
 /// the slot's storage usage. The slot is declared `Rg32ui` where the profile has
-/// `shaderStorageImageExtendedFormats`, or where the slot's choice names that view (the binder's,
+/// `shaderStorageImageExtendedFormats`, or where the slot's choice names that view (the consumer's,
 /// for a device that cannot access it without a format); otherwise without a format where the
 /// profile reads and writes so (`Unknown`); otherwise it is `Unsupported{Format}` naming either
 /// route. A choice of any other view is `NotRepresentable(Format)`.
@@ -999,8 +998,8 @@ fn ulong_format(
 /// `R32Sint` texture of the texel's numeric type, and a Vulkan image atomic needs the declared
 /// `R32ui` / `R32i` format (VUID-StandaloneSpirv-OpImageTexelPointer-04658) with the format's
 /// storage-atomic feature (a texel buffer's storage-texel-buffer-atomic one). The slot's choice,
-/// when there is one, must be that format; without one, Metal's rule gives it (the binder's view of
-/// an `R32` texture, and the `R32` neutral of an unbound storage slot of that numeric type, have
+/// when there is one, must be that format; without one, Metal's rule gives it (the consumer's view
+/// of an `R32` texture, and the `R32` neutral of an unbound storage slot of that numeric type, have
 /// it). A `ulong` texture's atomics are refused before (`atomic::select`).
 fn atomic_format(
     cx: &SelectCx<'_>,
@@ -1124,7 +1123,7 @@ fn declare_slot(
     let float = image_class(s) == TexelClass::Float;
     // A slot that reads and writes an `RGB9E5Float` texture through its `R32_UINT` alias holds
     // each texel's word there (`StorageImageClass::SharedExponentBits`): a `float` slot's reads
-    // and writes, as the binder chooses it (`metal::format::storage_choice`); no atomic.
+    // and writes, as the consumer chooses it (`metal::format::storage_choice`); no atomic.
     let words = storage
         && cx
             .inputs
@@ -1150,7 +1149,7 @@ fn declare_slot(
     }
     let cube = shape.dim == ImageDim::Cube;
     // A cube that is read or written, or whose faces are fetched, and every storage cube, is the
-    // binder's 2D-array view, or a storage cube's element. A sampled cube's read samples its cube
+    // consumer's 2D-array view, or a storage cube's element. A sampled cube's read samples its cube
     // element ([`samples_cube_element`]).
     let read_by_face = s.uses.read && !samples_cube_element(storage, shape);
     let cube_as_array = cube && (storage || read_by_face || s.uses.write || s.uses.faces);
@@ -1165,7 +1164,7 @@ fn declare_slot(
         ImageDim::Cube => Dim::Cube,
         ImageDim::Buffer => Dim::Buffer,
     };
-    // Before the format: a refusal of the views holds whatever format the binder would supply.
+    // Before the format: a refusal of the views holds whatever format the consumer would supply.
     let views = if storage {
         level_views(cx, s, shape, push)?
     } else {
@@ -1194,8 +1193,8 @@ fn declare_slot(
             .storage_images
             .get(&s.slot)
             .is_some_and(|c| c.x_channel);
-    // A storage cube's element is already the 2D-array view of its faces ([`identity_class`]): no
-    // binder chooses its view.
+    // A storage cube's element is already the 2D-array view of its faces ([`identity_class`]): the
+    // consumer chooses no view for it.
     if cube_as_array && !storage {
         facts.push(RuntimeFact::ImageViewShape { slot: s.slot });
     }

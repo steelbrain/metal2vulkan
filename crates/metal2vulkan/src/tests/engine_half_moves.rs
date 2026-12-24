@@ -10,7 +10,7 @@
 //! - through the select and a threadgroup `half4` array, read back by another thread after a
 //!   barrier (move 2);
 //! - into an `RGBA16Float` storage texture, as loaded and through the select, through the class the
-//!   binder chooses for the profile (`storage_image_choice`): the module hands the device the
+//!   consumer chooses for the profile (`storage_image_choice`): the module hands the device the
 //!   widened half, whose store is the device's conversion (a NaN's encoding is the device's there,
 //!   recorded as `PrecisionNote::DeviceNanEncoding`), so the texel must be the exact widening of
 //!   each value that is not a NaN, and a NaN for each NaN.

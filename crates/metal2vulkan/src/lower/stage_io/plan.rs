@@ -768,7 +768,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             read_from(cx, b, Source::LoopSample(f));
             return Ok(());
         }
-        // Vulkan has no builtin for the count: the binder specializes it.
+        // Vulkan has no builtin for the count: the consumer specializes it.
         (ParamRole::Builtin(Builtin::AmplificationCount), _) => {
             let f = index_form(cx, ty)?;
             read_from(cx, b, Source::AmplificationCount(f));
@@ -1442,7 +1442,7 @@ fn input_builtin(
                 None,
             )
         }
-        // The view a multiview draw runs for is the amplification: the binder's view mask makes
+        // The view a multiview draw runs for is the amplification: the consumer's view mask makes
         // view `a` amplification `a`, and without multiview both are 0.
         Bi::AmplificationId => {
             int_scalar(f)?;

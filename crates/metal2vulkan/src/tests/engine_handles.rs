@@ -1,9 +1,9 @@
 //! Texture and sampler handles as values end to end.
 //!
-//! Structural and L3 tests: every compiled module passes `spirv-val` under the profile (`G-val`)
-//! and links through `pipeline::link`; the tests check the switch-at-use shape, the hoisted
-//! gradients, and the refusals. The CPU interpreter does not model sampling, so sampled values are
-//! not checked here.
+//! Structural and L3 tests: every compiled module passes `spirv-val` under the profile and links
+//! through `pipeline::link`; the tests check the switch-at-use shape, the hoisted gradients, and
+//! the refusals. The CPU interpreter does not model sampling, so sampled values are not checked
+//! here.
 //!
 //! - Selected, merged (phi), null, and arrayed textures and samplers compile on every committed
 //!   profile (the switch-at-use is total on the floor).
@@ -15,8 +15,8 @@
 //!   non-uniform element of the set-1 array of its class where the profile has descriptor indexing,
 //!   a typed `ArgumentBufferTextures` refusal naming the features elsewhere. A heap texture is
 //!   sampled through a separate heap sampler; sampling one through a runtime sampler or with
-//!   comparison is `NotImplemented`. The binder's half, and the typing of a group by its member's
-//!   reads, are `src/tests/engine_heap_binder.rs`.
+//!   comparison is `NotImplemented`. The typing of a group by its member's reads is
+//!   `src/tests/engine_heap_groups.rs`.
 //! - A sampler loaded from an argument buffer is a heap handle of its own domain: a lookup in the
 //!   stage's sampler table and a non-uniform element of the set-1 sampler array of the sample's
 //!   use, paired with the heap image (`argument_buffer_samplers_are_heap_lookups`).
@@ -3514,7 +3514,7 @@ fn expect_everywhere(bc: &[u8], entry: &str, want: Option<(Refusal, u32)>) {
 
 /// The bytes of an argument buffer's command-buffer and pipeline-state members are an
 /// indirect-command object, never data. Metal's encoder writes the object's resource id there and
-/// the binder has no class for one, so a translated pipeline must never observe a field (the
+/// the consumer has no class for one, so a translated pipeline must never observe a field (the
 /// engine executor writes an opaque word there that is not Metal's: a null test of either is
 /// true exactly when the field is unset). On every committed profile, in the device and the
 /// constant space, through a pointer argument buffer that may be indexed past its first element

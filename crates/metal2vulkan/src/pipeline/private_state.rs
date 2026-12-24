@@ -21,8 +21,7 @@
 //!   `needsCustomBorderColorSamplers` (render and compute) change nothing Metal draws, at any
 //!   value tried: they are kept and read by nothing. A sampler's private custom border color
 //!   (`borderColorSPI` 3 with its four values) samples transparent black, the values ignored,
-//!   with the flag or without: the raw border color 3 the runtime already
-//!   samples so (`sampler_border_color`).
+//!   with the flag or without: the raw border color 3 the runtime already samples so.
 //! - `alphaTestEnabled` tests each fragment after its function runs (probes on an Apple M3 Max,
 //!   macOS 27.0.1): color 0's alpha and the encoder's reference (`setAlphaTestReferenceValue:`, 1
 //!   until set in each encoder) are each clamped to `[0, 1]`, a NaN taken as 0, and converted to an
@@ -109,11 +108,9 @@
 //!   measured. The compile reads the mode nowhere else.
 //! - `pointSmoothEnabled` changes what Metal draws; until the translation builds it, on is
 //!   refused `NotImplemented` naming it.
-//! - `textureWriteRoundingMode` 2 rounds a fragment function's texture writes to half-float and
-//!   `RG11B10Float` textures to nearest even, which the translation has not built: such a write is
-//!   refused naming it (`PrivateRenderField::TextureWriteRounding`), where the function's slot
-//!   declares such a format, and at the draw where one is bound (`lower::texture`'s
-//!   `mode_rounded_write`). Its color writes are built.
+//! - `textureWriteRoundingMode` 2 rounds a fragment function's writes to half-float and packed
+//!   small-float textures to nearest (`lower::texture`'s `mode_rounded_write`), and its color
+//!   writes (`color_writes`).
 //!
 //! [`GraphicsState::sample_mask`]: crate::pipeline::GraphicsState::sample_mask
 

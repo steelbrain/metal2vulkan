@@ -46,7 +46,7 @@
 //!   requirement's facts to what [`derive()`] finds: `subgroupSizeControl`, the stage in
 //!   `requiredSubgroupSizeStages`, the size range, and `REQUIRE_FULL_SUBGROUPS`. The verifier
 //!   accepts exactly those, and only where the module's own requirement justifies them.
-//! - Device *format* usages are bind facts: the binder checks each format it binds against the
+//! - Device *format* usages are bind facts: the consumer checks each format it binds against the
 //!   device, so no module's requirements name one.
 
 use std::collections::BTreeSet;
@@ -869,8 +869,8 @@ impl Deriver<'_> {
                     self.ext(SpirvExtension::KhrQuadControl);
                     self.feat(VkFeature::ShaderQuadControl);
                 }
-                // A task or mesh entry's local size is bounded by the mesh shader limits, which no
-                // profile records yet: the stage's feature, which none enables, refuses it first.
+                // A task or mesh entry's local size is specialization constants, which the consumer
+                // holds within the device's mesh shader limits (`MeshLimits`).
                 ExecMode::LocalSize { x, y, z } if self.model == ExecModel::GLCompute => {
                     for (axis, v) in [x, y, z].into_iter().enumerate() {
                         self.at_least(VkLimit::MaxComputeWorkGroupSize(axis as u8), u64::from(v));

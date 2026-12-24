@@ -31,7 +31,7 @@
 //! formats, its rounding of a half format's sum to `half`) is not reproduced: the filter is the
 //! Catmull-Rom polynomial's weights computed from the fraction and summed in the device's
 //! arithmetic (`lower::sampler::bicubic::routines`, `PrecisionNote::BicubicFilterArithmetic`). The
-//! bits that named that arithmetic stay the classes the binder states: [`EXACT`] and [`WIDE16`]
+//! bits that named that arithmetic stay the classes the consumer states: [`EXACT`] and [`WIDE16`]
 //! the 8- and 16-bit normalized formats of one channel width (`R8Unorm`, `RG8Unorm`,
 //! `RGBA8Unorm`, `BGRA8Unorm`, `A8Unorm`, the 8-bit signed formats, and the 16-bit unsigned and
 //! signed ones but `Depth16Unorm`).
@@ -43,9 +43,9 @@
 //! `a8Unorm`'s alpha the color's red (white `(0, 0, 0, 1)`, opaque black `(0, 0, 0, 0)`), then the
 //! texture's swizzle. The channels are the bits from [`PRESENT`]; the texel for each border color
 //! is the bits from [`BORDER`], which [`texels`] sets for a texture without a swizzle and the
-//! binder for the bound texture's (`BicubicTexels::with_border`). A format of no measured family
+//! consumer for the bound texture's (`BicubicTexels::with_border`). A format of no measured family
 //! (compressed, YUV, stencil, integer) has no treatment, nor has one of 8-bit sRGB codes, whose
-//! sum of decoded taps the measurements do not establish: [`texels`] is `None` and the binder
+//! sum of decoded taps the measurements do not establish: [`texels`] is `None` and the consumer
 //! refuses it. An extended-range format has none here either: a sample
 //! of its texture by fetches is refused (`lower::select::refuse_texture_state`).
 //!

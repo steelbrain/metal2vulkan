@@ -11,7 +11,7 @@
 //! dispatches (MSL §4.4). The threads of a tile's threadgroup are laid out as a fragment pass's:
 //! `thread_index_in_threadgroup` runs over 2x2 quads, and a simdgroup is a `b x 32/b` block of
 //! positions, `b = min(width, 8)`, in columns of the threadgroup at most 16 wide
-//! (`lower::dispatch`, measured for the threadgroups the binder alone runs, up to 32x32).
+//! (`lower::dispatch`, measured for the threadgroups a consumer is to run alone, up to 32x32).
 //!
 //! **What is lowered.** A tile function that reaches none of its tile's memory is a kernel over
 //! that grid. One that reaches its tile's threadgroup memory, a cell of its imageblock, or a color

@@ -4,8 +4,7 @@
 //! execution of original block `B` is keyed by `B` and the iteration number of every loop
 //! enclosing `B`; the ideal tangle of an execution is the set of lanes with an execution of the
 //! same key. "Loop" means the loop nest after P0–P2 (the natural loops): that nest is where the
-//! structurizer draws iteration boundaries, and C5 states that each such boundary is a `Loop` node
-//! of the output.
+//! structurizer draws iteration boundaries, and each such boundary is a `Loop` node of the output.
 //!
 //! Irreducible inputs have no reference: P1's dispatch loops have no source-level iteration to
 //! compare with, and a tangled irreducible region is refused (`IrreducibleConvergent`).

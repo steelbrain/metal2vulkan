@@ -1010,7 +1010,7 @@ fn profile_without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
 /// With typed narrow views (`u16[]` on `moltenvk-m3` without 8-bit storage access, `u8[]` on the
 /// 2023 baseline, both on `moltenvk-m3`), every generated leaf kernel is exact in bounds and
 /// contained out of bounds at bind residuals that are not multiples of 4: a narrow unit's index
-/// follows the binder contract (descriptor base congruent to the Metal address modulo 4), and a
+/// follows the consumer's contract (descriptor base congruent to the Metal address modulo 4), and a
 /// sub-word store through a unit leaves its neighbours unchanged. A `half` NaN loaded, or stored
 /// from a constant, need only come back a NaN where the module reads a `half` from its bits by the
 /// device's widening or encodes one by its narrowing (`PrecisionNote::NativeNanEncoding`,

@@ -1,6 +1,5 @@
 //! Structurizer test support: a test [`CfgView`](super::CfgView), a CFG interpreter
-//! for trace equivalence, and CFG generators. Rewritten from the old `native::cfg_testkit` on the
-//! `graph` module and the new working graph; the old one runs SPIR-V and is not reused.
+//! for trace equivalence, and CFG generators.
 //!
 //! - [`TestCfg`]: an AIR-shaped CFG (entry `bb0`) whose blocks carry a tiny program: executing a
 //!   block appends it to the trace and mixes its id into a 64-bit state; every branch condition,

@@ -22,17 +22,16 @@
 //! - `init_diag(v)`: cell `(r, c)` is `v` when `r == c`, else 0; `init_filled(v)`: every cell
 //!   is `v`.
 //! - `load(p, extent, stride, origin)` / `store(m, p, extent, stride, origin)`: cell `(r, c)` is
-//!   the element at `p[(r + origin.y) · stride.y + (c + origin.x) · stride.x]` (the old engine's
-//!   device-measured address model; `transpose_matrix` swaps both components of `stride` and
-//!   `origin`, and no address depends on `extent`). Each lane reads or writes its own two cells,
-//!   one leaf each, through the access family's endpoints (`lower::access::copy`), at the
-//!   element's ABI alignment (an access LLVM states no alignment for has its type's ABI
-//!   alignment). Constant descriptors are displacements fixed at selection (the farthest cell
-//!   within `u32`); a runtime descriptor (a leading dimension the kernel computes) is read lane by
-//!   lane as its low word and the displacement computed in wrapping `u32` arithmetic, which is
-//!   exact for every Metal-defined cell because pointer offsets are `u32`; from a wide pointer,
-//!   which holds an address, whole and in `u64` arithmetic. [`block_touch`] states what a block
-//!   reads or writes for memory provenance.
+//!   the element at `p[(r + origin.y) · stride.y + (c + origin.x) · stride.x]` (measured on Metal;
+//!   `transpose_matrix` swaps both components of `stride` and `origin`, and no address depends on
+//!   `extent`). Each lane reads or writes its own two cells, one leaf each, through the access
+//!   family's endpoints (`lower::access::copy`), at the element's ABI alignment (an access LLVM
+//!   states no alignment for has its type's ABI alignment). Constant descriptors are displacements
+//!   fixed at selection (the farthest cell within `u32`); a runtime descriptor (a leading dimension
+//!   the kernel computes) is read lane by lane as its low word and the displacement computed in
+//!   wrapping `u32` arithmetic, which is exact for every Metal-defined cell because pointer offsets
+//!   are `u32`; from a wide pointer, which holds an address, whole and in `u64` arithmetic.
+//!   [`block_touch`] states what a block reads or writes for memory provenance.
 //! - `multiply_accumulate(a, b, c)` = `c + a·b`: per step `k`, a lane reads its `a` cell from the
 //!   lane owning `(row, k)` and its `b` cells from the lane owning `(k, col)` with absolute
 //!   shuffles inside its own simdgroup (in a simdgroup only partly taking part, which MSL leaves

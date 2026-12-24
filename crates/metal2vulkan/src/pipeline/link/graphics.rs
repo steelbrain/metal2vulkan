@@ -52,20 +52,18 @@
 //!   dynamic state also cull mode, front face, topology, the depth/stencil test state, and the
 //!   vertex strides of `PerBind` layouts.
 //! - **Framebuffer fetch**: each fetched color of the fragment stage is read through the element
-//!   the consumer pushes for it (`PushField::FetchedColor`). Metal orders each fetch after the
-//!   earlier fragments of the draw that cover the pixel; a fragment stage reads the attachment
-//!   ordered between draws alone (`lower::fragment::color`), whose consumer orders the draws by
-//!   barriers. In a multisampled pipeline
-//!   (`rasterSampleCount` above 1) Metal runs a function that reads a color attachment once per
-//!   covered sample, each invocation reading its own sample (measured), so the stage, compiled for
-//!   the pipeline (`LoweringInputs::multisampled`), reads a multisampled image at
-//!   its `SampleId`, whose input runs it once
-//!   per covered sample: it is a per-sample function under the sample invocations below. A fetching
-//!   stage compiled for the other kind of pipeline (one sample against more, or the reverse)
-//!   declares an image of the wrong sample count: `NeedsInput(Multisampled)`. A color input the
-//!   function declares but never reads changes nothing at link: MSL says such a function *may* run
-//!   per sample, and an Apple M3 Max ran a function with a device atomic once per covered sample
-//!   under 4x multisampling with or without one.
+//!   the consumer pushes for it (`PushField::FetchedColor`), or as an input attachment or a tile
+//!   image (`lower::fragment::input`), ordered as `lower::fragment::color` states. In a
+//!   multisampled pipeline (`rasterSampleCount` above 1) Metal runs a function that reads a color
+//!   attachment once per covered sample, each invocation reading its own sample (measured), so the
+//!   stage, compiled for the pipeline (`LoweringInputs::multisampled`), reads a multisampled image
+//!   at its `SampleId`, whose input runs it once per covered sample: it is a per-sample function
+//!   under the sample invocations below. A fetching stage compiled for the other kind of pipeline
+//!   (one sample against more, or the reverse) declares an image of the wrong sample count:
+//!   `NeedsInput(Multisampled)`. A color input the function declares but never reads changes
+//!   nothing at link: MSL says such a function *may* run per sample, and an Apple M3 Max ran a
+//!   function with a device atomic once per covered sample under 4x multisampling with or without
+//!   one.
 //! - **Fragment invocations under multisampling**. With `rasterSampleCount` above 1 and
 //!   rasterization on, Metal runs a fragment function that reads `[[sample_id]]` or a
 //!   sample-qualified varying per sample (MSL 5.5: the function "may execute per-sample"), and
@@ -291,8 +289,8 @@ fn topology(class: PrimitiveTopologyClass) -> vk::PrimitiveTopology {
 }
 
 /// The vertex amplification count of render inputs `r` (see the module docs), of a mesh pipeline
-/// where `mesh`: it draws no amplification as a view, so it needs no multiview (its draws of more
-/// than one amplification are refused at the draw, `bind::graphics`).
+/// where `mesh`: it draws no amplification as a view, so it needs no multiview (the runtime's draws
+/// of it are of one amplification).
 fn vertex_amplification(r: &RenderLinkInputs, mesh: bool, p: &DeviceProfile) -> Result<u32, Error> {
     let count = r.max_vertex_amplification_count;
     if count == 0 {

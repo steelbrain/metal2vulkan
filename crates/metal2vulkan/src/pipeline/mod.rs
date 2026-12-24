@@ -26,9 +26,6 @@
 //! - its [`RuntimeDependency`]s: each piece of bind-time state it depends on ([`RuntimeFact`]);
 //! - its [`Requirements`](crate::device::Requirements): what its modules need of the device.
 //!
-//! A pipeline's `plan` turns what the consumer binds into descriptor writes and push bytes (see
-//! [`bind`](crate::bind)).
-//!
 //! **Keys and variants.** `Device::compute_pipeline_key` computes a pipeline's key without
 //! decoding; `Device::render_pipeline_key` decodes (but does not lower) the vertex function to
 //! learn the attributes it reads, and returns [`RenderPipelineKeys`]: the pipeline's key, each
@@ -64,10 +61,6 @@
 //! task stage link adds (`link::mesh::Launcher`); its fragment function reads the mesh function's primitive
 //! outputs per primitive (`LoweringInputs::primitive_varyings`). It draws mesh draws, each with the
 //! specialization of its mesh threadgroup's size.
-//!
-//! **Not implemented yet.** The plan of a mesh pipeline with an object function, an object
-//! function's payload, and a patch draw with a patch index buffer are refused, each as
-//! `Unsupported` with `Needs::NotImplemented`. Additions are expected.
 //!
 //! The rest of this module is the vocabulary those types share: slots and stages ([`SlotRef`],
 //! [`Stage`], [`SlotClass`]), specialization constants ([`SpecKey`], [`SpecConstant`]), push

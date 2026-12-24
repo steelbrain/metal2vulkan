@@ -11,12 +11,12 @@
 //! **Workgroup staging.** The imageblock is the threadgroup arena's last region
 //! (`memory::arena`): cell `(x, y)` is at `region + (y · width + x) · cell_bytes`, and the
 //! region's length `width · height · cell_bytes` is specialized (`SpecKey::ImageblockWidth`,
-//! `SpecKey::ImageblockHeight`, [`RuntimeFact::ImageblockSize`]), so the binder charges it,
+//! `SpecKey::ImageblockHeight`, [`RuntimeFact::ImageblockSize`]), so the consumer charges it,
 //! rounded to 16 bytes, to `maxComputeSharedMemorySize` with the threadgroup memory it shares. A
 //! cell pointer is an arena offset (`Repr::TgPtr`, `memory::provenance`): GEPs, loads, stores,
 //! atomics, memory intrinsics, and containment are the threadgroup arena's (`access::local`), and
 //! a `mem_threadgroup_imageblock` barrier is a workgroup-memory barrier (`sync::barrier`). The
-//! extent queries read the specialization constants, which the binder fixes below 2¹⁶ (Metal's
+//! extent queries read the specialization constants, which the consumer fixes below 2¹⁶ (Metal's
 //! `get_width` is a `ushort`).
 //!
 //! A tile function's imageblock is its tile's memory, whose cells are not implemented
@@ -175,8 +175,8 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
     }))
 }
 
-/// The imageblock's extent in `u32` specialization constants (default 0 by 0: the binder
-/// always specializes them).
+/// The imageblock's extent in `u32` specialization constants (default 0 by 0: the consumer always
+/// specializes them).
 pub fn extent_constants(mb: &mut ModuleBuilder) -> BResult<(ConstId, ConstId)> {
     let u32_ = mb.uint_ty(32)?;
     let w = mb.spec(SpecKey::ImageblockWidth, u32_, ConstBits(0))?;
@@ -185,7 +185,7 @@ pub fn extent_constants(mb: &mut ModuleBuilder) -> BResult<(ConstId, ConstId)> {
 }
 
 /// The imageblock region's byte length, `width · height · cell_bytes`, an `OpSpecConstantOp`
-/// (`memory::arena::declare_threadgroup` places it after the regions). The binder keeps it within
+/// (`memory::arena::declare_threadgroup` places it after the regions). The consumer keeps it within
 /// `maxComputeSharedMemorySize`, so it does not wrap.
 pub fn region_length(mb: &mut ModuleBuilder, cell_bytes: u32) -> BResult<ConstId> {
     let u32_ = mb.uint_ty(32)?;

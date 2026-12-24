@@ -12,7 +12,7 @@
 //!   the base instance included) to the fixed locations
 //!   `TessellationStage::PATCH_INDEX_LOCATION` and `TessellationStage::INSTANCE_LOCATION`, and,
 //!   on a profile with `shaderDrawParameters`, `BaseInstance` (the draw's base instance, Metal's
-//!   `baseInstance`: the binder draws with it as the first instance) to
+//!   `baseInstance`: the consumer draws with it as the first instance) to
 //!   `TessellationStage::BASE_INSTANCE_LOCATION`;
 //! - the **control stage** ([`control_module`]), one invocation per patch (`OutputVertices` 1),
 //!   hands the evaluation stage Metal's patch index ([`patch_index`]), the instance index and the
@@ -30,9 +30,8 @@
 //! `position_in_patch` lane for lane, Metal's clockwise output winding is `VertexOrderCcw` and its
 //! counter-clockwise one `VertexOrderCw`: MoltenVK maps Vulkan's orders to Metal's windings
 //! reversed (`mvkMTLWindingFromSpvExecutionMode`, with SPIRV-Cross passing `gl_TessCoord` through
-//! unchanged for that origin). Measured: a consumer's device test,
-//! `tessellation_states_tessellate_as_metals`, matches Metal's bytes (recorded on an Apple M3 Max)
-//! for both windings, the clockwise default and the counter-clockwise one, on RADV (Radeon 780M,
+//! unchanged for that origin). Measured: both windings, the clockwise default and the
+//! counter-clockwise one, match Metal's bytes (recorded on an Apple M3 Max) on RADV (Radeon 780M,
 //! RX 7900 XTX), NVIDIA Turing and MoltenVK; other drivers are not measured.
 //!
 //! **The patch index**. Metal's patch index (`[[patch_id]]`, the element of the patch's control
@@ -66,7 +65,7 @@
 //! `factor_offset_2` on an M4), so the stage reads the `half`s from an even byte: the words from
 //! the one that holds it to the one that holds the last factor's byte, each holding two `half`s,
 //! low half first, the first `half` that word's high one where the address is 2 past a multiple of
-//! 4. The binder refuses an odd offset or stride. Nothing contains the read: as Metal's own, a
+//! 4. The consumer refuses an odd offset or stride. Nothing contains the read: as Metal's own, a
 //! read past the buffer reads whatever memory is there. Edge `k` is Vulkan's outer
 //! level `k` and inside factor `k` its inner level `k` (Metal's edge 0 is the edge `u = 0`, 1
 //! `v = 0`, 2 `u = 1` or `w = 0`, 3 `v = 1`, as Vulkan's outer levels; SPIRV-Cross maps them lane
@@ -75,7 +74,7 @@
 //! 1. an edge factor that is negative, zero, or NaN culls the patch: every outer level is written
 //!    0, and Vulkan discards a patch with an outer level at or below zero;
 //! 2. with `tessellationFactorScaleEnabled`, every factor is multiplied by the encoder's scale,
-//!    which Metal converts to `half` first (the binder pushes it so rounded, an infinite one as
+//!    which Metal converts to `half` first (the consumer pushes it so rounded, an infinite one as
 //!    2^32, which takes every positive factor past the maximum level as infinity does, and draws
 //!    nothing under one that is not a positive `half`, as Metal does:
 //!    `bind::tessellation_factor_scale`); the product of two `half`s is exact in `float`;
@@ -95,10 +94,9 @@
 //! the product of two `half`s is exact in `float`, not in `half`. So the stage rounds a scaled
 //! `integer` level up itself, which is exact in `half` (at most 64) and which Vulkan's own
 //! rounding leaves as it is: `0x47F3` by `0x3007`, 1.000445, is level 2 on every device, where
-//! MoltenVK drew one segment from the unrounded product (its `half` is 1.0;
-//! `patches::scale_product_unrounded`). A `pow2` level is a power of two already. A
-//! scaled fractional level stays the product, which such a driver rounds to `half` (noted with
-//! the scale, `PrecisionNote::TessellationFactorScale`).
+//! MoltenVK drew one segment from the unrounded product (its `half` is 1.0). A `pow2` level is a
+//! power of two already. A scaled fractional level stays the product, which such a driver rounds to
+//! `half` (noted with the scale, `PrecisionNote::TessellationFactorScale`).
 //!
 //! **No float operation sees a NaN or an infinity.** Without `SignedZeroInfNanPreserve` a Vulkan
 //! implementation may assume that no operand or result of a float operation is a NaN or an

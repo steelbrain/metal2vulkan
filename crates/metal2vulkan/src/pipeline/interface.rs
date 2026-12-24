@@ -1,8 +1,8 @@
-//! `PipelineInterface`: the binder's input and a Metal-reflection-shaped view for the consumer.
+//! `PipelineInterface`: what the consumer binds a pipeline by, and a Metal-reflection-shaped view
+//! of it.
 //!
 //! Per stage and slot it states the argument kind, how the shader accesses it (proven, never
-//! guessed), the buffer form and view the function selected, and the proven window. It replaced
-//! the old engine's `ShaderReflection`, which 0.2.0 removed.
+//! guessed), the buffer form and view the function selected, and the proven window.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,7 @@ pub struct PipelineInterface {
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub slots: BTreeMap<SlotRef, SlotInterface>,
     /// Each stage's push placement, in stage order: the push bytes and `ArgumentTable` contents the
-    /// binder writes.
+    /// consumer writes.
     pub push: Vec<PushPlacement>,
     /// Some stage's function may reach an indirect command buffer
     /// (`StageInterface::reaches_command_buffers`): only such a pipeline can encode, reset or
@@ -307,7 +307,7 @@ pub enum AttributeFetch {
     Pulled { buffer_index: u32 },
 }
 
-/// The interface of one compiled function: what link and the binder need without the module's
+/// The interface of one compiled function: what link and the consumer need without the module's
 /// words.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

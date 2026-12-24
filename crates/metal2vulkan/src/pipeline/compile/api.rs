@@ -818,7 +818,7 @@ impl Device {
     }
 
     /// [`Device::compile_compute_pipeline`] with the caller's meter (tests count its work),
-    /// a `Function` kernel compiled under `inputs` (`d`'s own, `kernel_inputs`).
+    /// a `Function` kernel compiled under `inputs` (`d`'s own).
     pub(crate) fn compute_pipeline(
         &self,
         d: &ComputePipelineDescriptor,
@@ -1224,9 +1224,9 @@ fn graphics_requirements(
         .properties
         .extend(graphics.sample_count_properties(&p.fields().enabled.properties)?);
     // The portability subset's features it relies on, named only where the device has them: where
-    // the subset withholds one, link refused or pulled what it would allow (and the binder pulls a
-    // per-bind stride that does not cover its attributes), and a device without the subset
-    // withholds nothing.
+    // the subset withholds one, link refused or pulled what it would allow (and a per-bind stride
+    // that does not cover its attributes is the consumer's to refuse or pull), and a device without
+    // the subset withholds nothing.
     let enabled = &p.fields().enabled;
     let relies = |feature| {
         enabled
@@ -1252,10 +1252,10 @@ fn graphics_requirements(
             .insert(VkFeature::VertexAttributeAccessBeyondStride);
     }
     // A multiview pipeline needs `multiview` and its view count whether or not a stage reads the
-    // view index; a draw of more amplifications than the device has views is the binder's to
+    // view index; a draw of more amplifications than the device has views is the consumer's to
     // refuse, so the views it needs are at most those.
-    // A mesh pipeline draws no amplification as a view: its draws of more than one amplification
-    // are refused at the draw (`bind::graphics`), and one draws without multiview.
+    // A mesh pipeline draws no amplification as a view: the runtime's draws of it are of one
+    // amplification, which needs no multiview.
     let mesh = artifacts.iter().any(|a| a.interface.stage == Stage::Mesh);
     let views = graphics
         .max_vertex_amplification_count
@@ -1317,7 +1317,7 @@ fn check_tile_threadgroup(
 
 /// A tile pipeline's `maxTotalThreadsPerThreadgroup` bound: Metal's answer for every tile function
 /// measured (an M4: plain, simdgroup shuffles and reductions, threadgroup memory,
-/// an explicit imageblock, many live values), the largest tile threadgroup the binder runs (32x32,
+/// an explicit imageblock, many live values), the largest tile threadgroup (32x32,
 /// `bind::dispatch::TILE_THREADGROUP_SIDE`), which `metal_info` lowers to the device's limits and
 /// the descriptor's.
 const TILE_MAX_THREADS: u32 = TILE_MAX_SIDE * TILE_MAX_SIDE;

@@ -812,7 +812,7 @@ pub struct AccessPlan {
     /// The pulled vertex fetch's source buffers, by Metal index ([`pulled`]).
     pub pulled: Vec<pulled::PulledSlot>,
     /// Memory-plan slots whose Metal address (`SlotGuestBase`) a pointer compare reads
-    /// ([`mod@pointer`]): a slot no access bounds gets the window `Whole`, so the binder plans it
+    /// ([`mod@pointer`]): a slot no access bounds gets the window `Whole`, so the consumer binds it
     /// and writes the field.
     pub observed: BTreeSet<usize>,
     /// Memory-plan slots a volatile, coherent, or atomic access reaches: what they read may change
@@ -830,7 +830,7 @@ pub struct AccessPlan {
     /// The loads of a block at neighbouring constant offsets, read from one pointer ([`joined`]).
     pub joined: joined::Joined,
     /// Memory-plan slots reached under the identity domains from their address as it is, each
-    /// with the alignment the binder holds that address to ([`address_alignment`],
+    /// with the alignment the consumer holds that address to ([`address_alignment`],
     /// `RuntimeFact::AddressAlignment`): their argument's, or 4 (8 where a 64-bit atomic may reach
     /// it) for a slot of `LoweringInputs::word_bound_buffers`, at least the granularity their
     /// accesses reach ([`AccessPlan::reach`]). No access rounds the address
@@ -1226,7 +1226,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         let form = match l {
             SlotLowering::View => {
                 // A constant-space slot that nothing writes and that every access reaches at a
-                // constant offset at or past its address is a uniform view where the binder asks
+                // constant offset at or past its address is a uniform view where the consumer asks
                 // for them and the device binds such slots so (`AccessPlan::uniform`).
                 let units = cx.families.access.units.get(&i).copied();
                 let uniform = bound
@@ -1369,7 +1369,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     Ok(slots)
 }
 
-/// The alignment (2, 4, 8 or 16) the binder holds a device-address slot's address to under the
+/// The alignment (2, 4, 8 or 16) the consumer holds a device-address slot's address to under the
 /// identity domains: its argument's `air.arg_type_align_size`, at most 16. Metal's API validation
 /// refuses a buffer bound at an offset that is not a multiple of its argument type's alignment
 /// ("must be a multiple of 4 but was set to 2" for a `uint *` argument, "of 16 ... 8" for a

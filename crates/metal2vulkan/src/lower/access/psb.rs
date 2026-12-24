@@ -148,7 +148,7 @@ enum Reach {
     /// `c` folds `c`'s bytes into the bias: `(x + c) * s + 2^31` is `x * s + (c * s + 2^31)` modulo
     /// 2^32. The base's low word takes that unsigned offset and its high word the carry
     /// ([`add_slot_offset`]); the base's words are made once where they dominate
-    /// (`pointer::direct_base`). The address holds the binder's alignment
+    /// (`pointer::direct_base`). The address holds the consumer's alignment
     /// (`RuntimeFact::AddressAlignment`), the first field.
     Direct(u32, Pair),
 }
@@ -177,7 +177,7 @@ pub fn prepare_at(fb: &mut FunctionBuilder<'_>, address: Value, m: Value) -> BRe
 
 /// Prepare an access of a static slot at the `u32` displacement `m` from its bind offset, under
 /// the identity domains, from `base` (its low and high words), the slot's own device address less
-/// [`SLOT_ADDRESS_BIAS`], an address the binder holds to a multiple of `held`
+/// [`SLOT_ADDRESS_BIAS`], an address the consumer holds to a multiple of `held`
 /// (`RuntimeFact::AddressAlignment`): the access is the byte offset `m`, read as signed, from that
 /// address, as a descriptor view's is `m` from its base ([`Reach::Direct`]). Every byte of a
 /// buffer lies within 2^31 bytes of each bind address in it, the runtime making no buffer longer

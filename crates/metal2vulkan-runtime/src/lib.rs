@@ -1,8 +1,9 @@
 //! The Metal API on Vulkan, with one path for every device.
 //!
 //! Every difference between devices comes from a Vulkan query: a feature, a property, a format, a
-//! limit or a memory type. The crate holds no vendor, device or driver identity, no environment
-//! gate and no runtime policy switch; `tests::one_path` enforces this over its sources.
+//! limit or a memory type. The crate holds no vendor, device or driver identity but the rows of the
+//! driver-bug table (`driver_bugs`), no environment gate and no runtime policy switch;
+//! `tests::one_path` enforces this over its sources.
 //!
 //! It builds only on `metal2vulkan`'s public API, as a separate crate must.
 

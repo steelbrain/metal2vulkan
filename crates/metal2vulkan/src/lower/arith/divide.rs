@@ -1,14 +1,14 @@
 //! Metal's precise division, by the device's `OpFDiv`.
 //!
 //! Metal's `float` division without `arcp` (a flagless `fdiv`, `precise::divide`, and the plain
-//! operator under `-fno-fast-math`) answers the quotient rounded once to nearest even (a probe
-//! cases 914cc4d2 and 711cc190, every lane), and its `half` division under every flag set the
-//! quotient rounded once from the exact one (4c363561, 54f0fe8e). Vulkan bounds `OpFDiv` at 2.5
-//! ulp for a divisor in `[2^-126, 2^126]` and not at all beyond, and devices use that latitude:
-//! RADV answers `3 / 3` with `0x3f7fffff` and a divisor past `2^126` with a zero. Every such
-//! division takes the device's `OpFDiv` ([`native`]), its divisor kept in Vulkan's range, within
-//! Vulkan's bound (`PrecisionNote::NativeDivision`): a `half` one the 16-bit instruction where the
-//! module computes in 16 bits under the 16-bit float controls, the `float` one rounded otherwise.
+//! operator under `-fno-fast-math`) answers the quotient rounded once to nearest even, and its
+//! `half` division under every flag set the quotient rounded once from the exact one (4c363561,
+//! 54f0fe8e). Vulkan bounds `OpFDiv` at 2.5 ulp for a divisor in `[2^-126, 2^126]` and not at all
+//! beyond, and devices use that latitude: RADV answers `3 / 3` with `0x3f7fffff` and a divisor past
+//! `2^126` with a zero. Every such division takes the device's `OpFDiv` ([`native`]), its divisor
+//! kept in Vulkan's range, within Vulkan's bound (`PrecisionNote::NativeDivision`): a `half` one
+//! the 16-bit instruction where the module computes in 16 bits under the 16-bit float controls, the
+//! `float` one rounded otherwise.
 
 use crate::air::ir::{BinOp as AirBin, FastMath};
 use crate::lower::arith::legal::{FloatFmt, Form};

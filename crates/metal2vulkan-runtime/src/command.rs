@@ -1092,9 +1092,9 @@ impl CommandBuffer {
     /// window stay the consumer's here.
     ///
     /// It may be called while an encoder of the command buffer is open, which goes on encoding, its
-    /// commands presented too: an Apple M3 Max (macOS 27.0.1, job 111699) takes `presentDrawable:`,
-    /// its `atTime:` and its `afterMinimumDuration:` with a blit, a compute or a render encoder
-    /// open, plain and under Metal's debug layer.
+    /// commands presented too: an Apple M3 Max (macOS 27.0.1) takes `presentDrawable:`, its
+    /// `atTime:` and its `afterMinimumDuration:` with a blit, a compute or a render encoder open,
+    /// plain and under Metal's debug layer.
     ///
     /// A command buffer may present several drawables, each signalling a semaphore of its own. The
     /// drawable is presented at the commit: from then it is the presentation engine's, until the
@@ -1278,10 +1278,10 @@ impl CommandBuffer {
     /// never returns.
     ///
     /// It may be added while an encoder of the command buffer is open, as every handler and
-    /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1, job 111457) takes a
-    /// scheduled and a completed handler with a blit, a compute or a render encoder open, and an
-    /// `enqueue` with a blit encoder open, plain and under Metal's debug layer, and runs them as it
-    /// runs those added before the encoder.
+    /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1) takes a scheduled and a
+    /// completed handler with a blit, a compute or a render encoder open, and an `enqueue` with a
+    /// blit encoder open, plain and under Metal's debug layer, and runs them as it runs those added
+    /// before the encoder.
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_scheduled_handler(

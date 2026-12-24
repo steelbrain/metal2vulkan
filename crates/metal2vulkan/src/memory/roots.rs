@@ -182,8 +182,8 @@ mod tests {
     }
 
     /// Every root read and every find step is a work unit: a cap below the chain's work stops it
-    /// with `LimitExceeded(WorkUnits)`. The code previously ticked once per set and per root of the
-    /// final pass (2^12 + 1 and 2^12 + 2 here), so this cap admitted it.
+    /// with `LimitExceeded(WorkUnits)`. One tick per set and per root of the final pass (2^12 + 1
+    /// and 2^12 + 2 here) would pass this cap.
     #[test]
     fn the_union_find_is_stopped_by_the_work_cap() {
         let n = 1 << 12;

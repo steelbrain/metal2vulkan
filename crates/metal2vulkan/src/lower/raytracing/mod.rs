@@ -2,7 +2,7 @@
 //!
 //! An acceleration-structure argument (`primitive_acceleration_structure`,
 //! `instance_acceleration_structure`) at `[[buffer(n)]]` is an `OpTypeAccelerationStructureKHR`
-//! descriptor bound at that slot (`ResourceKind::AccelerationStructure`); the binder binds a
+//! descriptor bound at that slot (`ResourceKind::AccelerationStructure`); the consumer binds a
 //! top-level structure there, wrapping a primitive-level one in one identity instance.
 //!
 //! An `air.intersect` call ([`Intersect`]) is one complete traversal: a ray query initialized
@@ -37,10 +37,10 @@
 //! (`get_instance_count()`) of an entry argument's instance structure reads the push field
 //! `PushField::InstanceCount` of its slot (`RuntimeFact::AccelerationStructureInstanceCount`):
 //! no Vulkan instruction reads a structure's instance count, and the consumer that holds the
-//! Metal structure knows it, so the binder writes it (0 for an unbound slot). A structure argument
-//! whose every reader is such a query needs no descriptor, so no ray tracing feature: its count is
-//! exact on every device wherever the consumer knows the count when it records the command.
-//! The other queries of a structure (its instances' primitive structures, its instance
+//! Metal structure knows it, so the consumer writes it (0 for an unbound slot). A structure
+//! argument whose every reader is such a query needs no descriptor, so no ray tracing feature: its
+//! count is exact on every device wherever the consumer knows the count when it records the
+//! command. The other queries of a structure (its instances' primitive structures, its instance
 //! descriptors) stay refused.
 //!
 //! An `intersection_function_table` argument at `[[buffer(n)]]` is a read-only buffer of `u32`
@@ -155,7 +155,7 @@ pub enum RayTracingStrategy {
     /// ([`plan_unread_stores`]): nothing.
     UnreadStore,
     /// `air.get_instance_count_instance_acceleration_structure` of the structure at this buffer
-    /// slot: the binder's push field.
+    /// slot: the consumer's push field.
     InstanceCount(SlotRef),
 }
 
@@ -284,7 +284,7 @@ fn table_slot(stage: Stage, slot: u32) -> SlotRef {
 
 /// The artifact's statement of every intersection function table the function reads: a
 /// read-only `Whole` buffer slot of its Metal buffer index, a storage view of its words, which
-/// the binder binds like any other buffer slot of the stage.
+/// the consumer binds like any other buffer slot of the stage.
 pub fn slot_interfaces(plan: &Plan) -> impl Iterator<Item = (SlotRef, SlotInterface)> + '_ {
     plan.families.raytracing.tables.iter().map(|&slot| {
         (
@@ -345,7 +345,7 @@ fn slot_of(b: &ParamBinding) -> Result<(u32, AccelerationStructureLevel), Error>
 /// Plan a used acceleration-structure argument (its descriptor, on a profile that can build and
 /// query acceleration structures) or intersection function table argument (its words). A structure
 /// argument whose every reader is an instance count query has no descriptor: each query reads the
-/// binder's count, which needs no device feature.
+/// consumer's count, which needs no device feature.
 pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     if let ParamRole::IntersectionTable(arg) = &b.role {
         return select_table(cx, b, arg);
@@ -1119,9 +1119,9 @@ pub fn select(
     }
 }
 
-/// `get_instance_count()` of the instance structure argument `args[0]`: the binder's count of
-/// the structure bound at its slot. A structure that is not an entry argument (an argument-buffer
-/// member, an instance's own structure) has no slot the binder knows.
+/// `get_instance_count()` of the instance structure argument `args[0]`: the consumer's count of the
+/// structure bound at its slot. A structure that is not an entry argument (an argument-buffer
+/// member, an instance's own structure) has no slot the consumer knows.
 fn instance_count(
     cx: &mut SelectCx<'_>,
     args: &[Value],

@@ -1,10 +1,8 @@
-//! The AGX lane intrinsics `llvm.agx{2,3}.*`, ported from the old engine's device-measured
-//! lowerings (`passes/air_calls/agx_emask.rs`, `passes/air_calls/matrix.rs`,
-//! `native/emitter/ops/air_calls.rs`), and the bit interleave measured on an M3 Max. Every other
-//! AGX operation (`Agx(Unmodeled)`: the `wide` emask forms, `igemm`, …) is refused as
-//! `Unsupported{AgxUnmodeled, NotImplemented}`, by the memory analysis where it takes a pointer;
-//! `llvm.agx3.yield`, a delay with no data effect, never reaches lowering: decode drops it
-//! (`air::intrinsics::Dropped::AgxYield`).
+//! The AGX lane intrinsics `llvm.agx{2,3}.*`, whose contracts were measured on Apple GPUs, the bit
+//! interleave's on an M3 Max. Every other AGX operation (`Agx(Unmodeled)`: the `wide` emask forms,
+//! `igemm`, …) is refused as `Unsupported{AgxUnmodeled, NotImplemented}`, by the memory analysis
+//! where it takes a pointer; `llvm.agx3.yield`, a delay with no data effect, never reaches
+//! lowering: decode drops it (`air::intrinsics::Dropped::AgxYield`).
 //!
 //! - **`llvm.agx3.edgecheck(base, low, count)`** is the four-lane activity mask of the emask
 //!   accesses: bit `i` is set exactly when `base + i >= 0` (signed) and
