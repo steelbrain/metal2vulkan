@@ -38,7 +38,7 @@ static ALLOCATOR: Counting = Counting;
 
 /// Two of the engine's fixtures without calls to expand, and the most allocations a
 /// specialization of each may make.
-const ROWS: [(&str, u64); 2] = [("int24_products.ll", 1100), ("simd_votes.ll", 1030)];
+const ROWS: [(&str, u64); 2] = [("int24_products.ll", 940), ("simd_votes.ll", 900)];
 
 /// One test alone in this binary, so no other thread allocates beside it.
 #[test]
