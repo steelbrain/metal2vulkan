@@ -1385,125 +1385,16 @@ mod on_device {
     }
 
     /// One command buffer clears two drawables and presents both, each signalling a semaphore of
-    /// its own, which each stand-in present waits on: each reads its own drawable's texels. A
-    /// second drawable's present with the first's semaphore, and the first drawable's again, are
-    /// refused.
-    #[test]
-    fn every_device_presents_two_drawables_from_one_command_buffer() {
-        each_device(|name, _, device| {
-            let counters = device.counters();
-            let info = swapchain(USAGE);
-            let mut arena = Arena::new(&device);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let clears = [
-                ClearColor::new(0.2, 0.6, 0.0, 1.0),
-                ClearColor::new(1.0, 0.0, 0.4, 1.0),
-            ];
-            // `BGRA8Unorm`'s bytes: blue, green, red, alpha.
-            let expected = [
-                [0u8, 153, 51, 255].repeat(32),
-                [102u8, 0, 255, 255].repeat(32),
-            ];
-            let stand_ins = [StandIn::new(&device, &info), StandIn::new(&device, &info)];
-            let readies = [semaphore(&device), semaphore(&device)];
-            let outs = [arena.buffer(), arena.buffer()];
-            // Each a colour render target, at an index of its own.
-            (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
-            let next = std::cell::Cell::new(4096);
-            let drawables = stand_ins.each_ref().map(|stand_in| {
-                let index = next.replace(next.get() + 1);
-                // SAFETY: the stand-in is made with `info` on the device, in the undefined
-                // layout, and is destroyed as a swapchain may be, below.
-                unsafe {
-                    device.new_drawable_texture(
-                        &descriptor(TextureUsage::RENDER_TARGET),
-                        Some(index),
-                        stand_in.image,
-                        &info,
-                    )
-                }
-                .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"))
-            });
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            for (drawable, clear) in drawables.iter().zip(clears) {
-                // SAFETY: the stand-in is the test's, in the undefined layout, and nothing reads
-                // it.
-                unsafe { drawable.drawable_acquired() }.expect("an acquire");
-                pass(&command_buffer, drawable, Some(clear));
-            }
-            // SAFETY: each semaphore is a binary semaphore of the device, unsignalled with no
-            // signal or wait pending, and lives past the command buffer; the refused presents
-            // signal nothing.
-            unsafe {
-                command_buffer
-                    .present_drawable(&drawables[0], readies[0])
-                    .expect("a present");
-                assert_eq!(
-                    refusal(
-                        name,
-                        command_buffer.present_drawable(&drawables[0], readies[1])
-                    ),
-                    Refusal::DrawableNotAcquired,
-                    "{name}: the same drawable twice"
-                );
-                assert_eq!(
-                    refusal(
-                        name,
-                        command_buffer.present_drawable(&drawables[1], readies[0])
-                    ),
-                    Refusal::DrawableSemaphoreRepeated,
-                    "{name}: another drawable with the same semaphore"
-                );
-                command_buffer
-                    .present_drawable(&drawables[1], readies[1])
-                    .expect("a second drawable's present");
-            }
-            command_buffer.commit().expect("a commit");
-            command_buffer
-                .wait_until_scheduled()
-                .expect("a wait outside a handler");
-            assert_ne!(
-                command_buffer.status(),
-                CommandBufferStatus::Error,
-                "{name}: the presenting command buffer is scheduled"
-            );
-            let each = stand_ins.iter().zip(readies).zip(&outs).enumerate();
-            for (at, ((stand_in, ready), out)) in each {
-                let shown = show(&device, stand_in.image, ready, out);
-                assert_eq!(shown, Ok(()), "{name}: drawable {at}'s stand-in present");
-            }
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            for (at, (out, expected)) in outs.iter().zip(&expected).enumerate() {
-                assert_eq!(&texels(out), expected, "{name}: drawable {at}'s texels");
-            }
-            // The swapchain's end, as the guide orders it.
-            drop((drawables, command_buffer));
-            for stand_in in stand_ins {
-                // SAFETY: every submission that used the image has completed, and nothing uses
-                // it again.
-                unsafe { stand_in.destroy(&device) };
-            }
-            within("the drawables' views to go", || {
-                counters.gauges().textures == 0
-            });
-            for ready in readies {
-                // SAFETY: every submission that signalled or waited on it has completed.
-                unsafe { device.raw().device.destroy_semaphore(ready, None) };
-            }
-            println!("{name}: two drawables presented from one command buffer");
-        });
-    }
-
-    /// With a blit, a compute or a render encoder open, a command buffer presents drawables, as
+    /// its own, which each stand-in present waits on: each reads its own drawable's texels. It
+    /// presents them between encoders and with a blit, a compute or a render encoder open, as
     /// Metal's does (an Apple M3 Max, macOS 27.0.1: `presentDrawable:`, its `atTime:` and its
     /// `afterMinimumDuration:` with each kind open returned and the command buffer completed with
     /// no error, plain and under Metal's debug layer). What is encoded after the present is
     /// presented too: the render encoder's pass is the second drawable's. A drawable again and a
-    /// semaphore again are refused there as they are between encoders; and a command buffer dropped
+    /// semaphore again are refused; and a command buffer dropped
     /// uncommitted after such a present leaves the drawable acquired.
     #[test]
-    fn every_device_presents_drawables_with_an_encoder_open() {
+    fn every_device_presents_two_drawables_between_encoders_and_with_one_open() {
         each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
@@ -1537,7 +1428,7 @@ mod on_device {
                 }
                 .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"))
             });
-            for kind in ["blit", "compute", "render"] {
+            for kind in ["none", "blit", "compute", "render"] {
                 for drawable in &drawables {
                     // SAFETY: the stand-in is the test's, in the undefined or the present layout,
                     // and nothing reads it.
@@ -1575,6 +1466,10 @@ mod on_device {
                 };
                 pass(&command_buffer, &drawables[0], Some(clears[0]));
                 match kind {
+                    "none" => {
+                        pass(&command_buffer, &drawables[1], Some(clears[1]));
+                        presents();
+                    }
                     "blit" => {
                         pass(&command_buffer, &drawables[1], Some(clears[1]));
                         let encoder = command_buffer.blit_command_encoder().expect("an encoder");
@@ -1631,7 +1526,7 @@ mod on_device {
                 // SAFETY: every submission that signalled or waited on it has completed.
                 unsafe { device.raw().device.destroy_semaphore(ready, None) };
             }
-            println!("{name}: drawables presented with each encoder open");
+            println!("{name}: drawables presented between encoders and with each kind open");
         });
     }
 

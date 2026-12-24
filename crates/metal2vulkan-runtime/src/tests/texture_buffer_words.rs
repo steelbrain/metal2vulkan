@@ -51,7 +51,6 @@ mod on_device {
         SamplerDescriptor, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
         TextureUsage,
     };
-    use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format as formats;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
 
@@ -534,8 +533,10 @@ mod on_device {
         }
     }
 
-    /// The usage of a texture buffer made both to be read and to be written.
-    const BOTH: TextureUsage = TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE);
+    /// The usages of a texture buffer made to be read alone, to be written alone, and to be both.
+    const READ: TextureUsage = TextureUsage::SHADER_READ;
+    const WRITE: TextureUsage = TextureUsage::SHADER_WRITE;
+    const BOTH: TextureUsage = READ.union(WRITE);
 
     /// Whether `device` holds a texture buffer of `format` made with `usage` as words.
     fn held_as_words(device: &Device, format: PixelFormat, usage: TextureUsage) -> bool {
@@ -546,39 +547,14 @@ mod on_device {
         )
     }
 
-    /// Whether `device` holds `format`'s texture buffers made both to be read and to be written as
-    /// the format's own view and that view's format lacks a storage texel buffer read without a
-    /// format (`VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`), which a read-written texture
-    /// buffer (`access::read_write`) reads through: the runtime refuses that access
-    /// ([`read_write_gap`]), the runtime README's known gap. Never for a format with a word
-    /// layout, which such a device holds as words for that usage.
-    fn reads_none_without_format(device: &Device, format: PixelFormat) -> bool {
-        let profile = device.translator().profile();
-        match formats::texel_buffer_form(format, BOTH, profile) {
-            Some(formats::TexelBufferForm::View(view)) => {
-                !profile.supports_format(view, FormatUsage::StorageTexelBufferReadWithoutFormat)
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether `error` is the refusal of a read-written texture buffer of `format` at slot 2
-    /// whose own view reads none without a format.
-    fn read_write_gap(error: &crate::Error, format: PixelFormat) -> bool {
-        matches!(
-            error,
-            crate::Error::Unsupported(crate::Gap::StorageElement {
-                slot: Some(2),
-                pixel_format,
-                case: crate::StorageElementCase::ReadWithoutFormat,
-                ..
-            }) if *pixel_format == format
-        )
-    }
-
-    /// Runs one format's case on `device`: what differs from the CPU's answers, or why the
-    /// runtime did not run it.
-    fn run(device: &Device, library: &Library, case: &Case) -> Vec<String> {
+    /// Runs one format's case on `device` through texture buffers made with `usages`, by slot: what
+    /// differs from the CPU's answers, or why the runtime did not run it.
+    fn run(
+        device: &Device,
+        library: &Library,
+        case: &Case,
+        usages: [TextureUsage; 3],
+    ) -> Vec<String> {
         let mut wrong = Vec::new();
         let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
         let place = |(at, len)| (device.new_buffer(block.id, at, len, Some(0))).expect("a buffer");
@@ -602,27 +578,28 @@ mod on_device {
         set_bytes(&reads, 0, &[0; 256]);
         set_bytes(&rw_reads, 0, &[0; 256]);
         set_bytes(&widths, 0, &[0; 16]);
-        let make = |at: u64, usage| {
+        let counters = &device.core().counters;
+        let words = usages.map(|usage| held_as_words(device, case.format, usage));
+        let mut made = Vec::new();
+        for (slot, usage) in usages.into_iter().enumerate() {
             let mut d = TextureDescriptor::new(TextureType::TextureBuffer, case.format, 5, 1);
             d.usage = usage;
-            let index = 1 + u32::try_from(at / 1024 - 1).expect("an index");
-            data.new_texture(&d, Some(index), at, 256)
-        };
-        let made = (
-            make(PLACES[0], TextureUsage::SHADER_READ),
-            make(PLACES[1], TextureUsage::SHADER_WRITE),
-            make(
-                PLACES[2],
-                TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
-            ),
-        );
-        let (src, dst, rw) = match made {
-            (Ok(src), Ok(dst), Ok(rw)) => (src, dst, rw),
-            (src, dst, rw) => {
-                let why = [src.err(), dst.err(), rw.err()];
-                return vec![format!("not made: {why:?}")];
+            let before = counters.gauges().word_texture_buffers;
+            match data.new_texture(&d, Some(slot as u32 + 1), PLACES[slot], 256) {
+                Ok(texture) => made.push(texture),
+                Err(error) => return vec![format!("slot {slot}'s not made: {error}")],
             }
-        };
+            // The live texture buffers held as words rise with one the device answers words for.
+            let rose = counters.gauges().word_texture_buffers > before;
+            if rose != words[slot] {
+                let answer = words[slot];
+                wrong.push(format!(
+                    "slot {slot}'s held as words {rose}, the form's answer {answer}"
+                ));
+            }
+        }
+        let [src, dst, rw] =
+            <[Texture; 3]>::try_from(made).unwrap_or_else(|_| panic!("three texture buffers"));
         let function = library.function("tb_word_formats").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -631,87 +608,71 @@ mod on_device {
             Ok(state) => state,
             Err(error) => return vec![format!("no state: {error}")],
         };
-        let counters = &device.core().counters;
-        let twins = counters.twin_runs();
-        // Read alone at slot 0, written alone at slot 1, read and written at slot 2.
-        let held = held_as_words(device, case.format, TextureUsage::SHADER_READ)
-            || held_as_words(device, case.format, TextureUsage::SHADER_WRITE)
-            || held_as_words(device, case.format, BOTH);
         let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
-        // The read-written one (slot 2) is refused where the device's own view of the format reads
-        // none without a format (the runtime README's known gap); the handles' kernel below reads
-        // and writes the format all the same.
-        let refused = reads_none_without_format(device, case.format);
-        match dispatch(
+        let twins = counters.twin_runs();
+        if let Err(error) = dispatch(
             device,
             &state,
             &[&src, &dst, &rw],
             &[&values, &reads, &rw_reads, &widths],
             None,
         ) {
-            Err(error) if refused && read_write_gap(&error, case.format) => {}
-            Err(error) => return vec![format!("not dispatched: {error}")],
-            Ok(()) if refused => wrong.push(
-                "the read-written one dispatched where its own view reads none without a format"
-                    .to_owned(),
-            ),
-            Ok(()) => {}
+            return vec![format!("not dispatched: {error}")];
         }
-        if !refused {
-            // The words twin runs where the device holds a bound texture buffer as words, the
-            // plain pipeline elsewhere.
-            let ran = counters.twin_runs() - twins;
-            if ran != u64::from(held) {
+        // The words twin runs where a bound texture buffer is held as words, the plain
+        // pipeline elsewhere.
+        let held = words.contains(&true);
+        let ran = counters.twin_runs() - twins;
+        if ran != u64::from(held) {
+            wrong.push(format!(
+                "{ran} dispatches ran the words twin, held as words: {held}"
+            ));
+        }
+        let (reads, rw_reads) = (floats(&reads), floats(&rw_reads));
+        for t in 0..THREADS {
+            let (want, rw_want) = match t < WIDTH {
+                true => (
+                    (case.value)(&texel(&case.texels, t)),
+                    (case.value)(&texel(&reversed, t)),
+                ),
+                false => (out_of_bounds, out_of_bounds),
+            };
+            let decode = |usage| match t < WIDTH {
+                true => decode_on(device, case, usage),
+                false => Decode::Exact,
+            };
+            let read = decode(usages[0]);
+            if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, read) {
+                wrong.push(format!("texel {t} of the read one: {d}"));
+            }
+            if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode(usages[2])) {
+                wrong.push(format!("texel {t} of the read-written one: {d}"));
+            }
+        }
+        let all = bytes(&data);
+        for (what, at, before) in [
+            ("read", src_at, &case.texels),
+            ("written", dst_at, &case.texels),
+            ("read-written", rw_at, &case.texels),
+        ] {
+            if all[at..at + len] != before[..] {
+                let got = &all[at..at + len];
                 wrong.push(format!(
-                    "{ran} dispatches ran the words twin, held as words: {held}"
+                    "the {what} one's bytes {got:02x?}, the codes {before:02x?}"
                 ));
             }
-            let (reads, rw_reads) = (floats(&reads), floats(&rw_reads));
-            for t in 0..THREADS {
-                let (want, rw_want) = match t < WIDTH {
-                    true => (
-                        (case.value)(&texel(&case.texels, t)),
-                        (case.value)(&texel(&reversed, t)),
-                    ),
-                    false => (out_of_bounds, out_of_bounds),
-                };
-                let decode = |usage| match t < WIDTH {
-                    true => decode_on(device, case, usage),
-                    false => Decode::Exact,
-                };
-                let read = decode(TextureUsage::SHADER_READ);
-                if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, read) {
-                    wrong.push(format!("texel {t} of the read one: {d}"));
-                }
-                if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode(BOTH)) {
-                    wrong.push(format!("texel {t} of the read-written one: {d}"));
-                }
+            // The rest of the last texel's word and what follows keep theirs.
+            if all[at + len..at + len + 64].iter().any(|&b| b != SENTINEL) {
+                let got = &all[at + len..at + len + 16];
+                wrong.push(format!("past the {what} one's texels: {got:02x?}"));
             }
-            let all = bytes(&data);
-            for (what, at, before) in [
-                ("read", src_at, &case.texels),
-                ("written", dst_at, &case.texels),
-                ("read-written", rw_at, &case.texels),
-            ] {
-                if all[at..at + len] != before[..] {
-                    let got = &all[at..at + len];
-                    wrong.push(format!(
-                        "the {what} one's bytes {got:02x?}, the codes {before:02x?}"
-                    ));
-                }
-                // The rest of the last texel's word and what follows keep theirs.
-                if all[at + len..at + len + 64].iter().any(|&b| b != SENTINEL) {
-                    let got = &all[at + len..at + len + 16];
-                    wrong.push(format!("past the {what} one's texels: {got:02x?}"));
-                }
-            }
-            let widths = bytes(&widths);
-            let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
-                .map(|&c| u32::from_le_bytes(c))
-                .collect();
-            if widths != [5, 5, 5] {
-                wrong.push(format!("widths {widths:?}"));
-            }
+        }
+        let widths = bytes(&widths);
+        let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
+            .map(|&c| u32::from_le_bytes(c))
+            .collect();
+        if widths != [5, 5, 5] {
+            wrong.push(format!("widths {widths:?}"));
         }
         // Through an argument buffer's handles: the written one cleared first.
         let args_reads = place((13312, 256));
@@ -752,7 +713,7 @@ mod on_device {
         }
         // A texture buffer held as words lives while this one dispatches, so it runs the twin.
         let ran = counters.twin_runs() - twins;
-        if held && ran != 1 {
+        if words.contains(&true) && ran != 1 {
             wrong.push(format!(
                 "{ran} dispatches through handles ran the words twin"
             ));
@@ -762,7 +723,7 @@ mod on_device {
             let (want, decode) = match t < WIDTH {
                 true => (
                     (case.value)(&texel(&case.texels, t)),
-                    decode_on(device, case, TextureUsage::SHADER_READ),
+                    decode_on(device, case, usages[0]),
                 ),
                 false => (out_of_bounds, Decode::Exact),
             };
@@ -792,7 +753,10 @@ mod on_device {
     }
 
     /// Every format a device may hold as words, read, written, and read then written as a
-    /// texture buffer, answers what the CPU decodes of its bytes, in the form the device holds it.
+    /// texture buffer, answers what the CPU decodes of its bytes, in the form the device holds it:
+    /// with each texture buffer made for its slot's use alone, and with all three made both to be
+    /// read and to be written, which are held as words wherever the format's own view reads none
+    /// without a format.
     #[test]
     fn every_device_reads_and_writes_texture_buffers_of_formats_held_as_words() {
         let name = "tb_word_formats.ll";
@@ -815,15 +779,11 @@ mod on_device {
                     true => alone.to_owned(),
                     false => format!("{alone}; made to be read and written, {both}"),
                 };
-                let wrong = run(&device, &library, &case);
-                let refused = reads_none_without_format(&device, case.format);
+                let mut wrong = run(&device, &library, &case, [READ, WRITE, BOTH]);
+                for w in run(&device, &library, &case, [BOTH; 3]) {
+                    wrong.push(format!("each made to be read and written: {w}"));
+                }
                 match wrong.is_empty() {
-                    true if refused => println!(
-                        "{name}: {:?} ({form}): every answer the CPU's; read_write refused \
-                         (Gap::StorageElement, ReadWithoutFormat), its own view reads none \
-                         without a format",
-                        case.format
-                    ),
                     true => println!("{name}: {:?} ({form}): every answer the CPU's", case.format),
                     false => {
                         for w in &wrong {
@@ -918,12 +878,9 @@ mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let case = (cases().into_iter())
-                .find(|case| {
-                    held_as_words(&device, case.format, TextureUsage::SHADER_READ)
-                        && !reads_none_without_format(&device, case.format)
-                })
+                .find(|case| held_as_words(&device, case.format, TextureUsage::SHADER_READ))
                 .expect("a format held as words, as the kernels have twins");
-            let wrong = run(&device, &library, &case);
+            let wrong = run(&device, &library, &case, [BOTH; 3]);
             assert!(wrong.is_empty(), "{name}: {:?}: {wrong:?}", case.format);
             println!(
                 "{name}: two kernels and their words twins made from two fills, {:?} through them",
@@ -1763,222 +1720,6 @@ attributes #0 = { mustprogress nofree nounwind willreturn memory(read) }
             lanes.extend(value.map(|v| (v as f32).to_le_bytes()).concat());
         }
         lanes
-    }
-
-    /// Where a texture buffer made to be written alone lies in the data buffer, past the three of
-    /// [`PLACES`].
-    const WRITTEN_ALONE: u64 = 3584;
-
-    /// Runs `case` through texture buffers made both to be read and to be written, then through
-    /// ones made to be read alone and written alone over the same bytes (the test below): what
-    /// differs from the CPU's answers, or why the runtime did not run it.
-    fn run_read_write(device: &Device, library: &Library, case: &Case) -> Vec<String> {
-        let mut wrong = Vec::new();
-        let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
-        let place = |(at, len)| (device.new_buffer(block.id, at, len, Some(0))).expect("a buffer");
-        let data = place((0, DATA));
-        let values = place((4096, 256));
-        let reads = place((8192, 256));
-        let rw_reads = place((12288, 256));
-        let widths = place((12288 + 256, 16));
-        let len = WIDTH * case.bytes;
-        let texel = |texels: &[u8], t: usize| texels[t * case.bytes..(t + 1) * case.bytes].to_vec();
-        let reversed: Vec<u8> = (0..WIDTH)
-            .rev()
-            .flat_map(|t| texel(&case.texels, t))
-            .collect();
-        set_bytes(&data, 0, &[SENTINEL; DATA as usize]);
-        let [src_at, dst_at, rw_at] = PLACES.map(|at| usize::try_from(at).expect("a place"));
-        set_bytes(&data, src_at, &case.texels);
-        set_bytes(&data, rw_at, &reversed);
-        set_bytes(&values, 0, &thread_values(case));
-        let counters = &device.core().counters;
-        // A texture buffer of `usage` at `at`, and whether it is held as words: the live texture
-        // buffers held so rose at its making.
-        let make = |at: u64, index: u32, usage| {
-            let mut d = TextureDescriptor::new(TextureType::TextureBuffer, case.format, 5, 1);
-            d.usage = usage;
-            let before = counters.gauges().word_texture_buffers;
-            let made = data.new_texture(&d, Some(index), at, 256);
-            made.map(|t| (t, counters.gauges().word_texture_buffers > before))
-        };
-        let made = (
-            make(PLACES[0], 1, BOTH),
-            make(PLACES[1], 2, BOTH),
-            make(PLACES[2], 3, BOTH),
-        );
-        let ((src, src_words), (dst, dst_words), (rw, rw_words)) = match made {
-            (Ok(src), Ok(dst), Ok(rw)) => (src, dst, rw),
-            (src, dst, rw) => {
-                let why = [src.err(), dst.err(), rw.err()];
-                return vec![format!("not made: {why:?}")];
-            }
-        };
-        // Each is held as the form the device answers for its format and usage.
-        let held = held_as_words(device, case.format, BOTH);
-        if [src_words, dst_words, rw_words] != [held; 3] {
-            let made = [src_words, dst_words, rw_words];
-            wrong.push(format!("held as words {made:?}, the form's answer {held}"));
-        }
-        let function = library.function("tb_word_formats").expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        let state = match device.new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()])) {
-            Ok(state) => state,
-            Err(error) => return vec![format!("no state: {error}")],
-        };
-        let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
-        let decode = |t: usize, usage| match t < WIDTH {
-            true => decode_on(device, case, usage),
-            false => Decode::Exact,
-        };
-        // Read at slot 0, written at slot 1, read and written at slot 2, each made to be both.
-        let twins = counters.twin_runs();
-        let both_buffers = [&values, &reads, &rw_reads, &widths];
-        if let Err(error) = dispatch(device, &state, &[&src, &dst, &rw], &both_buffers, None) {
-            return vec![format!("not dispatched: {error}")];
-        }
-        let held = src_words || dst_words || rw_words;
-        let ran = counters.twin_runs() - twins;
-        if ran != u64::from(held) {
-            wrong.push(format!(
-                "{ran} dispatches ran the words twin, held as words: {held}"
-            ));
-        }
-        let (got, rw_got) = (floats(&reads), floats(&rw_reads));
-        for t in 0..THREADS {
-            let (want, rw_want) = match t < WIDTH {
-                true => (
-                    (case.value)(&texel(&case.texels, t)),
-                    (case.value)(&texel(&reversed, t)),
-                ),
-                false => (out_of_bounds, out_of_bounds),
-            };
-            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, decode(t, BOTH)) {
-                wrong.push(format!("texel {t} read at slot 0: {d}"));
-            }
-            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], rw_want, decode(t, BOTH)) {
-                wrong.push(format!("texel {t} read at slot 2: {d}"));
-            }
-        }
-        let all = bytes(&data);
-        for (what, at) in [("written at slot 1", dst_at), ("read and written", rw_at)] {
-            if all[at..at + len] != case.texels[..] {
-                let got = &all[at..at + len];
-                wrong.push(format!(
-                    "{what}: {got:02x?}, the codes {:02x?}",
-                    case.texels
-                ));
-            }
-            if all[at + len..at + len + 64].iter().any(|&b| b != SENTINEL) {
-                wrong.push(format!("past the texels {what}"));
-            }
-        }
-        // Over the bytes slot 1 wrote, one made to be read alone; over fresh bytes, one made to be
-        // written alone; at slot 2 the same read-written one, which now holds the codes.
-        let alone = (
-            make(PLACES[1], 4, TextureUsage::SHADER_READ),
-            make(WRITTEN_ALONE, 5, TextureUsage::SHADER_WRITE),
-        );
-        let ((read_alone, read_words), (write_alone, write_words)) = match alone {
-            (Ok(read), Ok(write)) => (read, write),
-            (read, write) => {
-                wrong.push(format!("not made alone: {:?}", [read.err(), write.err()]));
-                return wrong;
-            }
-        };
-        let answers = [
-            held_as_words(device, case.format, TextureUsage::SHADER_READ),
-            held_as_words(device, case.format, TextureUsage::SHADER_WRITE),
-        ];
-        if [read_words, write_words] != answers {
-            let made = [read_words, write_words];
-            wrong.push(format!(
-                "alone held as words {made:?}, the form's answers {answers:?}"
-            ));
-        }
-        set_bytes(&reads, 0, &[0; 256]);
-        set_bytes(&rw_reads, 0, &[0; 256]);
-        let twins = counters.twin_runs();
-        let textures = [&read_alone, &write_alone, &rw];
-        if let Err(error) = dispatch(device, &state, &textures, &both_buffers, None) {
-            wrong.push(format!("not dispatched alone: {error}"));
-            return wrong;
-        }
-        let held = read_words || write_words || rw_words;
-        let ran = counters.twin_runs() - twins;
-        if ran != u64::from(held) {
-            wrong.push(format!(
-                "{ran} dispatches alone ran the words twin, held as words: {held}"
-            ));
-        }
-        let (got, rw_got) = (floats(&reads), floats(&rw_reads));
-        for t in 0..THREADS {
-            let want = match t < WIDTH {
-                true => (case.value)(&texel(&case.texels, t)),
-                false => out_of_bounds,
-            };
-            let read = decode(t, TextureUsage::SHADER_READ);
-            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, read) {
-                wrong.push(format!("texel {t} read by one made to be read alone: {d}"));
-            }
-            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], want, decode(t, BOTH)) {
-                wrong.push(format!("texel {t} read again at slot 2: {d}"));
-            }
-        }
-        let alone_at = usize::try_from(WRITTEN_ALONE).expect("a place");
-        let all = bytes(&data);
-        if all[alone_at..alone_at + len] != case.texels[..] {
-            let got = &all[alone_at..alone_at + len];
-            wrong.push(format!(
-                "written by one made to be written alone: {got:02x?}, the codes {:02x?}",
-                case.texels
-            ));
-        }
-        if all[alone_at + len..alone_at + len + 64]
-            .iter()
-            .any(|&b| b != SENTINEL)
-        {
-            wrong.push("past the texels written by one made to be written alone".to_owned());
-        }
-        wrong
-    }
-
-    /// Texture buffers made both to be read and to be written (`ShaderRead | ShaderWrite`), of
-    /// every format a device may hold as words, at each of `tb_word_formats`' slots (read at slot
-    /// 0, written at slot 1, read and written at slot 2): the dispatch runs on every device,
-    /// since such a texture buffer is held as words wherever its format's own view reads none
-    /// without a format, and every answer is the CPU's, as in
-    /// [`every_device_reads_and_writes_texture_buffers_of_formats_held_as_words`]; the words twin
-    /// runs exactly where a bound texture buffer is held as words (`Gauges::word_texture_buffers`
-    /// rose at its making). Then one made to be read alone over the bytes slot 1 wrote reads
-    /// them as the CPU decodes them, one made to be written alone writes the codes, and the
-    /// read-written one reads the codes it wrote: the forms each usage takes over the same bytes
-    /// agree.
-    #[test]
-    fn every_device_runs_texture_buffers_made_to_be_read_and_written_at_every_slot() {
-        let name = "tb_word_formats.ll";
-        let library =
-            Library::from_air(&llvm_assemble(&engine_dir().join(name))).expect("the library");
-        each_device(|name, _, device| {
-            let _grant = (device.grant_indices(IndexClass::Texture, 1, 5))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let mut failed = Vec::new();
-            for case in cases() {
-                let wrong = run_read_write(&device, &library, &case);
-                match wrong.is_empty() {
-                    true => println!("{name}: {:?}: every answer the CPU's", case.format),
-                    false => {
-                        for w in &wrong {
-                            println!("{name}: {:?}: {w}", case.format);
-                        }
-                        failed.push(case.format);
-                    }
-                }
-            }
-            assert!(failed.is_empty(), "{name}: formats that differ: {failed:?}");
-        });
     }
 
     /// The bytes of a texel of `format` whose channels (red, green, blue, alpha) are each 0 or

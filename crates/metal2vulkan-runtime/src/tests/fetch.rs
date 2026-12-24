@@ -1949,193 +1949,40 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A colour target made for nothing but rendering (`RenderTarget` alone), at an index, as a
-    /// colour render target takes one, is fetched as a shader-read target is: `exf_fetch_count`
-    /// over N draws, exact, through the feedback loop where the device's image format query
-    /// offers the sampled and feedback usages beside the colour usage (printed), its home the
-    /// attachment layout, else through the image's shadow, counted as on a shader-read target. A
-    /// device whose query offers no such image refuses the first draw,
+    /// A target made for nothing but rendering (`RenderTarget` alone), for shader writes
+    /// (`ShaderRead | ShaderWrite | RenderTarget`) or of an unknown usage is fetched as a
+    /// shader-read target is: `exf_fetch_count` over N draws, exact, through the feedback loop
+    /// where the device's image format query offers the feedback usage beside the image's other
+    /// usages (printed), else through the image's shadow, counted as on a shader-read target. The
+    /// image of the last two has a storage view where the device stores `RGBA32Uint` through a
+    /// storage image without a format, its home general; the first's home is the attachment
+    /// layout. A device whose query offers no such image refuses the first draw,
     /// `Gap::Draw { FetchedAttachment }`.
     #[test]
-    fn every_device_fetches_a_target_made_for_rendering_alone() {
+    fn every_device_fetches_a_target_of_every_usage() {
         use ash::vk;
         let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
         );
-        each_device(|name, _, device| {
-            (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let feedback = device.core().capabilities.feedback_loop;
-            // The feedback usage is the loop's extension's, so only a device with the loop is
-            // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
-            // read only there.
-            let mut usage = vk::ImageUsageFlags::TRANSFER_SRC
-                | vk::ImageUsageFlags::TRANSFER_DST
-                | vk::ImageUsageFlags::SAMPLED
-                | vk::ImageUsageFlags::COLOR_ATTACHMENT;
-            if feedback {
-                usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
-            }
-            let info = crate::facts::ImageQuery {
-                format: vk::Format::R32G32B32A32_UINT,
-                ty: vk::ImageType::TYPE_2D,
-                tiling: vk::ImageTiling::OPTIMAL,
-                usage,
-                flags: vk::ImageCreateFlags::empty(),
-                view_formats: Vec::new(),
-            };
-            let offered = device.core().image_format_properties(&info).is_some();
-            println!(
-                "fetch-render-target: {name}: feedback loop {feedback}; \
-                 R32G32B32A32_UINT optimal 2D with transfer, sampled and colour usage{}: {}",
-                if feedback {
-                    " and the feedback usage"
-                } else {
-                    ""
-                },
-                if offered { "offered" } else { "refused" },
-            );
-            let state = state(name, &device, &d);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let clear = ClearColor {
-                red: 0.0,
-                green: 0.0,
-                blue: 0.0,
-                alpha: 1.0,
-            };
-            let mut counts = Vec::new();
-            let (mut looped, mut reads) = (false, false);
-            for (&draws, index) in DRAWS.iter().zip(4096..) {
-                let mut t = TextureDescriptor::new(
-                    TextureType::Type2D,
-                    PixelFormat::RGBA32Uint,
-                    SIDE,
-                    SIDE,
-                );
-                t.usage = TextureUsage::RENDER_TARGET;
-                t.storage_mode = crate::StorageMode::Shared;
-                let color = (device.new_texture(&t, Some(index)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert_eq!(color.gpu_resource_id().index, index, "{name}: its index");
-                looped = color.looped();
-                reads = inputs(&device, &color);
-                let readable = color.attachment_reads() || reads;
-                if feedback && offered {
-                    assert!(looped, "{name}: the image takes the feedback usage");
-                }
-                let (drew, counted) =
-                    pass_of((name, &device, &queue), &state, &color, clear, draws);
-                if !readable {
-                    assert!(
-                        matches!(
-                            drew,
-                            Err(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::FetchedAttachment
-                            }))
-                        ),
-                        "{name}: a target the draw cannot read through: {drew:?}"
-                    );
-                    println!("fetch-render-target: {name}: the fetching draw refused");
-                    return;
-                }
-                drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
-                let three = 3u32.pow(draws);
-                let want: Vec<u8> = (0..SIDE * SIDE)
-                    .flat_map(|_| {
-                        [0u32, 0, 0, 1]
-                            .into_iter()
-                            .enumerate()
-                            .map(move |(k, c)| c * three + (k as u32 + 1) * (three - 1) / 2)
-                    })
-                    .flat_map(u32::to_le_bytes)
-                    .collect();
-                assert_eq!(read(&color, 16), want, "{name}: {draws} draws, every texel");
-                counts.push(counted);
-            }
-            let draws = DRAWS[1];
-            let (want, loop_reads) = more(form(&device, looped, reads), draws, 16);
-            assert_eq!(
-                less(counts[1], counts[0]),
-                want,
-                "{name}: {draws} draws against 1"
-            );
-            assert_eq!(
-                counts[1].loop_reads, loop_reads,
-                "{name}: {draws} draws through the loop"
-            );
-            println!(
-                "fetch-render-target: {name}: {draws} fetching draws exact through {}: {:?} \
-                 against one draw's {:?}",
-                form(&device, looped, reads).name(),
-                counts[1],
-                counts[0],
-            );
-        });
-    }
-
-    /// A target made for shader writes (`ShaderRead | ShaderWrite | RenderTarget`) or of an
-    /// unknown usage, whose image has a storage view where the device stores `RGBA32Uint`
-    /// through a storage image without a format, its home general, is fetched as a shader-read
-    /// target is: `exf_fetch_count` over N draws, exact, through the feedback loop where the
-    /// device's image format query offers the feedback usage beside the storage, sampled and
-    /// colour usages (printed), else through the image's shadow, counted as on a shader-read
-    /// target. A device whose query offers no such image refuses the first draw,
-    /// `Gap::Draw { FetchedAttachment }`.
-    #[test]
-    fn every_device_fetches_a_target_made_for_shader_writes() {
-        use ash::vk;
-        let d = fetching(
-            "exf_fetch_count",
-            "exf_fetch_count",
-            PixelFormat::RGBA32Uint,
-        );
+        // Whether the image takes the storage usage.
         let usages = [
+            ("rendering alone", TextureUsage::RENDER_TARGET, false),
             (
                 "shader writes",
                 TextureUsage::SHADER_READ
                     | TextureUsage::SHADER_WRITE
                     | TextureUsage::RENDER_TARGET,
+                true,
             ),
-            ("an unknown usage", TextureUsage::empty()),
+            ("an unknown usage", TextureUsage::empty(), true),
         ];
         each_device(|name, _, device| {
             let count = (usages.len() * DRAWS.len()) as u32;
             (device.grant_indices(IndexClass::Texture, 4096, count))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let feedback = device.core().capabilities.feedback_loop;
-            // The feedback usage is the loop's extension's, so only a device with the loop is
-            // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
-            // read only there.
-            let mut usage = vk::ImageUsageFlags::TRANSFER_SRC
-                | vk::ImageUsageFlags::TRANSFER_DST
-                | vk::ImageUsageFlags::SAMPLED
-                | vk::ImageUsageFlags::STORAGE
-                | vk::ImageUsageFlags::COLOR_ATTACHMENT;
-            if feedback {
-                usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
-            }
-            let info = crate::facts::ImageQuery {
-                format: vk::Format::R32G32B32A32_UINT,
-                ty: vk::ImageType::TYPE_2D,
-                tiling: vk::ImageTiling::OPTIMAL,
-                usage,
-                flags: vk::ImageCreateFlags::empty(),
-                view_formats: Vec::new(),
-            };
-            let offered = device.core().image_format_properties(&info).is_some();
-            println!(
-                "fetch-storage: {name}: feedback loop {feedback}; \
-                 R32G32B32A32_UINT optimal 2D with transfer, sampled, storage and colour usage{}: \
-                 {}",
-                if feedback {
-                    " and the feedback usage"
-                } else {
-                    ""
-                },
-                if offered { "offered" } else { "refused" },
-            );
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
             let clear = ClearColor {
@@ -2145,8 +1992,36 @@ pub(crate) mod on_device {
                 alpha: 1.0,
             };
             let mut index = 4096;
-            for (what, usage) in usages {
+            for (what, made, stored) in usages {
                 let label = format!("{name}: {what}");
+                // The feedback usage is the loop's extension's, so only a device with the loop is
+                // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
+                // read only there.
+                let mut usage = vk::ImageUsageFlags::TRANSFER_SRC
+                    | vk::ImageUsageFlags::TRANSFER_DST
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::COLOR_ATTACHMENT;
+                if stored {
+                    usage |= vk::ImageUsageFlags::STORAGE;
+                }
+                if feedback {
+                    usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+                }
+                let info = crate::facts::ImageQuery {
+                    format: vk::Format::R32G32B32A32_UINT,
+                    ty: vk::ImageType::TYPE_2D,
+                    tiling: vk::ImageTiling::OPTIMAL,
+                    usage,
+                    flags: vk::ImageCreateFlags::empty(),
+                    view_formats: Vec::new(),
+                };
+                let offered = device.core().image_format_properties(&info).is_some();
+                println!(
+                    "fetch-usage: {label}: feedback loop {feedback}; R32G32B32A32_UINT optimal 2D with \
+                     usage {:#x}: {}",
+                    usage.as_raw(),
+                    if offered { "offered" } else { "refused" },
+                );
                 let mut counts = Vec::new();
                 let (mut looped, mut reads) = (false, false);
                 let mut readable = false;
@@ -2157,15 +2032,17 @@ pub(crate) mod on_device {
                         SIDE,
                         SIDE,
                     );
-                    t.usage = usage;
+                    t.usage = made;
                     t.storage_mode = crate::StorageMode::Shared;
                     let color = (device.new_texture(&t, Some(index)))
                         .unwrap_or_else(|error| panic!("{label}: {error}"));
-                    index += 1;
-                    assert!(
+                    assert_eq!(
                         color.object().has_storage_view(),
-                        "{label}: the image has a storage view, its home general"
+                        stored,
+                        "{label}: whether the image has a storage view, its home general"
                     );
+                    assert_eq!(color.gpu_resource_id().index, index, "{label}: its index");
+                    index += 1;
                     looped = color.looped();
                     reads = inputs(&device, &color);
                     readable = color.attachment_reads() || reads;
@@ -2194,25 +2071,15 @@ pub(crate) mod on_device {
                         break;
                     }
                     drew.unwrap_or_else(|error| panic!("{label}: {draws} draws: {error}"));
-                    let three = 3u32.pow(draws);
-                    let want: Vec<u8> = (0..SIDE * SIDE)
-                        .flat_map(|_| {
-                            [0u32, 0, 0, 1]
-                                .into_iter()
-                                .enumerate()
-                                .map(move |(k, c)| c * three + (k as u32 + 1) * (three - 1) / 2)
-                        })
-                        .flat_map(u32::to_le_bytes)
-                        .collect();
                     assert_eq!(
                         read(&color, 16),
-                        want,
+                        counted_texels(draws),
                         "{label}: {draws} draws, every texel"
                     );
                     counts.push(counted);
                 }
                 if !readable {
-                    println!("fetch-storage: {label}: the fetching draw refused");
+                    println!("fetch-usage: {label}: the fetching draw refused");
                     continue;
                 }
                 let draws = DRAWS[1];
@@ -2227,7 +2094,7 @@ pub(crate) mod on_device {
                     "{label}: {draws} draws through the loop"
                 );
                 println!(
-                    "fetch-storage: {label}: {draws} fetching draws exact through {}: {:?} \
+                    "fetch-usage: {label}: {draws} fetching draws exact through {}: {:?} \
                      against one draw's {:?}",
                     form(&device, looped, reads).name(),
                     counts[1],

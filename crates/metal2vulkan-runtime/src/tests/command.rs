@@ -267,10 +267,11 @@ pub(crate) mod on_device {
     use crate::tests::validation::test_name;
     use crate::{
         host_time, AllocationId, AllocationInfo, Block, BlockMappings, Buffer, CommandBuffer,
-        CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceLoss, DeviceOptions,
-        DispatchType, Error, Fence, Gauges, Instance, LoadAction, MemoryClass, Metrics,
-        PixelFormat, Refusal, RenderPassDescriptor, SharedEvent, StoreAction, TextureDescriptor,
-        TextureType, TextureUsage,
+        CommandBufferError, CommandBufferStatus, CommandQueue, ComputeCommandEncoder,
+        ComputePipelineState, Device, DeviceLoss, DeviceOptions, DispatchType, Error, Fence,
+        Gauges, HeapRange, Instance, LoadAction, MemoryClass, Metrics, PixelFormat, Refusal,
+        RenderPassDescriptor, SharedEvent, StoreAction, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use ash::vk;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -751,6 +752,56 @@ pub(crate) mod on_device {
         command_buffer.commit().expect("a commit");
         finished(name, command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
+    }
+
+    /// One compute encoder of `state` in a command buffer of its own on `queue`: `encode` binds and
+    /// dispatches, every call of it answers without an error, and the command buffer [`ran`].
+    #[track_caller]
+    pub(crate) fn dispatched_on(
+        name: &str,
+        queue: &CommandQueue,
+        state: &ComputePipelineState,
+        encode: impl FnOnce(&mut ComputeCommandEncoder) -> Result<(), Error>,
+    ) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        (encoder.set_compute_pipeline_state(state))
+            .and_then(|()| encode(&mut encoder))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+    }
+
+    /// [`dispatched_on`] a queue of its own.
+    #[track_caller]
+    pub(crate) fn dispatched(
+        name: &str,
+        device: &Device,
+        state: &ComputePipelineState,
+        encode: impl FnOnce(&mut ComputeCommandEncoder) -> Result<(), Error>,
+    ) {
+        let queue = device.new_command_queue(1).expect("a queue");
+        dispatched_on(name, &queue, state, encode);
+    }
+
+    /// A Private block of `len` bytes or more, and a heap over its first `len`.
+    #[track_caller]
+    pub(crate) fn private_heap_of(name: &str, device: &Device, len: u64) -> (Block, HeapRange) {
+        let block = (device.take_block(MemoryClass::Private, len))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let heap = HeapRange {
+            block: block.id,
+            offset: 0,
+            len,
+        };
+        (block, heap)
+    }
+
+    /// A Private block, and a heap over all of it.
+    #[track_caller]
+    pub(crate) fn private_heap(name: &str, device: &Device) -> (Block, HeapRange) {
+        private_heap_of(name, device, MemoryClass::Private.block_len())
     }
 
     /// A log the handlers write to.
@@ -5208,17 +5259,23 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The last handle dropped in a completed handler: the reaper runs the teardown once the
-    /// handler returns, so the block still held is unmapped there, and the instance's wait for its
-    /// devices answers true once the device is destroyed, every gauge reading zero as it returns.
+    /// The last handle dropped in a handler, a completed one and a scheduled one, on the submit
+    /// thread: the reaper runs the teardown once the handler returns, so the block still held is
+    /// unmapped there, the command buffer completes, and the instance's wait for its devices
+    /// answers true once the device is destroyed, every gauge reading zero as it returns.
     /// The handler's handle is the last: `commit` gave the command buffer's up before the command
     /// buffer could complete.
     #[test]
-    fn every_device_tears_down_from_a_completed_handler() {
+    fn every_device_tears_down_from_a_handler() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        for (name, physical) in &devices {
+        let each = (devices.iter()).flat_map(|device| [(device, true), (device, false)]);
+        for ((name, physical), completed) in each {
+            let name = &match completed {
+                true => format!("{name}: a completed handler"),
+                false => format!("{name}: a scheduled handler"),
+            };
             let hook = Arc::new(Hook::default());
             let options = DeviceOptions {
                 block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
@@ -5234,12 +5291,15 @@ pub(crate) mod on_device {
             drop(queue);
             let handles = Arc::new(AtomicUsize::new(0));
             let seen = Arc::clone(&handles);
-            command_buffer
-                .add_completed_handler(move |_| {
-                    seen.store(device.handles(), Ordering::SeqCst);
-                    drop(device);
-                })
-                .expect("a handler");
+            let last = move |_: &CommandBuffer| {
+                seen.store(device.handles(), Ordering::SeqCst);
+                drop(device);
+            };
+            match completed {
+                true => command_buffer.add_completed_handler(last),
+                false => command_buffer.add_scheduled_handler(last),
+            }
+            .expect("a handler");
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);
             assert_eq!(
@@ -5247,6 +5307,7 @@ pub(crate) mod on_device {
                 1,
                 "{name}: the handler held the last handle"
             );
+            assert_eq!(command_buffer.error(), None, "{name}: it ran");
             assert!(
                 instance.wait_until_devices_torn_down(PATIENCE),
                 "{name}: torn down on the reaper"
@@ -5367,68 +5428,6 @@ pub(crate) mod on_device {
             assert_eq!(given, 0, "{name}: wakes of the awake reaper");
             assert_eq!(after, 0, "{name}: wakes once it went on");
         });
-    }
-
-    /// The last handle dropped in a scheduled handler, on the submit thread: the reaper runs the
-    /// teardown once the handler returns, the command buffer still completes, and the instance's
-    /// wait for its devices answers true once the device is destroyed, every gauge reading zero as
-    /// it returns.
-    #[test]
-    fn every_device_tears_down_from_a_scheduled_handler() {
-        let instance = crate::tests::validation::instance(&[]);
-        let devices = devices_of_the_cfgs_kind(&instance);
-        assert!(!devices.is_empty(), "no device of this cfg's kind");
-        for (name, physical) in &devices {
-            let hook = Arc::new(Hook::default());
-            let options = DeviceOptions {
-                block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
-                ..idle_clock_held()
-            };
-            let device = Device::new(physical, options).expect("a device");
-            let counters = device.counters();
-            let block = device
-                .take_block(MemoryClass::Shared, 1)
-                .expect("a Shared block");
-            let queue = queue(&device);
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            drop(queue);
-            let handles = Arc::new(AtomicUsize::new(0));
-            let seen = Arc::clone(&handles);
-            command_buffer
-                .add_scheduled_handler(move |_| {
-                    seen.store(device.handles(), Ordering::SeqCst);
-                    drop(device);
-                })
-                .expect("a handler");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(
-                handles.load(Ordering::SeqCst),
-                1,
-                "{name}: the handler held the last handle"
-            );
-            assert_eq!(command_buffer.error(), None, "{name}: it ran");
-            assert!(
-                instance.wait_until_devices_torn_down(PATIENCE),
-                "{name}: torn down on the reaper"
-            );
-            assert_eq!(
-                counters.gauges(),
-                Gauges::default(),
-                "{name}: every gauge zero as the wait returns"
-            );
-            let (unmapped, mapped) = hook.unmaps(Some("m2v-reaper"));
-            assert_eq!(
-                unmapped, mapped,
-                "{name}: each allocation mapped once, by the reaper"
-            );
-            assert!(
-                unmapped
-                    .iter()
-                    .any(|(allocation, _)| *allocation == block.allocation),
-                "{name}: the block's allocation"
-            );
-        }
     }
 
     /// The last handle dropped in a scheduled handler, on the submit thread, while a completed
