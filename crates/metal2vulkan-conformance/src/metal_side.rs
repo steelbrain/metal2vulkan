@@ -46,7 +46,7 @@ use crate::indirect_commands::{
     CommandsMade, ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
 use crate::library_facts::{FunctionDescriptorSpec, LibraryFacts};
-use crate::linked_runs::{Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
+use crate::linked_runs::{word_bytes, Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
 use crate::mesh_descriptors::{
     DescriptorLimits as MeshDescriptorLimits, DescriptorSpec as MeshDescriptorSpec,
     MeshDescriptorFacts, SuppliedLists as MeshSuppliedLists, AWAY as MESH_AWAY,
@@ -2726,6 +2726,9 @@ impl Side for MetalSide {
             linked.setFunctions(Some(&NSArray::from_retained_slice(&held)));
             descriptor.setLinkedFunctions(Some(&linked));
         }
+        if let Some(recursion) = &run.recursion {
+            descriptor.setMaxCallStackDepth(recursion.call_stack as usize);
+        }
         let Ok(state) = self
             .device
             .newComputePipelineStateWithDescriptor_options_reflection_error(
@@ -2762,10 +2765,7 @@ impl Side for MetalSide {
         let second = match &run.second {
             Second::Unbound | Second::Table(_) => None,
             Second::Output => Some(self.zeroed_buffer(length)?),
-            Second::Words(words) => {
-                let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-                Some(self.buffer(&bytes)?)
-            }
+            Second::Words(words) => Some(self.buffer(&word_bytes(words))?),
             Second::TableIds { at, tables: ids } => {
                 let mut bytes = vec![0; *at];
                 for id in ids {
@@ -2775,11 +2775,15 @@ impl Side for MetalSide {
                 Some(self.buffer(&bytes)?)
             }
         };
+        let depths = match &run.recursion {
+            Some(recursion) => Some(self.buffer(&word_bytes(&recursion.depths))?),
+            None => None,
+        };
         let command_buffer = command_buffer_of(&self.queue)?;
         let encoder = compute_encoder(&command_buffer)?;
         encoder.setComputePipelineState(&state);
-        // SAFETY: buffer 0 holds the words the kernel's threads write, what lies at index 1 is what
-        // the kernel declares there, and each outlives the wait below.
+        // SAFETY: buffer 0 holds the words the kernel's threads write, what lies at indices 1 and
+        // 2 is what the kernel declares there, and each outlives the wait below.
         unsafe {
             encoder.setBuffer_offset_atIndex(Some(self.held(out)?), 0, 0);
             if let Some(second) = second {
@@ -2787,6 +2791,9 @@ impl Side for MetalSide {
             }
             if let Second::Table(at) = run.second {
                 encoder.setVisibleFunctionTable_atBufferIndex(Some(&tables[at]), 1);
+            }
+            if let Some(depths) = depths {
+                encoder.setBuffer_offset_atIndex(Some(self.held(depths)?), 0, 2);
             }
         }
         for table in &tables {

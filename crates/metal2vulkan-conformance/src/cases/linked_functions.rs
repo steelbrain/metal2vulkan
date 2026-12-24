@@ -9,7 +9,7 @@
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
 //! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
-//! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, and converted to an integer and back; and the same of functions that are not visible |
+//! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, converted to an integer and back, and recursing; and the same of functions that are not visible |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //!
@@ -22,7 +22,7 @@
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::function_facts::{ConstantAt, ConstantValue};
-use crate::linked_runs::{Defining, Linked, LinkedOutcome, LinkedRun, MadeBy, Second};
+use crate::linked_runs::{Defining, Linked, LinkedOutcome, LinkedRun, MadeBy, Recursion, Second};
 use crate::recording::ShaderRef;
 use crate::transcript::{Sites, Value};
 use metal2vulkan::metal::DataType;
@@ -327,6 +327,15 @@ fn chosen_at_run_time() -> Vec<(String, LinkedRun)> {
         run("fpc_int_back", Second::Words(vec![0; 2 * THREADS as usize])),
         run("fpc_table_mix", Second::Table(0)),
         run("fpc_table_store", Second::Table(0)),
+        // Four calls deep at most, on a stack of eight.
+        LinkedRun {
+            linked: ["fpc_rec_even", "fpc_rec_odd"].map(Linked::named).to_vec(),
+            recursion: Some(Recursion {
+                call_stack: 8,
+                depths: (0..THREADS).map(|tid| tid / 2).collect(),
+            }),
+            ..LinkedRun::new("fpc_recurse", THREADS)
+        },
         LinkedRun::new("fpc_own_select", THREADS),
         LinkedRun::new("fpc_own_private_array", THREADS),
         LinkedRun::new("fpc_own_compare", THREADS),
@@ -551,6 +560,16 @@ mod tests {
                 u32::from(f == g) + 2 * u32::from(f == 0) + 4 + 8 * u32::from(g == 2)
             }
             "fpc_threadgroup" => op(even(2), x),
+            "fpc_recurse" => {
+                // Each call adds its depth, twice it in `fpc_rec_odd`, and goes on through the
+                // same function where bit 1 of the depth is clear, else through the other.
+                (1..=x / 2)
+                    .rev()
+                    .fold((x % 2, 0), |(odd, sum), depth| {
+                        (odd ^ (depth >> 1 & 1), sum + (1 + odd) * depth)
+                    })
+                    .1
+            }
             "fpc_int_back" => op(1 - even(1), x),
             "fpc_table_mix" => {
                 let entry = x % 3;

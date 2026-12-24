@@ -5,7 +5,7 @@ use super::states::refuses_as_metal;
 use super::{waited_for, RtDevice, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, Side};
 use crate::function_facts::constant_values;
-use crate::linked_runs::{Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
+use crate::linked_runs::{word_bytes, Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
 use crate::transcript::{Negative, Value};
 use metal2vulkan::error::{Error, RuntimeInput};
 use metal2vulkan::pipeline::LinkedFunctions;
@@ -79,7 +79,10 @@ impl RtSide<'_> {
             }
             MadeBy::Specialized(..) => return Err(Failure::unavailable("a specialized kernel")),
         }
-        let descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(entry));
+        let mut descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(entry));
+        if let Some(recursion) = &run.recursion {
+            descriptor.max_call_stack_depth = recursion.call_stack;
+        }
         let state = match (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
         {
@@ -109,10 +112,7 @@ impl RtSide<'_> {
         let second = match &run.second {
             Second::Unbound | Second::Table(_) => None,
             Second::Output => Some(self.zeroed_buffer(length)?),
-            Second::Words(words) => {
-                let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-                Some(self.buffer(&bytes)?)
-            }
+            Second::Words(words) => Some(self.buffer(&word_bytes(words))?),
             Second::TableIds { at, tables: ids } => {
                 let mut bytes = vec![0; *at];
                 for id in ids {
@@ -121,6 +121,10 @@ impl RtSide<'_> {
                 }
                 Some(self.buffer(&bytes)?)
             }
+        };
+        let depths = match &run.recursion {
+            Some(recursion) => Some(self.buffer(&word_bytes(&recursion.depths))?),
+            None => None,
         };
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
         let mut encoder =
@@ -132,6 +136,9 @@ impl RtSide<'_> {
         }
         if let Second::Table(at) = run.second {
             (encoder.set_visible_function_table(Some(&tables[at]), 1)).map_err(of_rt)?;
+        }
+        if let Some(depths) = depths {
+            (encoder.set_buffer(Some(self.held(depths)?), 0, 2)).map_err(of_rt)?;
         }
         (encoder.dispatch_threads([run.threads, 1, 1], [run.threads, 1, 1])).map_err(of_rt)?;
         encoder.end_encoding();

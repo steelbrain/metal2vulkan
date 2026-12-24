@@ -106,6 +106,18 @@ pub struct LinkedRun {
     pub threads: u32,
     /// The 32-bit words of each output buffer.
     pub words: u32,
+    /// What a kernel that recurses takes besides; `None` for the others.
+    pub recursion: Option<Recursion>,
+}
+
+/// What a kernel that recurses takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recursion {
+    /// `maxCallStackDepth` of the compute pipeline descriptor, past the deepest chain of calls: a
+    /// chain past it has no answer Metal states.
+    pub call_stack: u32,
+    /// The words of buffer 2, each thread's depth.
+    pub depths: Vec<u32>,
 }
 
 impl LinkedRun {
@@ -119,6 +131,7 @@ impl LinkedRun {
             second: Second::Unbound,
             threads,
             words: threads,
+            recursion: None,
         }
     }
 
@@ -134,8 +147,16 @@ impl LinkedRun {
         out.extend(format!("{:?}{:?}", self.tables, self.second).into_bytes());
         out.extend(self.threads.to_le_bytes());
         out.extend(self.words.to_le_bytes());
+        if let Some(recursion) = &self.recursion {
+            out.extend(format!("{recursion:?}").into_bytes());
+        }
         out
     }
+}
+
+/// `words` as a buffer holds them.
+pub fn word_bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
 
 /// What a [`LinkedRun`] came to.
