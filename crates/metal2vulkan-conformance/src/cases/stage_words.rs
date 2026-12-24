@@ -385,7 +385,7 @@ impl Case for StageWords {
             let constants = row.constants();
             let pipeline = side.render_pipeline(library, &row.pipeline_spec(constants.as_deref()));
             if row.refused {
-                sites.value(&at("pipeline-refused"), Value::Bool(pipeline.is_err()));
+                sites.value(at("pipeline-refused"), Value::Bool(pipeline.is_err()));
                 continue;
             }
             let pipeline = match pipeline_or_refused(sites, &at("pipeline"), pipeline) {
