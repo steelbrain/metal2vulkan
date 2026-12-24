@@ -27,8 +27,12 @@
 //!   (`UnmatchedVarying`, `NotImplemented`, `ComponentCount`). An input of more components never
 //!   reaches link from a render pipeline's compile, whose vertex function declares such an output
 //!   at the input's count, 0 in the lanes past its own (`LoweringInputs::widened_varyings`);
-//!   behind a vertex function compiled without that, and any behind a mesh function, it is that
-//!   gap too.
+//!   behind a vertex function compiled without that it is that gap too.
+//!   Behind a mesh function Metal links an input whatever type its output has (measured, the
+//!   conformance probe `mesh_varyings`), and gives it the bits the mesh function stored. Here an
+//!   input of fewer components reads the output's first lanes, as Metal's does, and a `float`
+//!   input reads a `half` output's value, where Metal's reads the bits of two `half`s, which no
+//!   program can mean. Any other pair is this translator's gap (`NotImplemented`).
 //!   Unmatched vertex outputs stay (legal in both APIs). A fragment function alone has its inputs
 //!   placed the same way.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
@@ -53,8 +57,8 @@
 //! - **Mesh outputs**, per vertex and per primitive alike, are placed as **Packing** below says, a
 //!   location holding outputs of one of the two kinds only, within `maxMeshOutputComponents / 4`
 //!   locations. In a mesh render pipeline each fragment input takes the place of the mesh output of
-//!   its key and exact type (`UnmatchedVarying` without one, its cause named as behind a vertex
-//!   function); the raw indices follow the vertex rule above. The fragment function reads per
+//!   its key, its type as said above (`UnmatchedVarying` otherwise, its cause named as behind a
+//!   vertex function); the raw indices follow the vertex rule above. The fragment function reads per
 //!   primitive exactly the inputs whose keys the mesh function writes per primitive
 //!   (`StageIo::primitive_inputs`), and a render pipeline's fragment function none: otherwise it was
 //!   compiled for another pipeline (`NeedsInput(PrimitiveVaryings)`).
@@ -109,13 +113,16 @@ fn invariant(detail: &str) -> Error {
 /// The refusal of a fragment input of type `read` whose producer `producer` writes its key as
 /// `written` (`None`: not at all), naming how they differ ([`varying_cause`]): Metal's link
 /// error (`NotRepresentable`), except a type that differs in component count alone behind a
-/// producer of [`StageIo::mismatched_component_counts`] or an unmeasured `bfloat` mismatch,
-/// which are refused as `NotImplemented` (`RefusalBasis::Ours`; see the module docs).
-fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
+/// producer of [`StageIo::mismatched_component_counts`], any type that differs behind a mesh
+/// function (`mesh`) and an unmeasured `bfloat` mismatch, which are refused as `NotImplemented`
+/// (`RefusalBasis::Ours`; see the module docs).
+fn unmatched(producer: &StageIo, mesh: bool, written: Option<IoType>, read: IoType) -> Error {
     let cause = Some(Cause::UnmatchedVarying(varying_cause(written, read)));
-    if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts
-        || written.is_some_and(|w| w.bfloat || read.bfloat)
-    {
+    if written.is_some_and(|w| {
+        mesh || w.bfloat
+            || read.bfloat
+            || counts_alone(w, read) && producer.mismatched_component_counts
+    }) {
         Unsupported {
             cause,
             ..Unsupported::not_implemented(Feature::UnmatchedVarying)
@@ -151,8 +158,8 @@ fn counts_alone(written: IoType, read: IoType) -> bool {
         && written.components != read.components
 }
 
-/// Vertex output `written` is a 16-bit IEEE `half` widening to a 32-bit `float` fragment input
-/// of equal component count (see the module docs).
+/// Vertex or mesh output `written` is a 16-bit IEEE `half` widening to a 32-bit `float` fragment
+/// input of equal component count (see the module docs).
 fn half_to_float_widens(written: IoType, read: IoType) -> bool {
     written.numeric == IoNumeric::Float
         && read.numeric == IoNumeric::Float
@@ -163,15 +170,15 @@ fn half_to_float_widens(written: IoType, read: IoType) -> bool {
         && read.source_bits == 32
 }
 
-/// Fragment input type `read` reads the first lanes of vertex output type `written` (see the
-/// module docs): `read` has fewer components of the same class, the vertex function `v` is of
-/// [`StageIo::mismatched_component_counts`], and the description states `maintenance4`, under
-/// which Vulkan matches an input of fewer components than its output at the output's location
-/// and component.
-fn reads_first_lanes(v: &StageIo, written: IoType, read: IoType, p: &DeviceProfile) -> bool {
+/// Fragment input type `read` reads the first lanes of output type `written` (see the module
+/// docs): `read` has fewer components of the same class, Metal links the two (`links`: behind a
+/// mesh function, or a vertex function of [`StageIo::mismatched_component_counts`]), and the
+/// description states `maintenance4`, under which Vulkan matches an input of fewer components than
+/// its output at the output's location and component.
+fn reads_first_lanes(links: bool, written: IoType, read: IoType, p: &DeviceProfile) -> bool {
     counts_alone(written, read)
         && read.components < written.components
-        && v.mismatched_component_counts
+        && links
         && (p.fields().enabled.features).contains(&VkFeature::Maintenance4)
 }
 
@@ -507,14 +514,18 @@ fn varyings<'a>(
         let read = match reads.get(&x.key) {
             Some((ty, interp))
                 if *ty == x.ty
-                    || mesh.is_none()
-                        && (half_to_float_widens(x.ty, *ty)
-                            || reads_first_lanes(v, x.ty, *ty, p)) =>
+                    || half_to_float_widens(x.ty, *ty)
+                    || reads_first_lanes(
+                        mesh.is_some() || v.mismatched_component_counts,
+                        x.ty,
+                        *ty,
+                        p,
+                    ) =>
             {
                 matched.insert(&x.key);
                 *interp
             }
-            Some((ty, _)) => return Err(unmatched(v, Some(x.ty), *ty)),
+            Some((ty, _)) => return Err(unmatched(v, mesh.is_some(), Some(x.ty), *ty)),
             None => None,
         };
         out.push(Varying {
@@ -526,7 +537,7 @@ fn varyings<'a>(
         });
     }
     if let Some((_, (ty, _))) = reads.iter().find(|(k, _)| !matched.contains(*k)) {
-        return Err(unmatched(v, None, *ty));
+        return Err(unmatched(v, mesh.is_some(), None, *ty));
     }
     Ok(out)
 }

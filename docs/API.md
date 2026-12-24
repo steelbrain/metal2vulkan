@@ -1950,7 +1950,8 @@ bound: `metal::format::storage_image_choice(pixel_format, device.profile())`, pl
 input must be refused comes from: a refusal's follows from its `needs` (`Device` for what a
 device lacks, `Ours` for `NotImplemented`), except an `UnmatchedVarying` that needs
 `NotRepresentable`, which is Metal's own link error (`MetalMeasured`, measured on the M3 Max by
-the conformance case `unmatched-varyings`); a cap, the deadline and a translator bug are `Ours`;
+the conformance case `unmatched-varyings`; behind a mesh function Metal links any type, so there a
+type that differs is `Ours`); a cap, the deadline and a translator bug are `Ours`;
 malformed input, an invalid descriptor, a requested input and a cancellation are `None`. The
 runtime's `Error::basis` answers a translation error so.
 
