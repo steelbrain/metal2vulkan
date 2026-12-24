@@ -703,27 +703,6 @@ use metal2vulkan::pipeline::{
 };
 use metal2vulkan::Budget;
 
-/// `inputs` with the color writes `writes` (attachment, its channels' rules): the inputs a fragment
-/// of a pipeline with those attachments compiles under.
-fn with_color_writes(
-    mut inputs: LoweringInputs,
-    writes: &[(u32, [Option<metal2vulkan::pipeline::ChannelWrite>; 4])],
-) -> LoweringInputs {
-    for &(color, rules) in writes {
-        if rules.iter().any(Option::is_some) {
-            inputs.held_colors.entry(color).or_default().rules = rules;
-        }
-    }
-    inputs
-}
-
-/// Every channel of an `RGBA8Unorm` attachment: the device's (`ChannelWrite::Device`), since no
-/// device's lowering tells Metal's 8-bit unorm rule from the device's conversion of it
-/// (`HeldColor::rules`). An `RGBA16Float` attachment's at Metal's default rounding
-/// too.
-const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
-    [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];
-
 /// Owned fixture `stem` as bitcode. Assembling is test infrastructure; everything after it uses the
 /// public surface.
 fn fixture(stem: &str) -> Vec<u8> {
@@ -961,9 +940,7 @@ fn a_signed_integer_attachment_compiles_the_fragment_for_it() {
         let keys = dev
             .render_pipeline_key(&unsigned, &Budget::standard())
             .expect("keys");
-        let common = with_color_writes(LoweringInputs::new(), &[(0, UNORM8)]);
-        assert_eq!(keys.fragment_inputs.as_ref(), Some(&common), "{stem}");
-        let plain = round_tripped(&dev, &fragment, &common);
+        assert_eq!(keys.fragment_inputs, Some(LoweringInputs::new()), "{stem}");
         assert_eq!(keys.fragment, Some(*plain.key()), "{stem}");
     }
 }
@@ -991,19 +968,18 @@ fn a_multisampled_pipeline_compiles_the_fragment_for_it() {
         d.raster_sample_count = samples;
         d
     };
-    // An `RGBA16Float` attachment at Metal's default rounding: every channel the device's
-    // conversion, whose words the function writes as it does an `RGBA8Unorm` attachment's.
-    let half = UNORM8;
     for stem in ["moltenvk-m3", "lavapipe"] {
         let dev = device(stem);
-        let mut multisampled = with_color_writes(LoweringInputs::new(), &[(0, half)]);
+        // The device converts the `RGBA16Float` attachment's output at Metal's default rounding, so
+        // it has no entry in `held_colors`.
+        let mut multisampled = LoweringInputs::new();
         multisampled.multisampled = true;
         let four = descriptor(StageSource::Function(fragment.clone()), 4);
         let keys = dev
             .render_pipeline_key(&four, &Budget::standard())
             .expect("keys");
         assert_eq!(keys.fragment_inputs.as_ref(), Some(&multisampled), "{stem}");
-        let common = with_color_writes(LoweringInputs::new(), &[(0, half)]);
+        let common = LoweringInputs::new();
         let plain = round_tripped(&dev, &fragment, &common);
         let foreign = descriptor(StageSource::Compiled(plain.clone()), 4);
         let pipeline = dev
@@ -1963,18 +1939,34 @@ fn compiled_render_stages_round_trip_through_the_public_api() {
 
         // Each stage compiles on its own under the inputs its pipeline's keys hand out: a
         // vertex function's are the vertex-fetch projection over the attributes it reads, a
-        // fragment function's on the common path how its `RGBA8Unorm` attachment takes its
-        // float output where the device does not convert as Metal does, and where its push
-        // fields start, at the vertex function's push end.
+        // fragment function's on the common path where its push fields start, at the vertex
+        // function's push end. The device converts its float output to the `RGBA8Unorm`
+        // attachment, which has no entry in `held_colors`.
         let vertex_inputs = keys.vertex_inputs.clone().expect("vertex inputs");
         assert!(vertex_inputs.vertex_fetch.is_some(), "{stem}");
         let v = round_tripped(&dev, &vertex, &vertex_inputs);
         assert_eq!(*v.key(), keys.vertex, "{stem}");
-        let mut common = with_color_writes(LoweringInputs::new(), &[(0, UNORM8)]);
+        let mut common = LoweringInputs::new();
         common.push_base = v.fragment_push_base();
         assert_eq!(keys.fragment_inputs.as_ref(), Some(&common), "{stem}");
         let f = round_tripped(&dev, &fragment, &common);
         assert_eq!(Some(*f.key()), keys.fragment, "{stem}");
+        // Inputs that name the device's own conversion for that attachment are other inputs, which
+        // link refuses.
+        let mut stated = common.clone();
+        stated.held_colors.entry(0).or_default().rules =
+            [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];
+        let foreign = round_tripped(&dev, &fragment, &stated);
+        let foreign = descriptor(
+            StageSource::Compiled(v.clone()),
+            StageSource::Compiled(foreign),
+        );
+        assert_eq!(
+            dev.compile_render_pipeline(&foreign, &Budget::standard())
+                .unwrap_err(),
+            metal2vulkan::error::Error::NeedsInput(metal2vulkan::error::RuntimeInput::ColorWrites),
+            "{stem}"
+        );
         let from_compiled = descriptor(StageSource::Compiled(v), StageSource::Compiled(f));
         let compiled_keys = dev
             .render_pipeline_key(&from_compiled, &Budget::standard())

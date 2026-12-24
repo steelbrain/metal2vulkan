@@ -1875,7 +1875,10 @@ assert_eq!(linked, pipeline);
   compile a missing stage under. It plans the vertex function to learn where the fragment
   function's push fields start; a caller that compiles the vertex function anyway asks
   `render_stage_inputs`, which plans nothing, and sets the fragment inputs' `push_base` to the
-  compiled function's `fragment_push_base()`. A compute pipeline's kernel has the like:
+  compiled function's `fragment_push_base()`. The fragment inputs' `held_colors` names only the
+  attachments whose output the function itself rounds, blends or encodes. One the device converts,
+  such as `RGBA8Unorm`, has no entry, and link refuses a fragment compiled with one that says
+  `ChannelWrite::Device` (`NeedsInput(ColorWrites)`). A compute pipeline's kernel has the like:
   `kernel_inputs_read(&kernel, &inputs, &budget, &entries)` narrows the stage-input descriptor to
   the attributes its entry reads, and the kernel keys and compiles under those, so states that
   differ only in an attribute it never reads share one compiled function. Those are the plain

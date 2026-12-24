@@ -1255,12 +1255,11 @@ pub enum RuntimeInput {
     /// another fragment function, writes no `PrimitiveId` (`LoweringInputs::unread_primitive_id`).
     /// It is compiled for the pipeline again.
     PrimitiveId,
-    /// A fragment function writes a color attachment whose format converts its float output (a
-    /// normalized, sRGB or half-float format) and was compiled for other attachments, another
-    /// blend state, or another device's conversion: its map of how each such output reaches the
-    /// attachment (`HeldColor::rules`: a half-float channel's rounding under
-    /// `TextureWriteRoundingMode::NearestEven`) is not the pipeline's. It is compiled for the
-    /// pipeline again.
+    /// A fragment function was compiled for color attachments that hold its outputs otherwise: its
+    /// map of what it does itself for each attachment it writes (`LoweringInputs::held_colors`,
+    /// such as a half-float channel's rounding under `TextureWriteRoundingMode::NearestEven`) is
+    /// not the pipeline's. An attachment whose output the device alone converts has no entry in
+    /// it. The function is compiled for the pipeline again.
     ColorWrites,
     /// A call to a function, or a use of a variable, that the stage's module imports from a
     /// dynamic library (a declaration its `air.dyld_flat_table` names) survived specialization,

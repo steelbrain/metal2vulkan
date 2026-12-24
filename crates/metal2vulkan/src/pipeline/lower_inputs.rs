@@ -727,10 +727,10 @@ pub struct HeldColor {
     /// blends itself: a half-float channel's under `TextureWriteRoundingMode::NearestEven`
     /// ([`ChannelWrite::FloatNearestEven`]), and a 32-bit float shader-blended channel's
     /// ([`ChannelWrite::FloatBlend`]), which reads the destination through its ordered input
-    /// attachment. `None` for every other channel, which the function writes as computed. The notes of a pipeline's own conversions
-    /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
-    /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
-    /// Metal's rules for its attachments.
+    /// attachment. `None` for every other channel, which the function writes as computed. The notes
+    /// of a pipeline's own conversions (`PrecisionNote::DeviceColorConversion`,
+    /// `PrecisionNote::BlendedWriteRounding`, `PrecisionNote::DeviceNanEncoding`) are its linked
+    /// fragment stage's, which link derives from Metal's rules for its attachments.
     pub rules: [Option<ChannelWrite>; 4],
     /// What the attachment's image holds of the output.
     pub form: ColorForm,
@@ -1018,7 +1018,9 @@ impl ExtendedRangeColor {
 
 /// Metal's conversion of a fragment function's float output into one channel of a color
 /// attachment (probes on an Apple M3 Max and an M4, every code's exact value and every tie with two
-/// `f32` steps either side).
+/// `f32` steps either side). [`HeldColor::rules`] holds the two the function computes itself,
+/// [`ChannelWrite::FloatNearestEven`] and [`ChannelWrite::FloatBlend`]. A channel of any other
+/// rule is the device's to convert, and has none there.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -1053,7 +1055,8 @@ pub enum ChannelWrite {
         signed: bool,
     },
     /// The device converts the channel: a near-equivalent a render pipeline's fragment stage
-    /// records as `PrecisionNote::DeviceColorConversion`.
+    /// records as `PrecisionNote::DeviceColorConversion`. The function writes its output as
+    /// computed, so `LoweringInputs::held_colors` has no entry that says so.
     Device,
     /// A floating-point channel as [`ChannelWrite::FloatTowardZero`]'s, rounded to nearest even:
     /// a finite value from the midpoint past the largest up to infinity, an infinity kept, a NaN
