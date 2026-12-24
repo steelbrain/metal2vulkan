@@ -32,10 +32,6 @@
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
-//!
-//! Metal has no completion-seen handler: where a shape names one, it is a completed handler added
-//! before the command buffer's other completed handler, so it is the first to run at its
-//! completion.
 
 use crate::submit::UNSEEN_JOINS;
 use crate::tests::command::on_device::{
@@ -85,54 +81,25 @@ fn wait_for_lines(name: &str, expected: usize, lines: impl Fn() -> usize) {
     }
 }
 
-/// The handlers a command buffer of a shape carries.
-#[derive(Clone, Copy, Debug)]
-enum Handlers {
-    /// A completed handler.
-    Completed,
-    /// A completion-seen handler alone.
-    Seen,
-    /// Both.
-    Both,
-}
-
-impl Handlers {
-    fn completed(self) -> bool {
-        matches!(self, Handlers::Completed | Handlers::Both)
-    }
-
-    fn seen(self) -> bool {
-        matches!(self, Handlers::Seen | Handlers::Both)
-    }
-
-    /// How many handlers it adds.
-    fn count(self) -> usize {
-        usize::from(self.completed()) + usize::from(self.seen())
-    }
-}
-
 /// What a round's handlers saw, in the order they started: each one's command buffer, `'a'` or
-/// `'b'`, whether it is a completion-seen handler, and the signaller's status as it started.
-type Log = Arc<Mutex<Vec<(char, bool, CommandBufferStatus)>>>;
+/// `'b'`, its place among that command buffer's handlers, and the signaller's status as it started.
+type Log = Arc<Mutex<Vec<(char, usize, CommandBufferStatus)>>>;
 
-/// Add `handlers` to `buffer`, each logging `name` and `signaller`'s status as it starts: the
-/// completion-seen one first.
+/// Add `count` completed handlers to `buffer`, each logging `name`, its place and `signaller`'s
+/// status as it starts.
 fn log_handlers(
     buffer: &CommandBuffer,
     name: char,
-    handlers: Handlers,
+    count: usize,
     signaller: &CommandBuffer,
     log: &Log,
 ) {
-    for (wanted, seen) in [(handlers.seen(), true), (handlers.completed(), false)] {
-        if !wanted {
-            continue;
-        }
+    for place in 0..count {
         let (log, signaller) = (Arc::clone(log), signaller.clone());
         buffer
             .add_completed_handler(move |_| {
                 let status = signaller.status();
-                crate::device::lock(&log).push((name, seen, status));
+                crate::device::lock(&log).push((name, place, status));
             })
             .expect("a completed handler");
     }
@@ -171,22 +138,19 @@ fn shapes() -> impl Iterator<Item = (bool, bool, bool)> {
 struct Broken {
     /// A's status was short of `Completed` as B's wait returned or one of B's handlers started.
     status: u32,
-    /// One of B's handlers started before A's completion-seen handler.
-    seen: u32,
-    /// One of B's handlers started before A's completed handler, A having no completion-seen
-    /// handler (counted, not a break).
-    completed: u32,
+    /// A handler of B's, or A's second, started before A's first.
+    order: u32,
 }
 
 /// One round: A on `of_a` fills `big` and signals `event` to `value` at its end, and B on `of_b`
-/// waits for it on the GPU and fills `word`, each with its handlers, committed in that order or B
-/// first. What it broke is added to `broken`.
+/// waits for it on the GPU and fills `word`, each with its count of handlers, committed in that
+/// order or B first. What it broke is added to `broken`.
 fn round(
     name: &str,
     (of_a, of_b): (&CommandQueue, &CommandQueue),
     (big, word): (&Buffer, &Buffer),
     (event, value): (&Event, u64),
-    (a_handlers, b_handlers): (Handlers, Handlers),
+    (a_handlers, b_handlers): (usize, usize),
     (b_first, broken): (bool, &mut Broken),
 ) {
     let log: Log = Arc::default();
@@ -205,24 +169,20 @@ fn round(
     let a_completed = a.status() == CommandBufferStatus::Completed;
     a.wait_until_completed().expect("a wait outside a handler");
     // A wait returns once the handlers ran; the log is read once it holds every line.
-    let expected = a_handlers.count() + b_handlers.count();
+    let expected = a_handlers + b_handlers;
     wait_for_lines(name, expected, || crate::device::lock(&log).len());
     let log = crate::device::lock(&log);
-    let completed = |&&(name, _, status): &&(char, bool, CommandBufferStatus)| {
+    let completed = |&&(name, _, status): &&(char, usize, CommandBufferStatus)| {
         name == 'a' || status == CommandBufferStatus::Completed
     };
     broken.status += u32::from(!a_completed || !log.iter().all(|entry| completed(&entry)));
-    let a_first = log[0].0 == 'a';
-    match a_handlers.seen() {
-        true => broken.seen += u32::from(!a_first || !log[0].1),
-        false => broken.completed += u32::from(!a_first),
-    }
+    broken.order += u32::from((log[0].0, log[0].1) != ('a', 0));
 }
 
-/// Over [`ROUNDS`] rounds of each shape (the handlers of A and of B, and each of [`shapes`]), A on
-/// one queue fills [`FILL`] bytes and signals the event at its end, and B on another waits for it
-/// on the GPU ([`round`]): A's status reads `Completed` once B's wait returns and in each of B's
-/// handlers, and A's completion-seen handler starts before any of B's.
+/// Over [`ROUNDS`] rounds of each shape (how many handlers A and B have, and each of [`shapes`]), A
+/// on one queue fills [`FILL`] bytes and signals the event at its end, and B on another waits for
+/// it on the GPU ([`round`]): A's status reads `Completed` once B's wait returns and in each of B's
+/// handlers, and A's first handler starts before any of B's.
 #[test]
 fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
     each_device(|name, _, device| {
@@ -232,14 +192,8 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
         let shared = device.new_shared_event().expect("a shared event");
         let plain = device.new_event().expect("an event");
         let mut value = 0;
-        let (mut overtaken, mut dispatched) = (Vec::new(), 0);
-        for handlers in [
-            (Handlers::Both, Handlers::Seen),
-            (Handlers::Completed, Handlers::Seen),
-            (Handlers::Completed, Handlers::Completed),
-            (Handlers::Seen, Handlers::Seen),
-            (Handlers::Both, Handlers::Both),
-        ] {
+        let mut overtaken = Vec::new();
+        for handlers in [(1, 1), (2, 1), (2, 2)] {
             for (b_first, on_shared, swapped) in shapes() {
                 let event = match on_shared {
                     true => shared.as_event(),
@@ -255,18 +209,16 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
                     let shape = (b_first, &mut broken);
                     round(name, queues, (&big, &word), (event, value), handlers, shape);
                 }
-                dispatched += broken.completed;
-                if broken.status + broken.seen > 0 {
+                if broken.status + broken.order > 0 {
                     overtaken.push(format!(
-                        "A {:?}, B {:?}, B committed first {b_first}, shared event {on_shared}, \
-                         queues swapped {swapped}: A not completed in {}, A's completion-seen \
-                         handler after B's in {} of {ROUNDS}",
-                        handlers.0, handlers.1, broken.status, broken.seen
+                        "handlers of A {}, of B {}, B committed first {b_first}, shared event \
+                         {on_shared}, queues swapped {swapped}: A not completed in {}, A's first \
+                         handler not the first in {} of {ROUNDS}",
+                        handlers.0, handlers.1, broken.status, broken.order
                     ));
                 }
             }
         }
-        println!("{name}: B's handler first of two dispatched {dispatched}");
         assert!(
             overtaken.is_empty(),
             "{name}: B's handlers overtook A's: {overtaken:#?}"
@@ -281,16 +233,16 @@ fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
 /// [`handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order`].
 const ORDER_ROUNDS: u64 = 40;
 
-/// How long A's completed handler holds its thread.
+/// How long A's second handler holds its thread.
 const HOLD: Duration = Duration::from_millis(3);
 
 /// One command buffer's log: the counter's value where each handler started and returned, and
-/// where the test's wait for it returned; and the status it read of itself in its completion-seen
-/// handler, and of `of` (A) in it.
+/// where the test's wait for it returned; and the status it read of itself in its first handler,
+/// and of A in it.
 #[derive(Clone, Copy, Debug, Default)]
 struct Steps {
-    seen: (u64, u64),
-    completed: (u64, u64),
+    first: (u64, u64),
+    second: (u64, u64),
     waited: u64,
     own_status: Option<CommandBufferStatus>,
     a_status: Option<CommandBufferStatus>,
@@ -310,9 +262,8 @@ impl OrderLog {
 }
 
 /// A fill of `buffer` on `queue`, after a wait for `wait`'s event to reach its value where given,
-/// with a completion-seen handler and a completed handler that log to `log` as command buffer
-/// `index`, the completed one holding its thread `hold`; its completion-seen handler reads `a`'s
-/// status too, where given.
+/// with two completed handlers that log to `log` as command buffer `index`, the second holding its
+/// thread `hold`; the first reads `a`'s status too, where given.
 fn logged(
     queue: &CommandQueue,
     buffer: &Buffer,
@@ -325,26 +276,26 @@ fn logged(
         (command_buffer.encode_wait_for_event(event, value)).expect("a wait");
     }
     blit_fill(&command_buffer, buffer, index as u8);
-    let (seen_log, a) = (Arc::clone(log), a.cloned());
+    let (first_log, a) = (Arc::clone(log), a.cloned());
     command_buffer
         .add_completed_handler(move |own| {
-            let start = seen_log.tick();
+            let start = first_log.tick();
             let own_status = own.status();
             let a_status = a.as_ref().map(CommandBuffer::status);
-            let end = seen_log.tick();
-            let mut steps = crate::device::lock(&seen_log.steps);
-            steps[index].seen = (start, end);
+            let end = first_log.tick();
+            let mut steps = crate::device::lock(&first_log.steps);
+            steps[index].first = (start, end);
             steps[index].own_status = Some(own_status);
             steps[index].a_status = a_status;
         })
         .expect("a completed handler");
-    let completed_log = Arc::clone(log);
+    let second_log = Arc::clone(log);
     command_buffer
         .add_completed_handler(move |_| {
-            let start = completed_log.tick();
+            let start = second_log.tick();
             std::thread::sleep(hold);
-            let end = completed_log.tick();
-            crate::device::lock(&completed_log.steps)[index].completed = (start, end);
+            let end = second_log.tick();
+            crate::device::lock(&second_log.steps)[index].second = (start, end);
         })
         .expect("a completed handler");
     command_buffer
@@ -353,13 +304,12 @@ fn logged(
 /// What a round broke of the orders (the module docs), by order.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct OrderBroken {
-    /// A status short of `Completed` in its own completion-seen handler, a completion-seen
-    /// handler not returned before its completed handler started, or a wait that returned before
-    /// its completed handler did.
+    /// A status short of `Completed` in its own first handler, a first handler not returned before
+    /// its second started, or a wait that returned before its second did.
     within: u32,
-    /// B's completion-seen handler started before A's completed handler returned.
+    /// B's first handler started before A's second returned.
     queue: u32,
-    /// C's completion-seen handler started before A's returned, or read A short of `Completed`.
+    /// C's first handler started before A's returned, or read A short of `Completed`.
     across: u32,
 }
 
@@ -402,22 +352,22 @@ fn order_round(
     for &(index, _) in &buffers {
         let s = steps[index];
         let ordered = s.own_status == Some(CommandBufferStatus::Completed)
-            && s.seen.1 < s.completed.0
-            && s.completed.1 < s.waited;
+            && s.first.1 < s.second.0
+            && s.second.1 < s.waited;
         broken.within += u32::from(!ordered);
     }
     let (a_steps, b_steps) = (steps[0], steps[1]);
-    broken.queue += u32::from(b_steps.seen.0 < a_steps.completed.1);
+    broken.queue += u32::from(b_steps.first.0 < a_steps.second.1);
     if c.is_some() {
         let c_steps = steps[2];
-        let after = c_steps.seen.0 > a_steps.seen.1
+        let after = c_steps.first.0 > a_steps.first.1
             && c_steps.a_status == Some(CommandBufferStatus::Completed);
         broken.across += u32::from(!after);
     }
 }
 
 /// Over [`ORDER_ROUNDS`] rounds with no GPU wait and as many with one, every order of the module
-/// docs holds: two queues; each round commits A then B on the first, A's completed handler holding
+/// docs holds: two queues; each round commits A then B on the first, A's second handler holding
 /// its thread [`HOLD`] so that B completes meanwhile, and, in the rounds with a GPU wait, C on the
 /// second, which waits on the GPU for an event A signals at its end. Every handler logs where it
 /// starts and returns on one counter, and each wait's return is logged after it.

@@ -2163,6 +2163,84 @@ pub(crate) mod on_device {
         });
     }
 
+    /// One command buffer of [`shifted`]: the host time before its commit, and its GPU start and
+    /// end.
+    struct Placed {
+        command_buffer: CommandBuffer,
+        before: u64,
+        gpu: (u64, u64),
+    }
+
+    /// Eight command buffers completed with each clock calibration read `nanos` late: each placed
+    /// by its timestamps' own span, ended before its completed handler ran, and, on a device with
+    /// clock calibration, at least one calibration read so. A device without one pairs at
+    /// completions, which nothing shifts.
+    fn shifted(
+        name: &str,
+        device: &Device,
+        queue: &CommandQueue,
+        buffer: &Buffer,
+        nanos: i64,
+    ) -> Vec<Placed> {
+        let core = device.core();
+        let calibrations = || device.counters().metrics().calibrations;
+        (core.stands.calibration_shift).store(nanos, Ordering::Relaxed);
+        // The first completion takes a pairing, a period after the device's own reading.
+        thread::sleep(Duration::from_nanos(
+            crate::times::CALIBRATION_PERIOD * 3 / 2,
+        ));
+        lock(&core.stands.stamped).clear();
+        let read = calibrations();
+        // Each command buffer's GPU start and end, and the host time its completed handler read.
+        type Ends = Arc<Mutex<Vec<(u64, u64, u64)>>>;
+        let ends: Ends = Arc::default();
+        let committed: Vec<(CommandBuffer, u64)> = (0..8)
+            .map(|index| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, buffer, index);
+                let ends = Arc::clone(&ends);
+                command_buffer
+                    .add_completed_handler(move |cb| {
+                        let at = host_time();
+                        lock(&ends).push((cb.gpu_start_time(), cb.gpu_end_time(), at))
+                    })
+                    .expect("a completed handler");
+                let before = host_time();
+                command_buffer.commit().expect("a commit");
+                (command_buffer, before)
+            })
+            .collect();
+        for (command_buffer, _) in &committed {
+            finished(name, command_buffer);
+        }
+        let ends = lock(&ends).clone();
+        let spans: Vec<u64> = (lock(&core.stands.stamped).iter())
+            .map(|pair| core.ticks.span(pair.start, pair.end))
+            .collect();
+        assert_eq!(
+            (ends.len(), spans.len()),
+            (8, 8),
+            "{name}: every one placed"
+        );
+        for ((start, end, handled), span) in ends.iter().zip(&spans) {
+            assert!(
+                start <= end && end <= handled,
+                "{name}: {start} {end} {handled}"
+            );
+            assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
+        }
+        if core.calibrated.is_some() {
+            assert!(calibrations() > read, "{name}: no calibration read shifted");
+        }
+        (committed.into_iter().zip(ends))
+            .map(|((command_buffer, before), (start, end, _))| Placed {
+                command_buffer,
+                before,
+                gpu: (start, end),
+            })
+            .collect()
+    }
+
     /// A command buffer's GPU times are never later than the completion the runtime saw, by
     /// however much a pairing's host time trails its GPU tick, and stay apart by their
     /// timestamps' own span: on a device with clock calibration, each calibration here read a
@@ -2174,54 +2252,9 @@ pub(crate) mod on_device {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(4).expect("a queue");
-            let core = device.core();
-            // Read by a calibration alone: a device without one pairs at completions.
-            core.stands
-                .calibration_shift
-                .store(1_000_000_000, Ordering::Relaxed);
-            // The first completion takes a pairing, a period after the device's own reading.
-            thread::sleep(Duration::from_nanos(
-                crate::times::CALIBRATION_PERIOD * 3 / 2,
-            ));
-            lock(&core.stands.stamped).clear();
-            // Each command buffer's GPU start and end, and the host time its completed handler
-            // read.
-            type Ends = Arc<Mutex<Vec<(u64, u64, u64)>>>;
-            let ends: Ends = Arc::default();
-            let mut committed = Vec::new();
-            let mut before = Vec::new();
-            for index in 0..8 {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                fill(&command_buffer, &buffer, index);
-                let ends = Arc::clone(&ends);
-                command_buffer
-                    .add_completed_handler(move |cb| {
-                        let at = host_time();
-                        lock(&ends).push((cb.gpu_start_time(), cb.gpu_end_time(), at))
-                    })
-                    .expect("a completed handler");
-                before.push(host_time());
-                command_buffer.commit().expect("a commit");
-                committed.push(command_buffer);
-            }
-            for command_buffer in &committed {
-                finished(name, command_buffer);
-            }
-            let ends = lock(&ends).clone();
-            let spans: Vec<u64> = (lock(&core.stands.stamped).iter())
-                .map(|pair| core.ticks.span(pair.start, pair.end))
-                .collect();
-            assert_eq!(
-                (ends.len(), spans.len()),
-                (8, 8),
-                "{name}: every one placed"
-            );
-            for (((start, end, handled), span), before) in ends.iter().zip(&spans).zip(&before) {
-                assert!(
-                    before <= start && start <= end && end <= handled,
-                    "{name}: {before} {start} {end} {handled}"
-                );
-                assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
+            let placed = shifted(name, &device, &queue, &buffer, 1_000_000_000);
+            for (before, (start, end)) in placed.iter().map(|one| (one.before, one.gpu)) {
+                assert!(before <= start, "{name}: {before} {start} {end}");
             }
         });
     }
@@ -2328,57 +2361,13 @@ pub(crate) mod on_device {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(4).expect("a queue");
-            let core = device.core();
-            // Read by a calibration alone: a device without one pairs at completions.
-            core.stands
-                .calibration_shift
-                .store(-1_000_000_000, Ordering::Relaxed);
-            // The first completion takes a pairing, a period after the device's own reading.
-            thread::sleep(Duration::from_nanos(
-                crate::times::CALIBRATION_PERIOD * 3 / 2,
-            ));
-            lock(&core.stands.stamped).clear();
-            let calibrations = device.counters().metrics().calibrations;
-            // Each command buffer's GPU start and end, and the host time its completed handler
-            // read.
-            type Ends = Arc<Mutex<Vec<(u64, u64, u64)>>>;
-            let ends: Ends = Arc::default();
-            let mut committed = Vec::new();
-            for index in 0..8 {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                fill(&command_buffer, &buffer, index);
-                let ends = Arc::clone(&ends);
-                command_buffer
-                    .add_completed_handler(move |cb| {
-                        let at = host_time();
-                        lock(&ends).push((cb.gpu_start_time(), cb.gpu_end_time(), at))
-                    })
-                    .expect("a completed handler");
-                command_buffer.commit().expect("a commit");
-                committed.push(command_buffer);
-            }
-            for command_buffer in &committed {
-                finished(name, command_buffer);
-            }
-            let ends = lock(&ends).clone();
-            let spans: Vec<u64> = (lock(&core.stands.stamped).iter())
-                .map(|pair| core.ticks.span(pair.start, pair.end))
-                .collect();
-            assert_eq!(
-                (ends.len(), spans.len()),
-                (8, 8),
-                "{name}: every one placed"
-            );
             let kernel = |cb: &CommandBuffer| (cb.kernel_start_time(), cb.kernel_end_time());
-            for (((start, end, handled), span), command_buffer) in
-                ends.iter().zip(&spans).zip(&committed)
-            {
-                let (from, to) = kernel(command_buffer);
+            for one in shifted(name, &device, &queue, &buffer, -1_000_000_000) {
+                let ((from, to), (start, end)) = (kernel(&one.command_buffer), one.gpu);
                 assert!(
-                    0 < from && from <= to && to <= *start && start <= end && end <= handled,
-                    "{name}: kernel {from}..{to}, GPU {start}..{end}, handler {handled}"
+                    0 < from && from <= to && to <= start,
+                    "{name}: kernel {from}..{to}, GPU {start}..{end}"
                 );
-                assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
             }
             // By a pairing of its own.
             thread::sleep(Duration::from_nanos(
@@ -2397,10 +2386,6 @@ pub(crate) mod on_device {
                 0 < from && from <= to && from <= start && start <= end && to <= end,
                 "{name}: parted: kernel {from}..{to}, GPU {start}..{end}"
             );
-            if core.calibrated.is_some() {
-                let read = device.counters().metrics().calibrations - calibrations;
-                assert!(read >= 1, "{name}: no calibration read a second early");
-            }
         });
     }
 

@@ -120,16 +120,12 @@ mod on_device {
             one.color_attachments[0].level = 1;
             let alone_drawn = draw(&one, &alone);
             ran(name, &cb);
+            let answered = match device.core().capabilities.feedback_loop {
+                true => beside_drawn.is_ok(),
+                false => shared_image(&beside_drawn),
+            };
             assert!(
-                (chain.looped() && beside_drawn.is_ok())
-                    || matches!(
-                        beside_drawn,
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::AttachmentRead {
-                                cause: AttachmentReadCause::SharedImage
-                            }
-                        }))
-                    ),
+                answered,
                 "{name}: a draw that reads level 2 while colour attachment 1 renders it: \
                  {beside_drawn:?}"
             );
@@ -144,6 +140,19 @@ mod on_device {
                 "{name}: level 1 {got:?}"
             );
         });
+    }
+
+    /// Whether `drawn` is the refusal of a draw that reads one of two levels its pass renders,
+    /// which a device without the feedback loop alone gives.
+    fn shared_image(drawn: &Result<(), Error>) -> bool {
+        matches!(
+            drawn,
+            Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::AttachmentRead {
+                    cause: AttachmentReadCause::SharedImage
+                }
+            }))
+        )
     }
 
     /// The whole pyramid, sampled by a pass before and a pass after one that clears level 0 as its
@@ -222,16 +231,12 @@ mod on_device {
                 (got.as_chunks::<4>().0.iter()).all(|&texel| texel == [0, 255, 0, 255]),
                 "{name}: level 0 as the pass before cleared it, sampled into level 2: {got:?}"
             );
+            let answered = match device.core().capabilities.feedback_loop {
+                true => shared.is_ok(),
+                false => shared_image(&shared),
+            };
             assert!(
-                (chain.looped() && shared.is_ok())
-                    || matches!(
-                        shared,
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::AttachmentRead {
-                                cause: AttachmentReadCause::SharedImage
-                            }
-                        }))
-                    ),
+                answered,
                 "{name}: a draw that samples the pyramid while the pass renders two of its \
                      levels: {shared:?}"
             );
