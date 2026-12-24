@@ -301,6 +301,7 @@ ilogb_metal41.ll 4661a39ff05957a2
 int24_products.ll 8b5419aec20b8872
 integer_channel_writes.ll 93f12a5aac66b95e
 interleave_bits.ll 75a0cd64e800f650
+intersection_table_entries.ll 3a72a53769da400c
 ipo_primitive_order.ll 462b7b4b101fc268
 ipr_reads.ll 8cdec48b9f82ec7b
 joined_view_pointers.ll 61b7e1a2d4df06fd
