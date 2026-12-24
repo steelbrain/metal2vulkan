@@ -8,10 +8,12 @@
 //! does with it on this oracle. Two more families close two enums the depth axis read short of
 //! their own values, `MTLSamplerBorderColor` at 1 of 3 and `MTLSamplerMinMagFilter` at 2 of 3.
 //!
+//! `lodBias` is asked too: the device this suite records on, an Apple GPU, adds none of it.
+//!
 //! Every row's observable is **a texel Metal filtered**, never a field read back. A sampler state
 //! is not observable; what it makes a sample return is.
 //!
-//! # The six families
+//! # The families
 //!
 //! **`mip`** — the owned fixture `msf_runtime_samplers`' `msf_slot2d_linear_edge` samples a 2D
 //! texture twice a lane: through its own constexpr `filter::linear, address::clamp_to_edge`
@@ -110,6 +112,10 @@
 //! transparent black and opaque black both read `0` in the only channel `R32Float` has and that
 //! format cannot part them. Three distinct answers of the three colours under **both** modes, and
 //! `ClampToZero` reads exactly what `ClampToBorderColor` reads for every one of the three.
+//!
+//! **`bias`** — the `mip` family's kernel and texture through a linear mip filter, a row a
+//! `lodBias`: half a level, one, two, and one below 0 over a `lodMinClamp` of 1, which a device that
+//! added it would read at level 0. An Apple GPU reads every row as the row of no bias.
 //!
 //! **`cubic`** — one row, a `Cubic` min and mag filter: `MTLSamplerMinMagFilter`'s raw value 2,
 //! which the SDK headers do not declare. The coordinates are a quarter of a texel past each
@@ -575,6 +581,8 @@ enum Family {
     /// Six rows: each `MTLSamplerBorderColor` on each of the two address modes that read a
     /// border.
     Border,
+    /// [`BIASES`] rows, one a `lodBias` and the `lodMinClamp` beside it.
+    Bias,
     /// One row: a `Cubic` min and mag filter, `MTLSamplerMinMagFilter`'s undeclared raw value 2.
     Cubic,
 }
@@ -617,6 +625,15 @@ const REDUCTIONS: [(&str, SamplerReductionMode); 3] = [
     ("maximum", SamplerReductionMode::Maximum),
 ];
 
+/// The `lod-bias` rows: a name, the sampler's `lodBias` and its `lodMinClamp`.
+const BIASES: [(&str, f32, f32); 5] = [
+    ("none", 0.0, 0.0),
+    ("half", 0.5, 0.0),
+    ("one", 1.0, 0.0),
+    ("two", 2.0, 0.0),
+    ("minus-one-from-level-one", -1.0, 1.0),
+];
+
 /// One case of the family.
 pub struct SamplerFiltering {
     name: &'static str,
@@ -651,6 +668,10 @@ pub fn all() -> Vec<SamplerFiltering> {
             family: Family::Border,
         },
         SamplerFiltering {
+            name: "sampler-lod-bias",
+            family: Family::Bias,
+        },
+        SamplerFiltering {
             name: "sampler-cubic-filter",
             family: Family::Cubic,
         },
@@ -683,7 +704,7 @@ impl SamplerFiltering {
     /// The fixture and entry point the case runs.
     fn fixture(&self) -> Fixture {
         match self.family {
-            Family::Mip(_) | Family::Reduction | Family::Cubic => Fixture {
+            Family::Mip(_) | Family::Bias | Family::Reduction | Family::Cubic => Fixture {
                 name: SLOTS,
                 entry: SLOT_2D,
             },
@@ -740,6 +761,16 @@ impl SamplerFiltering {
                     })
                 })
                 .collect(),
+            Family::Bias => BIASES
+                .iter()
+                .map(|&(name, bias, clamp)| {
+                    let mut spec = SamplerSpec::new()
+                        .mipped(SamplerMipFilter::Linear)
+                        .clamped_from(clamp);
+                    spec.lod_bias = bias;
+                    (name.to_owned(), spec)
+                })
+                .collect(),
             Family::Cubic => vec![(
                 "cubic".to_owned(),
                 SamplerSpec::filtered(SamplerMinMagFilter::Cubic),
@@ -750,7 +781,7 @@ impl SamplerFiltering {
     /// The lanes the case dispatches, and the bytes its coordinate buffer holds.
     fn lanes(&self) -> (u32, Vec<u8>) {
         match self.family {
-            Family::Mip(_) => (SIDE * SIDE, coords_2d(&centres())),
+            Family::Mip(_) | Family::Bias => (SIDE * SIDE, coords_2d(&centres())),
             Family::Cubic => (SIDE * SIDE, coords_2d(&quarters())),
             Family::RAddress | Family::Border => (rs().len() as u32, coords_3d()),
             Family::Compare(_) => (compare_lanes().len() as u32, coords_compare()),
@@ -780,7 +811,7 @@ impl SamplerFiltering {
     /// The texels the case's texture holds, as the input fingerprint names them.
     fn texture_inputs(&self) -> Vec<Input> {
         match self.family {
-            Family::Mip(_) | Family::Reduction => chain_bytes()
+            Family::Mip(_) | Family::Bias | Family::Reduction => chain_bytes()
                 .iter()
                 .enumerate()
                 .map(|(level, bytes)| Input::bytes(format!("texture:level-{level}"), bytes))
@@ -799,7 +830,7 @@ impl SamplerFiltering {
     /// The texture the case makes, on `side`.
     fn texture(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<Handle, Abort> {
         match self.family {
-            Family::Mip(_) | Family::Reduction | Family::Cubic => {
+            Family::Mip(_) | Family::Bias | Family::Reduction | Family::Cubic => {
                 let chain = chain_bytes();
                 let uploads = chain_uploads(&chain);
                 made(sites, "texture", side.texture(&mipped_2d(&uploads)))
@@ -1297,7 +1328,7 @@ mod tests {
             );
             let per_lane = match case.family {
                 Family::Compare(_) | Family::RAddress | Family::Border => 16,
-                Family::Mip(_) | Family::Reduction | Family::Cubic => 8,
+                Family::Mip(_) | Family::Bias | Family::Reduction | Family::Cubic => 8,
             };
             assert_eq!(
                 coords.len(),

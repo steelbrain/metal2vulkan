@@ -6330,6 +6330,18 @@ impl Side for MetalSide {
         Ok(self.device.supportsVertexAmplificationCount(count as usize))
     }
 
+    fn default_sample_positions(&mut self, count: u32) -> Answer<Vec<[f32; 2]>> {
+        let mut positions = vec![MTLSamplePosition { x: 0.0, y: 0.0 }; count as usize];
+        let into = std::ptr::NonNull::from(positions.as_mut_slice()).cast();
+        // SAFETY: `into` is `count` positions, which the call writes, and a case asks only counts
+        // the device renders, as its trait's document says.
+        unsafe {
+            self.device
+                .getDefaultSamplePositions_count(into, count as usize);
+        }
+        Ok(positions.iter().map(|at| [at.x, at.y]).collect())
+    }
+
     fn read_write_texture_tier(&mut self) -> Answer<ReadWriteTextureTier> {
         let raw = self.device.readWriteTextureSupport().0;
         let raw = u32::try_from(raw).map_err(|_| unknown_tier("MTLReadWriteTextureTier", raw))?;

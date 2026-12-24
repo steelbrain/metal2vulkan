@@ -1925,6 +1925,11 @@ side! { pub trait Side {
     /// the device ([`crate::device_queries`] says which queries pass that test and which do not).
     fn supports_vertex_amplification_count(&mut self, count: u64) -> Answer<bool>;
 
+    /// `getDefaultSamplePositions:count:` of `count`, a count the device renders: Metal ends the
+    /// process at another. The runtime answers one table on every device
+    /// ([`crate::device_queries`]).
+    fn default_sample_positions(&mut self, count: u32) -> Answer<Vec<[f32; 2]>>;
+
     /// `readWriteTextureSupport`: which tier of read-write texture access the device reports.
     ///
     /// Unlike the three queries around it this is a **reading of the device** and not a model of

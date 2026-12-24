@@ -19,6 +19,8 @@
 //!   can back, as Metal answers on an M3 Max and an M4", and more only where the device's linear
 //!   images need more: a reading of the device, which on the oracle's MoltenVK answers 16, so the
 //!   family still holds it to Metal's;
+//! - `getDefaultSamplePositions:count:` answers Vulkan's standard sample locations, which every
+//!   device the runtime opens rasterizes at where a pass sets none;
 //! - `convertSparsePixelRegions:…` and `convertSparseTileRegions:…` are arithmetic over the
 //!   caller's regions and a tile size the caller states.
 //!
@@ -55,6 +57,8 @@
 //!   runtime answers no for it;
 //! - the **amplification counts** run 0 to 16, which are the counts the runtime's own
 //!   documentation says were probed on this chip and on an M4;
+//! - the **sample counts** are 1 and 4, which every device renders: Metal ends the process at a
+//!   count its device does not;
 //! - the **tile sizes** include one with a zero axis, which the runtime's documentation says was
 //!   measured on an M3 Max and an M4, both alignment modes, as writing nothing. Slices of
 //!   different lengths, which Metal's single `numRegions` cannot state, are never asked: the case

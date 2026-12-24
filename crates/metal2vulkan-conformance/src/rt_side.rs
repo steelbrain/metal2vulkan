@@ -1028,6 +1028,12 @@ impl Side for RtSide<'_> {
         })
     }
 
+    fn default_sample_positions(&mut self, count: u32) -> Answer<Vec<[f32; 2]>> {
+        let positions = (self.on.device.default_sample_positions(count))
+            .map_err(|error| Failure::of_rt(&error))?;
+        Ok(positions.iter().map(|at| [at.x, at.y]).collect())
+    }
+
     /// Whether `newTextureWithDescriptor:` of the query makes a texture, at the next texture index
     /// where a shader reaches it. The runtime answers no texture Metal answers nil for: what it
     /// does not make is its typed error, recorded as the failure it is.

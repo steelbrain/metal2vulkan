@@ -1,9 +1,9 @@
 //! `MTLDevice`'s pure queries, asked directly: the ones whose answer the runtime computes from a
 //! **model of Metal's rule** rather than reading the device.
 //!
-//! [`crate::device_queries`] states the test a query has to pass to be here, names each of the six
-//! that do, and names every `MTLDevice` query that does not and why. Read it before adding a row:
-//! this family is not "the device's answers", it is the answers that are a contract with Metal and
+//! [`crate::device_queries`] states the test a query has to pass to be here, names each of the
+//! seven that do, and names every `MTLDevice` query that does not and why. Read it before adding a
+//! row: this family is not "the device's answers", it is the answers that are a contract with Metal and
 //! with nothing else, which is what a recording can hold.
 //!
 //! # The cases, and what each one would catch
@@ -22,6 +22,9 @@
 //!   sixteen colour formats from one byte a texel to sixteen. The runtime answers each from the
 //!   device's linear images, 16 for every one of them on the oracle's MoltenVK, so a format whose
 //!   alignment Metal makes the texel's, or a probe that answered more there, would read wrong here;
+//! - **`device-default-sample-positions`**: `getDefaultSamplePositions:count:` at the 1 and 4
+//!   samples every device renders, sample by sample: where a program that computes with the
+//!   positions takes a pass that sets none to sample;
 //! - **`device-sparse-region-conversions`**: both of Metal's region conversions over the same
 //!   tables, each direction at three tile sizes, and the pixels-to-tiles direction in **both**
 //!   alignment modes. The rows are chosen so inward and outward differ: a region that starts and
@@ -51,7 +54,7 @@ use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::device_queries::{
     box_value, boxes_value, size_and_align, Box6, HeapBufferQuery, RegionQuery,
 };
-use crate::transcript::{Node, Observed, Sites, Value};
+use crate::transcript::{FloatWidth, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The case names, as the report and the recordings spell them.
@@ -59,6 +62,7 @@ pub const HEAP_BUFFERS: &str = "device-heap-buffer-sizes";
 pub const AMPLIFICATION: &str = "device-vertex-amplification-counts";
 pub const RATE_MAP_LAYERS: &str = "device-rate-map-layer-counts";
 pub const LINEAR_ALIGNMENTS: &str = "device-linear-texture-alignments";
+pub const SAMPLE_POSITIONS: &str = "device-default-sample-positions";
 pub const REGIONS: &str = "device-sparse-region-conversions";
 
 /// The lengths the heap-buffer sweep asks about: 1, then either side of the alignment it claims,
@@ -118,6 +122,10 @@ const FORMATS: [PixelFormat; 16] = [
     PixelFormat::RGBA32Float,
 ];
 
+/// The sample counts the default positions are asked at: the ones every device here renders. A
+/// Vulkan device may lack 2, whose query the runtime then refuses, as Metal ends the process.
+const SAMPLE_COUNTS: [u32; 2] = [1, 4];
+
 /// The regions every conversion row converts.
 ///
 /// Chosen so the two alignment modes answer differently: the first starts and ends **inside** one
@@ -151,6 +159,7 @@ enum Query {
     Amplification,
     RateMapLayers,
     LinearAlignments,
+    SamplePositions,
     Regions,
 }
 
@@ -178,6 +187,10 @@ pub fn all() -> Vec<DeviceQueryCase> {
         DeviceQueryCase {
             name: LINEAR_ALIGNMENTS,
             query: Query::LinearAlignments,
+        },
+        DeviceQueryCase {
+            name: SAMPLE_POSITIONS,
+            query: Query::SamplePositions,
         },
         DeviceQueryCase {
             name: REGIONS,
@@ -234,6 +247,11 @@ impl Case for DeviceQueryCase {
                     words.extend(format.as_raw().to_le_bytes());
                 }
             }
+            Query::SamplePositions => {
+                for count in SAMPLE_COUNTS {
+                    words.extend(count.to_le_bytes());
+                }
+            }
             Query::Regions => {
                 for query in CONVERSIONS {
                     words.extend(query.words());
@@ -287,6 +305,21 @@ impl Case for DeviceQueryCase {
                         side.minimum_linear_texture_alignment(format),
                         |held| Value::Uint(*held),
                     );
+                }
+            }
+            Query::SamplePositions => {
+                for count in SAMPLE_COUNTS {
+                    let at = format!("samples-{count}");
+                    let answered = side.default_sample_positions(count);
+                    crate::case::probe(sites, &at, answered, |held| {
+                        let coordinate = |at: &f32| Value::Float {
+                            bits: at.to_bits().into(),
+                            width: FloatWidth::Single,
+                        };
+                        let placed =
+                            |at: &[f32; 2]| Value::List(at.iter().map(coordinate).collect());
+                        Value::List(held.iter().map(placed).collect())
+                    });
                 }
             }
             Query::Regions => {
@@ -388,7 +421,7 @@ mod tests {
 
     /// Each case fingerprints its own sweep, so no recording is read against another case's.
     #[test]
-    fn the_five_cases_have_five_fingerprints() {
+    fn every_case_has_its_own_fingerprint() {
         let words: BTreeSet<Vec<u8>> = all()
             .iter()
             .map(|case| {

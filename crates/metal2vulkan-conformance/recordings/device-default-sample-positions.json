@@ -1,0 +1,184 @@
+{
+  "format": 1,
+  "case": "device-default-sample-positions",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "queries",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "77ee7ce65c84d38465b8162c58afd76001b97d06f7e68e7abc06ad7eee78756c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "samples-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "list": [
+                            {
+                              "list": [
+                                {
+                                  "float": {
+                                    "bits": 1056964608,
+                                    "width": "single"
+                                  }
+                                },
+                                {
+                                  "float": {
+                                    "bits": 1056964608,
+                                    "width": "single"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "samples-4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "list": [
+                            {
+                              "list": [
+                                {
+                                  "float": {
+                                    "bits": 1052770304,
+                                    "width": "single"
+                                  }
+                                },
+                                {
+                                  "float": {
+                                    "bits": 1040187392,
+                                    "width": "single"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "float": {
+                                    "bits": 1063256064,
+                                    "width": "single"
+                                  }
+                                },
+                                {
+                                  "float": {
+                                    "bits": 1052770304,
+                                    "width": "single"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "float": {
+                                    "bits": 1040187392,
+                                    "width": "single"
+                                  }
+                                },
+                                {
+                                  "float": {
+                                    "bits": 1059061760,
+                                    "width": "single"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "float": {
+                                    "bits": 1059061760,
+                                    "width": "single"
+                                  }
+                                },
+                                {
+                                  "float": {
+                                    "bits": 1063256064,
+                                    "width": "single"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
