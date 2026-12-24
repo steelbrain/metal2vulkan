@@ -51,6 +51,9 @@ pub mod xr_bicubic;
 #[cfg(test)]
 mod tests;
 
+/// A 32 KiB threadgroup array live across two masked half4 sums.
+pub const FULL_ARENA: &str = include_str!("full_arena.ll");
+
 /// The workspace's root (read-only), as the test runner names it as a test runs: two levels above
 /// the manifest directory it names (`cargo test` and `cargo nextest` name the test's crate,
 /// `crates/<name>`; a run of a nextest archive on another machine names it in that machine's
