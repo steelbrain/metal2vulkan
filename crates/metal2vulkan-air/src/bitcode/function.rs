@@ -598,15 +598,15 @@ impl FnDecoder {
                 Item::Record { code, .. } => match code {
                     VST_ENTRY => {
                         let id = s.op(VB, code, 0)?;
-                        let name = s.chars(m, VB, code, 1)?;
+                        let name = s.text(VB, code, 1)?;
                         match id.checked_sub(module_count) {
                             Some(a) if a < nparams => {
-                                let sym = cx.symbols.intern(&name, m)?;
+                                let sym = cx.symbols.intern_ops(name, m)?;
                                 let slot = usize::try_from(a)
                                     .ok()
                                     .and_then(|a| self.param_names.get_mut(a))
                                     .ok_or_else(|| s.malformed(VB, code))?;
-                                *slot = Some(sym);
+                                *slot = sym;
                             }
                             Some(_) if id < next => {}
                             _ => return Err(s.err(BitcodeError::BadValueRef)),
@@ -614,11 +614,10 @@ impl FnDecoder {
                     }
                     VST_BBENTRY => {
                         let bb = s.op32(VB, code, 0)?;
-                        let name = s.chars(m, VB, code, 1)?;
+                        let sym = s.symbol(cx.symbols, m, VB, code, 1)?;
                         if self.declared.is_none_or(|n| bb >= n) {
                             return Err(s.malformed(VB, code));
                         }
-                        let sym = cx.symbols.intern(&name, m)?;
                         m.grow(&mut self.bb_names, 1)?;
                         self.bb_names.push((bb, sym));
                     }

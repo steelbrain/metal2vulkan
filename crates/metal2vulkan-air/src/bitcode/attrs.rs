@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use super::codes::*;
 use super::enum_attrs::{EnumAttrs, SiteEnums};
-use super::stream::{chars, Stream};
+use super::stream::Stream;
 use super::types::BitcodeTypes;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
@@ -442,13 +442,13 @@ fn decode_group(s: &Stream<'_>, symbols: &mut Symbols, m: &mut Meter) -> Result<
             }
             // String attribute: key NUL, or key NUL value NUL.
             3 | 4 => {
-                let key = cstr(s, ops, &mut i, m)?;
+                let key = cstr(s, ops, &mut i, symbols, m)?;
                 let value = if form == 4 {
-                    cstr(s, ops, &mut i, m)?
+                    cstr(s, ops, &mut i, symbols, m)?
                 } else {
-                    Vec::new()
+                    symbols.intern(b"", m)?
                 };
-                let pair = (symbols.intern(&key, m)?, symbols.intern(&value, m)?);
+                let pair = (key, value);
                 m.grow(&mut d.strings, 1)?;
                 d.strings.push(pair);
             }
@@ -502,14 +502,20 @@ fn known(s: &Stream<'_>, kind: u64) -> Result<u64, Error> {
     Ok(kind)
 }
 
-/// The NUL-terminated string starting at `ops[*i]`, as bytes.
-fn cstr(s: &Stream<'_>, ops: &[u64], i: &mut usize, m: &mut Meter) -> Result<Vec<u8>, Error> {
+/// The symbol of the NUL-terminated string starting at `ops[*i]`.
+fn cstr(
+    s: &Stream<'_>,
+    ops: &[u64],
+    i: &mut usize,
+    symbols: &mut Symbols,
+    m: &mut Meter,
+) -> Result<Sym, Error> {
     let bad = || s.malformed(PARAMATTR_GROUP_BLOCK, PARAMATTR_GRP_ENTRY);
     let rest = ops.get(*i..).unwrap_or(&[]);
     let len = rest.iter().position(|&c| c == 0).ok_or_else(bad)?;
-    let bytes = chars(rest.get(..len).unwrap_or(&[]), m)?.ok_or_else(bad)?;
+    let sym = symbols.intern_ops(rest.get(..len).unwrap_or(&[]), m)?;
     *i += len + 1;
-    Ok(bytes)
+    sym.ok_or_else(bad)
 }
 
 /// Skip one encoded constant range of `width` bits.

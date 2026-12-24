@@ -175,8 +175,7 @@ pub(crate) fn decode(
                 return Ok(());
             }
             TYPE_STRUCT_NAME => {
-                let name = s.chars(m, B, code, 0)?;
-                pending_name = Some(symbols.intern(&name, m)?);
+                pending_name = Some(s.symbol(symbols, m, B, code, 0)?);
                 return Ok(());
             }
             TYPE_VOID => Raw::Leaf(Type::Void),

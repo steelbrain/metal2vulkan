@@ -25,7 +25,7 @@ use super::constants::{self, ConstCx};
 use super::enum_attrs::EnumAttrTable;
 use super::function::{self, FnCx};
 use super::metadata::{self, KindTable, MdCx, MdIds, MdValue};
-use super::stream::{Item, Stream};
+use super::stream::{spells, Item, Stream};
 use super::types::{self, BitcodeTypes, TypeIds, NO_TYPE_ID};
 use super::{DecodeOptions, ModuleTables, ModuleValue};
 use crate::bitstream::Reader;
@@ -1123,12 +1123,12 @@ impl<'a> ModuleDecoder<'a> {
             if code != SYNC_SCOPE_NAME {
                 return Err(s.err(BitcodeError::UnknownRecord { block: B, code }));
             }
-            let name = s.chars(m, B, code, 0)?;
             // LLVM's two built-in scope names; any other scope is refused where it is used.
-            let scope = match name.as_slice() {
-                b"singlethread" => Some(SyncScope::SingleThread),
-                b"" => Some(SyncScope::System),
-                _ => None,
+            let name = s.text(B, code, 0)?;
+            let scope = if name.is_empty() {
+                Some(SyncScope::System)
+            } else {
+                spells(name, b"singlethread").then_some(SyncScope::SingleThread)
             };
             m.grow(scopes, 1)?;
             scopes.push(scope);

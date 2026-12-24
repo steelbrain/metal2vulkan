@@ -45,7 +45,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::codes::*;
-use super::stream::Stream;
+use super::stream::{spells, Stream};
 use crate::bitstream::Cursor;
 use crate::budget::Meter;
 use crate::error::BitcodeError;
@@ -169,8 +169,7 @@ pub(crate) fn decode(
         match code {
             METADATA_STRINGS => strings(s, cx, blob, m),
             METADATA_STRING_OLD => {
-                let chars = s.chars(m, B, code, 0)?;
-                let sym = cx.symbols.intern(&chars, m)?;
+                let sym = s.symbol(cx.symbols, m, B, code, 0)?;
                 push(s, cx, Md::String(sym), m)
             }
             METADATA_KIND => match cx.kinds.as_deref_mut() {
@@ -235,8 +234,7 @@ pub(crate) fn decode(
                 )
             }
             METADATA_NAME => {
-                let name = s.chars(m, B, code, 0)?;
-                pending_name = Some(cx.symbols.intern(&name, m)?);
+                pending_name = Some(s.symbol(cx.symbols, m, B, code, 0)?);
                 Ok(())
             }
             METADATA_NAMED_NODE => {
@@ -399,16 +397,16 @@ fn kind(s: &Stream<'_>, block: u32, table: &mut KindTable, m: &mut Meter) -> Res
         return Err(s.malformed(block, code));
     }
     let id = s.op(block, code, 0)?;
-    let name = s.chars(m, block, code, 1)?;
+    let name = s.text(block, code, 1)?;
     m.charge(std::mem::size_of::<u64>().saturating_mul(2))?;
     if !table.seen.insert(id) {
         return Err(s.malformed(block, code));
     }
     // Stable LLVM attachment-kind names (ABI, not guest identifiers).
-    match name.as_slice() {
-        b"llvm.loop" => table.kinds.loop_hints = Some(id),
-        b"range" => table.kinds.range = Some(id),
-        _ => {}
+    if spells(name, b"llvm.loop") {
+        table.kinds.loop_hints = Some(id);
+    } else if spells(name, b"range") {
+        table.kinds.range = Some(id);
     }
     Ok(())
 }

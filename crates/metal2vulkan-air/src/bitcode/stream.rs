@@ -8,6 +8,7 @@ use crate::bitstream::{Entry, Reader};
 use crate::budget::Meter;
 use crate::error::{BitcodeError, InputError, InputErrorKind, Location};
 use crate::error::{Error, Feature, Unsupported};
+use crate::ir::{Sym, Symbols};
 
 /// One entry, with a record's operands left in [`Stream::ops`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +113,33 @@ impl<'a> Stream<'a> {
         code: u32,
         start: usize,
     ) -> Result<Vec<u8>, Error> {
-        chars(self.ops.get(start..).unwrap_or(&[]), m)?.ok_or_else(|| self.malformed(block, code))
+        let text = self.text(block, code, start)?;
+        let mut out = Vec::new();
+        m.reserve_exact(&mut out, text.len())?;
+        out.extend(text.iter().filter_map(|&op| u8::try_from(op).ok()));
+        Ok(out)
+    }
+
+    /// The symbol of the string the operands from `start` spell (each must be below 256).
+    pub(crate) fn symbol(
+        &self,
+        symbols: &mut Symbols,
+        m: &mut Meter,
+        block: u32,
+        code: u32,
+        start: usize,
+    ) -> Result<Sym, Error> {
+        let sym = symbols.intern_ops(self.ops.get(start..).unwrap_or(&[]), m)?;
+        sym.ok_or_else(|| self.malformed(block, code))
+    }
+
+    /// The operands from `start`: a string's, one byte to an operand (each must be below 256).
+    pub(crate) fn text(&self, block: u32, code: u32, start: usize) -> Result<&[u64], Error> {
+        let text = self.ops.get(start..).unwrap_or(&[]);
+        if text.iter().any(|&op| op > u64::from(u8::MAX)) {
+            return Err(self.malformed(block, code));
+        }
+        Ok(text)
     }
 
     /// Consume every remaining entry of the block just entered, requiring it to hold only
@@ -138,17 +165,9 @@ impl<'a> Stream<'a> {
     }
 }
 
-/// Record operands as bytes, if every one is below 256. The copy is charged to the meter first.
-pub(crate) fn chars(ops: &[u64], m: &mut Meter) -> Result<Option<Vec<u8>>, Error> {
-    let mut out = Vec::new();
-    m.reserve_exact(&mut out, ops.len())?;
-    for &c in ops {
-        match u8::try_from(c) {
-            Ok(b) => out.push(b),
-            Err(_) => return Ok(None),
-        }
-    }
-    Ok(Some(out))
+/// Whether `text`, a string's operands, spells `name`.
+pub(crate) fn spells(text: &[u64], name: &[u8]) -> bool {
+    name.iter().map(|&b| u64::from(b)).eq(text.iter().copied())
 }
 
 /// Decode LLVM's sign-rotated VBR integer (`v >> 1`, negated when bit 0 is set).
