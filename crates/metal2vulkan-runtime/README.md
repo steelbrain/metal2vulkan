@@ -2245,14 +2245,20 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   written and rendered; RGBA16Float at 16 to 1024 pixels, read and rendered. Without
   colour-attachment usage it answers each of the four formats importable, compatible and not
   dedicated-only, up to 16384 by 16384. So each such texture is the counted copy at each use there,
-  chosen by that query alone. In a consumer's walk on the Apple M3 Max at this form, 29 textures
-  over host memory lay in place, and host memory's 2,327 counted copies, 982.3 MB with the in-place
-  textures' restore pairs among them, were at least 906 MB (92%) of textures with render-target
-  usage; six kinds read by shaders alone, of at most 32 KB each, carry the rest, at most 76 MB.
-  Those pages are the Mac and Windows hosts' imports by address and, on Linux, pages not imported as
-  a dma-buf (on the RTX 3090, all of them; on the Iris Xe, those one dma-buf cannot hold, Imported
-  blocks). Documented Metal asks for no call before a CPU write to a Shared buffer reaches a texture
-  over it, so the runtime has no call to hold a copy for.
+  chosen by that query alone, at the uses that do not attach it too. For those an image without the
+  attachment usage could lie in place, but its make would run the restore pair above, and a host
+  write to the bytes while it ran could be lost, where the counted copy's make touches no byte of
+  the buffer. Moving the image on the host (`vkTransitionImageLayout`) asks for the same write-back:
+  the image starts in the undefined layout all the same, and the move may discard the bytes. The
+  copies at those uses could go if Vulkan let a linear image over a host-pointer import start in
+  `VK_IMAGE_LAYOUT_PREINITIALIZED`, whose move out keeps the bytes. In a consumer's walk on the
+  Apple M3 Max at this form, 29 textures over host memory lay in place, and host memory's 2,327
+  counted copies, 982.3 MB with the in-place textures' restore pairs among them, were at least 906
+  MB (92%) of textures with render-target usage; six kinds read by shaders alone, of at most 32 KB
+  each, carry the rest, at most 76 MB. Those pages are the Mac and Windows hosts' imports by address
+  and, on Linux, pages not imported as a dma-buf (on the RTX 3090, all of them; on the Iris Xe,
+  those one dma-buf cannot hold, Imported blocks). Documented Metal asks for no call before a CPU
+  write to a Shared buffer reaches a texture over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
   offers no linear image for a dma-buf import without a dedicated allocation and no explicit
   `DRM_FORMAT_MOD_LINEAR` image for it, where the driver refuses that image's plane or lays it
