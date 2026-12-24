@@ -60,6 +60,13 @@ cargo nextest run -p metal2vulkan-conformance --all-features
 cargo test --workspace --all-features --doc
 ```
 
+A change that mends what a Metal program observes, or builds what was refused, brings its case for
+the conformance suite, with Metal's answer recorded on a Mac
+([its README](crates/metal2vulkan-conformance/README.md)). Without a Mac, open the pull request with
+the case unrecorded and say so: the recording is made here. Commits that change a published crate's
+`src/` carry a line `Conformance: CASE ...`, `Conformance: none, WORD: why` or
+`Conformance: unchanged` (AGENTS.md, "Validation coverage").
+
 None of these opens a device. Device tests compile only under `--cfg m2v_gpu` or
 `--cfg m2v_cpu_icd`, and on a GPU the tests that fault it, hold it for long or allocate toward its
 limits only with `--cfg m2v_gpu_hazards` too ([docs/VALIDATION.md](docs/VALIDATION.md)).

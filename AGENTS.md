@@ -258,6 +258,15 @@ has the commands.
   `--reclassify-all` census, then a warm pass with zero source reads. After a feature change, its
   focused audit over the whole selected family. After translation changes, a fresh translation
   census where the corpus is available. Corpus-wide claims need corpus-wide results.
+- **The conformance suite stays current** (ruled 12-24). A change that mends what a Metal program
+  observes, or builds what was refused, lands with a case of `crates/metal2vulkan-conformance` that
+  compares that very behaviour with Metal's recorded answer: red without the change, green with it.
+  A shader's result may be held by an authored case of `crates/metal2vulkan-validation` qualified on
+  Metal instead. A device test of our own is no substitute: it states our belief, not Metal's
+  answer. Where no case can hold the behaviour, the commit says why in one of these words: `driver`
+  (a driver's fault), `race` (timing no deterministic program gives), `no-oracle` (Metal's answer is
+  undefined or no program can read it), `native` (the device's own answer, rule 1), `host` (it needs
+  what no test machine has).
 - **Authored evidence is execution.** Qualify a case on Metal, run the Vulkan candidate and compare
   the observations. A stored observation, a valid module or a manifest alone proves nothing.
 
@@ -427,6 +436,12 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
   - lint: fmt, clippy plain, with `--cfg m2v_gpu` and with `--cfg m2v_cpu_icd`, and clippy for
     `x86_64-pc-windows-gnullvm` and `x86_64-pc-windows-msvc`; and the private-items Rustdoc;
   - a change that alters behaviour: its test, red at the commit before the fix and green after;
+  - a change to what a Metal program observes: its conformance case (Validation coverage), recorded on
+    Metal, and the full `conformance replay` on lavapipe. Each commit that changes a published
+    crate's `src/` outside its tests says so in one line of its message: `Conformance: CASE ...`,
+    `Conformance: none, WORD: why`, or `Conformance: unchanged` where no Metal program can see the
+    change. A pull request's merge says it for the pull request. The landing script refuses a branch
+    with a commit that has no such line;
   - a device-shaped path lavapipe cannot take: the full `--cfg m2v_gpu` runtime suite with the
     validation layer on a real card, one card per vendor where the path differs by vendor; a
     change to when memory is made or freed always takes one card per vendor;
