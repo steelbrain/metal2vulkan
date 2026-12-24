@@ -998,13 +998,14 @@ entry:
     const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_022;
 
     /// The same of one after another buffer was bound at a slot, the bind and the dispatch together:
-    /// what a kernel that reaches textures finds again of its slots. The most measured on lavapipe,
-    /// 3 512 (llvmpipe, LLVM 23.1.4, 128 bits, on an Intel i9-13900H), plus a tenth, rounded up.
-    const OTHER_BUFFER_INSTRUCTIONS: u64 = 3_864;
+    /// what a kernel that reaches textures finds again of its slots. Lavapipe's 3 128 (4 565 less
+    /// 1 437; llvmpipe, LLVM 23.1.1, 128 bits, on an Intel Core Ultra 9 275HX), plus a tenth,
+    /// rounded up.
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 3_441;
 
-    /// And of one after another texture was: the most measured there, 3 528, plus a tenth, rounded
+    /// And of one after another texture was: 3 165 there (4 602 less 1 437), plus a tenth, rounded
     /// up.
-    const OTHER_TEXTURE_INSTRUCTIONS: u64 = 3_881;
+    const OTHER_TEXTURE_INSTRUCTIONS: u64 = 3_482;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -1372,18 +1373,17 @@ entry:
     /// The most user-space instructions a dispatch of [`layer_kernel`] with its own state, its own
     /// three buffers and its own `set_bytes` before it may retire on the encoding thread, the
     /// setters' and the dispatch's together, on a device that reaches a kernel's buffers at their
-    /// addresses, opened without the validation layer, in an optimised build: lavapipe's 4 379 in
-    /// the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded
-    /// up.
-    const ADDRESS_LAYER_INSTRUCTIONS: u64 = 4_817;
+    /// addresses, opened without the validation layer, in an optimised build: lavapipe's 4 015
+    /// (llvmpipe, LLVM 23.1.1, 128 bits, on an Intel Core Ultra 9 275HX), plus a tenth, rounded up.
+    const ADDRESS_LAYER_INSTRUCTIONS: u64 = 4_417;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
     /// a bar for each driver, as the driver's own calls are most of the count on some: the count
-    /// measured there, plus a tenth, rounded up. Measured: the Radeon 780M's 7 194 (RADV on Mesa
+    /// measured there, plus a tenth, rounded up. Measured: the Radeon 780M's 6 739 (RADV on Mesa
     /// 26.3.2); the Iris Xe's 10 601 (ANV on Mesa 26.2.6); the RTX 5080 Laptop's 14 595
     /// (NVIDIA 615.71.09).
     const BOUND_LAYER_INSTRUCTIONS: DriverBars = DriverBars {
-        radv: 7_914,
+        radv: 7_413,
         anv: 11_662,
         nvidia: 16_055,
     };
@@ -1569,9 +1569,9 @@ entry:
     /// The most user-space instructions a compute encoder of one dispatch may retire on the
     /// encoding thread, open to end, on a device that reaches a kernel's buffers at their
     /// addresses, opened without the validation layer, its count the runtime's and the driver's, in
-    /// an optimised build: the most measured on lavapipe, 4 625 (llvmpipe, LLVM 23.1.7, 128 bits, on
-    /// an AMD Zen 4, which measured 4 434 in another run), plus a tenth, rounded up.
-    const ENCODER_INSTRUCTIONS: u64 = 5_088;
+    /// an optimised build: lavapipe's 3 246 (llvmpipe, LLVM 23.1.1, 128 bits, on an Intel Core Ultra
+    /// 9 275HX), plus a tenth, rounded up.
+    const ENCODER_INSTRUCTIONS: u64 = 3_571;
 
     /// The user-space instructions a compute encoder of one dispatch retires on the encoding thread
     /// from its open to its end, as an image filter or a frame graph encodes one: a serial encoder
@@ -1643,9 +1643,9 @@ entry:
 
     /// The most user-space instructions a compute encoder of one dispatch with its own state and
     /// seven buffers may retire on the encoding thread, open to end, on a device that reaches a
-    /// kernel's buffers at their addresses, as [`ENCODER_INSTRUCTIONS`]: lavapipe's 6 967 (llvmpipe,
+    /// kernel's buffers at their addresses, as [`ENCODER_INSTRUCTIONS`]: lavapipe's 5 790 (llvmpipe,
     /// LLVM 23.1.1, 128 bits, on an Intel Core Ultra 9 275HX), plus a tenth, rounded up.
-    const OWN_ENCODER_INSTRUCTIONS: u64 = 7_664;
+    const OWN_ENCODER_INSTRUCTIONS: u64 = 6_369;
 
     /// The user-space instructions a compute encoder of one dispatch retires on the encoding thread
     /// from its open to its end, where each sets the other of two states than the last and seven
