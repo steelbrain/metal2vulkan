@@ -1825,7 +1825,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   two memories to the runtime, so a dispatch does not wait for one of the same encoder that reached
   the bytes through the other, nor a copy between buffers for such a copy: a program imports the
   memory once and places both buffers in that block, or states a memory barrier between the two
-  dispatches, or ends the encoder between the two copies.
+  dispatches, or ends the encoder between the two copies. Metal is no nearer: on an Apple M3 Max
+  (macOS 27.0.1), a serial encoder's dispatch through one of two buffers made over the same pages
+  (`newBufferWithBytesNoCopy:length:options:deallocator:`) read nothing the dispatches before it
+  wrote through the other, in eight rounds of eight.
 - A free waits for every command buffer committed before it that may reach past what it keeps (a
   pipeline state whose functions may reach a resource through something other than their bound
   slots, an execution of an indirect command buffer), whatever memory or object it frees: such a

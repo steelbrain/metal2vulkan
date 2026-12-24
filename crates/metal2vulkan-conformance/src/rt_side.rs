@@ -877,18 +877,6 @@ impl Side for RtSide<'_> {
         Ok(keep(&mut self.buffers, (buffer, block)))
     }
 
-    /// A second buffer of the block the pages were imported as, which is how the runtime has a
-    /// program place both: a second import of them would be a memory of its own to it (the
-    /// runtime's known gaps of memory blocks).
-    fn host_buffer_again(&mut self, of: Handle) -> Answer<Handle> {
-        let (first, block) = (self.buffers.get(of.0 as usize))
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("buffer {}", of.0)))?;
-        let (length, block) = (first.length(), block.clone());
-        let buffer = (self.on.device.new_buffer(block.id, 0, length, None))
-            .map_err(|error| self.on.failure(&error))?;
-        Ok(keep(&mut self.buffers, (buffer, block)))
-    }
-
     fn read_texture_over(
         &mut self,
         texture: Handle,
