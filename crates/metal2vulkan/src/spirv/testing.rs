@@ -197,6 +197,13 @@ pub fn check_words_valid(
 ) -> Result<(), String> {
     let exceeds = |c| format!("requirements exceed the profile: {c:?}");
     profile.check(requirements).map_err(exceeds)?;
+    let misread = misread_adds(words);
+    if !misread.is_empty() {
+        return Err(format!(
+            "a 64-bit add of a constant whose low word reads as a negative number: {}",
+            misread.join(", ")
+        ));
+    }
     let plan = profile.spirv_validation();
     metal2vulkan_devtools::spirv::check_l3(
         words,
@@ -206,6 +213,75 @@ pub fn check_words_valid(
         &format!("{requirements:?}"),
     )
     .map_err(|failure| failure.to_string())
+}
+
+/// The 64-bit adds of `words` that take a constant in `[2^31, 2^32)` in a lane: an `OpIAdd` of one,
+/// an `OpISub` of one or of its negative, and an access chain with one as an index. Such a constant
+/// fits in 32 bits, and a driver that reads those as signed adds 4 GiB less: AMD's for Windows did
+/// so with the address bias 2^31, so an address takes its offset by words
+/// (`lower::access::psb::add_slot_offset`). A 32-bit constant widened by `OpUConvert` counts, as a
+/// compiler folds it. [`check_words_valid`] refuses a module that has one.
+#[cfg(test)]
+fn misread_adds(words: &[u32]) -> Vec<String> {
+    use crate::spv::Op;
+    // The width of each integer type's lanes, and each integer constant's lanes with their width.
+    let mut widths = BTreeMap::new();
+    let mut constants: BTreeMap<u32, (u32, Vec<u64>)> = BTreeMap::new();
+    let mut found = Vec::new();
+    let mut rest = words.get(5..).unwrap_or_default();
+    while let Some(&first) = rest.first() {
+        let Some((inst, after)) = rest.split_at_checked(((first >> 16) as usize).max(1)) else {
+            break;
+        };
+        rest = after;
+        let ops = &inst[1..];
+        let is = |op: Op| first & 0xffff == op as u32;
+        let misread = |lane: u64| (1 << 31..1 << 32).contains(&lane);
+        let lanes = |id: &u32| match constants.get(id) {
+            Some((64, lanes)) => lanes.as_slice(),
+            _ => &[],
+        };
+        let added = |id: &&u32| lanes(id).iter().any(|&lane| misread(lane));
+        let subtracted =
+            |id: &&u32| added(id) || lanes(id).iter().any(|lane| misread(lane.wrapping_neg()));
+        let hit = if is(Op::IAdd) {
+            ops[2..4].iter().find(added)
+        } else if is(Op::ISub) {
+            ops[3..4].iter().find(subtracted)
+        } else if is(Op::AccessChain) || is(Op::InBoundsAccessChain) || is(Op::PtrAccessChain) {
+            ops[3..].iter().find(added)
+        } else {
+            None
+        };
+        if let Some(id) = hit {
+            found.push(format!("%{} of {:x?}", ops[1], constants[id].1));
+        }
+        if is(Op::TypeInt) {
+            widths.insert(ops[0], ops[1]);
+        } else if is(Op::TypeVector) {
+            if let Some(&width) = widths.get(&ops[1]) {
+                widths.insert(ops[0], width);
+            }
+        } else if is(Op::Constant) {
+            if let Some(&width @ (32 | 64)) = widths.get(&ops[0]) {
+                let high = ops.get(3).copied().unwrap_or(0);
+                let value = u64::from(ops[2]) | u64::from(high) << 32;
+                constants.insert(ops[1], (width, vec![value]));
+            }
+        } else if is(Op::ConstantComposite) {
+            if let Some(&width) = widths.get(&ops[0]) {
+                let parts = ops[2..].iter().filter_map(|id| constants.get(id));
+                let lanes = parts.flat_map(|(_, lanes)| lanes.clone()).collect();
+                constants.insert(ops[1], (width, lanes));
+            }
+        } else if is(Op::UConvert) && widths.get(&ops[0]) == Some(&64) {
+            if let Some((32, lanes)) = constants.get(&ops[2]) {
+                let lanes = lanes.clone();
+                constants.insert(ops[1], (64, lanes));
+            }
+        }
+    }
+    found
 }
 
 /// [`check_valid`], panicking with the failure. Every test that produces SPIR-V for a profile uses
@@ -357,4 +433,78 @@ pub fn heap_sampler() -> crate::pipeline::sym::ResourceKind {
         compare: false,
         integer: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::misread_adds;
+    use crate::spv::Op;
+
+    /// The instruction `op` with `operands`.
+    fn inst(op: Op, operands: &[u32]) -> Vec<u32> {
+        let mut words = vec![(operands.len() as u32 + 1) << 16 | op as u32];
+        words.extend_from_slice(operands);
+        words
+    }
+
+    /// How many adds [`misread_adds`] finds in `body` after a header and the constants its rule
+    /// tells apart: `%1` u32, `%2` u64, `%3` a u64 no constant is; the u64 `%10` 2^31 - 1, `%11`
+    /// 2^31, `%12` 2^32 - 1, `%13` 2^32, `%14` -2^31; the u32 `%15` 2^31, widened as `%16`; and of
+    /// the vector `%4` of two u64 `%17` (2^31 - 1, 2^32) and `%18` (2^32, 2^31).
+    fn found(body: &[u32]) -> usize {
+        let mut words = vec![0; 5];
+        words.extend(inst(Op::TypeInt, &[1, 32, 0]));
+        words.extend(inst(Op::TypeInt, &[2, 64, 0]));
+        for (id, value) in [
+            (10, (1 << 31) - 1),
+            (11, 1 << 31),
+            (12, (1 << 32) - 1),
+            (13, 1 << 32),
+            (14, (1u64 << 31).wrapping_neg()),
+        ] {
+            words.extend(inst(
+                Op::Constant,
+                &[2, id, value as u32, (value >> 32) as u32],
+            ));
+        }
+        words.extend(inst(Op::Constant, &[1, 15, 1 << 31]));
+        words.extend(inst(Op::UConvert, &[2, 16, 15]));
+        words.extend(inst(Op::TypeVector, &[4, 2, 2]));
+        words.extend(inst(Op::ConstantComposite, &[4, 17, 10, 13]));
+        words.extend(inst(Op::ConstantComposite, &[4, 18, 13, 11]));
+        words.extend_from_slice(body);
+        misread_adds(&words).len()
+    }
+
+    #[test]
+    fn a_64_bit_add_of_a_constant_with_bit_31_set_is_found() {
+        let of = |op, id| found(&inst(op, &[2, 20, 3, id]));
+        for (id, added, subtracted) in [
+            (3, 0, 0),
+            (10, 0, 0),
+            (11, 1, 1),
+            (12, 1, 1),
+            (13, 0, 0),
+            (14, 0, 1),
+            (16, 1, 1),
+            (17, 0, 0),
+            (18, 1, 1),
+        ] {
+            assert_eq!(of(Op::IAdd, id), added, "add of %{id}");
+            assert_eq!(
+                found(&inst(Op::IAdd, &[2, 20, id, 3])),
+                added,
+                "add to %{id}"
+            );
+            assert_eq!(of(Op::ISub, id), subtracted, "subtraction of %{id}");
+            assert_eq!(of(Op::PtrAccessChain, id), added, "access chain at %{id}");
+        }
+        assert_eq!(
+            found(&inst(Op::ISub, &[2, 20, 11, 3])),
+            0,
+            "a constant's subtraction"
+        );
+        assert_eq!(found(&inst(Op::IAdd, &[1, 20, 15, 15])), 0, "a 32-bit add");
+        assert_eq!(found(&inst(Op::BitwiseAnd, &[2, 20, 3, 12])), 0, "no add");
+    }
 }
