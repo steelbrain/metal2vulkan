@@ -5634,14 +5634,40 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel
   is `Gap::IndirectPrivateArena`: the GPU reads its counts, so the runtime can neither size its
   arena nor split it.
-- The program-scope constants of a function of any stage, where they pass 16 KiB together, and a
-  constant that one pointer may name where it may also hold an address loaded from memory, are not in
-  its module: the pipeline content holds them once
+- The program-scope constants of a function of any stage, where they are 4 KiB or more together, and
+  a constant that one pointer may name where it may also hold an address loaded from memory, are not
+  in its module: the pipeline content holds them once
   (`StageModule::constant_data`), in memory of the parameter ring's type, written at the first
   dispatch or draw that reads them, which the GPU reads in place at the address each dispatch and
   draw pushes (`PushField::ConstantDataAddress`). Data of up to 64 KiB takes a chunk of the ring,
   and longer data a block of its own; the content gives it back when it goes. A load outside the
   data reads zero, but through a pointer that may hold a loaded address, which is read as it is.
+  The 4 KiB is a fixed bound, the same on every device. A kernel of a million threads that each
+  read a table 32 times, every read at an index the one before gave, ran with its table in the
+  module and in the pipeline's memory, 16 tables a size, caches off:
+
+  | Table | Card | GPU time with the pipeline's table, against the module's | The driver's compile with the table in the module |
+  |---|---|---|---|
+  | 1 KiB | Iris Xe | 1.26 to 1.27 | 18 ms |
+  | | RTX 2080 | 0.18 to 0.19 | 6 ms |
+  | | Radeon 780M | 1.02 | 5 to 6 ms |
+  | 2 KiB | Iris Xe | 1.03 to 1.06 | 30 to 31 ms |
+  | | RTX 2080 | 0.22 to 0.23 | 7 ms |
+  | | Radeon 780M | 0.99 to 1.00 | 16 ms |
+  | 4 KiB | Iris Xe | 0.79 to 0.84 | 71 to 73 ms |
+  | | RTX 2080 | 0.12 to 0.14 | 7 ms |
+  | | Radeon 780M | 0.99 to 1.01 | 56 ms |
+  | 8 KiB | Iris Xe | 0.70 | 234 to 242 ms |
+  | | RTX 2080 | 0.07 | 7 ms |
+  | | Radeon 780M | 0.98 to 0.99 | 214 to 215 ms |
+  | 16 KiB | Iris Xe | 0.93 to 0.97 | 1,019 to 1,085 ms |
+  | | RTX 2080 | 0.05 | 8 ms |
+  | | Radeon 780M | 1.00 | 867 to 877 ms |
+
+  Each GPU figure is the geometric mean over 8 tables, of two runs; each compile the middle of 8.
+  Single tables of 4 KiB and more spread from 0.54 to 1.13 on the Iris Xe. Known gap: below 4 KiB
+  the table stays in the module, where the RTX 2080 reads it 4 to 7 times slower than the
+  pipeline's, since the Iris Xe is 26 to 27% slower with the pipeline's at 1 KiB.
 - `use_heap` is `useHeap:`, for the block a heap's memory is: the command buffer keeps the block
   until it retires, as it keeps a used buffer's block, so a heap given back while the work runs
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the

@@ -121,10 +121,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   descriptor. The constant blob (the program-scope constants whose address merges, escapes or is
   compared, or that are read through another type than their own) is the module's own there: a
   `Private` array of its words, zero-padded to 16 bytes, which every load is checked against. A
-  function's constants whose bytes together pass the 16 KiB of private memory every device holds a
-  thread are the pipeline's instead, in every stage: the blob, with each of them in it, is
-  `StageModule::constant_data`, whose bytes the consumer keeps in memory nothing writes for as long
-  as the pipeline runs, and whose address it pushes
+  function's constants of 4 KiB or more together are the pipeline's instead, in every stage:
+  the blob, with each of them in it, is `StageModule::constant_data`, whose bytes the consumer keeps
+  in memory nothing writes for as long as the pipeline runs, and whose address it pushes
   (`PushField::ConstantDataAddress`, a `u64`, a multiple of 16). Its loads are checked against its
   length the same way, so an index past a table's end reads no other memory. A function where one
   pointer may be either such a constant or an address loaded from memory has that constant there

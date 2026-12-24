@@ -15,13 +15,14 @@
 //! a driver that holds less can answer wrongly or hang the GPU, as the RTX 5080 at 48 KiB and the
 //! RTX 3090 at 192 KiB hung when probed. A kernel without a call stack past the floor keeps the
 //! private memory a run-time index reaches in device memory the runtime owns, one slot a thread
-//! (`memory::plan::ArenaLayout::device`, `RuntimeFact::PrivateArena`), and what is left is held
-//! to the floor. A function's constants that pass the floor together are the pipeline's data in
-//! every stage, read at a pushed address (`memory::plan::ConstantBlob::device`), and no private
-//! memory. An object or a mesh function past the floor is refused, as are a kernel
-//! with a call stack past it, a tile function past it, and a vertex or fragment function past
-//! [`METAL`]: typed (`Unsupported{PrivateMemory}`, or `Unsupported{Recursion}` for a stage with a
-//! call stack, needing `VkLimit::FunctionStorageBytesPerThread`).
+//! (`memory::plan::ArenaLayout::device`, `RuntimeFact::PrivateArena`), and what is left is held to
+//! the floor. A function's constants of 4 KiB or more together (`memory::blob::PIPELINE_BYTES`) are
+//! the pipeline's data in every stage, read at a pushed address
+//! (`memory::plan::ConstantBlob::device`), and no private memory. An object or a mesh function past
+//! the floor is refused, as are a kernel with a call stack past it, a tile function past it, and a
+//! vertex or fragment function past [`METAL`]: typed (`Unsupported{PrivateMemory}`, or
+//! `Unsupported{Recursion}` for a stage with a call stack, needing
+//! `VkLimit::FunctionStorageBytesPerThread`).
 //!
 //! [`ProfileFields::function_storage`]: crate::device::profile::ProfileFields::function_storage
 

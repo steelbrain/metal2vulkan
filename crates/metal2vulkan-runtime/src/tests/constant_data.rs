@@ -1,4 +1,4 @@
-//! A function's constant tables past the floor (`crate::constants`), under a device cfg on every
+//! A function's constant tables of 4 KiB or more (`crate::constants`), under a device cfg on every
 //! device of the cfg's kind: two tables of the shape of a marching cubes kernel's, `edges[256]` and
 //! `triangles[r][16]`, whose elements say their place, at `r` 496 (32 KiB, which a chunk of
 //! the ring holds) and 3392 (218,112 bytes, a block of their own). The kernel `cells`, the vertex

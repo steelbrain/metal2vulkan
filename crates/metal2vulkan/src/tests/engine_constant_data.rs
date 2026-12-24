@@ -3,17 +3,17 @@
 //! Generated functions read a `uint` table of `n` words: the kernel `look` at an index of a buffer,
 //! the vertex function `vlook` at its vertex ID and the fragment function `flook` at its position.
 //!
-//! - A table past the 16 KiB of private memory every device holds a thread
-//!   (`device::function_storage::FLOOR`), 17 KiB, 212 KiB and tables that pass it together, is the
+//! - A table of 4 KiB or more (`memory::blob::PIPELINE_BYTES`), 4 KiB itself, 17 KiB, 212 KiB
+//!   and tables that reach it together, is the
 //!   pipeline's data in every stage (`memory::plan::ConstantBlob::device`): the artifact carries
 //!   its bytes, the function is pushed their address (`PushField::ConstantDataAddress`), keeps no
 //!   private memory and records no note, and on the CPU interpreter each element reads its value,
 //!   an index past the table's end zero. The function's other tables go with it, so no module
-//!   holds a constant larger than the floor.
-//! - At the floor nothing is pushed: the table is the module's `Private` variable, or where it is
+//!   holds a constant of that size.
+//! - Below it nothing is pushed: the table is the module's `Private` variable, or where it is
 //!   read through another type the module's words.
 //! - A pointer that walks a table (`*w++`, a run-time count) and a pointer a `switch` takes to one
-//!   of three tables read what Metal's do, on small tables and past the floor.
+//!   of three tables read what Metal's do, on small tables and on large ones.
 //!
 //! - A table of structs that hold a pointer to another table beside a number reads both at a
 //!   run-time index, through one address or an address of the element first.
@@ -22,8 +22,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::function_storage::FLOOR;
 use crate::lower::select::Plan;
+use crate::memory::blob::PIPELINE_BYTES;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{compile_kept, link_and_validate, profile};
@@ -173,13 +173,13 @@ fn held(m: &TypedModule) -> u64 {
         .sum()
 }
 
-/// A table past the floor compiles in every stage, 17, 32 and 212 KiB of it, with no note, and no
-/// module holds it: a driver would store each of its elements in every pipeline it makes.
+/// A table of 4 KiB or more compiles in every stage, 4, 17, 32 and 212 KiB of it, with no note, and
+/// no module holds it: a driver would store each of its elements in every pipeline it makes.
 #[test]
-fn a_table_past_the_floor_compiles_in_every_stage() {
-    for n in [4352, 8192, 54272] {
+fn a_table_of_4_kib_or_more_compiles_in_every_stage() {
+    for n in [1024, 4352, 8192, 54272] {
         let (kernels, stages) = (look(n), render(n));
-        assert!(u64::from(n) * 4 > FLOOR);
+        assert!(u64::from(n) * 4 >= PIPELINE_BYTES);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             for (bc, entry) in [(&kernels, "look"), (&stages, "vlook"), (&stages, "flook")] {
@@ -199,10 +199,10 @@ fn a_table_past_the_floor_compiles_in_every_stage() {
 /// The table's bytes are the artifact's, the function is pushed their address, and each element
 /// reads its value: the first, the last, and zero past the end.
 #[test]
-fn a_table_past_the_floor_reads_its_elements_at_the_pushed_address() {
-    let n = 4352;
+fn a_table_of_4_kib_reads_its_elements_at_the_pushed_address() {
+    let n = 1024;
     let bc = look(n);
-    let at = [0, 1, 255, 4095, 4096, n - 1, n, n + 1, 1 << 20, 7];
+    let at = [0, 1, 255, 511, 512, n - 1, n, n + 1, 1 << 20, 7];
     let want: Vec<u32> = (at.iter())
         .map(|&i| if i < n { element(i) } else { 0 })
         .collect();
@@ -216,39 +216,40 @@ fn a_table_past_the_floor_reads_its_elements_at_the_pushed_address() {
     }
 }
 
-/// At the floor nothing changes: a table of 16 KiB is the module's variable, and read as bytes the
-/// module's words, both counted as the thread's.
+/// Below 4 KiB a table is the module's variable, 4,092 bytes of it, and read as bytes the module's
+/// words, 4,080 bytes, a multiple of 16; both count as the thread's.
 #[test]
-fn a_table_at_the_floor_is_the_modules() {
-    let n = 4096;
+fn a_table_below_4_kib_is_the_modules() {
     let bytes = "  %q = getelementptr inbounds i8, ptr addrspace(2) @table, i32 %t
   %b = load i8, ptr addrspace(2) %q, align 1
   %x = zext i8 %b to i32
   %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i32 %t
   store i32 %x, ptr addrspace(1) %o, align 4
 ";
-    let decls = table("table", 0, n);
-    let (words, bytes) = (look(n), assemble(&kernel("bytes", 1, bytes, &decls)));
+    let decls = table("table", 0, 1020);
+    let (words, bytes) = (look(1023), assemble(&kernel("bytes", 1, bytes, &decls)));
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
-        for (bc, entry, blob) in [(&words, "look", false), (&bytes, "bytes", true)] {
+        for (bc, entry, held_bytes, blob) in
+            [(&words, "look", 4092, false), (&bytes, "bytes", 4080, true)]
+        {
             let (a, plan, m) =
                 compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             assert!(!pushed(&plan), "{stem} {entry}");
-            assert_eq!(held(&m), FLOOR, "{stem} {entry}");
+            assert_eq!(held(&m), held_bytes, "{stem} {entry}");
             assert_eq!(a.constant_data, None, "{stem} {entry}");
-            assert_eq!(plan.private_bytes, FLOOR, "{stem} {entry}");
+            assert_eq!(plan.private_bytes, held_bytes, "{stem} {entry}");
             let module = plan.families.access.blob.as_ref().map(|b| b.device);
             assert_eq!(module, blob.then_some(false), "{stem} {entry}");
         }
     }
 }
 
-/// Two tables that pass the floor only together are both the pipeline's data, each at its place,
+/// Two tables that reach 4 KiB only together are both the pipeline's data, each at its place,
 /// with a third the function reads at one constant index.
 #[test]
-fn tables_that_pass_the_floor_together_are_one_block() {
-    let n = 2100;
+fn tables_that_reach_4_kib_together_are_one_block() {
+    let n = 600;
     let body = format!(
         "  %u = getelementptr inbounds [{n} x i32], ptr addrspace(2) @one, i32 0, i32 %t
   %x = load i32, ptr addrspace(2) %u, align 4
@@ -425,7 +426,7 @@ fn a_table_of_pointers_and_counts_reads_both_at_a_run_time_index() {
 }
 
 /// `constant uint *t[2] = { table, args.p }; b0[t] = t[i & 1][i >> 1];` for `i = b1[2 + t]`, `args.p`
-/// the pointer `b1` starts with: a small table and one past the floor, which are the pipeline's
+/// the pointer `b1` starts with: a small table and a large one, which are the pipeline's
 /// data both, as the array's pointers are addresses.
 #[test]
 fn a_table_kept_beside_a_loaded_pointer_is_its_address() {

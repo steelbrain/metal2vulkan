@@ -9,11 +9,10 @@
 //! zero-padded to 16 bytes ([`padded`]); a function binds no descriptor for it. A device backs
 //! `Private` memory a run-time index reaches with memory of each thread, and a driver may store
 //! each element of a `Private` constant in every pipeline it makes, so a function's constants
-//! whose bytes together pass the private memory every device holds a thread
-//! (`device::function_storage::FLOOR`) are the **pipeline's** instead ([`ConstantBlob::device`]):
-//! the artifact carries the bytes, the runtime keeps them once in memory nothing writes, and the
-//! function reads them at the address it is pushed (`PushField::ConstantDataAddress`). There the
-//! blob also holds each typed constant.
+//! of [`PIPELINE_BYTES`] or more together are the **pipeline's** instead
+//! ([`ConstantBlob::device`]): the artifact carries the bytes, the runtime keeps them once in
+//! memory nothing writes, and the function reads them at the address it is pushed
+//! (`PushField::ConstantDataAddress`). There the blob also holds each typed constant.
 //!
 //! [`ConstantBlob::device`]: crate::memory::plan::ConstantBlob::device
 //!
@@ -28,6 +27,12 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{GlobalId, Value};
 use crate::spirv::ir::{Constant, MemAccess, StorageClass, Type};
+
+/// The bytes of a function's constants, all of them together, from which they are the pipeline's
+/// and none is the module's. A driver's compile of a table in the module can grow with the table,
+/// to about a second at 16 KiB, and that of a function that reads the pipeline's does not. The
+/// runtime's README names the measurement (Compute encoders).
+pub const PIPELINE_BYTES: u64 = 4 * 1024;
 
 /// The bytes the words of a blob of `len` bytes cover: `len` rounded up to 16.
 pub fn padded(len: u64) -> u64 {

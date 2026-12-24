@@ -1144,10 +1144,10 @@ impl Planner<'_> {
     /// The form of every program-scope constant an instruction reaches, the blob, and the
     /// constants' private bytes ([`Planner::const_bytes`]).
     ///
-    /// Constants whose bytes together pass the private memory every device holds a thread
-    /// (`device::function_storage::FLOOR`) are the pipeline's, all of them
+    /// Constants of 4 KiB or more together
+    /// ([`PIPELINE_BYTES`](super::blob::PIPELINE_BYTES)) are the pipeline's, all of them
     /// ([`ConstantBlob::device`]): the blob then also holds each typed one, and none counts as
-    /// private memory. So no module holds a constant larger than that, which a driver would store
+    /// private memory. So no module holds a constant of that size, which a driver would store
     /// element by element in each pipeline it makes. The function's own constants decide, never a
     /// device fact. A blob that holds a wide root (`wide_roots`) is the pipeline's too, whatever
     /// its size, and moves no other constant.
@@ -1172,7 +1172,7 @@ impl Planner<'_> {
         let shared = |_: GlobalId, global: &Global| !global.thread_local;
         let module = (self.private_consts(&placed, shared)?)
             .saturating_add(super::blob::padded(placed.len as u64));
-        let moved = module > crate::device::function_storage::FLOOR;
+        let moved = module >= super::blob::PIPELINE_BYTES;
         // A pointer that is either a constant or an address is that address: the constant has one
         // where the pipeline holds it. It merges, so it is in the blob already.
         let device = moved || wide_roots.iter().any(|r| matches!(r, Root::Global(_)));
