@@ -164,25 +164,30 @@ impl<'a> Through<'a> {
 pub(crate) fn reaches_managed<'a>(
     mut through: impl Iterator<Item = (Through<'a>, Access)>,
 ) -> bool {
-    through.any(|(through, access)| {
-        through.device_copy().is_some()
-            || matches!(through, Through::Texture(texture)
-                if access.writes() && texture.managed_over().is_some())
-    })
+    through.any(|(through, access)| is_managed(through, access))
+}
+
+/// [`reaches_managed`] of one thing a command reaches, with its access.
+#[inline]
+pub(crate) fn is_managed(through: Through<'_>, access: Access) -> bool {
+    through.device_copy().is_some()
+        || matches!(through, Through::Texture(texture)
+            if access.writes() && texture.managed_over().is_some())
 }
 
 /// Whether a command that reaches `through` writes Shared memory: a Shared buffer, or a texture
 /// over one or in a Shared heap.
 pub(crate) fn writes_shared<'a>(mut through: impl Iterator<Item = (Through<'a>, Access)>) -> bool {
-    through.any(|(through, access)| {
-        access.writes()
-            && match through {
-                Through::Buffer(buffer) => buffer.is_shared(),
-                Through::Texture(texture) | Through::Rows(texture) => {
-                    texture.shared_block().is_some()
-                }
-            }
-    })
+    through.any(|(through, access)| access.writes() && is_shared(through))
+}
+
+/// Whether `through` reaches Shared memory: what [`writes_shared`] asks of what a command writes.
+#[inline]
+pub(crate) fn is_shared(through: Through<'_>) -> bool {
+    match through {
+        Through::Buffer(buffer) => buffer.is_shared(),
+        Through::Texture(texture) | Through::Rows(texture) => texture.shared_block().is_some(),
+    }
 }
 
 /// Whether the Shared rules copy an image over a buffer of its own among a texture's: its own or

@@ -1746,14 +1746,31 @@ impl ComputeCommandEncoder {
             if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
                 indirect.no_command_copies()?;
             }
-            let through = through(table, self.facts.rows, interface);
-            self.facts.managed = self.declared.managed || over::reaches_managed(through.clone());
-            self.facts.host = interface.writes_unbound
-                || self.declared.host_write
-                || over::writes_shared(through.clone());
+            // Whether its bound slots reach a device copy or write Shared memory, and what they
+            // write of either, once for the facts: the bindings are the same until they change,
+            // which finds the facts again (`crate::coherence`, `crate::capture`).
+            let building = recording(&mut self.building);
+            let mut managed = self.declared.managed;
+            let mut host = interface.writes_unbound || self.declared.host_write;
+            for &(slot, access) in &interface.buffers {
+                if let Some(buffer) = table.buffer(slot) {
+                    managed |= buffer.held().1.is_some();
+                    if access.writes() {
+                        host |= buffer.is_shared();
+                        building.wrote_buffer(buffer);
+                    }
+                }
+            }
+            for (through, access) in textures_through(table, self.facts.rows, interface) {
+                managed |= over::is_managed(through, access);
+                if access.writes() {
+                    host |= over::is_shared(through);
+                    building.wrote(through);
+                }
+            }
+            (self.facts.managed, self.facts.host) = (managed, host);
             self.facts.module = (!interface.copies_commands).then_some(module);
             self.facts.filled = false;
-            let building = recording(&mut self.building);
             building.again = Again::default();
             // What the kernel may reach past its bound slots, once for the facts: the state is
             // the same until it changes, which finds the facts again, and an encoder records into
@@ -1763,12 +1780,6 @@ impl ComputeCommandEncoder {
             }
             if interface.writes_unbound {
                 building.note_writes_unbound();
-            }
-            // The Shared memory and the device copies its bound slots write, once for the facts: the
-            // bindings are the same until they change, which finds the facts again
-            // (`crate::coherence`, `crate::capture`).
-            if self.facts.host || self.facts.managed {
-                building.wrote_through(through);
             }
         }
         if self.facts.refill != 0 {
@@ -2311,7 +2322,10 @@ fn check_alignments(
         match table.buffers.get(slot as usize) {
             Some(Bound::Buffer { buffer, offset, .. }) => {
                 let at = buffer.gpu_address().wrapping_add(*offset);
-                if words && mask > 3 && at & mask != 0 && at & 3 == 0 {
+                if at & mask == 0 {
+                    return Ok(());
+                }
+                if words && mask > 3 && at & 3 == 0 {
                     bound |= 1 << slot;
                 } else {
                     check_alignment(slot, mask, buffer, *offset)?;
@@ -3017,9 +3031,7 @@ fn asks_nothing(texture: &Arc<TextureInner>) -> bool {
 }
 
 /// What a dispatch of a kernel of `interface` reaches through its argument table `table`, with its
-/// access, the texture slots `rows` (bit `i` slot `i`) by their textures' rows
-/// (`DispatchFacts::rows`): every buffer, and every texture, or none of them where the dispatch asks
-/// no more than an ID of any ([`asked`]): it writes none then, and none lies over a buffer.
+/// access: every buffer, and the textures of [`textures_through`].
 fn through<'a>(
     table: &'a Tables,
     rows: u128,
@@ -3027,18 +3039,29 @@ fn through<'a>(
 ) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
     let buffers = (interface.buffers.iter())
         .filter_map(move |&(slot, access)| Some((Through::Buffer(table.buffer(slot)?), access)));
+    buffers.chain(textures_through(table, rows, interface))
+}
+
+/// The textures a dispatch of a kernel of `interface` reaches through its argument table `table`,
+/// with its access, those of the slots `rows` (bit `i` slot `i`) by their rows
+/// (`DispatchFacts::rows`): every one, or none where the dispatch asks no more than an ID of any
+/// ([`asked`]): it writes none then, and none lies over a buffer.
+fn textures_through<'a>(
+    table: &'a Tables,
+    rows: u128,
+    interface: &'a Interface,
+) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
     let textures = match table.odd | interface.storage {
         0 => &[][..],
         _ => &interface.textures,
     };
-    let textures = textures.iter().filter_map(move |&(slot, access)| {
+    textures.iter().filter_map(move |&(slot, access)| {
         let texture = table.texture(slot)?;
         Some(match rows >> slot & 1 == 1 {
             true => (Through::Rows(texture), access),
             false => (Through::Texture(texture), access),
         })
-    });
-    buffers.chain(textures)
+    })
 }
 
 /// What a dispatch touches besides its pipeline's own facts.

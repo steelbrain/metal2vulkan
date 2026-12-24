@@ -3827,10 +3827,16 @@ impl Building {
         through: impl Iterator<Item = (Through<'a>, Access)>,
     ) {
         for (through, _) in through.filter(|(_, access)| access.writes()) {
-            match through {
-                Through::Buffer(buffer) => self.wrote_buffer(buffer),
-                Through::Texture(texture) | Through::Rows(texture) => self.wrote_texture(texture),
-            }
+            self.wrote(through);
+        }
+    }
+
+    /// [`wrote_through`](Self::wrote_through) of one thing a command writes: nothing for one that
+    /// reaches neither a device copy nor Shared memory.
+    pub(crate) fn wrote(&mut self, through: Through<'_>) {
+        match through {
+            Through::Buffer(buffer) => self.wrote_buffer(buffer),
+            Through::Texture(texture) | Through::Rows(texture) => self.wrote_texture(texture),
         }
     }
 
