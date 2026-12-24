@@ -4290,9 +4290,14 @@ same colour with the larger mantissas.
   advertises a linear image's height rounded up to 4 rows and stores whole blocks of 4 by 4 texels,
   so a render target over a buffer whose height is not a multiple of 4 is copied there. So is one
   that ends at its buffer's last texel with a pitch wider than its row, on the devices we measured
-  but the Iris Xe: their subresource ends at the last row's pitch. In the replay streams we counted,
-  every render target over a buffer starts at its buffer's first byte and its rows end at the
-  buffer's end.
+  but the Iris Xe: their subresource ends at the last row's pitch. So is one on a UHD Graphics 630
+  under Intel's driver for Windows whose rows end inside a 4 KiB page: that driver asks for memory in
+  whole pages, though the 180 images we asked about all end at their rows' end. A 1920 by 1080
+  `BGRA8Unorm` target fits there and a 600 by 600 one does not. The required memory counts all the
+  same, since a clear on a Mali-G925 was reported to write four bytes past the advertised
+  subresource, and no Vulkan query tells a driver's rounding from bytes it writes. In the replay
+  streams we counted, every render target over a buffer starts at its buffer's first byte and its
+  rows end at the buffer's end.
 - A program whose pitch the device's linear image does not take has its textures over a buffer
   copied (`OverCause::Pitch`) at every use the rows (Textures) do
   not serve. RADV lays a linear image's rows on GFX9 to GFX11 GPUs at a multiple of 256 bytes
