@@ -11,6 +11,7 @@ use metal2vulkan::cache::Hash256;
 use metal2vulkan::pipeline::{
     ColorAttachmentDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor, StageSource,
 };
+use std::any::Any;
 use std::collections::VecDeque;
 use std::ops::Index;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -399,6 +400,15 @@ macro_rules! counted {
         }
 
         impl $fields {
+            /// No Metal counterpart: each field that is one number, by its name, in their order. A
+            /// name that holds `max` or `longest` is a maximum's or the longest one's: the
+            /// difference of two reads of it is no count.
+            pub fn named(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+                [$((stringify!($field), &self.$field as &dyn Any),)+]
+                    .into_iter()
+                    .filter_map(|(name, field)| Some((name, *field.downcast_ref()?)))
+            }
+
             /// The fields with a kind, from `counts`; the rest at their defaults.
             fn counted(counts: &Kinds<$count>) -> $fields {
                 $fields {
