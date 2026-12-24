@@ -2945,6 +2945,42 @@ fn a_digest_only_recording_compares_by_its_digest() {
     ));
 }
 
+/// An answer of nil and an answer that is something differ whichever side gave which, and so does a
+/// digest one side alone holds.
+#[test]
+fn an_absent_answer_differs_from_a_value_and_from_a_digest() {
+    let site = |observed: &Observed| Transcript::new(vec![Node::leaf("name", observed.clone())]);
+    let kinds = |metal: &Observed, ours: &Observed| -> Vec<DivergenceKind> {
+        let found = compare(&site(metal), &site(ours), &[], Offered::notices(&[]));
+        (found.divergences.into_iter())
+            .map(|divergence| divergence.kind)
+            .collect()
+    };
+    let nil = Observed::absent();
+    let value = Observed::value(Value::Uint(3));
+    let digest = Observed::absent().digested(Digest::sha256(b"bytes"));
+    for one in [&nil, &value, &digest] {
+        assert!(kinds(one, one).is_empty(), "{one:?}");
+    }
+    for (metal, ours) in [(&nil, &value), (&value, &nil)] {
+        assert!(
+            matches!(kinds(metal, ours)[..], [DivergenceKind::Kind { .. }]),
+            "{metal:?} and {ours:?}"
+        );
+    }
+    for (metal, ours) in [
+        (&nil, &digest),
+        (&digest, &nil),
+        (&value, &digest),
+        (&digest, &value),
+    ] {
+        assert!(
+            matches!(kinds(metal, ours)[..], [DivergenceKind::Digest { .. }]),
+            "{metal:?} and {ours:?}"
+        );
+    }
+}
+
 #[test]
 fn the_report_counts_the_verdicts_and_lays_out_the_matrix() {
     let case = WordsCase::new("words", 2);
