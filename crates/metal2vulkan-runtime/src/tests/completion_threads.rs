@@ -136,8 +136,9 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
 /// With a fill in flight behind the gate, what only the host makes due waits for nothing of the
 /// GPU's: a listener posted at a value the host already set, one whose value the host then sets,
 /// and a command buffer with nothing for the GPU on an idle queue each run on the host thread while
-/// the gate still holds the fill, whose own handler then runs on the completion thread, which has
-/// not left its wait until the gate opened.
+/// the gate still holds the fill, and the completion thread has not left its wait until the gate
+/// opened. The fill's own handler then runs on whichever of the two threads reads its completion
+/// first: the host thread looks again after a round that ran a handler, and may see it there.
 #[test]
 fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
     each_device(|name, _, device| {
@@ -190,7 +191,9 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
             "{name}: the completion thread left its wait"
         );
         busy.open();
-        assert_eq!(next("the held handler"), (0, COMPLETION.to_owned()));
+        let (value, thread) = next("the held handler");
+        assert_eq!(value, 0, "{name}");
+        assert!([COMPLETION, HOST].contains(&&*thread), "{name}: {thread}");
         finished(name, &held);
         drop((held, empty, busy, work, idle, event, target, arena, device));
     });
