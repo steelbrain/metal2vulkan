@@ -541,6 +541,13 @@ fn cell(fixture: &Fixture, subject: &Subject, stem: &str, dev: &Device, what: &s
                              `FunctionBuilder::integer_words` takes apart",
                             fixture.name
                         );
+                        let misread = super::engine_access::constants_a_wide_add_misreads(words);
+                        assert!(
+                            misread.is_empty(),
+                            "{} {what} on {stem}: translator bug: a 64-bit add or subtraction of \
+                             {misread:x?}, which AMD's Windows compiler sign-extends from 32 bits",
+                            fixture.name
+                        );
                     }
                     digest(&modules)
                 }

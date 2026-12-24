@@ -1378,6 +1378,32 @@ pub(super) fn wide_lane_bitcasts(words: &[u32]) -> usize {
         .count()
 }
 
+/// The constants of serialized module `words` that a 64-bit `OpIAdd` or `OpISub` takes and that
+/// lie in `2^31..2^32`. AMD's Windows compiler writes such an add or subtraction with the constant
+/// as a 32-bit literal, which the hardware sign-extends, so an address it adds to is 4 GiB off.
+pub(super) fn constants_a_wide_add_misreads(words: &[u32]) -> Vec<u64> {
+    use super::engine_identity_contain::insts;
+    use crate::spv::Op;
+    const TYPE_INT: u32 = Op::TypeInt as u32;
+    const CONSTANT: u32 = Op::Constant as u32;
+    const IADD: u32 = Op::IAdd as u32;
+    const ISUB: u32 = Op::ISub as u32;
+    let (mut wide, mut held, mut found) = (Vec::new(), BTreeMap::new(), Vec::new());
+    for (op, i) in insts(words) {
+        match (op, i) {
+            (TYPE_INT, [_, id, 64, _]) => wide.push(*id),
+            (CONSTANT, [_, ty, id, low, 0]) if wide.contains(ty) && low >> 31 == 1 => {
+                held.insert(*id, u64::from(*low));
+            }
+            (IADD | ISUB, [_, _, _, a, b]) => {
+                found.extend([a, b].into_iter().filter_map(|x| held.get(x)));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// No 64-bit integer lane crosses an `OpBitcast` into 32-bit lanes, integer or float, in the
 /// module of a kernel that moves one: a `long` and a `long2` leaf through a slot's words and
 /// through its `uvec2` or `uvec4` view, and MSL's `as_type` of a `ulong` to `uint2` and to

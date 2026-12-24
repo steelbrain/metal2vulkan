@@ -355,6 +355,48 @@ fn an_access_adds_its_carry_to_a_slot_base_made_once_in_the_first_block() {
 /// before the bind offset, then the buffer's length), `data` bound at `data_at` and `out` at
 /// `out_at`: `out`'s words and the zero range after it.
 fn dispatch(k: u32, bounds: [(u32, u32); 2], (data_at, out_at): (u64, u64)) -> (Vec<u32>, Vec<u8>) {
+    let data_slot = data_at;
+    // `data`'s words; at `DATA + 32` (the cases before the bind offset) the 32 bytes below the
+    // slot's address are `data` too.
+    let data: Vec<u8> = (0..DATA_WORDS as u32)
+        .flat_map(|w| (0x100 + w).to_le_bytes())
+        .collect();
+    let (data_at, data) = match data_at {
+        a if a == DATA + 32 => (DATA, [data.clone(), data].concat()),
+        a => (a, data),
+    };
+    let out: Vec<u8> = (0..OUT_WORDS)
+        .flat_map(|_| SENTINEL.to_le_bytes())
+        .collect();
+    let buffer = |address: u64, bytes: Vec<u8>| Buffer {
+        slot: None,
+        address: Some(address),
+        bytes,
+    };
+    let got = dispatch_over(
+        bounds,
+        (data_slot, out_at),
+        vec![
+            buffer(data_at, data),
+            buffer(OUT, out),
+            buffer(K, k.to_le_bytes().to_vec()),
+            buffer(ZERO, vec![0; 16]),
+        ],
+    );
+    let words = got[1]
+        .chunks(4)
+        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .collect();
+    (words, got[3].clone())
+}
+
+/// One dispatch of the kernel as [`dispatch`]'s, over `buffers`, `k`'s among them: the bytes of
+/// each after it.
+fn dispatch_over(
+    bounds: [(u32, u32); 2],
+    (data_at, out_at): (u64, u64),
+    buffers: Vec<Buffer>,
+) -> Vec<Vec<u8>> {
     let bc = assemble();
     let (stem, p) = identity_profiles()
         .into_iter()
@@ -378,39 +420,90 @@ fn dispatch(k: u32, bounds: [(u32, u32); 2], (data_at, out_at): (u64, u64)) -> (
         ),
         _ => None,
     });
-    // `data`'s words; at `DATA + 32` (the cases before the bind offset) the 32 bytes below the
-    // slot's address are `data` too.
-    let data: Vec<u8> = (0..DATA_WORDS as u32)
-        .flat_map(|w| (0x100 + w).to_le_bytes())
-        .collect();
-    let (data_at, data) = match data_at {
-        a if a == DATA + 32 => (DATA, [data.clone(), data].concat()),
-        a => (a, data),
-    };
-    let out: Vec<u8> = (0..OUT_WORDS)
-        .flat_map(|_| SENTINEL.to_le_bytes())
-        .collect();
-    let buffer = |address: u64, bytes: Vec<u8>| Buffer {
-        slot: None,
-        address: Some(address),
-        bytes,
-    };
     let res = Resources {
-        buffers: vec![
-            buffer(data_at, data),
-            buffer(OUT, out),
-            buffer(K, k.to_le_bytes().to_vec()),
-            buffer(ZERO, vec![0; 16]),
-        ],
+        buffers,
         push,
         spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
     };
     let got = run(&module, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
-    let words = got.buffers[1]
-        .chunks(4)
-        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-        .collect();
-    (words, got.buffers[3].clone())
+    got.buffers
+}
+
+/// The first and the last 32 bytes of a buffer of 2 GiB, the longest the runtime makes, each a
+/// buffer of the interpreter's: nothing between them is mapped, so an access that lands there, or
+/// anywhere outside the buffer, traps.
+const LONGEST: u64 = 1 << 31;
+
+/// On the CPU interpreter, at the edges of the 32-bit sum a check compares: with `data` and `out`
+/// each a buffer of 2 GiB bound `before` bytes in, a load or store at `m` bytes from the bind offset
+/// lands at byte `before + m` where the buffer holds it, and elsewhere reads zero and stores
+/// nothing, for every `m` at which `before + m` meets or passes 0, 2^31 or 2^32: the sum wraps to a
+/// small number for a negative `m` that reaches back into the buffer, and for no other.
+#[test]
+fn an_offset_at_an_edge_of_the_32_bit_sum_lands_in_the_buffer_or_nowhere() {
+    let edge = LONGEST - 32;
+    let word = |at: u64| 0x4000_0000 | (at as u32 >> 2);
+    for before in [0, 16, edge, LONGEST] {
+        let offsets = [
+            0,
+            before.wrapping_neg(),
+            before.wrapping_neg().wrapping_sub(16),
+            (LONGEST - before).wrapping_sub(16),
+            LONGEST - before,
+            0x7FFF_FFF0,
+            0x8000_0000,
+        ];
+        for m in offsets.map(|m| m as u32) {
+            let tiles = [0, edge];
+            let mut bytes: Vec<[u32; 8]> = (tiles.iter())
+                .map(|tile| std::array::from_fn(|w| word(tile + 4 * w as u64)))
+                .collect();
+            bytes.resize(4, [SENTINEL; 8]);
+            let mut want = bytes.clone();
+            let place = |at: i64| {
+                let at = u64::try_from(at).ok().filter(|at| *at < LONGEST)?;
+                let tile = tiles.iter().position(|t| (*t..t + 32).contains(&at));
+                Some((tile.expect("a mapped byte"), (at % 32 / 4) as usize))
+            };
+            for t in 0..THREADS {
+                let at = before as i64 + i64::from((m.wrapping_add(4 * t)).cast_signed());
+                if let Some((tile, w)) = place(at) {
+                    want[2 + tile][w] = bytes[tile][w];
+                }
+            }
+            for t in 0..THREADS {
+                if let Some((tile, w)) = place(before as i64 + 4 * i64::from(t)) {
+                    want[2 + tile][w] = want[2 + tile][w].wrapping_add(1);
+                }
+            }
+            let mut buffers: Vec<Buffer> = ([DATA, OUT].into_iter())
+                .flat_map(|at| tiles.map(|tile| at + tile))
+                .zip(&bytes)
+                .map(|(address, words)| Buffer {
+                    slot: None,
+                    address: Some(address),
+                    bytes: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+                })
+                .collect();
+            for (address, bytes) in [(K, (m / 4).to_le_bytes().to_vec()), (ZERO, vec![0; 16])] {
+                buffers.push(Buffer {
+                    slot: None,
+                    address: Some(address),
+                    bytes,
+                });
+            }
+            let bounds = (before as u32, LONGEST as u32);
+            let got = dispatch_over([bounds; 2], (DATA + before, OUT + before), buffers);
+            let got: Vec<[u32; 8]> = (got.iter().take(4))
+                .map(|b| {
+                    std::array::from_fn(|w| {
+                        u32::from_le_bytes(b[4 * w..4 * w + 4].try_into().expect("a word"))
+                    })
+                })
+                .collect();
+            assert_eq!(got, want, "bound {before:#x} bytes in, at {m:#x}");
+        }
+    }
 }
 
 /// What `out` holds after a dispatch at `k` whose `data` reads as `read(word)` and whose stores
