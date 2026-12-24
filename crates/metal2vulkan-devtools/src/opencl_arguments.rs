@@ -150,6 +150,17 @@ pub fn typed_module(arguments: &[Argument]) -> String {
         )
 }
 
+/// `text`, one of the modules here, its kernel declared with OpenCL C's
+/// `work_group_size_hint(64, 1, 1)` and `vec_type_hint(float4)`, as Apple's OpenCL compiler writes
+/// them.
+pub fn hinted(text: &str) -> String {
+    let entry = "@__entry_many, !3, !4}";
+    assert_eq!(text.matches(entry).count(), 1);
+    text.replace(entry, "@__entry_many, !3, !4, !90000, !90001}")
+        + "!90000 = !{!\"air.vec_type_hint\", !\"float4\"}\n\
+!90001 = !{!\"air.work_group_size_hint\", i32 64, i32 1, i32 1}\n"
+}
+
 /// The word argument `k` holds for thread `thread`, a value every thread's.
 pub fn held(arguments: &[Argument], k: usize, thread: u32) -> u32 {
     let own = match arguments[k] {

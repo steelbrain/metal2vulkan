@@ -604,8 +604,11 @@ fn entry(
         _ => return Err(Site::module().err(AbiError::BadValue, list)),
     };
     let mut user_annotation = None;
+    let mut hints = KernelHints::default();
     while !n.is_done() {
-        stage_attribute(m, &mut n, &mut stage, &mut user_annotation, &site, cx.meter)?;
+        if !kernel_hint(m, &mut n, &stage, &mut hints, &site)? {
+            stage_attribute(m, &mut n, &mut stage, &mut user_annotation, &site, cx.meter)?;
+        }
     }
     // Kernels, object and mesh functions return nothing: a mesh function's outputs are its
     // `air.mesh` argument.
@@ -659,6 +662,58 @@ fn entry(
         mismatched_component_counts: mismatched
             && matches!(stage, Stage::Vertex { .. } | Stage::Mesh { .. }),
     })
+}
+
+/// The OpenCL C hints a kernel stated, each at most once.
+#[derive(Default)]
+struct KernelHints {
+    size: bool,
+    vector: bool,
+}
+
+/// Reads the next trailing entry attribute where it is one of a kernel's OpenCL C hints, and
+/// answers whether it was: `!{"air.work_group_size_hint", i32 X, i32 Y, i32 Z}`
+/// (`work_group_size_hint(X, Y, Z)`) or `!{"air.vec_type_hint", !"float4"}`
+/// (`vec_type_hint(float4)`), as Apple's OpenCL compiler writes them. OpenCL C defines both as
+/// hints to the compiler, which change nothing the kernel computes, and Metal's pipeline answers the
+/// same with them as without (its reflection, `maxTotalThreadsPerThreadgroup` and
+/// `threadExecutionWidth`, on an M3 Max: the conformance crate's probe `opencl_kernel_forms`), so
+/// nothing keeps them. A hint of another shape is refused, and one stated twice is `BadValue`.
+fn kernel_hint(
+    m: &Module,
+    n: &mut Ops<'_>,
+    stage: &Stage,
+    hints: &mut KernelHints,
+    site: &Site,
+) -> Result<bool, Error> {
+    let Some(Tok::Node(id)) = n.peek().filter(|_| matches!(stage, Stage::Kernel { .. })) else {
+        return Ok(false);
+    };
+    let named = (node_ops(m, id).and_then(|ops| ops.first().copied())).and_then(|op| tok(m, op));
+    let (key, stated) = match named {
+        Some(Tok::Str(b"air.work_group_size_hint")) => {
+            (Some("air.work_group_size_hint"), &mut hints.size)
+        }
+        Some(Tok::Str(b"air.vec_type_hint")) => (Some("air.vec_type_hint"), &mut hints.vector),
+        _ => return Ok(false),
+    };
+    n.next(None)?;
+    let mut a = Ops::node(m, id, site.clone())?;
+    a.string(key)?;
+    if key == Some("air.vec_type_hint") {
+        if a.string(key)?.is_empty() {
+            return Err(site.err(AbiError::BadValue, key));
+        }
+    } else {
+        for _ in 0..3 {
+            a.u32(key)?;
+        }
+    }
+    a.finish()?;
+    if std::mem::replace(stated, true) {
+        return Err(site.err(AbiError::BadValue, key));
+    }
+    Ok(true)
 }
 
 /// One trailing entry attribute: `!{"air.max_work_group_size", i32 N}` (kernel, object, mesh),

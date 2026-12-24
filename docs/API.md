@@ -986,6 +986,8 @@ through buffer arguments it reads at any index.
   - A required work-group size (`reqd_work_group_size(x, y, z)`, `air.work_group_size`) caps
     the pipeline's `max_total_threads_per_threadgroup` at `x * y * z` threads, as the M3 Max
     answers (64 for `(64, 1, 1)`). A dispatch in smaller threadgroups runs, as it does there.
+    OpenCL C's hints (`work_group_size_hint(x, y, z)`, `air.work_group_size_hint`, and
+    `vec_type_hint(type)`, `air.vec_type_hint`) are read and change nothing, as there.
   - OpenCL mode. Metal makes a pipeline of such a kernel only with
     `ComputePipelineDescriptor::open_cl_mode_enabled` (`openCLModeEnabled`, Apple SPI), and the
     crate compiles the kernel as Metal links it then (`LoweringInputs::open_cl_mode`, part of the

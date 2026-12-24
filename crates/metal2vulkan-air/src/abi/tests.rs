@@ -1034,6 +1034,90 @@ fn a_kernel_s_required_work_group_size_decodes() {
     );
 }
 
+/// OpenCL C's `work_group_size_hint(64, 1, 1)` and `vec_type_hint(float4)`, as Apple's OpenCL
+/// compiler writes them after the kernel's argument list, alone, together and beside a required
+/// size, leave the kernel what it is without them. A hint of another shape, one stated twice, and
+/// one of another stage are refused.
+#[test]
+fn a_kernel_s_opencl_hints_decode_and_change_nothing() {
+    type Attribute = fn(&mut ModuleBuilder) -> O<'static>;
+    let with = |attributes: &[Attribute]| {
+        let mut b = ModuleBuilder::new();
+        let params = kernel_params(&mut b);
+        let void = b.void();
+        let f = entry_fn(&mut b, "k", void, &params);
+        let args = [buffer_arg(0), texture_arg(1), sampler_arg(2), gid_arg(3)];
+        let arg_nodes: Vec<_> = args.iter().map(|a| N(node(&mut b, a))).collect();
+        let inputs = node(&mut b, &arg_nodes);
+        let outputs = node(&mut b, &[]);
+        let mut entry = vec![F(f), N(outputs), N(inputs)];
+        entry.extend(attributes.iter().map(|attribute| attribute(&mut b)));
+        let e = node(&mut b, &entry);
+        b.named_md("air.kernel", &[e]);
+        decode(&b.finish().unwrap(), &PointeeTable::default(), &mut meter())
+    };
+    let size: Attribute = |b| N(node(b, &[S("air.work_group_size_hint"), I(64), I(1), I(1)]));
+    let vector: Attribute = |b| N(node(b, &[S("air.vec_type_hint"), S("float4")]));
+    let required: Attribute = |b| N(node(b, &[S("air.work_group_size"), I(64), I(1), I(1)]));
+    let decoded = |attributes: &[Attribute]| {
+        with(attributes)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .entries
+    };
+    let plain = decoded(&[]);
+    for hinted in [&[size][..], &[vector], &[vector, size], &[size, vector]] {
+        assert_eq!(decoded(hinted), plain);
+    }
+    let sized = decoded(&[required]);
+    assert_eq!(sized[0].stage.work_group_size(), Some([64, 1, 1]));
+    assert_eq!(decoded(&[required, size]), sized);
+    assert_eq!(decoded(&[vector, required]), sized);
+    let malformed: [Attribute; 7] = [
+        |b| N(node(b, &[S("air.work_group_size_hint"), I(64), I(1)])),
+        |b| {
+            N(node(
+                b,
+                &[S("air.work_group_size_hint"), I(64), I(1), I(1), I(1)],
+            ))
+        },
+        |b| {
+            N(node(
+                b,
+                &[S("air.work_group_size_hint"), S("64"), I(1), I(1)],
+            ))
+        },
+        |b| N(node(b, &[S("air.vec_type_hint")])),
+        |b| N(node(b, &[S("air.vec_type_hint"), I(4)])),
+        |b| N(node(b, &[S("air.vec_type_hint"), S("")])),
+        |b| N(node(b, &[S("air.vec_type_hint"), S("int"), S("int")])),
+    ];
+    for (at, attribute) in malformed.into_iter().enumerate() {
+        assert!(with(&[attribute]).is_err(), "malformed hint {at}");
+    }
+    expect_abi(with(&[size, size]), AbiError::BadValue);
+    expect_abi(with(&[vector, size, vector]), AbiError::BadValue);
+    // The key as a bare string is no hint, and a vertex function states none.
+    expect_abi(
+        with(&[|_| S("air.vec_type_hint")]),
+        AbiError::UnknownStageAttribute(DiagName::new("air.vec_type_hint")),
+    );
+    let mut b = ModuleBuilder::new();
+    let i32t = b.int(32);
+    let ret = b.float();
+    let f = entry_fn(&mut b, "v", ret, &[i32t]);
+    let out = node(&mut b, &[S("air.position")]);
+    let outs = node(&mut b, &[N(out)]);
+    let id = node(&mut b, &[I(0), S("air.vertex_id")]);
+    let ins = node(&mut b, &[N(id)]);
+    let attr = size(&mut b);
+    let e = node(&mut b, &[F(f), N(outs), N(ins), attr]);
+    b.named_md("air.vertex", &[e]);
+    expect_abi(
+        decode(&b.finish().unwrap(), &PointeeTable::default(), &mut meter()),
+        AbiError::UnknownStageAttribute(DiagName::new("air.work_group_size_hint")),
+    );
+}
+
 /// The standard kernel whose texture is gated by a predicate global built by `global`.
 fn kernel_with_predicate(
     global: impl FnOnce(&mut ModuleBuilder) -> GlobalId,

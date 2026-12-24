@@ -11,7 +11,7 @@ use crate::{
     Refusal,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
-use metal2vulkan_devtools::opencl_arguments::{after, arguments, before, held, module};
+use metal2vulkan_devtools::opencl_arguments::{after, arguments, before, held, hinted, module};
 use metal2vulkan_devtools::opencl_arguments::{Argument, THREADS, WORDS};
 
 fn library(arguments: &[Argument]) -> Library {
@@ -107,6 +107,35 @@ fn an_opencl_kernel_reads_and_writes_every_argument_it_takes() {
             assert_eq!(writable >> 31 == 1, wrote, "{what}: {writable:#x}");
         }
         println!("{name}: {} kernels past the table", libraries.len() + 1);
+    });
+}
+
+/// OpenCL C's `work_group_size_hint` and `vec_type_hint` change nothing: the kernel makes a
+/// pipeline, with the same threads a threadgroup, and answers what it does without them.
+#[test]
+fn a_hinted_opencl_kernel_runs_as_one_without_hints() {
+    let all = arguments(3, 2);
+    let hinted = Library::from_air(&llvm_assemble_text(&hinted(&module(&all)))).expect("a library");
+    let plain = library(&all);
+    each_device(|name, _, device| {
+        let hidden = words_buffer(&device, &[0; 16]);
+        let states = [&plain, &hinted].map(|library| state(&device, library, "__entry_many"));
+        let [without, with] = states
+            .each_ref()
+            .map(ComputePipelineState::max_total_threads_per_threadgroup);
+        assert_eq!(with, without, "{name}");
+        let bound = buffers(&device, &all, 0);
+        dispatched(name, &device, &states[1], |encoder| {
+            bind_hidden(encoder, &hidden)?;
+            (0..all.len()).try_for_each(|k| bind(encoder, &all, &bound, k))?;
+            encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])
+        });
+        for (k, buffer) in bound.iter().enumerate() {
+            if let Some(buffer) = buffer {
+                let want = after(&all, k, |n, i| held(&all, n, i));
+                assert_eq!(words(buffer), want, "{name}: argument {k}");
+            }
+        }
     });
 }
 
