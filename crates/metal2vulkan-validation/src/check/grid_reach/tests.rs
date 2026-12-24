@@ -1,19 +1,12 @@
-//! Synthetic `.ll` kernels, assembled with `llvm-as`; each test skips visibly without it.
+//! Synthetic `.ll` kernels, assembled with `llvm-as`.
 
 use super::*;
 use crate::check::interface::tests::of_text;
 use serde_json::json;
 
-/// The interface of entry `k` of `ll`; `None` (a visible skip) without `llvm-as`.
-fn interface(test: &str, ll: &str) -> Option<AirInterface> {
-    match of_text(ll, "k", &BTreeMap::new()) {
-        Ok(interface) => Some(interface),
-        Err(why) if why.contains("unavailable") => {
-            eprintln!("SKIP {test}: {why}");
-            None
-        }
-        Err(why) => panic!("{test}: {why}"),
-    }
+/// The interface of entry `k` of `ll`.
+fn interface(ll: &str) -> AirInterface {
+    of_text(ll, "k", &BTreeMap::new()).unwrap()
 }
 
 /// A kernel `k` over `coord` (buffer 0, `float2`), `out` (buffer 1) and the grid position `tid`
@@ -49,10 +42,7 @@ ret void";
 
 #[test]
 fn every_threads_element_of_a_grid_indexed_buffer_is_its_reach() {
-    let test = "every_threads_element_of_a_grid_indexed_buffer_is_its_reach";
-    let Some(facts) = interface(test, &kernel("i32", EVERY_THREAD)) else {
-        return;
-    };
+    let facts = interface(&kernel("i32", EVERY_THREAD));
     assert_eq!(
         facts.grid_reaches,
         vec![
@@ -76,7 +66,6 @@ fn every_threads_element_of_a_grid_indexed_buffer_is_its_reach() {
 /// store a guard skips for some threads is not a reach.
 #[test]
 fn a_guarded_access_reaches_nothing_and_a_vector_position_names_its_axis() {
-    let test = "a_guarded_access_reaches_nothing_and_a_vector_position_names_its_axis";
     let body = "%y = extractelement <2 x i32> %tid, i64 1
 %i = zext i32 %y to i64
 %p = getelementptr inbounds <2 x float>, ptr addrspace(1) %coord, i64 %i
@@ -90,9 +79,7 @@ store float %x, ptr addrspace(1) %q, align 4
 br label %done
 done:
 ret void";
-    let Some(facts) = interface(test, &kernel("<2 x i32>", body)) else {
-        return;
-    };
+    let facts = interface(&kernel("<2 x i32>", body));
     assert_eq!(
         facts.grid_reaches,
         vec![GridReach {
@@ -140,10 +127,7 @@ fn case(threads: u32, coord_bytes: usize, declared: bool) -> AuthoredCase {
 /// enough, and leaves a declared out-of-bounds target to its declaration.
 #[test]
 fn a_buffer_shorter_than_its_last_threads_element_is_refused() {
-    let test = "a_buffer_shorter_than_its_last_threads_element_is_refused";
-    let Some(facts) = interface(test, &kernel("i32", EVERY_THREAD)) else {
-        return;
-    };
+    let facts = interface(&kernel("i32", EVERY_THREAD));
     let errors = |case: AuthoredCase| {
         let mut errors = Vec::new();
         validate(&case, &facts, &mut errors);

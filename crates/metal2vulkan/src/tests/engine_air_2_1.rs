@@ -27,29 +27,20 @@
 //! on a profile whose reads the shader checks the first observes no out-of-bounds alpha (the
 //! slot's `oob_alpha`, which its resource ID's word gives) and the second does; reading the result
 //! as the whole `{T, i8}` struct would observe it on both.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, typed_module,
 };
 use crate::spirv::testing::committed_profiles;
 
 /// The entry points the fixture declares.
 const ENTRIES: &[&str] = &["a21_mip", "a21_blit_vs", "a21_blit_fs", "a21_alpha_fs"];
 
-/// The fixture's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn fixture() -> Option<Vec<u8>> {
+/// The fixture's bitcode.
+fn fixture() -> Vec<u8> {
     let path = engine_dir().join("air_2_1_front_end.ll");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected air_2_1_front_end.ll: {e}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// The texture slot `raw` binds: the fragment functions' second texture.
@@ -65,7 +56,7 @@ const RAW: SlotRef = SlotRef {
 /// the support inventory records for this kernel.
 #[test]
 fn every_entry_of_an_air_2_1_module_compiles() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let profiles = committed_profiles().expect("profiles");
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -88,7 +79,7 @@ fn every_entry_of_an_air_2_1_module_compiles() {
 /// device below that floor, whose reads the shader checks) does.
 #[test]
 fn a_status_less_reads_alpha_is_observed_only_where_the_function_uses_it() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut asked = 0;
     let mut profiles = committed_profiles().expect("profiles");
     let checked = crate::pipeline::testing::profile_without(

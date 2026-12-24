@@ -15,10 +15,9 @@
 //!
 //! Under the same controls a `half` division and square root are the device's 16-bit `OpFDiv` and
 //! `Sqrt` (`lower::arith::divide`, `lower::arith::math`), recording `NativeDivision` and
-//! `NativeTranscendentals`; on lavapipe the `float` ones rounded. A second kernel divides a `half2` and
-//! a `half`, a divisor past `2^14` and a denormal one among them (each scaled into Vulkan's range
-//! for the 16-bit quotient), and takes a square root. `llvm-as` assembles the modules; without it
-//! the tests skip visibly.
+//! `NativeTranscendentals`; on lavapipe the `float` ones rounded. A second kernel divides a `half2`
+//! and a `half`, a divisor past `2^14` and a denormal one among them (each scaled into Vulkan's
+//! range for the 16-bit quotient), and takes a square root.
 
 use std::collections::BTreeSet;
 
@@ -30,9 +29,7 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, profile, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::QuantizeForm;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -186,23 +183,13 @@ const RESULT: f32 = 33.25;
 const DIVIDE_INPUTS: [f32; 4] = [2.0, 0.25, 32768.0, 1.0 / 65536.0];
 const QUOTIENTS: [f32; 5] = [8.0, 2.828_125, 1.0 / 16384.0, 4096.0, 1_073_741_824.0];
 
-/// The bitcode of module `src`, or `None` (skipped visibly) without `llvm-as`.
-fn bitcode_of(src: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-half-hold");
-    let ll = scratch.path().join("half_hold.ll");
-    std::fs::write(&ll, src).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// The bitcode of module `src`.
+fn bitcode_of(src: &str) -> Vec<u8> {
+    llvm_assemble_text(src)
 }
 
-/// The kernel's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn bitcode() -> Option<Vec<u8>> {
+/// The kernel's bitcode.
+fn bitcode() -> Vec<u8> {
     bitcode_of(KERNEL)
 }
 
@@ -393,9 +380,7 @@ fn shape(m: &TypedModule) -> Shape {
 /// is held. Each answers the exact result on the interpreter.
 #[test]
 fn half_values_are_held_at_16_bits_under_the_float_controls() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     for stem in ["intel-irisxe-rplp-anv", "amd-780m-radv", "lavapipe"] {
         let p = profile(stem).expect("profile");
         assert_eq!(quantize_form(&p), QuantizeForm::Controlled, "{stem}");
@@ -450,9 +435,7 @@ fn converted_lavapipe() -> DeviceProfile {
 /// 16-bit `RoundingModeRTE`. Each answers the exact results on the interpreter.
 #[test]
 fn half_division_and_sqrt_are_16_bit_with_16_bit_floats() {
-    let Some(bc) = bitcode_of(DIVIDE) else {
-        return;
-    };
+    let bc = bitcode_of(DIVIDE);
     for stem in ["intel-irisxe-rplp-anv", "amd-780m-radv", "lavapipe"] {
         let p = profile(stem).expect("profile");
         assert_eq!(quantize_form(&p), QuantizeForm::Controlled, "{stem}");

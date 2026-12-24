@@ -19,7 +19,7 @@ use crate::metal::{
     AttributeFormat, DataType, PixelFormat, StepFunction, TextureType, VertexFormat,
     VertexStepFunction,
 };
-use crate::pipeline::testing::{fixtures_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{fixtures_dir, llvm_assemble};
 use crate::pipeline::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
     MeshPipelineDescriptor, RenderPipelineDescriptor, StageInputAttributeDescriptor,
@@ -154,17 +154,9 @@ fn library_answers() -> BTreeMap<(String, String), Vec<String>> {
 /// (`reflection/metallib-only/`) has no `.ll` companions.
 const METALLIB_ONLY: &str = "function_types";
 
-/// A fixture's opaque-pointer bitcode (`llvm-as` of `reflection/<stem>.ll`); `None` (skipped
-/// visibly) without `llvm-as`.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join(format!("reflection/{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+/// A fixture's opaque-pointer bitcode (`llvm-as` of `reflection/<stem>.ll`).
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join(format!("reflection/{stem}.ll")))
 }
 
 /// `r` in the probe's format: the `library` line and one line per binding.
@@ -349,9 +341,7 @@ fn library_reflection_matches_metal() {
             continue;
         }
         if !libraries.contains_key(stem) {
-            let Some(bc) = fixture(stem) else {
-                return;
-            };
+            let bc = fixture(stem);
             let lib = Library::from_air(&bc).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
             libraries.insert(stem.clone(), lib);
         }
@@ -388,9 +378,7 @@ const COMPUTED_INDICES: [(&str, &str); 1] = [("leftovers", "reflection_computed_
 /// metallib's visible function answers no bindings.
 #[test]
 fn a_metallib_function_answers_with_its_reflection_tag_only() {
-    let Some(bc) = fixture("tables") else {
-        return;
-    };
+    let bc = fixture("tables");
     let answers = library_answers();
     let make = |tags: &[([u8; 4], Vec<u8>)]| {
         let bytes = metallib(&[
@@ -444,14 +432,7 @@ fn an_unknown_type_is_refused() {
         from,
         r#"!"air.arg_type_name", !"quaternion", !"air.arg_name", !"out""#,
     );
-    let bc = match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = metal2vulkan_devtools::llvm_assemble_text(&text);
     let lib = Library::from_air(&bc).expect("library");
     let f = lib.function("reflection_stage_in").expect("function");
     match f.reflection(&Budget::standard()) {
@@ -514,8 +495,8 @@ fn render_lines(r: &RenderPipelineReflection) -> Vec<String> {
     .concat()
 }
 
-/// The fixtures' libraries, by stem; `None` without `llvm-as`.
-fn libraries() -> Option<BTreeMap<&'static str, Library>> {
+/// The fixtures' libraries, by stem.
+fn libraries() -> BTreeMap<&'static str, Library> {
     let mut out = BTreeMap::new();
     for stem in [
         "buffers",
@@ -536,11 +517,11 @@ fn libraries() -> Option<BTreeMap<&'static str, Library>> {
         "mesh_functions",
         "specialized_inputs",
     ] {
-        let bc = fixture(stem)?;
+        let bc = fixture(stem);
         let lib = Library::from_air(&bc).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         out.insert(stem, lib);
     }
-    Some(out)
+    out
 }
 
 /// A pipeline case of the probe, as the compile layer describes it.
@@ -952,9 +933,7 @@ fn pipeline_cases(libs: &BTreeMap<&'static str, Library>) -> Vec<(&'static str, 
 /// lane checks the creation forms).
 #[test]
 fn pipeline_reflection_matches_metal() {
-    let Some(libs) = libraries() else {
-        return;
-    };
+    let libs = libraries();
     let answers = pipeline_answers();
     let cases = pipeline_cases(&libs);
     let names: Vec<&str> = cases.iter().map(|(name, _)| *name).collect();
@@ -1040,9 +1019,7 @@ fn lavapipe() -> crate::device::Device {
 /// descriptor's `InvalidDescriptor` naming that buffer, as its reflection is.
 #[test]
 fn pipeline_creation_stops_at_an_attribute_without_a_layout() {
-    let Some(libs) = libraries() else {
-        return;
-    };
+    let libs = libraries();
     let device = lavapipe();
     let answers = pipeline_answers();
     let budget = Budget::standard();
@@ -1084,9 +1061,7 @@ fn pipeline_creation_stops_at_an_attribute_without_a_layout() {
 /// reflection lists only the set attributes' buffers).
 #[test]
 fn an_invalid_attribute_changes_nothing() {
-    let Some(libs) = libraries() else {
-        return;
-    };
+    let libs = libraries();
     let answers = pipeline_answers();
     let budget = Budget::standard();
     let mut checked = 0;
@@ -1263,9 +1238,7 @@ fn every_attribute_needs_its_buffers_layout() {
 /// stays a function).
 #[test]
 fn a_compiled_stage_answers_as_its_function() {
-    let Some(libs) = libraries() else {
-        return;
-    };
+    let libs = libraries();
     let device = lavapipe();
     let compiled = std::cell::Cell::new(0);
     let compile = |source: &StageSource| match source {
@@ -1545,9 +1518,7 @@ fn module_function_properties_match_metal() {
             continue;
         }
         if !libraries.contains_key(stem) {
-            let Some(bc) = fixture(stem) else {
-                return;
-            };
+            let bc = fixture(stem);
             let lib = Library::from_air(&bc).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
             libraries.insert(stem.clone(), lib);
         }
@@ -1575,9 +1546,7 @@ fn module_function_properties_match_metal() {
 /// compiles each patch's count in, and no pipeline is keyed on the draw's.
 #[test]
 fn a_module_patch_without_a_count_answers_as_its_metallib() {
-    let Some(bc) = fixture("patch_any") else {
-        return;
-    };
+    let bc = fixture("patch_any");
     let lib = Library::from_air(&bc).expect("a count-less patch decodes");
     let f = lib.function("types_quad_any").expect("function");
     let p = f.properties(&Budget::standard()).expect("properties");
@@ -1617,14 +1586,12 @@ fn a_module_patch_without_a_count_answers_as_its_metallib() {
 #[test]
 fn specialized_function_properties_match_metal() {
     let answers = property_answers();
-    let (Some(inputs), Some(kinds), Some(reads), Some(gated)) = (
+    let (inputs, kinds, reads, gated) = (
         fixture("vertex_inputs"),
         fixture("function_kinds"),
         fixture("specialized_reads"),
         fixture("specialized_inputs"),
-    ) else {
-        return;
-    };
+    );
     let inputs = Library::from_air(&inputs).expect("vertex_inputs");
     let kinds = Library::from_air(&kinds).expect("function_kinds");
     let reads = Library::from_air(&reads).expect("specialized_reads");
@@ -1829,17 +1796,14 @@ define internal void @init() section "air.static_init" {{
 /// dictionary unknown, refused naming it, one that names no variable global too.
 #[test]
 fn a_module_functions_constants_follow_its_static_initializer() {
-    let library =
-        |branch| match metal2vulkan_devtools::llvm_assemble_text(&initializer_module(branch)) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the module decodes")),
-            Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(metal2vulkan_devtools::AssembleError::Rejected(why)) => {
-                panic!("llvm-as rejected the module: {why}")
-            }
-        };
+    let library = |branch| {
+        Some(
+            Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(
+                &initializer_module(branch),
+            ))
+            .expect("the module decodes"),
+        )
+    };
     let Some(straight) = library(false) else {
         return;
     };
@@ -1967,16 +1931,8 @@ define internal void @init() section "air.static_init" {{
 /// it was never measured against Metal: refused, naming the function.
 #[test]
 fn a_stored_pointer_answers_only_where_it_points_into_nothing_a_constant_decides() {
-    let library = match metal2vulkan_devtools::llvm_assemble_text(&pointer_module()) {
-        Ok(bitcode) => Library::from_air(&bitcode).expect("the module decodes"),
-        Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(metal2vulkan_devtools::AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected the module: {why}")
-        }
-    };
+    let library = Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(&pointer_module()))
+        .expect("the module decodes");
     let read = |name: &str| {
         library
             .function(name)
@@ -2080,16 +2036,10 @@ done:
 /// names no global too.
 #[test]
 fn a_merge_a_branch_decides_leaves_every_function_unknown() {
-    let library = match metal2vulkan_devtools::llvm_assemble_text(&nested_merge_module()) {
-        Ok(bitcode) => Library::from_air(&bitcode).expect("the module decodes"),
-        Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(metal2vulkan_devtools::AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected the module: {why}")
-        }
-    };
+    let library = Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(
+        &nested_merge_module(),
+    ))
+    .expect("the module decodes");
     for name in ["reads_g", "reads_none"] {
         match library
             .function(name)

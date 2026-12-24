@@ -13,8 +13,6 @@
 //! - On the interpreter, which traps a device-address access its `Aligned` operand does not divide,
 //!   with `out` bound at offsets 0, 4, 8 and 12 and rows of 5 to 8 `float`s (so rows start at every
 //!   residue of 16), every word of `out` is the one the kernel's stores leave there, in each form.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -31,7 +29,7 @@ use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{meter, specialized_entry, typed_module, AssembleError};
+use crate::pipeline::testing::{meter, specialized_entry, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 
@@ -219,9 +217,7 @@ fn identity_forms() -> Vec<(String, DeviceProfile)> {
 /// address), and on the interpreter every word of `out` is the kernel's.
 #[test]
 fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
-    let Some(bc) = assemble_file(FIXTURE) else {
-        return;
-    };
+    let bc = assemble_file(FIXTURE);
     let forms = identity_forms();
     assert!(
         forms.iter().any(|(s, _)| s.ends_with(" bound")),
@@ -337,14 +333,7 @@ fn lanes_entry(bc: &[u8]) -> Entry {
 /// branch moves into both ways (seven stores).
 #[test]
 fn a_store_before_a_divergent_branch_moves_into_both_ways() {
-    let bc = match metal2vulkan_devtools::llvm_assemble_text(LANES) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected sst_lanes: {why}"),
-    };
+    let bc = metal2vulkan_devtools::llvm_assemble_text(LANES);
     let e = lanes_entry(&bc);
     assert_eq!(entry_stores(&e), 7, "the store moves into both ways");
 }

@@ -13,18 +13,16 @@
 //!   authored case `a3_multi_level_break_tail` AGX runs the tail of a two-level break once per
 //!   outer iteration, which the structurizer's natural loops give on the
 //!   interpreter's 32-lane subgroup.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{
     run as interp_run, run_with_images, Buffer, Config, Image, Order, Resources,
@@ -35,31 +33,9 @@ use crate::vk;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
-    }
-}
-
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-metal-readings-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    skip_missing(r, name)
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 fn m3() -> DeviceProfile {
@@ -152,9 +128,7 @@ fn constant(words: &[u32], id: u32) -> Option<u32> {
 #[test]
 fn dynamic_offsets_are_read_as_their_low_four_bits() {
     let path = engine_dir().join("a2_dynamic_texel_offset.ll");
-    let Some(bc) = skip_missing(llvm_assemble(&path), "a2_dynamic_texel_offset") else {
-        return;
-    };
+    let bc = llvm_assemble(&path);
     let p = m3();
     let a = compile(&bc, "a2_dynamic_texel_offset", &p).expect("compile");
     let (_, words) = link_and_validate(&a, &p).expect("L3");
@@ -304,9 +278,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 /// 32 + applied(oy))`, on the interpreter, in both scheduling orders.
 #[test]
 fn a_pixel_fetch_adds_the_offset_metal_applies() {
-    let Some(bc) = assemble("offset", &offset_kernel()) else {
-        return;
-    };
+    let bc = assemble(&offset_kernel());
     let p = m3();
     let a = compile(&bc, "k", &p).expect("compile");
     link_and_validate(&a, &p).expect("L3");
@@ -402,9 +374,7 @@ fn an_integer_texture_samples_nearest_through_a_linear_sampler() {
         ("nearest", PIXEL_NEAREST),
         ("linear", PIXEL_NEAREST | LINEAR),
     ] {
-        let Some(bc) = assemble(name, &integer_kernel(words)) else {
-            return;
-        };
+        let bc = assemble(&integer_kernel(words));
         let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let (_, spirv) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name}: L3: {e}"));
         assert_eq!(
@@ -491,9 +461,7 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration() {
     const LANES: u32 = 32;
     const TRIPS: [u32; 2] = [3, 4];
     let path = engine_dir().join("a3_multi_level_break_tail.ll");
-    let Some(bc) = skip_missing(llvm_assemble(&path), "a3_multi_level_break_tail") else {
-        return;
-    };
+    let bc = llvm_assemble(&path);
     let p = m3();
     let (plan, m) = typed_module(&bc, "a3_multi_level_break_tail", &p).expect("typed module");
     let stop: Vec<u32> = (0..LANES).map(|t| 7 * t % 17).collect();

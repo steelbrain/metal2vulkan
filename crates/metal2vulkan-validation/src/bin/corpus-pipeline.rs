@@ -1158,7 +1158,7 @@ fn stage_name(stage: metal2vulkan::vk::ShaderStage) -> &'static str {
 /// `xcrun metal-as`), in file order then the library's entry order: each row is the fixture's
 /// text, which the worker assembles.
 fn fixture_rows() -> Result<Vec<NewRow>, String> {
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, try_llvm_assemble, AssembleError};
     let dir = engine_dir();
     let mut paths = std::fs::read_dir(&dir)
         .map_err(|error| format!("read {}: {error}", dir.display()))?
@@ -1174,7 +1174,7 @@ fn fixture_rows() -> Result<Vec<NewRow>, String> {
         let name = file_name(&path);
         let text = std::fs::read_to_string(&path)
             .map_err(|error| format!("read {}: {error}", path.display()))?;
-        let bitcode = match llvm_assemble(&path) {
+        let bitcode = match try_llvm_assemble(&path) {
             Ok(bitcode) => bitcode,
             Err(AssembleError::Missing(why)) => return Err(format!("llvm-as: {why}")),
             Err(AssembleError::Rejected(why)) => return Err(format!("{name}: {why}")),

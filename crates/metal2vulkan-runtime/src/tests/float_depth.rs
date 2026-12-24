@@ -10,8 +10,6 @@
 //!   Pro 5300M and an Intel UHD Graphics 630, which keep every uploaded `float` and compare it
 //!   unclamped.
 //! - Each upload carries `Texture::FLOAT_DEPTH_UPLOAD_NOTE`, `PrecisionNote::RestrictedDepthUpload`.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -23,7 +21,7 @@ mod on_device {
         FunctionDescriptor, HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor,
         StageSource, StorageMode, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The texture's side.
     const SIDE: u32 = 4;
@@ -65,14 +63,8 @@ mod on_device {
 
     #[test]
     fn every_device_compares_and_reads_back_an_uploaded_float_depth() {
-        let library = match llvm_assemble(&engine_dir().join("rrp_mirror_clamp.ll")) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("rrp_mirror_clamp.ll: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble(&engine_dir().join("rrp_mirror_clamp.ll")))
+            .expect("the library");
         let depths: Vec<f32> = (0..SIDE * SIDE).map(depth).collect();
         let bytes = floats(&depths);
         let lanes = lanes();

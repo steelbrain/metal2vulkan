@@ -18,18 +18,16 @@
 //!   fixture `engine/kernel_copy_runtime_ulong_length` pins the same on a runtime `ulong` length.
 //! - A punned or copied constant global lives in the constant blob, the module's own words, and
 //!   loads through it are exact.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources, TrapKind};
 use crate::spirv::ir::{GlobalKind, TypedModule};
@@ -55,40 +53,15 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-copy-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join(format!("{name}.ll")))
 }
 
 /// Compile entry `entry` of `bc` for `prof` and pass L3.
@@ -235,9 +208,7 @@ fn fl(x: f32) -> u32 {
 /// `blobs[1].payload = blobs[0].payload` through a private copy (two `memcpy`s of 12 bytes).
 #[test]
 fn copy_a_float_run_is_exact() {
-    let Some(bc) = fixture("kernel_copy_a_float_run") else {
-        return;
-    };
+    let bc = fixture("kernel_copy_a_float_run");
     for (what, prof) in profiles() {
         l3(&bc, "copy_a_float_run", &prof, &what);
         let (plan, m) = typed_module(&bc, "copy_a_float_run", &prof).expect("module");
@@ -275,9 +246,7 @@ fn copy_a_float_run_is_exact() {
 /// `items[0]` and `items[1]` swap through a private copy (three 16-byte `memcpy`s, 8-aligned).
 #[test]
 fn swap_corners_through_a_local_is_exact() {
-    let Some(bc) = fixture("kernel_swap_corners_through_a_local") else {
-        return;
-    };
+    let bc = fixture("kernel_swap_corners_through_a_local");
     for (what, prof) in profiles() {
         l3(&bc, "swap_corners_through_a_local", &prof, &what);
         let (plan, m) = typed_module(&bc, "swap_corners_through_a_local", &prof).expect("module");
@@ -304,9 +273,7 @@ fn swap_corners_through_a_local_is_exact() {
 /// cleared by `memset`, and a 16-byte `memset` of the output.
 #[test]
 fn zero_a_struct_prefix_is_exact() {
-    let Some(bc) = fixture("kernel_zero_a_struct_prefix") else {
-        return;
-    };
+    let bc = fixture("kernel_zero_a_struct_prefix");
     for (what, prof) in profiles() {
         l3(&bc, "zero_a_struct_prefix", &prof, &what);
         let (plan, m) = typed_module(&bc, "zero_a_struct_prefix", &prof).expect("module");
@@ -337,9 +304,7 @@ fn zero_a_struct_prefix_is_exact() {
 /// A 16-byte record copied between threadgroup slots by `memcpy`, then read member by member.
 #[test]
 fn threadgroup_record_copy_is_exact() {
-    let Some(bc) = fixture("kernel_threadgroup_flat_leaf") else {
-        return;
-    };
+    let bc = fixture("kernel_threadgroup_flat_leaf");
     let entry = "kernel_threadgroup_flat_leaf";
     let profiles = profiles()
         .into_iter()
@@ -398,9 +363,7 @@ declare void @llvm.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1
 /// them survives.
 #[test]
 fn long_copies_loop_and_overlapping_moves_are_exact() {
-    let Some(bc) = assemble("bulk", BULK) else {
-        return;
-    };
+    let bc = assemble(BULK);
     for (what, prof) in profiles() {
         l3(&bc, "bulk", &prof, &what);
         compile(&bc, "bulk", &prof).expect("compile");
@@ -462,9 +425,7 @@ declare void @llvm.memcpy.p0.p2.i64(ptr, ptr addrspace(2), i64, i1)
 /// byte loads through the global (32 threads: every byte of the table).
 #[test]
 fn a_copied_and_punned_constant_global_is_exact() {
-    let Some(bc) = assemble("blob", BLOB) else {
-        return;
-    };
+    let bc = assemble(BLOB);
     let table: [u32; 8] = [
         16909060,
         84281096,
@@ -532,9 +493,7 @@ declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1
 /// them survives.
 #[test]
 fn dynamic_lengths_and_long_moves_are_exact() {
-    let Some(bc) = assemble("dynamic", DYNAMIC) else {
-        return;
-    };
+    let bc = assemble(DYNAMIC);
     for (what, prof) in profiles() {
         l3(&bc, "dynamic", &prof, &what);
         let (plan, m) = typed_module(&bc, "dynamic", &prof).expect("module");
@@ -591,9 +550,7 @@ declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1
 /// a guessed direction: it passes L3 on every profile (`engine_pointer_memory` executes it).
 #[test]
 fn a_dynamic_move_between_slots_compares_metal_addresses() {
-    let Some(bc) = assemble("aliased", ALIASED_MOVE) else {
-        return;
-    };
+    let bc = assemble(ALIASED_MOVE);
     for (what, prof) in profiles() {
         l3(&bc, "aliased", &prof, &what);
         let (plan, _) = typed_module(&bc, "aliased", &prof).expect("module");
@@ -635,9 +592,7 @@ entry:
 /// constant or the slot, exact for every thread on every profile.
 #[test]
 fn a_pointer_mixing_the_blob_and_a_slot_reads_both() {
-    let Some(bc) = assemble("mixed", MIXED) else {
-        return;
-    };
+    let bc = assemble(MIXED);
     for (what, prof) in profiles() {
         l3(&bc, "mixed", &prof, &what);
         let (plan, m) = typed_module(&bc, "mixed", &prof).expect("module");
@@ -691,9 +646,7 @@ declare void @llvm.memcpy.p1.p2.i32(ptr addrspace(1), ptr addrspace(2), i32, i1)
 /// thread on every profile.
 #[test]
 fn a_memcpy_from_a_pointer_mixing_the_blob_and_a_slot_is_exact() {
-    let Some(bc) = assemble("mixed_copy", MIXED_COPY) else {
-        return;
-    };
+    let bc = assemble(MIXED_COPY);
     let tbl: Vec<u32> = (1..=8).map(|k| 101 * k).collect();
     for (what, prof) in profiles() {
         l3(&bc, "mixed_copy", &prof, &what);
@@ -819,9 +772,7 @@ fn assert_huge_run_is_contained(m: &TypedModule, plan: &Plan, init: &[Vec<u8>], 
 /// limit stops the run (no execution bound does).
 #[test]
 fn i64_lengths_are_exact_and_contained() {
-    let Some(bc) = assemble("wide", WIDE) else {
-        return;
-    };
+    let bc = assemble(WIDE);
     const HUGE: u64 = (1 << 32) + 5;
     let src: Vec<u8> = (0..1728u32).map(|i| (i * 7 + 3) as u8).collect();
     let dst: Vec<u8> = vec![0x11; 1024];
@@ -871,9 +822,7 @@ fn i64_lengths_are_exact_and_contained() {
 /// 2³² or more, which counts as `u32::MAX` bytes whose every access is contained.
 #[test]
 fn scaled_i64_counts_are_exact_and_contained() {
-    let Some(bc) = assemble("wide_count", WIDE_COUNT) else {
-        return;
-    };
+    let bc = assemble(WIDE_COUNT);
     let src: Vec<u8> = (0..1728u32).map(|i| (i * 5 + 1) as u8).collect();
     let dst: Vec<u8> = vec![0x22; 1024];
     let mut contained = 0;
@@ -912,9 +861,7 @@ fn scaled_i64_counts_are_exact_and_contained() {
 #[test]
 fn a_runtime_ulong_length_is_exact() {
     let entry = "kernel_copy_runtime_ulong_length";
-    let Some(bc) = fixture(&format!("engine/{entry}")) else {
-        return;
-    };
+    let bc = fixture(&format!("engine/{entry}"));
     let src: Vec<u8> = (0..1024u32).map(|i| (i * 11 + 5) as u8).collect();
     let dst: Vec<u8> = vec![0x33; 1024];
     // `struct Lengths { ulong copy; uint fill; }`: 16 bytes.
@@ -1025,13 +972,11 @@ fn a_copy_at_constant_arena_offsets_copies_words_without_checks() {
         }
         n
     };
-    let (Some(narrow), Some(wide), Some(empty)) = (
-        assemble("local_copy", &local_copy(1, 12)),
-        assemble("local_copy", &local_copy(4, 12)),
-        assemble("local_copy", &local_copy(1, 0)),
-    ) else {
-        return;
-    };
+    let (narrow, wide, empty) = (
+        assemble(&local_copy(1, 12)),
+        assemble(&local_copy(4, 12)),
+        assemble(&local_copy(1, 0)),
+    );
     for (what, prof) in profiles() {
         l3(&narrow, "local_copy", &prof, &what);
         let a = compile(&narrow, "local_copy", &prof).expect("compile");
@@ -1127,12 +1072,7 @@ fn views_of(m: &TypedModule, index: u32) -> usize {
 /// bound storage slot gains its `uvec4` view, and the module is smaller than the word copies'.
 #[test]
 fn sixteen_aligned_copies_move_uvec4_units() {
-    let (Some(vec4), Some(word)) = (
-        assemble("aligned_copies", &aligned_copies(16)),
-        assemble("aligned_copies", &aligned_copies(8)),
-    ) else {
-        return;
-    };
+    let (vec4, word) = (assemble(&aligned_copies(16)), assemble(&aligned_copies(8)));
     let entry = "aligned_copies";
     let dst: Vec<u8> = (0..3360u32).map(|i| (i * 13 + 5) as u8).collect();
     let src: Vec<u8> = (0..2144u32).map(|i| (i * 7 + 3) as u8).collect();
@@ -1222,9 +1162,7 @@ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
 !5 = !{i32 2, i32 8, i32 0}
 !6 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("ragged", BODY) else {
-        return;
-    };
+    let bc = assemble(BODY);
     let dst: Vec<u8> = (0..96u32).map(|i| (i * 13 + 5) as u8).collect();
     let src: Vec<u8> = (0..96u32).map(|i| (i * 7 + 3) as u8).collect();
     let mut want = dst.clone();
@@ -1305,9 +1243,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 /// thirty-two atomics.
 #[test]
 fn a_copy_aligned_to_two_moves_two_bytes_at_once() {
-    let Some(bc) = assemble("half_units", HALF_UNITS) else {
-        return;
-    };
+    let bc = assemble(HALF_UNITS);
     let src: Vec<u8> = (0..20u32).map(|i| (i * 7 + 3) as u8).collect();
     for (what, prof) in profiles() {
         l3(&bc, "gathered", &prof, &what);
@@ -1332,9 +1268,7 @@ fn a_copy_aligned_to_two_moves_two_bytes_at_once() {
 /// changes.
 #[test]
 fn copies_fills_and_moves_at_odd_multiples_of_two_are_exact() {
-    let Some(bc) = assemble("half_units", HALF_UNITS) else {
-        return;
-    };
+    let bc = assemble(HALF_UNITS);
     let dst: Vec<u8> = (0..1180u32).map(|i| (i * 13 + i / 256 + 5) as u8).collect();
     let src: Vec<u8> = (0..44u32).map(|i| (i * 7 + 3) as u8).collect();
     let mut want = dst.clone();

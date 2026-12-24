@@ -16,8 +16,7 @@
 //!   against `uint`.
 //!
 //! A characterisation: it pins what the module bakes in, which the sharing of one lowering between
-//! such pipelines rests on. `llvm-as` assembles the fixture; without it the
-//! test skips visibly.
+//! such pipelines rests on.
 
 use crate::budget::Budget;
 use crate::device::Device;
@@ -26,18 +25,11 @@ use crate::metal::{PixelFormat, TextureWriteRoundingMode};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{device, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{device, engine_dir, llvm_assemble};
 use crate::vk;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rt6_samples.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rt6_samples.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("rt6_samples.ll"))
 }
 
 /// The vertex and fragment modules' words of the fixture's `rt6_fill_vertex` and `fragment`,
@@ -75,9 +67,7 @@ fn modules(
 /// on the 780M's profile: the same vertex and fragment modules (the module docs).
 #[test]
 fn a_fragment_for_bgra8_and_for_rgba16float_is_one_module() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let dev = device("amd-780m-hawkpoint-radv");
     let toward = TextureWriteRoundingMode::TowardZero;
@@ -95,9 +85,7 @@ fn a_fragment_for_bgra8_and_for_rgba16float_is_one_module() {
 /// `BGRA8Unorm`'s, or than its unsigned twin's (the module docs).
 #[test]
 fn a_fragment_for_a_format_that_lowers_otherwise_is_another_module() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let radv = device("amd-780m-hawkpoint-radv");
     let nvidia = device("nvidia-rtx5080-laptop");

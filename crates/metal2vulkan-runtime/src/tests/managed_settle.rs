@@ -20,6 +20,7 @@ use crate::tests::command::on_device::{each_device_in_both_forms, finished, PATI
 use crate::tests::compute::on_device::{add, WORDS};
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::labels::Label;
+use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, CommandBufferError, Device, DeviceOptions, DispatchType, Error, IndexClass,
@@ -311,7 +312,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
 fn a_settle_after_an_abandon_makes_the_copy_the_abandoned_command_buffer_took() {
     each_device_in_both_forms(Label::ManagedSettledAfterAnAbandon, |name, _, device| {
         if device.has_unified_memory() {
-            println!("{name}: one copy of a Managed buffer: no copy in");
+            other_form(name, "unified memory: no copy of a Managed buffer");
             return;
         }
         let shared = (device.take_block(MemoryClass::Shared, LEN)).expect("a block");
@@ -368,7 +369,7 @@ fn a_settle_after_an_abandon_makes_the_copy_the_abandoned_command_buffer_took() 
 fn a_settle_after_the_idle_wait_makes_the_last_writes_copy_back() {
     each_device_in_both_forms(Label::ManagedSettledAtTheIdleWait, |name, _, device| {
         if device.has_unified_memory() {
-            println!("{name}: one copy of a Managed buffer: no copy back");
+            other_form(name, "unified memory: no copy of a Managed buffer");
             return;
         }
         (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");

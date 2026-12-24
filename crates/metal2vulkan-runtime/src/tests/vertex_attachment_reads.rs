@@ -7,13 +7,12 @@
 //! into the image's shadow what it reads, all its texture reaches.
 //!
 //! The functions are the owned fixture `engine/var_reads`: `var_probe_read` reads its texture at
-//! the texel its buffer names and hands what it read to `var_seen_own`, which writes the colour
-//! its buffer names to colour 0, what the vertex function read to colour 1 and its own read of
-//! its texture, at the fragment's own pixel, to colour 2; `var_rect` with `var_solid` draws a
-//! rectangle of one colour. `engine/var_slot_reads` holds the same functions with the vertex
-//! function's read at texture slot 4 (`vsr_probe_read`) and the fragment function reading slot 0
-//! at the vertex function's texel (`vsr_seen_both`). `llvm-as` assembles them; without it the
-//! tests skip visibly.
+//! the texel its buffer names and hands what it read to `var_seen_own`, which writes the colour its
+//! buffer names to colour 0, what the vertex function read to colour 1 and its own read of its
+//! texture, at the fragment's own pixel, to colour 2; `var_rect` with `var_solid` draws a rectangle
+//! of one colour. `engine/var_slot_reads` holds the same functions with the vertex function's read
+//! at texture slot 4 (`vsr_probe_read`) and the fragment function reading slot 0 at the vertex
+//! function's texel (`vsr_seen_both`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -131,9 +130,7 @@ mod on_device {
     /// device prints its counts.
     #[test]
     fn every_device_orders_a_vertex_read_after_a_memory_barrier_by_ending_the_rendering() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let mut reading = RenderPipelineDescriptor::new(function(&library, "var_probe_read"));
         reading.fragment = Some(function(&library, "var_seen_own"));
         colors(&mut reading, true);
@@ -282,10 +279,7 @@ mod on_device {
     /// into the image's shadow after the first draw. Each device prints its counts.
     #[test]
     fn every_device_reads_from_a_vertex_function_what_an_earlier_draw_of_its_pass_rendered() {
-        let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
-        else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"));
         let pipeline = |vertex: &str| {
             let mut d = RenderPipelineDescriptor::new(function(&library, vertex));
             d.fragment = Some(function(&library, "plain_fragment"));
@@ -392,9 +386,7 @@ mod on_device {
     /// refusal), and the counts of the form that ran.
     #[test]
     fn every_device_reads_a_managed_viewed_storage_target_through_two_slots_of_an_indexed_draw() {
-        let Some(library) = library(&engine_dir().join("var_slot_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_slot_reads.ll"));
         let mut reading = RenderPipelineDescriptor::new(function(&library, "vsr_probe_read"));
         reading.fragment = Some(function(&library, "vsr_seen_both"));
         colors(&mut reading, true);
@@ -550,9 +542,7 @@ mod on_device {
     fn a_draw_reads_two_slices_of_one_image_in_the_vertex_and_fragment_functions() {
         use crate::tests::command::on_device::each_device_with;
         use crate::tests::draw::on_device::two_slices;
-        let Some(library) = library(&engine_dir().join("var_slot_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_slot_reads.ll"));
         let mut d = RenderPipelineDescriptor::new(function(&library, "vsr_probe_read"));
         d.fragment = Some(function(&library, "vsr_seen_both"));
         colors(&mut d, true);

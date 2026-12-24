@@ -195,9 +195,7 @@ mod on_device {
     /// encoder's own state, which an encoder that set none needs none of.
     #[test]
     fn every_device_draws_commands_with_their_own_states() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbOwnStates, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
@@ -315,12 +313,8 @@ mod on_device {
     /// the commands around it one run.
     #[test]
     fn every_device_keeps_a_command_s_state_past_the_gpu_s_encoding() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
-        let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
         each_form(Label::IcbOwnStatesKept, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
@@ -409,9 +403,7 @@ mod on_device {
     /// others and dropped its handles of the first.
     #[test]
     fn every_device_keeps_the_states_of_an_execution_until_it_completes() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbOwnStatesHeld, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
@@ -474,12 +466,8 @@ mod on_device {
     /// such commands lives, which runs once it is gone.
     #[test]
     fn every_device_refuses_a_command_s_state_by_its_cause() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
-        let Some(copier) = library(&engine_dir().join("icb_command_copies.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let copier = library(&engine_dir().join("icb_command_copies.ll"));
         each_form(Label::IcbOwnStatesRefused, |name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
@@ -607,9 +595,7 @@ mod on_device {
     /// state over a command another command buffer not yet committed executes is refused.
     #[test]
     fn every_device_copies_commands_with_their_states() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbOwnStatesCopied, |name, _, device| {
             let Some(from) = commands(name, &device, &own(), N) else {
                 return;
@@ -739,9 +725,7 @@ mod on_device {
     /// where it draws over the records.
     #[test]
     fn every_device_draws_commands_of_several_primitive_types() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbPrimitiveTypes, |name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;
@@ -886,9 +870,7 @@ mod on_device {
     /// strip is refused, and the command draws what it held.
     #[test]
     fn every_device_restarts_a_command_s_strip_at_its_own_indices() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbStripRestarts, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
@@ -1020,9 +1002,7 @@ mod on_device {
     /// the buffer lives; and a stride on a command of a buffer made without support for one.
     #[test]
     fn every_device_refuses_a_command_s_primitive_type_by_its_cause() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbPrimitiveTypesRefused, |name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;
@@ -1123,9 +1103,7 @@ mod on_device {
     /// no address. Bytes of another length are refused.
     #[test]
     fn every_device_reads_commands_back() {
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         each_form(Label::IcbReadBack, |name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;

@@ -3,14 +3,13 @@
 //! The modules are written here as Apple's toolchain shapes them (probes, an M3 Max and an M4): a
 //! dynamic library is a metallib of file type 2 whose exported functions (`TYPE` 3) share its one
 //! module, named by its install name (`HDYN`); a client lists the declarations it imports in
-//! `air.dyld_flat_table` and names the libraries it was linked against (`HDYN`'s `DYNL`s).
-//! `llvm-as` assembles the modules (a missing tool skips visibly), and `metal2vulkan-devtools`
-//! writes the containers around them. The answers checked are Metal's measured ones: the
-//! library type and install name, `newDynamicLibrary:error:`'s refusals, a dynamic library's
-//! function being no stage, the import resolved from a preloaded library or from the library an
-//! install name loads (computed on the CPU interpreter), an import no library exports, an
-//! install name not loaded failing even what a preloaded library exports, a dead import needing
-//! nothing, and the universal file `serializeToURL:error:` writes. No GPU is used.
+//! `air.dyld_flat_table` and names the libraries it was linked against (`HDYN`'s `DYNL`s). The
+//! answers checked are Metal's measured ones: the library type and install name,
+//! `newDynamicLibrary:error:`'s refusals, a dynamic library's function being no stage, the import
+//! resolved from a preloaded library or from the library an install name loads (computed on the CPU
+//! interpreter), an import no library exports, an install name not loaded failing even what a
+//! preloaded library exports, a dead import needing nothing, and the universal file
+//! `serializeToURL:error:` writes. No GPU is used.
 
 use metal2vulkan_devtools::metallib::{metallib_linked, universal, wrap, UniversalHeader};
 use metal2vulkan_devtools::metallib::{MtlbFunction, MtlbLinkage};
@@ -22,7 +21,7 @@ use crate::library::{DynamicLibrary, FunctionStage, Library, LibraryType};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::compile_stage_kept;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{llvm_assemble, meter, profile, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble_text, meter, profile};
 use crate::pipeline::{
     ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor, StageSource,
 };
@@ -43,26 +42,14 @@ const OUT: &str = "!{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32
 /// The symbol of `uint dyl_scale(uint)`.
 const SCALE: &str = "_Z9dyl_scalej";
 
-/// `text` (after [`HEADER`]) assembled, or `None` when `llvm-as` is missing.
-fn assemble(tag: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-dylib-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("module.ll");
-    std::fs::write(&path, format!("{HEADER}{text}{VERSIONS}")).expect("write");
-    let bc = llvm_assemble(&path);
-    match bc {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}"),
-    }
+/// `text` (after [`HEADER`]) assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}{VERSIONS}"))
 }
 
 /// A dynamic library module: `dyl_scale(x) = x * mul`, and the exported variable
 /// `constant uint dyl_k = k`; with `constant`, `dyl_scale` adds a function constant's value.
-fn library_module(tag: &str, mul: u32, k: u32, constant: bool) -> Option<Vec<u8>> {
+fn library_module(mul: u32, k: u32, constant: bool) -> Vec<u8> {
     let (fc_global, fc_use, fc_md) = if constant {
         (
             "@fc.MTL_FC_INIT_0_u = internal addrspace(2) externally_initialized constant i32 \
@@ -79,7 +66,7 @@ fn library_module(tag: &str, mul: u32, k: u32, constant: bool) -> Option<Vec<u8>
         "@dyl_k = addrspace(2) constant i32 {k}, align 4\n{fc_global}\n\
          define i32 @{SCALE}(i32 %x) {{\n  %r = mul i32 %x, {mul}\n{fc_use}}}\n\n{fc_md}"
     );
-    assemble(tag, &text)
+    assemble(&text)
 }
 
 /// A dynamic library of install name `name` over `module`, exporting `dyl_scale`.
@@ -106,10 +93,10 @@ fn dylib_bytes_linked(name: &str, module: &[u8], dependencies: &[&str]) -> Vec<u
     metallib_linked(&[f], &linkage)
 }
 
-fn dylib(name: &str, mul: u32, k: u32) -> Option<DynamicLibrary> {
-    let module = library_module(name, mul, k, false)?;
+fn dylib(name: &str, mul: u32, k: u32) -> DynamicLibrary {
+    let module = library_module(mul, k, false);
     let lib = Library::parse(&dylib_bytes(name, &module)).expect("library");
-    Some(DynamicLibrary::new(lib, &Budget::standard()).expect("dynamic library"))
+    DynamicLibrary::new(lib, &Budget::standard()).expect("dynamic library")
 }
 
 /// The tables Apple's linker writes into a module that imports `imports` (constant
@@ -154,7 +141,7 @@ fn dyld_tables(dependencies: &[&str], imports: &[String]) -> String {
 /// A client kernel `k(device uint *out, uint tid)`: `out[tid] = dyl_scale(tid) + dyl_k`, or with
 /// `dead` nothing (its imports behind `br false`), or without `variable` only `dyl_scale(tid)`;
 /// linked against `dependencies`, with the linker's tables.
-fn client_module(tag: &str, variable: bool, dead: bool, dependencies: &[&str]) -> Option<Vec<u8>> {
+fn client_module(variable: bool, dead: bool, dependencies: &[&str]) -> Vec<u8> {
     let scale = format!("@{SCALE}");
     let (k_load, sum, table) = if variable {
         let k = "addrspacecast (ptr addrspace(2) @dyl_k to ptr)".to_owned();
@@ -185,17 +172,17 @@ fn client_module(tag: &str, variable: bool, dead: bool, dependencies: &[&str]) -
          !4 = !{{i32 1, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", \
          !\"air.arg_name\", !\"tid\"}}\n"
     );
-    assemble(tag, &text)
+    assemble(&text)
 }
 
 /// The client kernel in a metallib whose `HDYN` names `dependencies`.
-fn client(tag: &str, variable: bool, dependencies: &[&str]) -> Option<Library> {
-    client_with(tag, variable, false, dependencies)
+fn client(variable: bool, dependencies: &[&str]) -> Library {
+    client_with(variable, false, dependencies)
 }
 
 /// [`client`], with its imports behind `br false` when `dead`.
-fn client_with(tag: &str, variable: bool, dead: bool, dependencies: &[&str]) -> Option<Library> {
-    let module = client_module(tag, variable, dead, dependencies)?;
+fn client_with(variable: bool, dead: bool, dependencies: &[&str]) -> Library {
+    let module = client_module(variable, dead, dependencies);
     let f = MtlbFunction {
         name: "k",
         type_code: 2,
@@ -210,7 +197,7 @@ fn client_with(tag: &str, variable: bool, dead: bool, dependencies: &[&str]) -> 
         imports: vec![SCALE],
         ..MtlbLinkage::default()
     };
-    Some(Library::parse(&metallib_linked(&[f], &linkage)).expect("client"))
+    Library::parse(&metallib_linked(&[f], &linkage)).expect("client")
 }
 
 fn device() -> Device {
@@ -286,9 +273,7 @@ fn refused(problem: DynamicLibraryProblem) -> Error {
 /// module, and a library whose code reads a function constant.
 #[test]
 fn a_dynamic_library_is_made_as_metal_makes_one() {
-    let Some(module) = library_module("lib", 3, 7, false) else {
-        return;
-    };
+    let module = library_module(3, 7, false);
     let lib = Library::parse(&dylib_bytes("@rpath/libA.metallib", &module)).expect("library");
     assert_eq!(lib.library_type(), LibraryType::Dynamic);
     assert_eq!(lib.install_name(), Some("@rpath/libA.metallib"));
@@ -312,9 +297,7 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
         }))
     );
 
-    let Some(exe) = client("exe", false, &[]) else {
-        return;
-    };
+    let exe = client(false, &[]);
     assert_eq!(exe.library_type(), LibraryType::Executable);
     assert_eq!(exe.install_name(), None);
     assert_eq!(
@@ -326,9 +309,7 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
         DynamicLibrary::new(bare, &Budget::standard()),
         Err(refused(DynamicLibraryProblem::NotDynamic))
     );
-    let Some(constant) = library_module("fc", 3, 7, true) else {
-        return;
-    };
+    let constant = library_module(3, 7, true);
     let lib = Library::parse(&dylib_bytes("libF.metallib", &constant)).expect("library");
     assert_eq!(
         DynamicLibrary::new(lib.clone(), &Budget::standard()),
@@ -338,9 +319,7 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
     // Loaded for an install name, a library is checked without decoding it: what cannot link
     // of it is refused only when a surviving import reaches it.
     let loaded = DynamicLibrary::loaded(lib).expect("loaded");
-    let Some(user) = client("fc-user", false, &[]) else {
-        return;
-    };
+    let user = client(false, &[]);
     let reached = compile(stage(
         &user,
         DynamicLibraries::new().with_preloaded(loaded.clone()),
@@ -349,17 +328,13 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
         matches!(&reached, Err(Error::Unsupported(_))),
         "{reached:?}"
     );
-    let Some(dead) = client_module("fc-dead", true, true, &[]) else {
-        return;
-    };
+    let dead = client_module(true, true, &[]);
     let dead = Library::from_air(&dead).expect("dead");
     assert_eq!(
         compile(stage(&dead, DynamicLibraries::new().with_preloaded(loaded))),
         Ok(())
     );
-    let Some(exe) = client("loaded-exe", false, &[]) else {
-        return;
-    };
+    let exe = client(false, &[]);
     assert_eq!(
         DynamicLibrary::loaded(exe),
         Err(refused(DynamicLibraryProblem::NotDynamic))
@@ -371,15 +346,11 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
 /// as the bare metallib is, and loads and computes as it does.
 #[test]
 fn a_universal_file_is_the_dynamic_library_it_holds() {
-    let Some(module) = library_module("universal", 3, 7, false) else {
-        return;
-    };
+    let module = library_module(3, 7, false);
     let air = dylib_bytes("libA.metallib", &module);
     let bare = Library::parse(&air).expect("metallib");
     let gpu = [0xCFu8, 0xFA, 0xED, 0xFE, 0, 0, 0, 0];
-    let Some(client) = client("universal-client", true, &[]) else {
-        return;
-    };
+    let client = client("universal-client", true, &[]);
     let want: Vec<u32> = (0..16).map(|i| 3 * i + 7).collect();
     for header in UniversalHeader::ALL {
         let bytes = universal(header, &[(0x0100_0013, &gpu), (0x0100_0017, &air)]);
@@ -399,12 +370,8 @@ fn a_universal_file_is_the_dynamic_library_it_holds() {
 /// symbol supplies it.
 #[test]
 fn imports_resolve_from_preloaded_and_loaded_libraries() {
-    let (Some(a), Some(b)) = (dylib("libA.metallib", 3, 7), dylib("libB.metallib", 5, 11)) else {
-        return;
-    };
-    let Some(alone) = client("plain", true, &[]) else {
-        return;
-    };
+    let (a, b) = (dylib("libA.metallib", 3, 7), dylib("libB.metallib", 5, 11));
+    let alone = client(true, &[]);
     let want: Vec<u32> = (0..16).map(|i| 3 * i + 7).collect();
     let preloaded = DynamicLibraries::new().with_preloaded(a.clone());
     assert_eq!(computed(&stage(&alone, preloaded.clone())), want);
@@ -421,9 +388,7 @@ fn imports_resolve_from_preloaded_and_loaded_libraries() {
     assert_eq!(computed(&stage(&alone, swapped)), other);
 
     // Through the install name the client was linked against.
-    let Some(linked) = client("linked", true, &["libA.metallib"]) else {
-        return;
-    };
+    let linked = client(true, &["libA.metallib"]);
     let loaded = DynamicLibraries::new().with_loaded("libA.metallib", a.clone());
     assert_eq!(computed(&stage(&linked, loaded.clone())), want);
     // Preloaded libraries come before the loaded ones.
@@ -436,33 +401,23 @@ fn imports_resolve_from_preloaded_and_loaded_libraries() {
 /// import whose use specialization deletes needs nothing at all.
 #[test]
 fn missing_imports_and_unloaded_install_names_are_refused_only_when_used() {
-    let Some(a) = dylib("libA.metallib", 3, 7) else {
-        return;
-    };
-    let Some(alone) = client("missing", false, &[]) else {
-        return;
-    };
+    let a = dylib("libA.metallib", 3, 7);
+    let alone = client(false, &[]);
     assert_eq!(
         compile(stage(&alone, DynamicLibraries::new())),
         Err(needs_symbol(SCALE))
     );
-    let Some(linked) = client("unloaded", false, &["libA.metallib"]) else {
-        return;
-    };
+    let linked = client(false, &["libA.metallib"]);
     let preloaded = DynamicLibraries::new().with_preloaded(a);
     assert_eq!(
         compile(stage(&linked, preloaded)),
         Err(needs_library("libA.metallib"))
     );
-    let Some(dead) = client_module("dead", true, true, &[]) else {
-        return;
-    };
+    let dead = client_module(true, true, &[]);
     let lib = Library::from_air(&dead).expect("dead");
     assert_eq!(compile(stage(&lib, DynamicLibraries::new())), Ok(()));
     // Nor an install name not loaded (Metal's CLnone-Agone).
-    let Some(dead) = client_with("dead-linked", true, true, &["libA.metallib"]) else {
-        return;
-    };
+    let dead = client_with(true, true, &["libA.metallib"]);
     assert_eq!(compile(stage(&dead, DynamicLibraries::new())), Ok(()));
 }
 
@@ -470,12 +425,8 @@ fn missing_imports_and_unloaded_install_names_are_refused_only_when_used() {
 /// with none keeps the key it had.
 #[test]
 fn the_searched_libraries_are_part_of_the_key() {
-    let (Some(a), Some(b)) = (dylib("libA.metallib", 3, 7), dylib("libB.metallib", 5, 11)) else {
-        return;
-    };
-    let Some(linked) = client("key", true, &["libA.metallib"]) else {
-        return;
-    };
+    let (a, b) = (dylib("libA.metallib", 3, 7), dylib("libB.metallib", 5, 11));
+    let linked = client(true, &["libA.metallib"]);
     let dev = device();
     let inputs = LowerInputs::new();
     let key =
@@ -495,9 +446,7 @@ fn the_searched_libraries_are_part_of_the_key() {
     let other = key(DynamicLibraries::new().with_loaded("libA.metallib", b));
     assert_ne!(loaded, other, "another library at the install name");
     // A bare client names no install name: without libraries, its key is the one it had.
-    let Some(bare) = client_module("bare-key", true, false, &[]) else {
-        return;
-    };
+    let bare = client_module(true, false, &[]);
     let lib = Library::from_air(&bare).expect("bare");
     let f = lib.function("k").expect("k");
     assert_eq!(

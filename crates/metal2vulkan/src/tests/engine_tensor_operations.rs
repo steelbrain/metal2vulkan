@@ -1,16 +1,15 @@
 //! Metal 4's tensors outside MetalPerformancePrimitives are refused as `Tensors`, not implemented,
-//! and never as malformed input or an intrinsic nobody knows: the operations of a tensor made in the
-//! function (the owned fixture `tensor_operations`), and a tensor bound as an argument or a member of
-//! an argument buffer, whose metadata refuses the module that holds it. The metadata is as Apple's
-//! compiler writes it for `tensor<device float, dextents<int, 2>>`. `llvm-as` assembles each; without
-//! it the test skips visibly.
+//! and never as malformed input or an intrinsic nobody knows: the operations of a tensor made in
+//! the function (the owned fixture `tensor_operations`), and a tensor bound as an argument or a
+//! member of an argument buffer, whose metadata refuses the module that holds it. The metadata is
+//! as Apple's compiler writes it for `tensor<device float, dextents<int, 2>>`.
 
 use crate::budget::SPIRV_WORDS;
 use crate::error::{Error, Feature, Needs};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile, AssembleError, Scratch};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile, Scratch};
 
 /// A kernel `tensor_argument` whose argument 0 is a tensor.
 const ARGUMENT: &str = r#"
@@ -75,14 +74,7 @@ fn every_form_of_a_tensor_is_refused_as_tensors() {
              NotImplemented at function tensor_elements, block ",
         ),
     ] {
-        let bitcode = match llvm_assemble(&module) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("{entry}: {error:?}"),
-        };
+        let bitcode = llvm_assemble(&module);
         let refused = compile_bitcode(
             &bitcode,
             EntryRef::Name(entry),

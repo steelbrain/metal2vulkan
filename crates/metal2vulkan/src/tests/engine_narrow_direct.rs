@@ -6,16 +6,12 @@
 //! accesses, and `buffer_end_half_load` a `ushort` one by `i16` loads. On a profile without that
 //! unit's storage access the access is a word's, and the slot keeps the word form. Each module
 //! passes L3, and the narrow access claims its unit's alignment.
-//!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 use std::collections::BTreeSet;
 
 use super::engine_word_phases::{device_alignments, identity_profiles};
 use crate::memory::leaf::Units;
-use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, AssembleError,
-};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble};
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::Op;
 
@@ -39,14 +35,7 @@ fn a_slot_held_to_its_narrow_unit_is_reached_from_its_address_as_it_is() {
         ("buffer_end_byte_store", 1),
         ("buffer_end_half_load", 2),
     ] {
-        let bc = match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(e) => panic!("{fixture}: {e:?}"),
-        };
+        let bc = llvm_assemble(&engine_dir().join(format!("{fixture}.ll")));
         for (stem, p) in &identity_profiles() {
             let what = format!("{fixture} on {stem}");
             let a = compile(&bc, fixture, p).unwrap_or_else(|e| panic!("{what}: {e}"));

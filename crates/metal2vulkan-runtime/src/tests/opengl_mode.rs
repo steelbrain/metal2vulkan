@@ -11,7 +11,7 @@
 //!
 //! Device tests, under a device cfg on every device of the cfg's kind. The functions are those of
 //! the owned fixture `validation/fixtures/public/examples/icb_linked_arguments.ll`; `llvm-as`
-//! assembles them, and without it the tests skip visibly.
+//! assembles them.
 //!
 //! Not ported from the earlier runtime's tests of this state, for want of the part each tested:
 //! - `only_a_draw_of_points_announces_the_device_s_point_size`: the runtime announces no notice
@@ -48,8 +48,8 @@ mod on_device {
     /// The index `tint` takes.
     const TINT: u32 = 4096;
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn examples() -> Option<Library> {
+    /// The fixture's library.
+    fn examples() -> Library {
         library(&fixtures_dir().join("examples/icb_linked_arguments.ll"))
     }
 
@@ -136,9 +136,7 @@ mod on_device {
     /// state, and its colors are those it draws with a depth attachment.
     #[test]
     fn opengl_mode_makes_a_depth_output_without_a_depth_attachment() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let functions = ("plain_vertex", Some("depth_writing_fragment"));
         let gl = descriptor(&library, functions, true);
         let mut attached = descriptor(&library, functions, false);
@@ -192,9 +190,7 @@ mod on_device {
     /// with Metal's error, with or without a fragment function.
     #[test]
     fn without_opengl_mode_a_rasterizing_void_vertex_function_is_refused() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::OpenglModeVoidRefused, |name, _, device| {
             refuses_the_void_vertex_function(name, &device, &library);
             println!("{name}: a rasterizing void vertex function refused without OpenGL mode");
@@ -207,9 +203,7 @@ mod on_device {
     /// rasterizes, the target left as cleared.
     #[test]
     fn opengl_mode_runs_a_rasterizing_void_vertex_function_and_draws_nothing() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::OpenglModeVoid, |name, _, device| {
             let tint = tint(name, &device);
             let mut buffers = Buffers::new(&device);

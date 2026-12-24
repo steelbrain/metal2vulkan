@@ -20,8 +20,6 @@
 //! as images of their own, which the host's bytes over their range leave as they were.
 //! A block-compressed texture no write reached is sampled: a texture of its own as zeroed blocks,
 //! and one in a Private heap, whose bytes are undefined, as some texel of its format.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -30,6 +28,7 @@ mod on_device {
         each_device, each_device_in_both_forms, finished, shared_event, PATIENCE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineDescriptor,
@@ -38,23 +37,17 @@ mod on_device {
         SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     /// The source's side; the middle texture's is half of it.
     const SIDE: u32 = 8;
     /// The constexpr sampler's index the test gives `sample_up`.
     const CONSTEXPR: u32 = 2;
 
-    /// The harness's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble(&fixtures_dir().join("harness/workloads.ll")) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("workloads.ll: {error:?}"),
-        }
+    /// The harness's library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble(&fixtures_dir().join("harness/workloads.ll")))
+            .expect("the library")
     }
 
     /// `x`'s `half` bits, for a value a `half` holds exactly: zero, or a normal one.
@@ -313,9 +306,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_through_runtime_and_constexpr_samplers() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingRuntimeAndConstexpr, |name, _, device| {
             let counters = device.counters();
             let _grants = [
@@ -435,9 +426,7 @@ mod on_device {
     /// the linear filter's mean of the first.
     #[test]
     fn every_device_makes_a_texture_of_any_usage_at_any_index() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingAnyUsageAtAnyIndex, |name, _, device| {
             let range = IndexClass::Texture.range();
             let _grants = [
@@ -483,9 +472,7 @@ mod on_device {
     /// still `Refusal::TextureIndex`.
     #[test]
     fn every_device_samples_and_writes_a_texture_through_its_views() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingThroughViews, |name, _, device| {
             let counters = device.counters();
             let _grants = [
@@ -589,9 +576,7 @@ mod on_device {
     /// texture over a buffer placed in the heap past them reads the bytes the host wrote there.
     #[test]
     fn every_device_samples_textures_placed_in_a_shared_heap() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         // Each device's size answers in its own form, by its name.
         let mut answers = std::collections::HashMap::new();
         each_device_in_both_forms(Label::SamplingSharedHeap, |name, _, device| {
@@ -804,9 +789,7 @@ mod on_device {
     /// alive and the validation layer silent.
     #[test]
     fn every_device_samples_a_block_compressed_texture_nothing_wrote() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingUnwrittenBlocks, |name, _, device| {
             let _grants = [(IndexClass::Texture, 1, 3), (IndexClass::Sampler, 1, 1)].map(
                 |(class, first, count)| {
@@ -821,7 +804,7 @@ mod on_device {
             let own = match device.new_texture(&d, Some(1)) {
                 Ok(texture) => texture,
                 Err(Error::Unsupported(Gap::TextureFormat { .. })) => {
-                    println!("SKIPPED: {name}: no BC1 texture on this device");
+                    skipped(name, "no BC1 texture on this device");
                     return;
                 }
                 Err(error) => panic!("{name}: BC1: {error}"),
@@ -886,9 +869,7 @@ mod on_device {
     #[test]
     fn every_device_gives_an_index_to_the_texture_placed_there_last() {
         const AT: u32 = 3;
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingIndexPlacedLast, |name, _, device| {
             let counters = device.counters();
             let range = IndexClass::Texture.range();
@@ -978,9 +959,7 @@ mod on_device {
     /// last state that numbers the constexpr sampler.
     #[test]
     fn every_device_gives_a_constexpr_sampler_s_index_to_the_object_placed_there_last() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(
             Label::SamplingConstexprIndexPlacedLast,
             |name, _, device| {
@@ -1057,9 +1036,7 @@ mod on_device {
     #[test]
     fn every_device_gives_a_released_object_s_index_to_the_next_at_once() {
         const AT: u32 = 3;
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingReleasedIndexNext, |name, _, device| {
             let counters = device.counters();
             let _grants =
@@ -1140,9 +1117,7 @@ mod on_device {
     #[test]
     fn every_device_writes_no_element_for_an_equal_sampler_at_an_index_work_reads() {
         const AT: u32 = 3;
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingEqualSamplerHeld, |name, _, device| {
             let counters = device.counters();
             let _grants =
@@ -1206,9 +1181,7 @@ mod on_device {
     /// the state took: the same state is made once the samplers have room.
     #[test]
     fn every_device_refuses_a_constexpr_sampler_past_its_samplers() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SamplingConstexprRefused, |name, _, device| {
             let _grant = device
                 .grant_indices(IndexClass::Sampler, 1, 4)
@@ -1253,9 +1226,7 @@ mod on_device {
     /// call made: no wait, the same texels.
     #[test]
     fn every_device_runs_an_image_only_kernel_in_square_workgroups() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::Square, |name, _, device| {
             let counters = device.counters();
             for (class, first) in [

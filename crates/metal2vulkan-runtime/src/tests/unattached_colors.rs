@@ -97,12 +97,10 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_state_whose_last_colour_its_pass_lacks_and_refuses_the_rest() {
-        let (Some(pair), Some(groups)) = (
+        let (pair, groups) = (
             library(&engine_dir().join("rt6_pair.ll")),
             library(&engine_dir().join("color_groups.ll")),
-        ) else {
-            return;
-        };
+        );
         let two = [Some(PixelFormat::BGRA8Unorm), Some(PixelFormat::RG16Float)];
         let pair_fns = ("rt6_pair_vertex", "rt6_pair_two");
         let lacking = descriptor(&pair, pair_fns, &two, 1);

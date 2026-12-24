@@ -161,9 +161,9 @@ b{group}:
     out
 }
 
-/// `llvm-as` of `text`. `None` when `llvm-as` is not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    common::llvm_as(text, "the generated kernel")
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    common::llvm_as(text)
 }
 
 /// Decode `bitcode`, compile its kernel, and make the compute pipeline: one end-to-end attempt.
@@ -209,12 +209,8 @@ fn compile_cost_grows_linearly_with_the_block_count() {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let description = DeviceDescription::from_khronos_json(&text, None).expect("runtime-floor");
     let device = Device::from_queries(description).expect("runtime-floor");
-    let Some(small) = assemble(&irreducible_chain(SMALL)) else {
-        return;
-    };
-    let Some(large) = assemble(&irreducible_chain(SMALL * 2)) else {
-        return;
-    };
+    let small = assemble(&irreducible_chain(SMALL));
+    let large = assemble(&irreducible_chain(SMALL * 2));
     // Compile once before measuring: the first compile in the process pays for lazily built
     // one-off tables, and that constant would otherwise land on the smaller function.
     compile(&small, &device);

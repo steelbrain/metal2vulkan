@@ -3,11 +3,11 @@
 //! where later versions call `air.` functions. The owned fixture `bits_routines` calls each at the
 //! six integer types; on the CPU SPIR-V interpreter every thread's words are those computed here
 //! from MSL's definitions, for fields of every kind the width allows, the empty and the whole one
-//! too. `llvm-as` assembles the fixture; without it the test skips visibly.
+//! too.
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -88,14 +88,7 @@ fn reference(input: &[u32], picks: &[[u32; 2]]) -> Vec<u32> {
 
 #[test]
 fn the_bit_field_routines_answer_as_metals_functions() {
-    let bc = match llvm_assemble(&engine_dir().join("bits_routines.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("bits_routines: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("bits_routines.ll"));
     let input: Vec<u32> = (0..8 * THREADS).map(word).collect();
     let picks = picks();
     let want = reference(&input, &picks);

@@ -146,6 +146,7 @@ pub(crate) mod on_device {
         each_device, each_device_and_without, each_device_with, finished, within, Without,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
@@ -1291,7 +1292,7 @@ pub(crate) mod on_device {
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         locks.each_device(|name, _, device| {
             let Some(surface) = plane_in_place(name, &device) else {
-                println!("plane-bind-locks: {name}: no surface exported in place");
+                skipped(name, "no surface exported in place");
                 return;
             };
             (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -1370,7 +1371,7 @@ pub(crate) mod on_device {
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         locks.each_device(|name, _, device| {
             let Some(surface) = plane_in_place(name, &device) else {
-                println!("plane-segment-bind-locks: {name}: no surface exported in place");
+                skipped(name, "no surface exported in place");
                 return;
             };
             (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -6068,7 +6069,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let samples = match device.new_texture(&td, Some(1)) {
                 Ok(samples) => samples,
                 Err(Error::Limit(crate::Limit::TextureSamples { .. })) => {
-                    println!("{name}: one sample drawn; no 4-sample R32Uint target to draw four");
+                    skipped(name, "no 4-sample R32Uint target to draw four samples of");
                     return;
                 }
                 Err(error) => panic!("{name}: {error}"),
@@ -6191,7 +6192,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let samples = match device.new_texture(&td, Some(1)) {
                 Ok(samples) => samples,
                 Err(Error::Limit(crate::Limit::TextureSamples { .. })) => {
-                    println!("{name}: one sample masked; no 4-sample R32Uint target to mask four");
+                    skipped(name, "no 4-sample R32Uint target to mask four samples of");
                     return;
                 }
                 Err(error) => panic!("{name}: {error}"),

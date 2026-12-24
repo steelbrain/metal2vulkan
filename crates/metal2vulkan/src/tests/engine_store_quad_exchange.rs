@@ -17,8 +17,6 @@
 //!   outside its subgroup, and a row's last thread, which holds fewer than four, takes the other
 //!   way), with `out` bound at offsets 0, 4, 8 and 12 and rows whose starts take every residue of
 //!   16, every word of `out` is the kernel's in the exchange's module and in the word stores'.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -34,7 +32,7 @@ use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, Stage};
-use crate::pipeline::testing::{compile, description, typed_module, AssembleError};
+use crate::pipeline::testing::{compile, description, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, TypedModule};
 use crate::spv::Capability;
@@ -271,16 +269,9 @@ done:
     )
 }
 
-/// Kernel `name` of shape `s`, assembled; `None` (the test skips) without `llvm-as`.
-fn assembled(name: &str, s: Shape) -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(&kernel(name, s)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+/// Kernel `name` of shape `s`, assembled.
+fn assembled(name: &str, s: Shape) -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(&kernel(name, s))
 }
 
 /// The subgroup instructions of `m`.
@@ -316,9 +307,7 @@ fn without(stem: &str, bits: OpBits) -> DeviceProfile {
 /// shuffles, and a second 16-byte store beside the aligned arm's, and passes `spirv-val`.
 #[test]
 fn a_quad_the_ir_proves_safe_exchanges_its_words() {
-    let Some(bc) = assembled("qx_pass", PASS) else {
-        return;
-    };
+    let bc = assembled("qx_pass", PASS);
     for (stem, p) in exchange_profiles() {
         let what = format!("{stem} qx_pass");
         check_l3(&bc, "qx_pass", &p, &what);
@@ -339,9 +328,7 @@ fn a_quad_the_ir_does_not_prove_safe_keeps_its_word_stores() {
     let profiles = exchange_profiles();
     for (n, (shape, s)) in FAILING.iter().enumerate() {
         let name = format!("qx_fail{n}");
-        let Some(bc) = assembled(&name, *s) else {
-            return;
-        };
+        let bc = assembled(&name, *s);
         for (stem, p) in &profiles {
             let what = format!("{stem} {shape}");
             check_l3(&bc, &name, p, &what);
@@ -356,9 +343,7 @@ fn a_quad_the_ir_does_not_prove_safe_keeps_its_word_stores() {
 /// the ballot class in its compute stage, the passing shape keeps its word stores.
 #[test]
 fn a_device_without_ballots_or_shuffles_keeps_the_word_stores() {
-    let Some(bc) = assembled("qx_pass", PASS) else {
-        return;
-    };
+    let bc = assembled("qx_pass", PASS);
     for (stem, _) in exchange_profiles() {
         for (class, bits) in [("SHUFFLE", OpBits::SHUFFLE), ("BALLOT", OpBits::BALLOT)] {
             let p = without(&stem, bits);
@@ -379,9 +364,7 @@ fn a_device_without_ballots_or_shuffles_keeps_the_word_stores() {
 /// them is never given it.
 #[test]
 fn the_exchange_requires_ballots_and_shuffles_in_the_compute_stage() {
-    let Some(bc) = assembled("qx_pass", PASS) else {
-        return;
-    };
+    let bc = assembled("qx_pass", PASS);
     for (stem, p) in exchange_profiles() {
         let what = format!("{stem} qx_pass");
         let a = compile(&bc, "qx_pass", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -424,14 +407,7 @@ fn the_exchange_requires_ballots_and_shuffles_in_the_compute_stage() {
 fn the_harness_row_tail_kernel_exchanges_on_every_exchanging_profile() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/harness/workloads.ll");
-    let bc = match metal2vulkan_devtools::llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("workloads.ll: {e:?}"),
-    };
+    let bc = metal2vulkan_devtools::llvm_assemble(&path);
     let exchanging: Vec<String> = exchange_profiles().into_iter().map(|(s, _)| s).collect();
     for (stem, p) in bound_identity_profiles() {
         let what = format!("{stem} row_tail");
@@ -570,9 +546,7 @@ const ROWS: [(u32, u32); 3] = [(255, 64), (61, 16), (64, 16)];
 /// traps one).
 #[test]
 fn the_exchange_stores_every_word_the_word_stores_do() {
-    let Some(bc) = assembled("qx_pass", PASS) else {
-        return;
-    };
+    let bc = assembled("qx_pass", PASS);
     for (stem, p) in exchange_profiles() {
         let words = without(&stem, OpBits::SHUFFLE);
         let (xplan, xm) =

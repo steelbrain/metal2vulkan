@@ -21,8 +21,6 @@
 //! (`DeviceProfile::binds_kernel_buffers`) runs both dispatches in that form, its pipeline's
 //! robust buffer access 2 containing them (`Metrics::bound_dispatches`); any other runs them at
 //! the target's checked device address (`Metrics::address_dispatches`). The test prints which.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -64,9 +62,7 @@ mod on_device {
 
     #[test]
     fn every_device_keeps_a_kernel_s_reaches_outside_its_buffer_from_its_neighbours() {
-        let Some(library) = library(&fixtures_dir().join("examples/pool_reach.ll")) else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("examples/pool_reach.ll"));
         let function = library.function("pool_reach").expect("pool_reach");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),

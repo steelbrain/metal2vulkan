@@ -4,8 +4,6 @@
 //! owned fixture `pull_model_interpolants`' `pm_sample_id` (an input read at the fragment's own
 //! `[[sample_id]]`) and `pm_center`, each after `pm_place`, into two `RGBA32Float` attachments at
 //! 4 samples. Each state is made once on its device, so each makes its own content.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::draw::on_device::library;
@@ -18,9 +16,7 @@ use metal2vulkan_devtools::engine_dir;
 
 #[test]
 fn every_device_counts_the_render_states_that_interpolate_at_a_sample() {
-    let Some(library) = library(&engine_dir().join("pull_model_interpolants.ll")) else {
-        return;
-    };
+    let library = library(&engine_dir().join("pull_model_interpolants.ll"));
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),

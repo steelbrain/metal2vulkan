@@ -37,7 +37,7 @@
 //!   conversion pair rounding the product (lavapipe's) answers the fused `2^-12` there.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
-//! `llvm-as` assembles them, and without it the tests skip visibly.
+//! `llvm-as` assembles them.
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::labels::Label;
@@ -293,9 +293,7 @@ const ONE: ([u32; 3], u32) = ([0; 3], 1);
 
 #[test]
 fn opencl_mode_vload3_reads_three_elements_past_an_unaligned_pointer() {
-    let Some(vl3_odd) = library(&vl3_odd()) else {
-        return;
-    };
+    let vl3_odd = library(&vl3_odd());
     each_device(Label::OpenclDataVload3, |name, _, device| {
         let s = state(&device, &vl3_odd, "__entry_vl3_odd");
         let g = words_buffer(&device, &(0..64).map(|j| 100 + j).collect::<Vec<_>>());
@@ -309,9 +307,7 @@ fn opencl_mode_vload3_reads_three_elements_past_an_unaligned_pointer() {
 
 #[test]
 fn opencl_mode_vector_data_moves_bytes_and_shorts_at_odd_elements() {
-    let Some(vlodd) = library(&vlodd()) else {
-        return;
-    };
+    let vlodd = library(&vlodd());
     each_device(Label::OpenclDataNarrow, |name, _, device| {
         let s = state(&device, &vlodd, "__entry_vlodd");
         let g = bytes_buffer(&device, &(100..164).collect::<Vec<u8>>());
@@ -332,9 +328,7 @@ fn opencl_mode_vector_data_moves_bytes_and_shorts_at_odd_elements() {
 
 #[test]
 fn opencl_mode_half_vector_data_steps_three_or_four_halves() {
-    let Some(vha3) = library(&vha3()) else {
-        return;
-    };
+    let vha3 = library(&vha3());
     each_device(Label::OpenclDataHalf3, |name, _, device| {
         let s = state(&device, &vha3, "__entry_vha3");
         let g = halves_buffer(&device, &(0..64).map(|j| 0x5000 + j).collect::<Vec<u16>>());
@@ -411,9 +405,7 @@ fn half_toward_zero(x: f32) -> u16 {
 
 #[test]
 fn opencl_mode_vstore_half_stores_every_rounding_as_the_device_converts() {
-    let Some(vsh_round) = library(&vsh_round()) else {
-        return;
-    };
+    let vsh_round = library(&vsh_round());
     each_device(Label::OpenclDataVstoreHalf, |name, _, device| {
         let s = state(&device, &vsh_round, "__entry_vsh_round");
         let f = floats_buffer(&device, &ROUNDED.map(|(x, _)| x));
@@ -450,9 +442,7 @@ fn opencl_mode_vstore_half_stores_every_rounding_as_the_device_converts() {
 /// mode records `NativeNanEncoding` for it.
 #[test]
 fn opencl_mode_vstore_half_of_a_nan_announces_the_devices_nan_encoding() {
-    let Some(vsh_round) = library(&vsh_round()) else {
-        return;
-    };
+    let vsh_round = library(&vsh_round());
     each_device(Label::OpenclDataVstoreHalfNan, |name, _, device| {
         let s = state(&device, &vsh_round, "__entry_vsh_round");
         let nans = [0x7fc0_0000u32, 0x7fff_ffff, 0xffc0_0000, 0x7f80_0001];
@@ -486,9 +476,7 @@ fn opencl_mode_vstore_half_of_a_nan_announces_the_devices_nan_encoding() {
 
 #[test]
 fn opencl_mode_native_powr_answers_the_devices_powr() {
-    let Some(npowr) = library(&npowr()) else {
-        return;
-    };
+    let npowr = library(&npowr());
     each_device(Label::OpenclDataNativePowr, |name, _, device| {
         let s = state(&device, &npowr, "__entry_npowr");
         #[rustfmt::skip]
@@ -521,9 +509,7 @@ fn opencl_mode_native_powr_answers_the_devices_powr() {
 
 #[test]
 fn opencl_mode_mad_rounds_its_product_and_its_sum() {
-    let Some(madk) = library(&madk()) else {
-        return;
-    };
+    let madk = library(&madk());
     each_device(Label::OpenclDataMad, |name, _, device| {
         let s = state(&device, &madk, "__entry_madk");
         let (a, c) = (1.0 + 2f32.powi(-12), -(1.0 + 2f32.powi(-11)));

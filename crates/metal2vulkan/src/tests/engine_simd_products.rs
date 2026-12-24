@@ -14,8 +14,6 @@
 //! subgroup size (`subgroup::requirement`), and a threadgroup of any other size runs the kernel's
 //! emulated variant, so the partial simdgroup runs on the `Emulated` tier. The committed cases' Metal rows were qualified on the M3 Max and
 //! the M4. No GPU is used.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -25,7 +23,7 @@ use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
@@ -192,14 +190,7 @@ const PRODUCTS: [&str; 4] = [
 /// over 64, 96 and 40 threads, rotate up over 64 and 96, each at the sizes the tier's requirement
 /// admits (a multiple of its `local_size_multiple`).
 fn run_kernels(p: &DeviceProfile, tier: Tier, widths: &[SubgroupSize]) {
-    let bc = match llvm_assemble(&engine_dir().join("gsm2_simd_products.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("gsm2_simd_products.ll"));
     let entries = PRODUCTS
         .iter()
         .map(|&e| (e, &[64, 96, 40][..]))

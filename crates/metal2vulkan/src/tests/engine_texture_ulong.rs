@@ -23,8 +23,6 @@
 //! unsigned 64-bit value and return nothing. Their one exact form is a 64-bit image atomic, which
 //! no runtime enables, so they are refused on every profile (`Unsupported{ImageAtomics}`, not
 //! implemented).
-//!
-//! `llvm-as` assembles the fixtures; without them the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -37,7 +35,7 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::{PushLoc, SlotInterface};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SampledType, SlotClass, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, typed_module,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -53,15 +51,8 @@ const FORMAT_RG32UI: u32 = 35;
 /// `Int64ImageEXT`.
 const CAPABILITY_INT64_IMAGE: u32 = 5016;
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// `stem` with the features in `drop` removed.
@@ -272,9 +263,7 @@ fn index(img: &Image, at: [u32; 4]) -> Option<usize> {
 /// lane 0's low word in R and its high word in G at the texel, and nothing outside it.
 #[test]
 fn ulong_reads_join_the_two_words_and_writes_split_them() {
-    let Some(bc) = fixture("unk_ulong_rw") else {
-        return;
-    };
+    let bc = fixture("unk_ulong_rw");
     let (mut ran, mut gaps) = (0, Vec::new());
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "unk_ulong_rw", &stem, &p) else {
@@ -337,9 +326,7 @@ fn ulong_reads_join_the_two_words_and_writes_split_them() {
 /// for threads 0 to 15, out of bounds (rows 2 and 3) from thread 16 on.
 #[test]
 fn ulong_sampled_reads_and_write_only_writes() {
-    let Some(bc) = fixture("unk_ulong_rw") else {
-        return;
-    };
+    let bc = fixture("unk_ulong_rw");
     let mut ran = 0;
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "unk_ulong_access", &stem, &p) else {
@@ -401,9 +388,7 @@ fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
 /// `shaderStorageImageExtendedFormats`), and no module needs a 64-bit image.
 #[test]
 fn ulong_slots_are_rg32_images_of_ulong_texels() {
-    let Some(bc) = fixture("unk_ulong_rw") else {
-        return;
-    };
+    let bc = fixture("unk_ulong_rw");
     let mut compiled = 0;
     for (stem, p) in profiles() {
         for (entry, storage) in [("unk_ulong_rw", 6), ("unk_ulong_access", 1)] {
@@ -472,9 +457,7 @@ fn ulong_slots_are_rg32_images_of_ulong_texels() {
 /// writes another `ulong` slot, where no device gap of that slot comes first.
 #[test]
 fn ulong_atomics_are_refused_on_every_device() {
-    let Some(bc) = fixture("unk_ulong_atomics") else {
-        return;
-    };
+    let bc = fixture("unk_ulong_atomics");
     let refusal = |u: &Unsupported| {
         u.feature == Feature::ImageAtomics && matches!(u.needs, Needs::NotImplemented)
     };

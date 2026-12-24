@@ -28,11 +28,11 @@
 //! A parameter that is such an aggregate has no input: no IR is known to reach it (`UNREACHED`).
 //! Each outcome is printed before any is judged, so one run names every cause.
 //!
-//! `llvm-as` assembles the module; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{ArgumentBufferCause, Cause, Error, Feature, LowerFamily, Needs};
-use crate::pipeline::testing::{compile, llvm_assemble_text, profile, AssembleError};
+use crate::pipeline::testing::{compile, llvm_assemble_text, profile};
 
 /// A read of texture `%t` at `(gid, 0)` into `out[0]`, then `ret`.
 const READ: &str = "  %rs = call ptr addrspace(2) @air.get_read_sampler()
@@ -188,14 +188,7 @@ fn each_pointer_aggregate_refusal_names_its_supplier() {
         .replace("{packs}", PACKS)
         .replace("{entry}", ENTRY)
         .replace("{read}", READ);
-    let bitcode = match llvm_assemble_text(&text) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("llvm-as rejected the module: {e:?}"),
-    };
+    let bitcode = llvm_assemble_text(&text);
     let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
     let mut failed = Vec::new();
     let mut named = Vec::new();

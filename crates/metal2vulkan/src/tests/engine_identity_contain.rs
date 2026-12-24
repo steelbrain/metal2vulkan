@@ -17,8 +17,6 @@
 //!   zero; before the bind offsets, inside both buffers, it moves the buffers' words there, and
 //!   before the buffers' starts it reads zero and stores nothing; the zero range stays zeros. No
 //!   access traps.
-//!
-//! `llvm-as` assembles the kernel; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,9 +24,7 @@ use super::engine_word_phases::{identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{
-    compile_kept, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
-};
+use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// Threads of the dispatch, one threadgroup.
@@ -74,22 +70,9 @@ entry:\n\
         .to_owned()
 }
 
-/// The kernel assembled in a scratch directory of its own, removed once `llvm-as` is done.
-fn assemble() -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("m2v-contain-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, contain_kernel()).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("contain: {e:?}"),
-    }
+/// The kernel assembled.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&contain_kernel())
 }
 
 fn slot(index: u32) -> SlotRef {
@@ -178,9 +161,7 @@ pub(super) fn accesses(words: &[u32]) -> ([usize; 2], [usize; 2]) {
 /// takes none of it.
 #[test]
 fn every_run_time_offset_access_of_a_slot_carries_the_check() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -243,9 +224,7 @@ fn first_block_limits(words: &[u32]) -> (usize, usize) {
 /// domains.
 #[test]
 fn a_checked_slots_limit_is_made_once_per_size_in_the_first_block() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     for (stem, p) in &identity_profiles() {
         let (a, _, _) = compile_kept(&bc, "contain", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(first_block_limits(&a.module.words), (2, 3), "{stem}");
@@ -366,14 +345,7 @@ fn carries(words: &[u32]) -> (usize, Vec<(u32, bool)>) {
 /// to one of the two slots' low words, each made once, in its function's first block.
 #[test]
 fn an_access_adds_its_carry_to_a_slot_base_made_once_in_the_first_block() {
-    let bc = match llvm_assemble_text(&carries_kernel()) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("carries: {e:?}"),
-    };
+    let bc = llvm_assemble_text(&carries_kernel());
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -399,9 +371,7 @@ fn an_access_adds_its_carry_to_a_slot_base_made_once_in_the_first_block() {
 /// before the bind offset, then the buffer's length), `data` bound at `data_at` and `out` at
 /// `out_at`: `out`'s words and the zero range after it.
 fn dispatch(k: u32, bounds: [(u32, u32); 2], (data_at, out_at): (u64, u64)) -> (Vec<u32>, Vec<u8>) {
-    let Some(bc) = assemble() else {
-        return (Vec::new(), Vec::new());
-    };
+    let bc = assemble();
     let (stem, p) = identity_profiles()
         .into_iter()
         .find(|(stem, _)| stem == "lavapipe")

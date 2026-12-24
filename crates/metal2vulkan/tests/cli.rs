@@ -95,18 +95,6 @@ fn spirv_val_found() -> bool {
     Command::new(program).arg("--version").output().is_ok()
 }
 
-/// The `llvm-as` the binary would run, when there is one.
-fn llvm_as() -> Option<PathBuf> {
-    let program: PathBuf = std::env::var_os("METAL2VULKAN_LLVM_AS")
-        .unwrap_or_else(|| "llvm-as".into())
-        .into();
-    Command::new(&program)
-        .arg("--version")
-        .output()
-        .ok()
-        .map(|_| program)
-}
-
 /// A vertex descriptor file in `scratch` giving attribute 0 a `uint` from buffer 0.
 fn vertex_descriptor(scratch: &Scratch) -> PathBuf {
     let mut descriptor = VertexDescriptor::new();
@@ -402,19 +390,15 @@ fn llvm_text_is_assembled_by_llvm_as() {
     assert_eq!(result.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("needs llvm-as"), "{stderr}");
 
-    let Some(llvm_as) = llvm_as() else {
-        eprintln!("SKIPPED: llvm-as not on PATH and METAL2VULKAN_LLVM_AS unset");
-        return;
-    };
     // The kernel reads a function constant: it compiles with the constant undefined, as Metal's
     // does, and with its value.
-    let result = cli(&scratch, &args, &[("METAL2VULKAN_LLVM_AS", &llvm_as)]);
+    let result = cli(&scratch, &args, &[]);
     assert!(result.status.success(), "{}", text(&result.stderr));
     assert!(output.exists());
     std::fs::remove_file(&output).unwrap();
     let mut supplied = args.to_vec();
     supplied.extend([os("--constant"), os("0:uint4:1,2,3,4")]);
-    let result = cli(&scratch, &supplied, &[("METAL2VULKAN_LLVM_AS", &llvm_as)]);
+    let result = cli(&scratch, &supplied, &[]);
     assert!(result.status.success(), "{}", text(&result.stderr));
     assert!(output.exists());
 }

@@ -15,9 +15,8 @@
 //!   feature on a profile without it; the linked graphics state states whether the fragment
 //!   function reads it.
 //!
-//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under
-//! the stage-only numbering. `llvm-as` assembles the fixture; a missing tool skips visibly. No
-//! GPU is used.
+//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under the
+//! stage-only numbering. No GPU is used.
 
 use crate::device::requirements::VkFeature as F;
 use crate::device::DeviceProfile;
@@ -30,7 +29,7 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin};
 use crate::pipeline::testing::{
     compile, compile_kept, compile_with, engine_dir, fragment_inputs, llvm_assemble, profile,
-    profile_without, AssembleError,
+    profile_without,
 };
 use crate::spirv::ir::{BinOp, ConstKind, Constant, Contraction, Inst, TypedModule, ValueOrigin};
 use crate::spirv::testing::check_words_valid;
@@ -43,15 +42,8 @@ fn spirv_cap(c: Cap) -> SpirvCapability {
     SpirvCapability::from_raw(c as u32)
 }
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("stage_io_tail.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected stage_io_tail.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("stage_io_tail.ll"))
 }
 
 fn prof(stem: &str) -> DeviceProfile {
@@ -106,7 +98,7 @@ fn any_of(features: &[F]) -> Needs {
 /// `bool` varyings are flat `uint`s, converted at both ends, and the stages link.
 #[test]
 fn bool_varyings_are_flat_uints_converted_at_both_ends() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     // (numeric, components, AIR bits) of a `bool` varying of `n` lanes.
     let bool_ty = |n: u8| (IoNumeric::Uint, n, 1u8);
     let parts = |t: &IoType| (t.numeric, t.components, t.source_bits);
@@ -166,7 +158,7 @@ fn bool_varyings_are_flat_uints_converted_at_both_ends() {
 /// else through `Tessellation` where it has `tessellationShader`, else read from a varying.
 #[test]
 fn a_fragment_primitive_id_takes_the_enabled_alternative() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for (stem, cap, feature) in [
         ("moltenvk-m3", Cap::Tessellation, F::TessellationShader),
         ("lavapipe", Cap::Geometry, F::GeometryShader),
@@ -219,7 +211,7 @@ fn a_fragment_primitive_id_takes_the_enabled_alternative() {
 /// `shaderOutputLayer` too, it reads both as 0 and declares neither.
 #[test]
 fn fragment_layer_and_viewport_inputs_take_the_enabled_alternatives() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for (stem, caps) in [
         ("moltenvk-m3", [Cap::ShaderLayer, Cap::MultiViewport]),
         ("lavapipe", [Cap::Geometry, Cap::MultiViewport]),
@@ -277,7 +269,7 @@ fn fragment_layer_and_viewport_inputs_take_the_enabled_alternatives() {
 /// function reading both forms, and one reading one form alone.
 #[test]
 fn barycentric_coordinates_read_the_khr_builtins() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["amd-780m-radv", "moltenvk-m3"] {
         let p = prof(stem);
         let a = compile(&bc, "tail_fragment_barycentric", &p).expect("barycentric");
@@ -313,7 +305,7 @@ fn barycentric_coordinates_read_the_khr_builtins() {
 /// it (`runtime-floor`).
 #[test]
 fn without_the_feature_the_weights_are_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in [
         "lavapipe",
         "intel-irisxe-rplp-anv",
@@ -387,7 +379,7 @@ fn third_weights(m: &TypedModule) -> usize {
 /// lanes, computes them three times.
 #[test]
 fn the_third_barycentric_weight_is_one_minus_the_first_two() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop", "moltenvk-m3"] {
         let p = prof(stem);
         for (entry, weights) in [
@@ -411,7 +403,7 @@ fn the_third_barycentric_weight_is_one_minus_the_first_two() {
 /// perspective form do; `bool` varyings, the primitive ID, and the layer and viewport do not.
 #[test]
 fn the_graphics_state_states_whether_the_fragment_function_reads_barycentric_coordinates() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof("amd-780m-radv");
     let mut r = RenderLinkInputs::new();
     r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));

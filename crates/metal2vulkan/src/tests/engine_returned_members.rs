@@ -16,13 +16,13 @@
 //! L3. `jvp_views`' values on Metal and Vulkan are its authored case
 //! (`struct-of-a-pointer-joined-from-a-buffer-argument-and-an-argument-buffer-field-per-thread`).
 //!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use super::engine_word_phases::{bound_identity_profiles, identity_profiles};
 use crate::lower::arith::aggregate::Build;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::testing::{
-    compile_with, engine_dir, link_and_validate, llvm_assemble, typed_module_with, AssembleError,
+    compile_with, engine_dir, link_and_validate, llvm_assemble, typed_module_with,
 };
 
 /// Each fixture, its entries, and whether a phi's edge assembles member 1 from its parts.
@@ -32,15 +32,8 @@ const ENTRIES: [(&str, &str, bool); 3] = [
     ("joined_view_pointers", "jvp_views", false),
 ];
 
-fn assembled(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{stem}: {e:?}"),
-    }
+fn assembled(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// Whether `b` assembles member 1 of the struct (the struct of floats) from its parts.
@@ -58,9 +51,7 @@ fn plain_member_parts(b: &Build) -> bool {
 fn returned_structs_compile_through_member_wise_phis() {
     let mut failures = Vec::new();
     for (stem, entry, parts) in ENTRIES {
-        let Some(bc) = assembled(stem) else {
-            return;
-        };
+        let bc = assembled(stem);
         for (name, p) in identity_profiles()
             .into_iter()
             .chain(bound_identity_profiles())

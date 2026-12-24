@@ -32,7 +32,7 @@
 //!   slot 1, the compile is the invalid request `OverlappingArgument`, as Metal refuses it when it
 //!   makes the function.
 //!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -51,8 +51,7 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
 use crate::pipeline::sym::{PushField, SlotClass};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, AssembleError,
-    Scratch,
+    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, Scratch,
 };
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
@@ -62,18 +61,11 @@ const HAS_SECOND: u32 = 2;
 const HAS_SOURCE: u32 = 3;
 const HAS_BLEND: u32 = 4;
 
-fn assemble(path: &Path) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", path.display()),
-    }
+fn assemble(path: &Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
-fn fixture() -> Option<Vec<u8>> {
+fn fixture() -> Vec<u8> {
     assemble(&engine_dir().join("function_constant_interface.ll"))
 }
 
@@ -135,7 +127,7 @@ fn varyings(a: &FunctionArtifact) -> Vec<String> {
 /// A gated-off varying and point size leave the vertex interface; gated on, they return.
 #[test]
 fn gated_off_vertex_outputs_leave_the_interface() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let p = prof(stem);
         let off = compile_with(&bc, "fc_vertex_gated_outputs", &[], &p);
@@ -172,7 +164,7 @@ fn gated_off_vertex_outputs_leave_the_interface() {
 /// A gated-off color output leaves the fragment interface.
 #[test]
 fn a_gated_off_color_output_leaves_the_interface() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let colors = |a: &FunctionArtifact| -> Vec<u32> {
         a.interface
             .io
@@ -199,7 +191,7 @@ fn a_gated_off_color_output_leaves_the_interface() {
 /// entry compiles without it.
 #[test]
 fn an_unobserved_gated_off_input_compiles() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let p = prof(stem);
         let off = compile_with(&bc, "fc_fragment_unobserved_input", &[], &p);
@@ -302,9 +294,7 @@ fn compiles(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
 /// true the two gated textures' computed slots coincide, a set specialization keeps apart.)
 #[test]
 fn an_observed_operation_on_an_absent_texture_is_an_absent_read() {
-    let Some(bc) = assemble(&fixtures_dir().join("kernel_absent_texture_reads_zero.ll")) else {
-        return;
-    };
+    let bc = assemble(&fixtures_dir().join("kernel_absent_texture_reads_zero.ll"));
     absent_read(&bc, "absent_texture_reads_zero", &[]);
 }
 
@@ -312,7 +302,7 @@ fn an_observed_operation_on_an_absent_texture_is_an_absent_read() {
 /// reads; gated on, they are reads.
 #[test]
 fn a_read_of_an_absent_texture_and_sampler_is_an_absent_read() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let entry = "fc_kernel_absent_resources";
     absent_read(&bc, entry, &[]);
     compiles(&bc, entry, &[(HAS_SOURCE, true)]);
@@ -322,7 +312,7 @@ fn a_read_of_an_absent_texture_and_sampler_is_an_absent_read() {
 /// read; gated on, it is a sample.
 #[test]
 fn a_present_texture_through_an_absent_sampler_is_an_absent_read() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let entry = "fc_kernel_absent_sampler";
     absent_read(&bc, entry, &[]);
     compiles(&bc, entry, &[(HAS_SOURCE, true)]);
@@ -332,7 +322,7 @@ fn a_present_texture_through_an_absent_sampler_is_an_absent_read() {
 /// input feeding only a color output the same constant gates, are unobserved.
 #[test]
 fn an_absent_input_feeding_only_an_absent_output_compiles() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let p = prof(stem);
         let v = compile_with(&bc, "fc_vertex_input_to_output", &[], &p);
@@ -375,7 +365,7 @@ fn an_absent_input_feeding_only_an_absent_output_compiles() {
 /// sample dispatches on the sampler, and the gated-off sampler's arm is an absent read.
 #[test]
 fn an_absent_sampler_merged_with_a_present_one_is_an_absent_read_where_chosen() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     absent_read(&bc, "fc_kernel_sampler_select", &[]);
 }
 
@@ -455,7 +445,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 "#;
 
 /// [`PRIVATE_INPUT`] assembled in a scratch directory removed before this returns.
-fn private_input() -> Option<Vec<u8>> {
+fn private_input() -> Vec<u8> {
     let scratch = Scratch::new("m2v-fc-private-input");
     let dir = scratch.path();
     let ll = dir.join("private_input.ll");
@@ -483,7 +473,7 @@ fn inputs(a: &FunctionArtifact) -> Vec<String> {
 /// it.
 #[test]
 fn an_absent_input_stored_into_private_memory_nothing_reads_compiles() {
-    let Some(bc) = private_input() else { return };
+    let bc = private_input();
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let p = prof(stem);
         let off = compile_with(&bc, "fc_fragment_private_input", &[], &p);
@@ -705,9 +695,7 @@ fn two_remaining_outputs_at_one_color_are_an_invalid_request() {
 /// texture standing for both.
 #[test]
 fn two_textures_on_one_slot_are_an_invalid_request() {
-    let Some(bc) = assemble(&engine_dir().join("overlapping_slots.ll")) else {
-        return;
-    };
+    let bc = assemble(&engine_dir().join("overlapping_slots.ll"));
     let entry = "overlapping_slots";
     let compile = |n: u32, p: &DeviceProfile| {
         let values = FunctionConstantValues::defaults().with_index(
@@ -835,14 +823,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 /// or binding, and no texture slot. Each module validates.
 #[test]
 fn an_absent_read_takes_zero_and_marks_nothing() {
-    let bc = match llvm_assemble_text(ABSENT_READS) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+    let bc = llvm_assemble_text(ABSENT_READS);
     let off = [(0, false)];
     for entry in ["fc_fragment_absent_read", "fc_kernel_absent_read"] {
         for (stem, p) in committed_profiles().expect("profiles") {

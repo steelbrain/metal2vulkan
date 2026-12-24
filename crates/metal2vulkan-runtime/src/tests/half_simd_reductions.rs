@@ -11,8 +11,6 @@
 //! 16-bit operations in `float`), a quad word's every `half` is Metal's or the `float` operations'
 //! result rounded once (`quads_once`). The device's kernel subgroup sizes, which decide the tier,
 //! are printed with the pipelines' precision notes.
-//!
-//! `llvm-as` assembles the module; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -25,7 +23,7 @@ mod on_device {
     use metal2vulkan_devtools::half_simd_reductions::{
         self as h, FULL, MASKED, QUADS, QUAD_WORDS, THREADS,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Metal's word `w` of a kernel's output, where the crate models it.
     type Model = fn(u32) -> Option<u32>;
@@ -33,14 +31,7 @@ mod on_device {
     /// Each kernel's threadgroup gives Metal's words on every device.
     #[test]
     fn every_device_sums_and_multiplies_half_simdgroups_as_metal() {
-        let bitcode = match llvm_assemble_text(&h::module()) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("half_simd_reductions: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&h::module());
         let library = Library::from_air(&bitcode).expect("the library");
         // Each kernel's threads, the words they write, Metal's word where the crate models it, and
         // the word its `float` operations rounded once give, where its `half` arithmetic feeds it.

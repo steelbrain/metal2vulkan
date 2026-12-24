@@ -25,8 +25,6 @@
 //! such a texture keeps its texels, by the layouts its barriers name. No such texture holds a
 //! handle of the device in its planes or its images. The tests run under the layer, its
 //! synchronization validation where the job turns it on.
-//!
-//! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -37,6 +35,9 @@ pub(crate) mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::tests::layouts::{followed, named, submitted, Ordered, Recording};
+    use crate::tests::layouts::{followed, named, Recording};
+    use crate::tests::skips::skipped;
+    use crate::texture::TextureObject;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBufferError,
@@ -289,14 +290,12 @@ pub(crate) mod on_device {
     /// of the runtime's own draws and the one image the texture keeps as they state.
     #[test]
     fn every_device_renders_an_rgb8_444_2p_texture_through_its_image_of_floats() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
         let blended = one_and_one(&d);
         each_device(Label::YcbcrPlanesRenderTarget, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -527,14 +526,12 @@ pub(crate) mod on_device {
     /// rule but upward. Each pass's codes are printed.
     #[test]
     fn every_device_holds_an_rgb8_444_2p_pass_in_16_bit_floats() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
         let d = one_and_one(&d);
         each_device(Label::YcbcrPlanesHalves, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -613,7 +610,7 @@ pub(crate) mod on_device {
     fn every_device_loads_and_stores_every_code_of_an_rgb8_444_2p_texture() {
         each_device(Label::YcbcrPlanesLoadStore, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -667,7 +664,7 @@ pub(crate) mod on_device {
         let _recording = Recording::start();
         each_device(Label::YcbcrPlanesSiblingKept, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let handle = device.core().device.handle();
@@ -760,7 +757,7 @@ pub(crate) mod on_device {
     fn every_device_counts_no_handle_in_a_texture_over_two_planes() {
         each_device(Label::YcbcrPlanesHandles, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -815,7 +812,7 @@ pub(crate) mod on_device {
         let _recording = Recording::start();
         each_device(Label::YcbcrPlanesUnbound, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -894,14 +891,12 @@ pub(crate) mod on_device {
     /// clear the planes keep their original codes.
     #[test]
     fn every_device_renders_into_an_rgb8_420_2p_texture() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let pf = PixelFormat::RGB84202P;
         let d = descriptor(&library, "colored_fragment", pf);
         each_device(Label::YcbcrPlanesRenderSubsampled, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let index = IndexClass::Texture.range().start;
@@ -1109,12 +1104,10 @@ pub(crate) mod on_device {
     fn every_device_loads_and_stores_an_rgb8_420_2p_texture_as_a_read_of_it_predicts() {
         use crate::tests::chroma_pairs::on_device as reads;
         use crate::SamplerDescriptor;
-        let Some(library) = reads::library() else {
-            return;
-        };
+        let library = reads::library();
         each_device(Label::YcbcrPlanesLoadStoreSubsampled, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -1411,9 +1404,7 @@ pub(crate) mod on_device {
     /// Mesa's `lp_build_float_to_half`) stores many of these one unit below without the rounding.
     #[test]
     fn every_device_holds_the_nearest_half_of_each_value_its_image_of_floats_takes() {
-        let Some(fills) = library(&engine_dir().join("rt6_samples.ll")) else {
-            return;
-        };
+        let fills = library(&engine_dir().join("rt6_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 fills.function(name).expect("the function"),
@@ -1440,7 +1431,7 @@ pub(crate) mod on_device {
         }
         each_device(Label::YcbcrPlanesNearestHalves, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let index = IndexClass::Texture.range().start;
@@ -1494,7 +1485,7 @@ pub(crate) mod on_device {
     fn every_device_refuses_a_four_two_zero_code_render_target_of_an_odd_size() {
         each_device(Label::YcbcrPlanesOddTarget, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -1560,7 +1551,7 @@ pub(crate) mod on_device {
 
         each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;

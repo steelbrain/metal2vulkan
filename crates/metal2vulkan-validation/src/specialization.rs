@@ -1006,15 +1006,9 @@ define internal void @init() section "air.static_init" {
     /// `c = 0` puts `src` at `dest`'s slot 0, and `c = 1` binds them apart.
     #[test]
     fn a_set_that_puts_two_arguments_in_one_slot_is_kept_apart() {
-        let bitcode = match crate::engine::RowSource::of(None, SLOT_FROM_CONSTANT.into()).bitcode()
-        {
-            Ok(bitcode) => bitcode,
-            Err(crate::engine::BitcodeError::Tooling(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(other) => panic!("{other}"),
-        };
+        let bitcode = crate::engine::RowSource::of(None, SLOT_FROM_CONSTANT.into())
+            .bitcode()
+            .unwrap();
         let mut meter = metal2vulkan_air::budget::Meter::new(&metal2vulkan::Budget::standard());
         let decoded = metal2vulkan_air::decode(&bitcode, &mut meter).unwrap();
         let row = RowPlan::of(&decoded, "k", &[]);
@@ -1091,15 +1085,9 @@ define internal void @init() section "air.static_init" {
     /// not the blend index, so it aliases neither.
     #[test]
     fn a_set_that_leaves_two_outputs_at_one_color_is_kept_apart() {
-        let bitcode =
-            match crate::engine::RowSource::of(None, COLOR_FROM_CONSTANTS.into()).bitcode() {
-                Ok(bitcode) => bitcode,
-                Err(crate::engine::BitcodeError::Tooling(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(other) => panic!("{other}"),
-            };
+        let bitcode = crate::engine::RowSource::of(None, COLOR_FROM_CONSTANTS.into())
+            .bitcode()
+            .unwrap();
         let mut meter = metal2vulkan_air::budget::Meter::new(&metal2vulkan::Budget::standard());
         let decoded = metal2vulkan_air::decode(&bitcode, &mut meter).unwrap();
         let row = RowPlan::of(&decoded, "f", &[]);

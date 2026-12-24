@@ -26,6 +26,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, Device,
@@ -33,7 +34,7 @@ mod on_device {
         PixelFormat, Region, RenderPassDescriptor, StageSource, StorageMode, StoreAction, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     const WIDTH: u32 = 16;
     const HEIGHT: u32 = 4;
@@ -222,14 +223,7 @@ mod on_device {
 
     #[test]
     fn a_private_buffers_texture_is_copied_in_once_a_change() {
-        let library = match llvm_assemble_text(STORE_THROUGH) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: the write through an address: {why}");
-                None
-            }
-            Err(error) => panic!("store_through: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(STORE_THROUGH)).expect("the library");
         each_device(Label::PrivateOvers, |name, _, device| {
             let pitch = pitch(&device);
             let block = (device.take_block(MemoryClass::Private, LEN))
@@ -266,18 +260,16 @@ mod on_device {
             assert_eq!(zeroed, [1, 0], "{name}: a zero fill, two reads");
             assert_eq!(unchanged, [0, 0], "{name}: two reads, no event");
 
-            if let Some(library) = &library {
-                store_through(name, &at, library, &buffer);
-                for (word, bytes) in now.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    *bytes = (word as u32).to_le_bytes();
-                }
-                let addressed = at.reads(name, &texture, 2, &rows(&now, pitch));
-                println!(
-                    "private overs: {name}: copies in after a write through the buffer's \
-                     address: {addressed:?}"
-                );
-                assert_eq!(addressed, [1, 0], "{name}: a write through an address");
+            store_through(name, &at, &library, &buffer);
+            for (word, bytes) in now.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                *bytes = (word as u32).to_le_bytes();
             }
+            let addressed = at.reads(name, &texture, 2, &rows(&now, pitch));
+            println!(
+                "private overs: {name}: copies in after a write through the buffer's \
+                 address: {addressed:?}"
+            );
+            assert_eq!(addressed, [1, 0], "{name}: a write through an address");
 
             // A second texture over the same bytes, written whole by a blit, which takes no copy
             // in: its image goes back to the buffer at its command buffer's end, which owes the
@@ -441,6 +433,7 @@ mod on_device {
 
             // Over a Private buffer whose block then takes a Managed buffer's device copy.
             if device.has_unified_memory() {
+                skipped(name, "unified memory: no device copy of a Managed buffer");
                 return;
             }
             let block = (device.take_block(MemoryClass::Private, 2 * LEN))

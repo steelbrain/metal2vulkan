@@ -6,7 +6,7 @@
 //!
 //! The validation compare cannot hold these words: the call's note, `NativeTranscendentals`, bounds
 //! nothing, so a NaN where Metal answers a power would read as a noted difference there. This test
-//! holds them word for word. `llvm-as` assembles the fixture; without it the tests skip visibly.
+//! holds them word for word.
 
 use crate::air::intrinsics::AirIntrinsic;
 use crate::air::ir::FastMath;
@@ -15,7 +15,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -108,19 +108,12 @@ fn oracle() -> Oracle {
     o
 }
 
-/// The fixture assembled, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
+/// The fixture assembled.
+fn assemble() -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine")
         .join(format!("{ENTRY}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected {ENTRY}: {e}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// The words the fixture stores on `p` for the oracle's operands, on the interpreter, a thread a
@@ -231,9 +224,7 @@ fn constant_exponent_powers_store_metal_s_words_but_their_own_rounding() {
         assert_eq!(want[index(t, w)], 0, "thread {t} word {w}: Metal flushes");
         want[index(t, w)] = DENORMAL_SQUARE;
     }
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let mut differing = Vec::new();
     let mut interpreted = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -323,8 +314,8 @@ fn element(ty: &str) -> (u32, &'static str) {
     }
 }
 
-/// The module of `calls`, assembled, or `None` (skipped visibly) without `llvm-as`.
-fn assemble_calls(calls: &[Call]) -> Option<Vec<u8>> {
+/// The module of `calls`, assembled.
+fn assemble_calls(calls: &[Call]) -> Vec<u8> {
     let mut s = String::from(
         "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n",
     );
@@ -367,14 +358,7 @@ fn assemble_calls(calls: &[Call]) -> Option<Vec<u8>> {
             n + 2,
         ));
     }
-    match llvm_assemble_text(&s) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the calls: {e}"),
-    }
+    llvm_assemble_text(&s)
 }
 
 /// The first committed profile.
@@ -428,9 +412,7 @@ fn the_chain_takes_every_constant_exponent_shape_and_leaves_the_rest() {
             exponent,
         })
         .collect();
-    let Some(bc) = assemble_calls(&calls) else {
-        return;
-    };
+    let bc = assemble_calls(&calls);
     let (stem, p) = first_profile();
     for (k, &(_, ty, _, _, chain)) in calls.iter().zip(&SHAPES) {
         let what = format!("{} on {stem}", k.name);
@@ -473,9 +455,7 @@ fn the_chain_records_the_calls_notes() {
             })
         })
         .collect();
-    let Some(bc) = assemble_calls(&calls) else {
-        return;
-    };
+    let bc = assemble_calls(&calls);
     let every_flag = (FastMath::ALL.iter()).fold(FastMath::NONE, |all, (flag, _)| all.union(*flag));
     for (stem, p) in committed_profiles().expect("profiles") {
         for k in &calls {

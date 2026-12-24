@@ -23,8 +23,6 @@
 //! The float inputs are 1, -1, 2, -2, 0.5 and -0.5, so every sum and product of any association
 //! order is exact; integer products wrap. Fills and rotations run over full quads, the rest also
 //! over a threadgroup of 42, whose last quad holds two threads. No GPU is used.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -34,9 +32,7 @@ use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    engine_dir, llvm_assemble, profile, typed_module_with, AssembleError,
-};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module_with};
 use crate::pipeline::{LoweringInputs, PrecisionNote};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -332,16 +328,9 @@ const KERNELS: [(&str, &[u32], &[[u32; 8]]); 9] = [
     ("quad_first_in_a_speculated_arm", &[64], &[DM_A]),
 ];
 
-/// The fixture's bitcode, or `None` (reported) where `llvm-as` is missing.
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("gsm2_quad_ops.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+/// The fixture's bitcode.
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("gsm2_quad_ops.ll"))
 }
 
 /// Every kernel of the fixture under `p` and lowering inputs `inputs`, planned in `tier`, at
@@ -354,9 +343,7 @@ fn run_kernels(
     tier: Tier,
     widths: &[SubgroupSize],
 ) -> usize {
-    let Some(bc) = fixture() else {
-        return 0;
-    };
+    let bc = fixture();
     reductions_in_metal_s_order(&bc, p, inputs, tier, widths);
     let mut varying = 0;
     for (entry, locals, pairs) in KERNELS {

@@ -213,15 +213,8 @@ fn the_push_window_is_the_device_s_limit_up_to_256_bytes() {
 #[test]
 fn from_queries_records_the_device_denormals_of_a_float_product() {
     use crate::pipeline::artifact::PrecisionNote;
-    use crate::pipeline::testing::{compile, llvm_assemble_text, AssembleError};
-    let bc = match llvm_assemble_text(MIXED_PRODUCTS) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(error) => panic!("mixed_products: {error:?}"),
-    };
+    use crate::pipeline::testing::{compile, llvm_assemble_text};
+    let bc = llvm_assemble_text(MIXED_PRODUCTS);
     let mut compiled = 0;
     for (stem, _) in committed_profiles() {
         let Ok(device) = Device::from_queries(profile(&stem)) else {
@@ -247,16 +240,9 @@ fn from_queries_clears_a_narrow_value_by_an_and_on_ga10x() {
     use crate::budget::SPIRV_WORDS;
     use crate::lower::select::LowerInputs;
     use crate::pipeline::compile::{compile_bitcode_kept, EntryRef};
-    use crate::pipeline::testing::{llvm_assemble_text, meter, AssembleError};
+    use crate::pipeline::testing::{llvm_assemble_text, meter};
     use crate::spirv::ir::{BinOp, Inst};
-    let bc = match llvm_assemble_text(NARROW_CLAMP) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(error) => panic!("narrow_clamp: {error:?}"),
-    };
+    let bc = llvm_assemble_text(NARROW_CLAMP);
     let mut desc = profile("nvidia-rtx50-linux");
     desc.driver_id = Some(vk::DriverId::NVIDIA_PROPRIETARY);
     desc.vendor_id = 0x10de;

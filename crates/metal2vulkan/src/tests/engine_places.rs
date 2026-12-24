@@ -14,10 +14,7 @@
 //!   (at most 5 instructions, the corpus maximum), which the fixture's contained threadgroup
 //!   atomics reach.
 //!
-//! `llvm-as`, `spirv-cross`, and the Metal compiler are external; without them the tests skip
-//! visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
+//! `llvm-as`, `spirv-cross`, and the Metal compiler are external.
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
@@ -26,26 +23,15 @@ use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::testing::{
     atomic_place_scan_steps, atomics_on_places, fixtures_dir, link_and_validate, llvm_assemble,
-    meter, moltenvk_msl_compile, profile, AssembleError,
+    llvm_assemble_text, meter, moltenvk_msl_compile, profile, AssembleError,
 };
 use crate::spirv::testing::threadgroup_profiles;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Bitcode of `text`, or `None` (skipped visibly) without `llvm-as`.
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-places-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    skip_missing(r, name)
+/// Bitcode of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
@@ -59,11 +45,8 @@ fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
     }
 }
 
-fn fixture() -> Option<Vec<u8>> {
-    skip_missing(
-        llvm_assemble(&fixtures_dir().join("kernel_atomic_xor_and_subtract.ll")),
-        "llvm-as",
-    )
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join("kernel_atomic_xor_and_subtract.ll"))
 }
 
 /// The final (linked, relocated, L3-validated) words of `entry` under `inputs`.
@@ -121,9 +104,7 @@ fn has_opcode(words: &[u32], op: crate::spv::Op) -> bool {
 /// subtraction, and load) are on places in its final words on every committed profile.
 #[test]
 fn the_atomic_fixture_has_every_atomic_on_a_place_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let profiles = threadgroup_profiles().expect("profiles");
     assert!(profiles.iter().any(|(stem, _)| stem == "moltenvk-m3"));
     for (stem, p) in profiles {
@@ -143,9 +124,7 @@ fn the_atomic_fixture_has_every_atomic_on_a_place_on_every_profile() {
 /// loop, and MoltenVK's MSL of the module compiles.
 #[test]
 fn the_atomic_fixture_compiles_as_moltenvk_msl() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     let words = final_words(
         &bc,
@@ -185,9 +164,7 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 /// not the sub-word store's two word atomics), and the root-table entries.
 #[test]
 fn a_psb_leaf_compiles_as_moltenvk_msl() {
-    let Some(bc) = assemble("psb_leaf", &format!("{HEADER}{PSB_LEAF}")) else {
-        return;
-    };
+    let bc = assemble(&format!("{HEADER}{PSB_LEAF}"));
     let p = profile("moltenvk-m3").expect("profile");
     let inputs = LowerInputs::new();
     let words = final_words(&bc, "psb_leaf", &p, &inputs);
@@ -220,9 +197,7 @@ entry:
 /// word atomics through the wide pointer, and the resident-miss count's status words.
 #[test]
 fn a_dynamic_root_compiles_as_moltenvk_msl() {
-    let Some(bc) = assemble("dynamic_store", &format!("{HEADER}{DYNAMIC_STORE}")) else {
-        return;
-    };
+    let bc = assemble(&format!("{HEADER}{DYNAMIC_STORE}"));
     let p = profile("moltenvk-m3").expect("profile");
     let words = final_words(&bc, "dynamic_store", &p, &LowerInputs::new());
     // The miss count and bit, and the halfword store's clear and set (of one or two words).

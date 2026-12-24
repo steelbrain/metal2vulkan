@@ -11,8 +11,7 @@
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` adds the vertices' colour to its texture's
 //! texel at the fragment's own pixel, `first_texel_fragment` to its first texel;
-//! `a4_fragment_select_sample` samples one of its two textures by the pixel's x. `llvm-as`
-//! assembles them; without it the tests skip visibly.
+//! `a4_fragment_select_sample` samples one of its two textures by the pixel's x.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -22,6 +21,7 @@ mod on_device {
         descriptor, examples, floats, library, run, state, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         AttachmentReadCause, ClearColor, ColorAttachmentDescriptor, DeviceOptions, DrawKind, Error,
@@ -144,9 +144,7 @@ mod on_device {
     /// textures that share a row are not run; lavapipe takes every other in place.
     #[test]
     fn every_device_reads_a_texture_beside_a_target_over_other_bytes_of_its_buffer() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let format = PixelFormat::RGBA8Unorm;
         let pipeline = |fragment, beside| {
             let mut d = descriptor(&library, fragment, format);
@@ -202,7 +200,7 @@ mod on_device {
                     assert_eq!(in_place, case.pitch == ROW, "{what}: in place on lavapipe");
                 }
                 if !in_place && case.meets() {
-                    println!("disjoint_overs: {what}: not in place on this device: not run");
+                    skipped(&what, "not in place on this device");
                     continue;
                 }
                 let rows = (0..u64::from(ROWS)).map(|y| case.at + y * case.pitch);
@@ -366,12 +364,10 @@ mod on_device {
     /// texel stays the target's green.
     #[test]
     fn every_device_moves_a_target_once_for_a_draw_that_reads_it_through_two_textures() {
-        let (Some(examples), Some(select)) = (
+        let (examples, select) = (
             examples(),
             library(&metal2vulkan_devtools::engine_dir().join("a4_fragment_select_sample.ll")),
-        ) else {
-            return;
-        };
+        );
         let format = PixelFormat::RGBA8Unorm;
         let mut reading = descriptor(&examples, "own_pixel_fragment", format);
         let function = select.function("a4_fragment_select_sample");

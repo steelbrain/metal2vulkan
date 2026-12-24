@@ -16,8 +16,6 @@
 //!   texture bound between two draws of an encoder, an argument buffer, functions the consumer
 //!   compiled, a state for indirect command buffers and a pass that lacks one of the state's
 //!   colours.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -128,9 +126,7 @@ mod on_device {
     /// contents once more when none lives. Readers made after it make none.
     #[test]
     fn a_state_made_before_the_first_such_texture_takes_its_second_content_at_its_first_draw() {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
+        let libraries = Readers::libraries();
         each_device(Label::ExtendedContentsAtEncode, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
@@ -181,9 +177,7 @@ mod on_device {
     /// the reads that then need them make and wait for nothing.
     #[test]
     fn a_second_finish_makes_the_content_ahead_of_the_first_draw() {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
+        let libraries = Readers::libraries();
         each_device(Label::ExtendedContentsFinished, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
@@ -251,9 +245,7 @@ mod on_device {
     /// none of the contents, and the device goes with the last state.
     #[test]
     fn contents_made_after_the_teardown_go_with_their_states() {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
+        let libraries = Readers::libraries();
         each_device(Label::ExtendedContentsTornDown, |name, instance, device| {
             let counters = device.counters();
             let (kernels, draws) = {
@@ -294,9 +286,7 @@ mod on_device {
     /// state's second content once between them, and both read Metal's values.
     #[test]
     fn two_threads_that_first_need_the_content_at_once_make_it_once() {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
+        let libraries = Readers::libraries();
         each_device(Label::ExtendedContentsAtOnce, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
@@ -386,13 +376,11 @@ mod on_device {
     /// the consumer compiled, which hold it too.
     #[test]
     fn every_route_to_a_slot_reads_the_first_such_texture_as_metal_does() {
-        let (Some(examples), Some(direct), Some(libraries)) = (
+        let (examples, direct, libraries) = (
             examples(),
             library(&fixtures_dir().join("examples/icb_direct_arguments.ll")),
             Readers::libraries(),
-        ) else {
-            return;
-        };
+        );
         let fragment = descriptor(&examples, "first_texel_fragment", FLOAT);
         let mut vertex = RenderPipelineDescriptor::new(function(&direct, "texture_vertex"));
         vertex.fragment = Some(function(&direct, "plain_fragment"));

@@ -14,41 +14,18 @@
 //! instruction but a bit move computes their coordinate operand. A texture slot sampled and
 //! gathered through one runtime sampler slot takes its pixel-coordinate factor once, in the
 //! function's first block: one level-0 size query and one division, however many sites read it.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::requirements::VkProperty;
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-coordinates-{}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        name.replace(' ', "-")
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// AIR address mode codes.
@@ -341,9 +318,7 @@ fn cases() -> Vec<(&'static str, Op, Option<u64>, &'static str)> {
 fn normalized_gathers_and_samples_are_the_device_s_sampler_s() {
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (name, op, words, census) in cases() {
-        let Some(bc) = assemble(name, &kernel(op, words)) else {
-            return;
-        };
+        let bc = assemble(&kernel(op, words));
         for (stem, p) in &profiles {
             let what = format!("{name} on {stem}");
             let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -359,10 +334,7 @@ fn normalized_gathers_and_samples_are_the_device_s_sampler_s() {
 /// sampler's on every committed profile that compiles it.
 #[test]
 fn the_fixture_cube_gathers_are_the_device_s() {
-    let Ok(bc) = llvm_assemble(&engine_dir().join("unk_gather.ll")) else {
-        eprintln!("SKIPPED: llvm-as");
-        return;
-    };
+    let bc = llvm_assemble(&engine_dir().join("unk_gather.ll"));
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
         let a = match compile(&bc, "unk_gather", &p) {
             Ok(a) => a,
@@ -483,9 +455,7 @@ fn a_subnormal_coordinate_reaches_the_device_unflushed() {
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (name, op, words) in border_cases() {
         for flushed in [false, true] {
-            let Some(bc) = assemble(&name, &kernel_of(op, Some(words), flushed)) else {
-                return;
-            };
+            let bc = assemble(&kernel_of(op, Some(words), flushed));
             for (stem, p) in &profiles {
                 let what = format!("{name} (flushed: {flushed}) on {stem}");
                 let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -590,9 +560,7 @@ fn a_cube_direction_reaches_the_device_as_given() {
     ];
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (name, op, words) in cases {
-        let Some(bc) = assemble(name, &kernel(op, words)) else {
-            return;
-        };
+        let bc = assemble(&kernel(op, words));
         for (stem, p) in &profiles {
             let what = format!("{name} on {stem}");
             let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -659,9 +627,7 @@ declare {{ <4 x float>, i8 }} @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr
 fn a_pairs_pixel_factor_is_made_once() {
     use crate::spirv_binary::parse_bytes;
     use crate::spv::Op as O;
-    let Some(bc) = assemble("pair", &pair_kernel()) else {
-        return;
-    };
+    let bc = assemble(&pair_kernel());
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (stem, p) in &profiles {
         let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{stem}: {e}"));

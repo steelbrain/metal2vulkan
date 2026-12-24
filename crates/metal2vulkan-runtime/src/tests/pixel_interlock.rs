@@ -7,8 +7,6 @@
 //! `rog_buffer` (engine `fragment_rog`) adds 1 to its pixel's float in a buffer in raster order
 //! group 0 and writes the sum, under four whole-target triangles in one draw, so each pixel's float
 //! ends at 4 and its texel holds the fourth fragment's sum.
-//!
-//! `llvm-as` assembles the function; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -27,11 +25,7 @@ mod on_device {
     /// state is refused naming raster order groups.
     #[test]
     fn every_device_orders_raster_order_groups_where_it_offers_the_pixel_interlock() {
-        let (Some(examples), Some(groups)) =
-            (examples(), library(&engine_dir().join("fragment_rog.ll")))
-        else {
-            return;
-        };
+        let (examples, groups) = (examples(), library(&engine_dir().join("fragment_rog.ll")));
         let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA32Float);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             groups.function("rog_buffer").expect("the function"),

@@ -17,8 +17,8 @@
 //! - A fragment function that reads an index no stage writes, on a device that cannot declare its
 //!   builtin, reads 0 (`StageIo::zero_indices`).
 //!
-//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile).
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly. No GPU is used.
+//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile). No GPU
+//! is used.
 
 use std::path::Path;
 
@@ -32,21 +32,14 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
-use crate::pipeline::testing::{compile, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile, engine_dir, llvm_assemble};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 use crate::spv::{BuiltIn, Capability as Cap};
 
-fn assemble(name: &str) -> Option<Vec<u8>> {
+fn assemble(name: &str) -> Vec<u8> {
     let path = engine_dir().join(name);
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {path:?}: {why}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// Committed profile `stem`'s description without `withheld`.
@@ -119,9 +112,7 @@ fn needs(feature: F) -> Needs {
 /// `geometryShader` or not.
 #[test]
 fn a_uniform_slice_takes_the_output_and_nothing_else() {
-    let Some(bc) = assemble("rt6_layered.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_layered.ll");
     let budget = Budget::standard();
     let d = render(
         &bc,
@@ -164,9 +155,7 @@ fn a_uniform_slice_takes_the_output_and_nothing_else() {
 /// still stating that the vertex function writes the index.
 #[test]
 fn a_uniform_viewport_takes_the_output_or_goes_nowhere() {
-    let Some(bc) = assemble("rt6_viewports.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_viewports.ll");
     let budget = Budget::standard();
     let d = render(
         &bc,
@@ -223,12 +212,8 @@ fn a_uniform_viewport_takes_the_output_or_goes_nowhere() {
 /// `shaderOutputLayer` refuses it needing that feature alone.
 #[test]
 fn indices_are_stored_as_the_vertex_function_writes_them() {
-    let Some(per_primitive) = assemble("rt6_per_primitive.ll") else {
-        return;
-    };
-    let Some(first_vertex) = assemble("rt6_first_vertex.ll") else {
-        return;
-    };
+    let per_primitive = assemble("rt6_per_primitive.ll");
+    let first_vertex = assemble("rt6_first_vertex.ll");
     let budget = Budget::standard();
     let pipelines = [
         (
@@ -299,9 +284,7 @@ fn indices_are_stored_as_the_vertex_function_writes_them() {
 /// and on the floor.
 #[test]
 fn indices_a_vertex_function_never_writes_are_stored_as_zero() {
-    let Some(bc) = assemble("rt6_unwritten.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_unwritten.ll");
     let d = render(
         &bc,
         "rt6_unwritten",
@@ -389,9 +372,7 @@ fn stores_read_undef(words: &[u32], b: BuiltIn) -> Vec<bool> {
 /// each of which the floor requires.
 #[test]
 fn below_the_floor_a_read_of_an_index_no_stage_writes_is_zero() {
-    let Some(amp) = assemble("vertex_amplification.ll") else {
-        return;
-    };
+    let amp = assemble("vertex_amplification.ll");
     for (entry, zero, floor) in [
         (
             "amp_fragment_layer",

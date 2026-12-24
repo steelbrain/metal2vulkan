@@ -12,8 +12,6 @@
 //! holds the output's lanes exact where the input reads them, 0 in each lane the input reads past
 //! the output's (`LoweringInputs::widened_varyings`), and the sentinel past the input's: for
 //! `float` under perspective, no-perspective and flat interpolation and for `uint` and `int` flat.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -24,7 +22,7 @@ mod on_device {
         ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, StageSource, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// A varying's class.
     #[derive(Clone, Copy, Debug)]
@@ -191,20 +189,12 @@ define <4 x {t}> @fs({ty} %v) {{
         )
     }
 
-    /// The function `name` of the module `text` assembles to, or None where `llvm-as` is
-    /// missing.
-    fn function(text: &str, name: &str) -> Option<StageSource> {
-        let bitcode = match llvm_assemble_text(text) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(error) => panic!("{error:?}\n{text}"),
-        };
+    /// The function `name` of the module `text` assembles to.
+    fn function(text: &str, name: &str) -> StageSource {
+        let bitcode = llvm_assemble_text(text);
         let library = Library::from_air(&bitcode).expect("the library");
-        let function = library.function(name).expect("the function");
-        Some(StageSource::Function(FunctionDescriptor::new(function)))
+        let function = library.function(name);
+        StageSource::Function(FunctionDescriptor::new(function))
     }
 
     /// Each texel of a draw of `vs` writing `written` lanes and `fs` reading `read`: the lanes the
@@ -235,12 +225,10 @@ define <4 x {t}> @fs({ty} %v) {{
         let mut pipelines = Vec::new();
         for (c, interpolation) in cases {
             for (written, read) in shapes {
-                let (Some(vs), Some(fs)) = (
+                let (vs, fs) = (
                     function(&vertex_text(c, written), "vs"),
                     function(&fragment_text(c, read, interpolation), "fs"),
-                ) else {
-                    return;
-                };
+                );
                 let mut d = RenderPipelineDescriptor::new(vs);
                 d.fragment = Some(fs);
                 d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(c.format()));
@@ -378,12 +366,10 @@ define {out} @vs(i32 %id) {{
         let mut pipelines = Vec::new();
         for &(lanes, interp, uniform, want) in cases {
             let fs_src = fragment_text(Class::Float, lanes, interp);
-            let (Some(vs), Some(fs)) = (
+            let (vs, fs) = (
                 function(&vs_ir(lanes, uniform), "vs"),
                 function(&fs_src, "fs"),
-            ) else {
-                return;
-            };
+            );
             let mut d = RenderPipelineDescriptor::new(vs);
             d.fragment = Some(fs);
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));

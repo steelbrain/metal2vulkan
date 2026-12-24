@@ -11,8 +11,7 @@
 //! Macs answer it differently (the M3 Max reads texel 0 at every coordinate, the 5300M the 1D
 //! texture's texels, a UHD Graphics 630 layer 0 of an array).
 //!
-//! The module is LLVM text written here; `llvm-as` assembles it, and without it the test skips
-//! visibly.
+//! The module is LLVM text written here; `llvm-as` assembles it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -179,9 +178,7 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
     /// naming that slot, and nothing is written.
     #[test]
     fn every_device_reads_an_opencl_1d_image_as_its_2d_texture() {
-        let Some(library) = library(&lines()) else {
-            return;
-        };
+        let library = library(&lines());
         each_device(Label::OpenclLines, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

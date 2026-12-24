@@ -33,8 +33,6 @@
 //!   compile under the pipeline's `maxVertexCallStackDepth`, `maxFragmentCallStackDepth`, and
 //!   `maxCallStackDepth` as a kernel does under its own; a `Compiled` stage serves only a pipeline
 //!   of its depth for that stage.
-//!
-//! `llvm-as` assembles the module; a missing tool skips visibly.
 
 use crate::bind::FunctionTableWords;
 use crate::budget::{Budget, SPIRV_WORDS};
@@ -48,9 +46,7 @@ use crate::pipeline::descriptor::LinkedList;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::device;
-use crate::pipeline::testing::{
-    link_and_validate, meter, profile, typed_module_linked_with, AssembleError,
-};
+use crate::pipeline::testing::{link_and_validate, meter, profile, typed_module_linked_with};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, FunctionHandle, LinkedFunction,
     LinkedFunctions, RenderPipelineDescriptor, RenderPipelineKeys, StageSource,
@@ -614,15 +610,8 @@ attributes #7 = { mustprogress nounwind willreturn memory(write) }
 "#;
 
 /// [`MODULE`] assembled.
-fn module() -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(MODULE) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+fn module() -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(MODULE)
 }
 
 /// The lowering inputs of a pipeline whose `maxCallStackDepth` is `k`.
@@ -812,9 +801,7 @@ fn depths(frames: u32) -> Vec<u32> {
 /// stack yields; a deeper one stops early. At `k` 1 the kernel's call runs and makes none.
 #[test]
 fn direct_recursion_makes_one_call_fewer_than_its_depth() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     for k in [1, 2, 8, 256] {
         let m = typed(&bitcode, DIRECT, k, &p);
@@ -830,9 +817,7 @@ fn direct_recursion_makes_one_call_fewer_than_its_depth() {
 /// the null table, whose every call yields zero.
 #[test]
 fn recursion_through_an_argument_buffer_s_table_reads_the_words_at_its_id() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     for k in [1, 2, 8] {
         let m = typed(&bitcode, TABLE, k, &p);
@@ -896,9 +881,7 @@ fn a_table_and_its_entry_passed_as_arguments_are_what_the_caller_holds() {
 /// reference to a leaf (`leaf_caller`, 16) at 16359. One depth less is not.
 #[test]
 fn a_stack_past_metals_is_refused() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     let refused = Err(Error::LimitExceeded(Limit::CallStackBytes));
     let cases: [(&str, &[&str], u32); 7] = [
@@ -922,9 +905,7 @@ fn a_stack_past_metals_is_refused() {
 /// pipeline; a deeper one is another pipeline.
 #[test]
 fn depth_zero_is_depth_one() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     let ds = depths(3);
     let one = typed(&bitcode, DIRECT, 1, &p);
@@ -941,9 +922,7 @@ fn depth_zero_is_depth_one() {
 /// pipeline's Metal kernel has.
 #[test]
 fn a_compiled_kernel_serves_only_its_depth() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let dev = device("moltenvk-m3");
     let lib = Library::from_air(&bitcode).expect("library");
     let f = with_drec(&lib, DIRECT);
@@ -984,9 +963,7 @@ fn other_depth(compiled: u32, given: u32) -> Result<(), Error> {
 /// holds. A `Compiled` stage serves only a pipeline of its depth for that stage.
 #[test]
 fn render_stages_recurse_under_their_pipeline_s_depths() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let dev = device("moltenvk-m3");
     let lib = Library::from_air(&bitcode).expect("library");
     let (v, f) = (with_drec(&lib, "v_rec"), with_drec(&lib, "f_rec"));
@@ -1061,9 +1038,7 @@ fn render_stages_recurse_under_their_pipeline_s_depths() {
 /// in `private_functions`, where none can. A call past them yields zero.
 #[test]
 fn recursion_through_a_pointer_passed_as_a_value_makes_one_call_fewer_than_its_depth() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     let none = FunctionConstantValues::defaults();
     for list in [LinkedList::Functions, LinkedList::PrivateFunctions] {
@@ -1084,9 +1059,7 @@ fn recursion_through_a_pointer_passed_as_a_value_makes_one_call_fewer_than_its_d
 /// recursive call and kept in the frame: both edges carry the one load of it.
 #[test]
 fn two_edges_of_a_switch_after_a_recursive_call_carry_one_value() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     let p = profile("moltenvk-m3").expect("profile");
     let m = typed(&bitcode, PICK, 16, &p);
     let ds: Vec<u32> = (0..12).collect();

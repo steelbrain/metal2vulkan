@@ -11,8 +11,6 @@
 //! linear mip filter. A lane agrees within [`BOUND`] of it, and at a texel's centre to the bit. A function of more samples than a driver is
 //! given that filter for is made and drawn with the device's filter, never refused. Covered: 2D and 2D array textures; clamp to edge, repeat, mirrored repeat and clamp to zero; pixel coordinates; nearest
 //! and linear mip filters, and unlike minification and magnification filters.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -267,9 +265,7 @@ mod on_device {
     #[test]
     fn a_linear_sample_of_bgr10_xr_srgb_filters_the_decoded_texels() {
         use Address::{Edge, Mirror, Repeat, Zero};
-        let Some(library) = library(&engine_dir().join("msf_runtime_samplers.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
         // Each kernel, its sampler's address mode, and whether it takes pixel coordinates.
         let size = [7u32, 5, 1];
         let cases = [
@@ -363,9 +359,7 @@ mod on_device {
     /// the texels of one code, 384 or 894, it is 0 or 1 to the bit.
     #[test]
     fn a_sample_at_a_texels_centre_reads_metals_value_of_every_code() {
-        let Some(library) = library(&engine_dir().join("msf_runtime_samplers.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
         each_device(Label::ExtendedRangeSrgbCentre, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
@@ -419,9 +413,7 @@ mod on_device {
     /// blue varies above white. Both the constexpr sampler and the bound one weigh the texels.
     #[test]
     fn a_white_channel_stays_white_between_extended_range_texels() {
-        let Some(library) = library(&engine_dir().join("msf_runtime_samplers.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
         each_device(Label::ExtendedRangeSrgbWhite, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
@@ -461,9 +453,7 @@ mod on_device {
     /// through each pair of a nearest or linear filter and mip filter.
     #[test]
     fn a_mipped_sample_of_bgr10_xr_srgb_filters_the_decoded_texels() {
-        let Some(library) = library(&engine_dir().join("msf_mip_levels.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("msf_mip_levels.ll"));
         each_device(Label::ExtendedRangeSrgbLevels, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 2, 8).unwrap();
@@ -519,9 +509,7 @@ mod on_device {
     /// level is above 0 and the nearest texel elsewhere.
     #[test]
     fn a_level_picks_the_filter_of_bgr10_xr_srgbs_decoded_texels() {
-        let Some(library) = library(&engine_dir().join("a2_kernel_lod_filter.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("a2_kernel_lod_filter.ll"));
         each_device(Label::ExtendedRangeSrgbLevel, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 2, 8).unwrap();
@@ -569,9 +557,7 @@ mod on_device {
     #[test]
     fn a_function_of_many_samples_of_bgr10_xr_srgb_slots_is_made() {
         use crate::kernel_map::{Aliases, Chroma};
-        let Some(many) = library(&engine_dir().join("grd_half_many_samples.ll")) else {
-            return;
-        };
+        let many = library(&engine_dir().join("grd_half_many_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 many.function(name).expect("the function"),
@@ -601,11 +587,7 @@ mod on_device {
     /// under a nearest mip filter).
     #[test]
     fn a_fragments_implicit_sample_of_bgr10_xr_srgb_filters_the_decoded_texels() {
-        let (Some(examples), Some(levels)) =
-            (examples(), library(&engine_dir().join("device_level.ll")))
-        else {
-            return;
-        };
+        let (examples, levels) = (examples(), library(&engine_dir().join("device_level.ll")));
         const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
         let mut d = descriptor(&examples, "colored_fragment", FLOAT);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
@@ -695,11 +677,7 @@ mod on_device {
     /// translates one content for each sampler, however often it comes back.
     #[test]
     fn a_draws_sampler_picks_the_filter_of_bgr10_xr_srgb() {
-        let (Some(examples), Some(levels)) =
-            (examples(), library(&engine_dir().join("device_level.ll")))
-        else {
-            return;
-        };
+        let (examples, levels) = (examples(), library(&engine_dir().join("device_level.ll")));
         const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
         let mut d = descriptor(&examples, "colored_fragment", FLOAT);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
@@ -770,9 +748,7 @@ mod on_device {
     /// device translates one content for each sampler.
     #[test]
     fn a_dispatchs_sampler_picks_the_filter_of_bgr10_xr_srgb() {
-        let Some(library) = library(&engine_dir().join("msf_runtime_samplers.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
         each_device(Label::ExtendedRangeSrgbDispatches, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();

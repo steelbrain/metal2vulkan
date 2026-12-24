@@ -12,8 +12,6 @@
 //! The pipeline pushes the slot's `BicubicTexels` word. The float formats' samples equal Metal's
 //! (their sums are exact on every device); an `RGBA8Unorm` sample lies within a sixteenth of a
 //! code of Metal's, `PrecisionNote::BicubicFilterArithmetic`'s bound at 8 bits.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -26,7 +24,7 @@ mod on_device {
         Library, NumberedSampler, PixelFormat, PrecisionNote, Region, StageSource, StorageMode,
         Texture, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The 1D texture's width.
     const WIDTH: u32 = 8;
@@ -179,14 +177,8 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_1d_texture_through_a_bicubic_sampler_as_metal_does() {
-        let library = match llvm_assemble(&engine_dir().join("bcu_forms.ll")) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("bcu_forms.ll: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble(&engine_dir().join("bcu_forms.ll")))
+            .expect("the library");
         let function = library.function("bcu_forms").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),

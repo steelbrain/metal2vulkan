@@ -32,6 +32,7 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Error, IndexClass, MemoryClass, Metrics, OverCause,
@@ -112,7 +113,7 @@ mod on_device {
         let _recording = Recording::start();
         each_device(Label::HostInPlace, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("host_in_place: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return;
             };
             let handle = device.core().device.handle();
@@ -323,7 +324,7 @@ mod on_device {
     fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
         each_device_in_both_forms(Label::HostByType, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("host_by_type: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return;
             };
             let unified = device.has_unified_memory();
@@ -424,7 +425,7 @@ mod on_device {
     ) {
         each_device_in_both_forms(Label::HostCopyByUsage, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("host_copy_by_usage: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return;
             };
             let unified = device.has_unified_memory();
@@ -512,7 +513,7 @@ mod on_device {
     fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
         each_device_in_both_forms(Label::HostMake, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("host_make: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return;
             };
             let unified = device.has_unified_memory();
@@ -894,7 +895,7 @@ mod on_device {
     fn each_device_fences_a_host_writer_around_the_restore_alone() {
         each_device_in_both_forms(Label::HostFence, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("host_fence: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return;
             };
             let unified = device.has_unified_memory();

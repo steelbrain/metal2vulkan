@@ -13,8 +13,6 @@
 //!
 //! The kernels run whole simdgroups: a segment of 8 to 32 lanes reads past the quad. No GPU is
 //! used.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -22,7 +20,7 @@ use crate::device::subgroup::Tier;
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
@@ -182,14 +180,7 @@ fn run_entry(
 
 /// Both kernels under `p`, planned in `tier`, at each of `widths`, over 64 and 96 threads.
 fn run_kernels(p: &DeviceProfile, tier: Tier, widths: &[SubgroupSize]) {
-    let bc = match llvm_assemble(&engine_dir().join("gsm2_fill_moduli.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("gsm2_fill_moduli.ll"));
     let kernels: [(&str, &[[u32; 8]]); 2] = [
         ("fill_constant_moduli", &[DM_A]),
         ("fill_runtime_moduli", &[DM_A, DM_B]),

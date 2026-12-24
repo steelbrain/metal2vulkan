@@ -47,9 +47,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_pass_with_no_attachment_at_its_default_raster_sample_count() {
-        let Some(library) = library(&engine_dir().join("rt6_attachmentless.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rt6_attachmentless.ll"));
         let descriptor = |fragment: &str, samples: u32| {
             let function = |name| {
                 StageSource::Function(FunctionDescriptor::new(

@@ -12,11 +12,8 @@
 //!
 //! Each arm reads its texture slot's element of the set-1 array at the index its pushed resource ID
 //! holds and its format's bits from its pushed `BicubicTexels`.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
 use crate::device::profile::DeviceProfile;
@@ -27,35 +24,16 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceSlot, SlotClass};
 use crate::pipeline::testing::{
-    compile, compile_kept, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, compile_kept, link_and_validate, llvm_assemble_text, profile,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-shared-switch-{}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        name.replace(' ', "-")
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// lavapipe, under the identity domains.
@@ -184,12 +162,12 @@ declare {{ {vec4}, i8 }} {decl}
 }
 
 /// The words of `form`'s kernel over `n` candidates on lavapipe profile `p`, which validates.
-fn words(p: &DeviceProfile, n: Option<u32>, form: Form) -> Option<usize> {
+fn words(p: &DeviceProfile, n: Option<u32>, form: Form) -> usize {
     let what = format!("{} n={n:?}", form.name);
-    let bc = assemble(&what, &kernel(n, form))?;
+    let bc = assemble(&kernel(n, form));
     let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{what}: {e}"));
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: {e}"));
-    Some(a.module.words.len())
+    a.module.words.len()
 }
 
 /// An arm of a switch-at-use whose arms take one emulation costs its image's reads, not the
@@ -204,19 +182,13 @@ fn the_switch_words_do_not_scale_with_arms_times_emulation() {
     // The 16 arms from 16 to 32 candidates (and one more interned constant at most, the same
     // for both forms).
     for form in [big, small] {
-        let (Some(w16), Some(w32)) = (words(&p, Some(16), form), words(&p, Some(32), form)) else {
-            return;
-        };
+        let (w16, w32) = (words(&p, Some(16), form), words(&p, Some(32), form));
         slopes.push((w32 - w16) / 16);
     }
     let plain = plain();
-    let (Some(p16), Some(p32)) = (words(&p, Some(16), plain), words(&p, Some(32), plain)) else {
-        return;
-    };
+    let (p16, p32) = (words(&p, Some(16), plain), words(&p, Some(32), plain));
     let plain_slope = (p32 - p16) / 16;
-    let (Some(one), Some(one_plain)) = (words(&p, None, big), words(&p, None, plain)) else {
-        return;
-    };
+    let (one, one_plain) = (words(&p, None, big), words(&p, None, plain));
     let emulation = one - one_plain;
     eprintln!(
         "{domains}: {}: per arm {} ({}: {}), plain {plain_slope}, emulation {emulation}",
@@ -387,12 +359,8 @@ fn the_shared_emulation_answers_each_candidates_own_lane() {
     for form in [repeat, pixel_edge, clamped()] {
         for n in [3u32, 4] {
             let what = format!("{} n={n}", form.name);
-            let Some(one) = assemble(&what, &kernel(None, form)) else {
-                return;
-            };
-            let Some(many) = assemble(&what, &kernel(Some(n), form)) else {
-                return;
-            };
+            let one = assemble(&kernel(None, form));
+            let many = assemble(&kernel(Some(n), form));
             let lanes = 40u32;
             let mut rng = Lcg(u64::from(n) + 5);
             let pixel = form.name.contains("pixel");

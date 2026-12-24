@@ -26,8 +26,7 @@
 //! (`Gap::ChromaPairsUse`: shader-write and render-target usage, a swizzle).
 //!
 //! The bytes are a hash of their place, so neighbouring pairs' chroma do not all differ by
-//! multiples of 4 and the decode's rounding shows. `llvm-as` assembles the kernels; without it the
-//! test skips visibly.
+//! multiples of 4 and the decode's rounding shows.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -40,7 +39,7 @@ pub(crate) mod on_device {
         PixelFormat, Refusal, SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource,
         Texture, TextureDescriptor, TextureSwizzle, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The two formats, each with the FourCC whose surface lays its bytes out.
     const FORMATS: [(PixelFormat, &str); 2] = [
@@ -51,22 +50,15 @@ pub(crate) mod on_device {
     /// The threads of a threadgroup of every dispatch.
     pub(crate) const GROUP: u32 = 64;
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    pub(crate) fn library() -> Option<Library> {
+    /// The fixture's library.
+    pub(crate) fn library() -> Library {
         library_of("fpv_swizzled_reads")
     }
 
-    /// The owned fixture `stem`'s library, or None where `llvm-as` is missing.
-    pub(crate) fn library_of(stem: &str) -> Option<Library> {
+    /// The owned fixture `stem`'s library.
+    pub(crate) fn library_of(stem: &str) -> Library {
         let path = engine_dir().join(format!("{stem}.ll"));
-        match llvm_assemble(&path) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", path.display()),
-        }
+        Library::from_air(&llvm_assemble(&path)).expect("the library")
     }
 
     /// The kernel `name`'s state.
@@ -226,15 +218,15 @@ pub(crate) mod on_device {
         ]
     }
 
-    /// The reads [`outside`] names of `texture`, of `width` by `height` texels, by one thread of the
-    /// owned fixture `oor_texture_reads`; `None` where `llvm-as` is missing.
+    /// The reads [`outside`] names of `texture`, of `width` by `height` texels, by one thread of
+    /// the owned fixture `oor_texture_reads`.
     pub(crate) fn reads_outside(
         name: &str,
         device: &Device,
         texture: &Texture,
         (width, height): (u32, u32),
     ) -> Option<Vec<[f32; 4]>> {
-        let library = library_of("oor_texture_reads")?;
+        let library = library_of("oor_texture_reads");
         let state = state(device, &library, "oor_texture_reads");
         let at = outside(width, height);
         let bytes: Vec<u8> = (at.iter().flatten())
@@ -379,9 +371,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_reads_samples_and_gathers_four_two_two_textures_over_a_surface_buffer() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(
             Label::Chroma422TexturesOverASurfaceBuffer,
             |name, _, device| {

@@ -9,7 +9,7 @@
 //!
 //! Under a device cfg, on every device of the cfg's kind, of the owned fixture
 //! `examples/runtime_examples.ll`'s `colored_vertex` and `colored_fragment`, its descriptor naming
-//! no class. `llvm-as` assembles the fixture; without it a device test skips visibly.
+//! no class.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -61,9 +61,7 @@ mod on_device {
 
     #[test]
     fn the_first_draw_of_lines_compiles_no_fragment_stage_again() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::LineFirstDraw, |name, _, device| {
             let offered = offers_libraries(&device);

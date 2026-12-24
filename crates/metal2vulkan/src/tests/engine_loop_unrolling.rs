@@ -4,9 +4,8 @@
 //! `#pragma unroll N`, and `llvm.loop.unroll.disable` for `#pragma nounroll`. The loop's
 //! `OpLoopMerge` asks the driver the same, a hint that changes no answer: `Unroll` for the first
 //! two, `PartialCount` and the factor for a count, `DontUnroll` for the last. A loop that asks
-//! nothing, or asks what the translator does not take (a count of 0), asks the driver nothing.
-//! Each kernel sums the buffer's first four words (1 to 4) into its first. `llvm-as` assembles the
-//! module; without it each test skips visibly.
+//! nothing, or asks what the translator does not take (a count of 0), asks the driver nothing. Each
+//! kernel sums the buffer's first four words (1 to 4) into its first.
 
 use std::collections::BTreeSet;
 
@@ -17,9 +16,7 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, profile, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spv::Op;
 
@@ -79,19 +76,9 @@ exit:
     s
 }
 
-/// Assemble the module, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-loop-unrolling");
-    let ll = scratch.path().join("unrolling.ll");
-    std::fs::write(&ll, module()).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// Assemble the module.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// The `LoopControl` of each `OpLoopMerge` in module `words` and the literals after it, in order.
@@ -158,9 +145,7 @@ fn interpret(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> u32 {
 /// Kernel `entry`'s one loop asks `control` (its `LoopControl` and the literals after it) on
 /// every profile, and the kernel sums to 10.
 fn asks(entry: &str, control: &[u32]) {
-    let Some(bitcode) = assemble() else {
-        return;
-    };
+    let bitcode = assemble();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         let what = format!("{entry} on {stem}");

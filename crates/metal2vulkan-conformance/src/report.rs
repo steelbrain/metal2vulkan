@@ -95,6 +95,23 @@ impl Report {
         counts
     }
 
+    /// What the matrix reads of the cases this venue lacks a feature for (`docs/VALIDATION.md`): a
+    /// line naming each, as it names a test that skipped, then their count, a record. Such a row
+    /// passes, so a feature the runtime stops offering changes no verdict's standing: the count
+    /// against the base's is what tells it, and the names say of which case.
+    pub fn lacking_records(&self) -> String {
+        let mut out = String::new();
+        let mut lacking = 0;
+        for row in &self.rows {
+            if let Verdict::LacksFeature { needs } = &row.verdict {
+                let needs = needs.replace('\n', " ");
+                out.push_str(&format!("M2V-SKIPPED conformance/{} {needs}\n", row.case));
+                lacking += 1;
+            }
+        }
+        out + &format!("M2V-MATRIX metric conformance/lacks_feature {lacking}\n")
+    }
+
     /// Whether the selection is compliant: no divergence, no refusal, no unrecorded case and no
     /// error. A venue that lacks a feature does not spoil it; a case nobody recorded does.
     pub fn is_compliant(&self) -> bool {

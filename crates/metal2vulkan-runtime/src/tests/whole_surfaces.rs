@@ -70,6 +70,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlitCommandEncoder, BlitOption, Buffer, BufferLayout, CommandBufferError, CommandQueue,
@@ -226,7 +227,7 @@ mod on_device {
         match device.new_texture_for_views(d) {
             Ok(texture) => Some(texture),
             Err(Error::Unsupported(Gap::TextureFormat { .. })) => {
-                println!("{name}: SKIPPED {:?}: no such texture here", d.pixel_format);
+                skipped(name, format_args!("makes no {:?} texture", d.pixel_format));
                 None
             }
             Err(error) => panic!("{name}: {d:?}: {error}"),

@@ -42,7 +42,7 @@ pub(super) mod device {
     use metal2vulkan_devtools::fuzz::{
         bytes_words, word_bytes, Execute, Input, Kernel, Run, Target,
     };
-    use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::try_llvm_assemble_text;
     use std::collections::BTreeMap;
 
     /// The engine on the test's device.
@@ -64,7 +64,7 @@ pub(super) mod device {
         /// Assemble `kernel`, map it onto the candidate's [`ComputeCase`], and run it through
         /// the runtime on the test's device.
         fn execute(&mut self, kernel: &Kernel<'_>) -> Result<Run, String> {
-            let bitcode = assemble(kernel.entry, kernel.air)?;
+            let bitcode = assemble(kernel.air)?;
             let case = compute_case(kernel)?;
             let run = run(&case, &bitcode).map_err(|error| error.to_string())?;
             if run.output.len() != kernel.output_init.len() {
@@ -81,14 +81,9 @@ pub(super) mod device {
     }
 
     /// Bitcode of the generated text `air` (`llvm-as`, in a scratch directory).
-    pub(in crate::candidate::tests) fn assemble(entry: &str, air: &str) -> Result<Vec<u8>, String> {
-        let scratch = crate::ScratchDir::new("fuzz-device")?;
-        let path = scratch.path().join(format!("{entry}.ll"));
-        std::fs::write(&path, air).map_err(|error| format!("write {}: {error}", path.display()))?;
-        llvm_assemble(&path).map_err(|error| match error {
-            AssembleError::Missing(why) => format!("llvm-as: {why}"),
-            AssembleError::Rejected(why) => format!("llvm-as rejected the generated text: {why}"),
-        })
+    pub(in crate::candidate::tests) fn assemble(air: &str) -> Result<Vec<u8>, String> {
+        try_llvm_assemble_text(air)
+            .map_err(|e| format!("llvm-as rejected the generated text: {}", e.rejection()))
     }
 
     /// One dispatch of `case` (`bitcode`'s entry) through the runtime on the test's device

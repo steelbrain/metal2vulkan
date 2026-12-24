@@ -20,8 +20,6 @@
 //!   with each buffer four words long sum Metal's words where every slot's pushed buffer is 16
 //!   bytes long; with the odd slots' pushed as 12 bytes long, in the window and in the block alike,
 //!   vertex 3 reads zero from each of those slots. No access traps.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -35,7 +33,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::interface::{PushLoc, PushPlacement};
 use crate::pipeline::sym::{PushField, SlotClass, Stage};
-use crate::pipeline::testing::{compile_kept, description, link_and_validate, AssembleError};
+use crate::pipeline::testing::{compile_kept, description, link_and_validate};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::{check_words_valid, spirv_dis};
 
@@ -158,15 +156,8 @@ entry:
     )
 }
 
-fn assemble(inputs: u32) -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(&functions(inputs)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the functions: {why}"),
-    }
+fn assemble(inputs: u32) -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(&functions(inputs))
 }
 
 /// The placement pushes its block's address first at `start`, and, where `addresses`, every slot's
@@ -208,9 +199,7 @@ fn assert_spills(what: &str, p: &PushPlacement, start: u32, addresses: bool) {
 fn a_vertex_function_past_its_share_spills_the_checks_fields_into_its_block() {
     for (stem, p) in identity_profiles() {
         let window = p.push_window();
-        let Some(bc) = assemble(inputs(window)) else {
-            return;
-        };
+        let bc = assemble(inputs(window));
         let (a, plan, _) = compile_kept(&bc, "vmany", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_spills(&stem, &plan.push, 0, true);
         let end = plan.push.push_range.map_or(0, |(o, s)| o + s);
@@ -343,9 +332,7 @@ fn pointer_lines(text: &str) -> String {
 fn a_render_pair_past_the_floor_spills_both_functions() {
     for (stem, profile) in identity_profiles() {
         let window = profile.push_window();
-        let Some(bc) = assemble(inputs(window)) else {
-            return;
-        };
+        let bc = assemble(inputs(window));
         let library = Library::from_air(&bc).expect("the library");
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -397,9 +384,7 @@ fn draw(stem: &str, length: impl Fn(u32) -> usize) -> Vec<u32> {
         .find(|(name, _)| name == stem)
         .unwrap_or_else(|| panic!("{stem}"));
     let n = inputs(p.push_window());
-    let Some(bc) = assemble(n) else {
-        return Vec::new();
-    };
+    let bc = assemble(n);
     let (_, plan, module) = compile_kept(&bc, "vmany", &p).unwrap_or_else(|e| panic!("{e}"));
     let bytes = 4 * VERTICES as usize;
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(o, s)| (o + s) as usize)];

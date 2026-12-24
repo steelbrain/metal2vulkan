@@ -116,11 +116,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_an_unrasterized_state_in_a_pass_of_any_attachments() {
-        let (Some(engine), Some(examples)) =
-            (library(&engine_dir().join("rvc_draw_bases.ll")), examples())
-        else {
-            return;
-        };
+        let (engine, examples) = (library(&engine_dir().join("rvc_draw_bases.ll")), examples());
         let own = PASSES[0].1;
         let mut storing =
             RenderPipelineDescriptor::new(function(&engine, "draw_bases_in_a_vertex_function"));

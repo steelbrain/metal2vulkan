@@ -33,8 +33,6 @@
 //!   (`engine/kernel_buffer_pointer_arrays`) is a closed cell, its address carried by value in an
 //!   `array_ref` or the array zero-filled beside those accesses: each element is its slot
 //!   pointer's static form, and each kernel computes Metal's words on the CPU interpreter.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -48,7 +46,7 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
+    compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::TypedModule;
@@ -65,15 +63,8 @@ const SLOT1: u64 = 0x4_0000_0000;
 const FIRST: u64 = 0x2_0000_0000;
 const SECOND: u64 = 0x3_0000_1000;
 
-fn assemble(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{name}: {e:?}"),
-    }
+fn assemble(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 fn slot(index: u32) -> SlotRef {
@@ -179,9 +170,7 @@ fn config() -> Config {
 /// `a[i] + b[i]` through them, and the plan reads no root table.
 #[test]
 fn an_argument_buffers_pointer_members_are_the_device_addresses_they_hold() {
-    let Some(bc) = assemble("ab_pointers") else {
-        return;
-    };
+    let bc = assemble("ab_pointers");
     let n = THREADS as u32 + 4;
     let a = words((0..n).map(|k| 0x1000 + k));
     let b = words((0..n).map(|k| 0x7000_0000 + 3 * k));
@@ -215,9 +204,7 @@ fn an_argument_buffers_pointer_members_are_the_device_addresses_they_hold() {
 /// start: thread `i` stores the word `i` past it.
 #[test]
 fn a_stored_gpu_address_is_the_device_address_it_holds() {
-    let Some(bc) = assemble("ab_pointers") else {
-        return;
-    };
+    let bc = assemble("ab_pointers");
     let n = THREADS as u32 + 2;
     let words_at = words((0..n).map(|k| 0xA000_0000 | k));
     let held = addresses(&[FIRST + 8]);
@@ -246,9 +233,7 @@ fn a_stored_gpu_address_is_the_device_address_it_holds() {
 /// pointer lands in the element.
 #[test]
 fn a_slot_pointer_converted_to_an_integer_is_its_metal_address() {
-    let Some(bc) = assemble("ab_pointers") else {
-        return;
-    };
+    let bc = assemble("ab_pointers");
     const BIND: u64 = 16;
     let elements: Vec<u32> = (0..THREADS as u32 + 1).map(|k| 0x500 + 7 * k).collect();
     let mut buf = vec![0xEE; BIND as usize];
@@ -292,9 +277,7 @@ fn a_slot_pointer_converted_to_an_integer_is_its_metal_address() {
 /// compiles with no root table: its handle is read at the loaded address.
 #[test]
 fn a_texture_behind_an_argument_buffers_pointer_member_is_read_at_the_loaded_address() {
-    let Some(bc) = assemble("ab_tier2") else {
-        return;
-    };
+    let bc = assemble("ab_tier2");
     for (stem, p) in identity_profiles() {
         compiled(&bc, ("ab_indexed", false), &stem, &p);
     }
@@ -374,14 +357,7 @@ const CELLS_AT: u64 = 64;
 /// on the profiles that bind a kernel's buffers each compiles and passes L3.
 #[test]
 fn a_slot_pointer_stored_through_a_loaded_pointer_or_into_an_open_cell_is_its_metal_address() {
-    let bc = match llvm_assemble_text(STORED_SLOT_POINTERS) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("stored slot pointers: {e:?}"),
-    };
+    let bc = llvm_assemble_text(STORED_SLOT_POINTERS);
     const BIND: u64 = 16;
     let n = THREADS as u64;
     let buf = vec![0x5A; (BIND + 4 * (n + 1)) as usize];
@@ -464,19 +440,9 @@ fn with_zero_mapped(plan: &Plan, mut push: Vec<u8>) -> Vec<u8> {
 /// buffer lies below 64 KiB, so a load, a store or an atomic there traps the interpreter.
 #[test]
 fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
-    let Some(bc) = assemble("ab_pointers") else {
-        return;
-    };
-    let stored = match llvm_assemble_text(STORED_SLOT_POINTERS) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("stored slot pointers: {e:?}"),
-    };
-    let atomic = llvm_assemble_text(ATOMIC_THROUGH_LOADED)
-        .unwrap_or_else(|e| panic!("atomic through a loaded pointer: {e:?}"));
+    let bc = assemble("ab_pointers");
+    let stored = llvm_assemble_text(STORED_SLOT_POINTERS);
+    let atomic = llvm_assemble_text(ATOMIC_THROUGH_LOADED);
     let zeros = [0u8; 16];
     let held = addresses(&[8]);
     // One spare word past the output's end, which the kernel must not write.
@@ -589,11 +555,8 @@ fn floor_compares(words: &[u32]) -> usize {
 /// `ab_address`, which reads through an address it loads, takes the floor's compare.
 #[test]
 fn a_kernel_that_loads_no_pointer_carries_no_null_floor() {
-    let Some(loaded) = assemble("ab_pointers") else {
-        return;
-    };
-    let slots_only =
-        llvm_assemble_text(SLOTS_ONLY).unwrap_or_else(|e| panic!("a kernel of slots alone: {e:?}"));
+    let loaded = assemble("ab_pointers");
+    let slots_only = llvm_assemble_text(SLOTS_ONLY);
     let bound = (bound_identity_profiles().into_iter()).filter(|(_, p)| p.binds_kernel_buffers());
     let forms = (identity_profiles()
         .into_iter()
@@ -712,9 +675,7 @@ fn run_array_kernel(
 /// Metal's words on the CPU interpreter, the other slots unchanged.
 #[test]
 fn an_array_of_slot_pointers_is_a_closed_cell_read_and_written_at_run_time_indices() {
-    let Some(bc) = assemble("kernel_buffer_pointer_arrays") else {
-        return;
-    };
+    let bc = assemble("kernel_buffer_pointer_arrays");
     let n = THREADS as u32;
     let (a, b, c) = (
         (0..n).map(|k| 0x100 + k).collect::<Vec<u32>>(),
@@ -874,14 +835,7 @@ fn memory_behind_a_loaded_constant_pointer_is_loaded_through_non_writable_places
     let held = addresses(&[FIRST, SECOND]);
     let out = vec![0u8; 8 * THREADS];
     for (what, load_x, of_device, loads) in CONSTANT_LOADS {
-        let bc = match llvm_assemble_text(&constant_loads_kernel(load_x)) {
-            Ok(bc) => bc,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(e) => panic!("{what}: {e:?}"),
-        };
+        let bc = llvm_assemble_text(&constant_loads_kernel(load_x));
         let mut want = if of_device { &device } else { &constant }.clone();
         want.extend_from_slice(&device);
         for (stem, p) in identity_profiles() {

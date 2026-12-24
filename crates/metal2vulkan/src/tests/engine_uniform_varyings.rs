@@ -17,9 +17,8 @@
 //! `uv` center perspective, `k` center without perspective, `h` centroid, `id` flat, `d` and `v`
 //! center, `a` sample).
 //!
-//! The module is our own: `xcrun metal -S -emit-llvm` of the MSL in [`MODULE`]'s comment,
-//! written with opaque pointers and without its alias metadata. `llvm-as` assembles it; a
-//! missing tool skips visibly. No GPU is used.
+//! The module is our own: `xcrun metal -S -emit-llvm` of the MSL in [`MODULE`]'s comment, written
+//! with opaque pointers and without its alias metadata. `llvm-as` assembles it. No GPU is used.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -37,7 +36,6 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch};
 use crate::pipeline::stage_io::{Interpolation, IoRole};
 use crate::pipeline::sym::VaryingKey;
-use crate::pipeline::testing::AssembleError;
 use crate::pipeline::{RenderPipeline, StageEntries};
 use crate::spirv::testing::check_words_valid;
 
@@ -169,15 +167,8 @@ attributes #2 = { nounwind willreturn memory(none) }
 !45 = !{!"Metal", i32 3, i32 1, i32 0}
 "#;
 
-fn module() -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(MODULE) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+fn module() -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(MODULE)
 }
 
 fn device(stem: &str) -> Device {
@@ -258,9 +249,7 @@ fn fixed_function(inputs: &LoweringInputs) -> bool {
 /// cell makes its key and pipeline, and is compiled and linked.
 #[test]
 fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex() {
-    let Some(bc) = module() else {
-        return;
-    };
+    let bc = module();
     let budget = Budget::standard();
     let mut pulled = Vec::new();
     for stem in [
@@ -401,9 +390,7 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
 /// never a wrong read. One compiled to read fewer of them flat links.
 #[test]
 fn a_fragment_compiled_for_another_vertex_function_is_refused() {
-    let Some(bc) = module() else {
-        return;
-    };
+    let bc = module();
     let budget = Budget::standard();
     let dev = device("nvidia-rtx5080-laptop");
     let reader = function(&bc, "flt_fragment");

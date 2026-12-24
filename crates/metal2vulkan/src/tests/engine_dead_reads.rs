@@ -19,8 +19,7 @@
 //!   a pipeline of color 0 alone): `InvalidDescriptor(ColorAttachment)` at that index, dead or
 //!   live. With color 1 in the pipeline, the dead read compiles and reads nothing.
 //!
-//! The misses are counted by kind before a test fails. `llvm-as` assembles the fixtures; a missing
-//! tool skips visibly. No GPU is used.
+//! The misses are counted by kind before a test fails. No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -36,22 +35,13 @@ use crate::pipeline::compile::StageEntries;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{
-    description, engine_dir, fetched_colors, llvm_assemble, AssembleError,
-};
+use crate::pipeline::testing::{description, engine_dir, fetched_colors, llvm_assemble};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// The committed profile `stem` as a device, without `features`.
@@ -149,9 +139,7 @@ fn validate(p: &RenderPipeline, dev: &Device, what: &str) {
 /// device, the fragment stage noting `UnorderedFetchWithinDraw`.
 #[test]
 fn a_raster_order_group_on_an_input_dead_after_specialization_takes_no_interlock() {
-    let (Some(vs), Some(fs)) = (fixture("color_groups"), fixture("dfk_dead_rog")) else {
-        return;
-    };
+    let (vs, fs) = (fixture("color_groups"), fixture("dfk_dead_rog"));
     let budget = Budget::standard();
     let mut cases: Vec<(String, Device, bool, &str, Vec<usize>)> = Vec::new();
     for (name, dev, interlock) in devices() {
@@ -231,9 +219,7 @@ fn a_raster_order_group_on_an_input_dead_after_specialization_takes_no_interlock
 /// color 1 in the pipeline, the dead read compiles.
 #[test]
 fn a_color_input_without_an_attachment_is_refused_dead_or_live() {
-    let (Some(vs), Some(fs)) = (fixture("color_groups"), fixture("dfk_dead_rog")) else {
-        return;
-    };
+    let (vs, fs) = (fixture("color_groups"), fixture("dfk_dead_rog"));
     let budget = Budget::standard();
     let mut misses = BTreeMap::<String, Vec<String>>::new();
     for stem in ["lavapipe", "moltenvk-m3"] {

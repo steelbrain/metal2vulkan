@@ -21,6 +21,7 @@ mod on_device {
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
@@ -41,18 +42,16 @@ mod on_device {
     /// imported: the block, the memfd and the release's flag. `None`, printed, where the host
     /// has no `/dev/udmabuf`, the device imports no dma-buf, or its rule takes no type for it.
     fn imported(
-        test: &str,
         name: &str,
         device: &Device,
         bytes: &[u8],
     ) -> Option<(Block, File, Arc<AtomicBool>)> {
-        imported_padded(test, name, device, bytes, bytes.len() as u64)
+        imported_padded(name, device, bytes, bytes.len() as u64)
     }
 
     /// [`imported`], as a block of `bytes`' length over a dma-buf of `chunk` bytes, the rest of
     /// them padding.
     fn imported_padded(
-        test: &str,
         name: &str,
         device: &Device,
         bytes: &[u8],
@@ -61,20 +60,20 @@ mod on_device {
         let len = bytes.len() as u64;
         let memfd = memfd(chunk);
         let Some(fd) = udmabuf(&memfd, 0, chunk) else {
-            println!("{test}: {name}: no /dev/udmabuf here; not run");
+            skipped(name, "no /dev/udmabuf here");
             return None;
         };
         let file = File::from(memfd);
         file.write_all_at(bytes, 0).expect("the CPU's bytes");
         if device.core().imports.dma_buf.is_none() {
-            println!("{test}: {name}: imports no dma-buf; not run");
+            skipped(name, "imports no dma-buf");
             return None;
         }
         let (release, released) = releasing();
         match device.import_dma_buf((fd, chunk), len, release) {
             Ok((block, _)) => Some((block, file, released)),
             Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                println!("{test}: {name}: no type taken for the dma-buf; not run");
+                skipped(name, "no type taken for the dma-buf");
                 None
             }
             Err(error) => panic!("{name}: the import: {error}"),
@@ -210,7 +209,7 @@ mod on_device {
         let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
         let bytes = round_bytes(len, 0);
         let chunk = len.next_multiple_of(granule);
-        let (block, file, released) = imported_padded("import_overs", name, device, &bytes, chunk)?;
+        let (block, file, released) = imported_padded(name, device, &bytes, chunk)?;
         if let Some(replays) = device.dma_buf_replay_granule() {
             assert_eq!(
                 block.capture_info().is_ok(),
@@ -321,9 +320,7 @@ mod on_device {
             let pitch = ROW.next_multiple_of(answer);
             let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
             let host = round_bytes(len, 0);
-            let Some((block, _file, released)) =
-                imported("import_overs layouts", name, &device, &host)
-            else {
+            let Some((block, _file, released)) = imported(name, &device, &host) else {
                 return;
             };
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
@@ -418,12 +415,9 @@ mod on_device {
             let row = u64::from(SIDE) * 4;
             let pitch = row.next_multiple_of(answer);
             let len = (pitch * u64::from(SIDE)).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(
-                "import_overs draw",
-                name,
-                &device,
-                &vec![SENTINEL; len as usize],
-            ) else {
+            let Some((block, file, released)) =
+                imported(name, &device, &vec![SENTINEL; len as usize])
+            else {
                 return;
             };
             let state = state(name, &device, &draw);

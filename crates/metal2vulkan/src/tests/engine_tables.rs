@@ -11,8 +11,6 @@
 //! on the CPU interpreter, what Metal does for every defined entry (a function, a null entry, a
 //! null or empty table); an entry holding a function of another type yields zero Metal's undefined
 //! call. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::path::Path;
 
@@ -26,7 +24,6 @@ use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_linked,
-    AssembleError,
 };
 use crate::pipeline::{
     BufferKind, ComputePipelineDescriptor, FunctionDescriptor, FunctionHandle, LinkedFunction,
@@ -43,19 +40,12 @@ const FUNCTIONS: &str = "visible_table_functions";
 const LINKED: [&str; 4] = ["table_add", "table_mul", "table_sub", "table_half"];
 
 /// The fixture `stem` assembled.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
-fn fixtures() -> Option<(Vec<u8>, Vec<u8>)> {
-    Some((fixture(CALLER)?, fixture(FUNCTIONS)?))
+fn fixtures() -> (Vec<u8>, Vec<u8>) {
+    (fixture(CALLER), fixture(FUNCTIONS))
 }
 
 fn device(stem: &str) -> Device {
@@ -144,9 +134,7 @@ fn dispatch(module: &crate::spirv::ir::TypedModule, n: u32, table: Option<&[u8]>
 /// function of another type is no answer either, and compiles the same way.
 #[test]
 fn a_table_call_without_a_function_of_its_type_reads_null_entries() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let half = [LinkedSource::new("table_half", &functions, &none)];
     let p = profile("moltenvk-m3").expect("profile");
@@ -164,9 +152,7 @@ fn a_table_call_without_a_function_of_its_type_reads_null_entries() {
 /// profile.
 #[test]
 fn table_and_pointer_calls_validate_on_every_profile() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let linked = sources(&functions, &none);
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -191,9 +177,7 @@ fn table_and_pointer_calls_validate_on_every_profile() {
 /// states only buffers.
 #[test]
 fn the_interface_says_which_slot_holds_a_table() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let linked = sources(&functions, &none);
     let kinds = |entry: &str| -> Vec<(u32, BufferKind, bool)> {
@@ -221,9 +205,7 @@ fn the_interface_says_which_slot_holds_a_table() {
 /// entry, `table_sub`, and `table_half` (another type) with `(tid, 3)`.
 #[test]
 fn a_table_call_calls_the_entry_the_table_holds() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let linked = sources(&functions, &none);
     let p = profile("moltenvk-m3").expect("profile");
@@ -272,12 +254,8 @@ fn a_table_call_calls_the_entry_the_table_holds() {
 /// A function only `binary_functions` lists is called through a table too.
 #[test]
 fn a_table_holds_a_binary_function_of_another_s_name() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
-    let Some(other) = fixture("linked_other_functions") else {
-        return;
-    };
+    let (caller, functions) = fixtures();
+    let other = fixture("linked_other_functions");
     let lib = Library::from_air(&functions).expect("library");
     let other_lib = Library::from_air(&other).expect("library");
     let none = FunctionConstantValues::defaults();
@@ -328,9 +306,7 @@ fn a_table_holds_a_binary_function_of_another_s_name() {
 /// Metal observes them.
 #[test]
 fn null_and_empty_tables_are_observed() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let linked = sources(&functions, &none);
     let p = profile("moltenvk-m3").expect("profile");
@@ -344,9 +320,7 @@ fn null_and_empty_tables_are_observed() {
 /// `(tid + 5) + tid * 2`.
 #[test]
 fn a_function_pointer_argument_calls_its_function() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let none = FunctionConstantValues::defaults();
     let linked = sources(&functions, &none);
     let p = profile("moltenvk-m3").expect("profile");
@@ -372,9 +346,7 @@ fn a_function_pointer_argument_calls_its_function() {
 /// succeeds whether or not a function of the call's type is linked.
 #[test]
 fn the_public_api_links_table_functions() {
-    let Some((caller, functions)) = fixtures() else {
-        return;
-    };
+    let (caller, functions) = fixtures();
     let dev = device("moltenvk-m3");
     let caller_lib = Library::from_air(&caller).expect("library");
     let lib = Library::from_air(&functions).expect("library");
@@ -414,9 +386,7 @@ fn the_public_api_links_table_functions() {
 /// descriptor, each has its handle; another function has none.
 #[test]
 fn a_handle_answers_for_its_function_made_any_way() {
-    let Some((_, functions)) = fixtures() else {
-        return;
-    };
+    let (_, functions) = fixtures();
     let lib = Library::from_air(&functions).expect("library");
     let by_name = |name: &str| LinkedFunction::new(lib.function(name).expect("function"));
     let by_descriptor = |name: &str| by_name(name).with_specialized(true);

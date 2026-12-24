@@ -8,8 +8,7 @@
 //! sixty-fourths of its `half` clamp. No query asks the device (`OpImageQueryLod`). A depth
 //! texture's query was not measured and is refused.
 //!
-//! The values are checked by the fixture's authored cases on Metal; here the structure. `llvm-as`
-//! assembles the fixture; without it the tests skip visibly.
+//! The values are checked by the fixture's authored cases on Metal; here the structure.
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
@@ -17,7 +16,7 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, profile,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -36,15 +35,8 @@ const KERNELS: [&str; 11] = [
     "lod_cube_linear_clamp",
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rfs_kernel_lod.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rfs_kernel_lod: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("rfs_kernel_lod.ll"))
 }
 
 fn m3() -> DeviceProfile {
@@ -104,9 +96,7 @@ const OP_IMAGE_QUERY_LEVELS: u16 = 106;
 /// profile.
 #[test]
 fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in KERNELS {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
@@ -148,9 +138,7 @@ fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
 /// a mip filter or a clamp it is 0, and no level count is queried.
 #[test]
 fn a_constexpr_samplers_query_is_its_minimum_level() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let p = m3();
     for (entry, level) in [
         ("lod_2d_linear_clamp", Some(19.0 / 64.0)),
@@ -179,9 +167,7 @@ fn a_constexpr_samplers_query_is_its_minimum_level() {
 /// count, and asks the device for no level of detail.
 #[test]
 fn a_runtime_samplers_query_reads_its_pushed_word() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for stem in QUERY_PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{stem}: {e}"));
         for (entry, stage) in RUNTIME_SAMPLER_ENTRIES {

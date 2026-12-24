@@ -1324,10 +1324,7 @@ mod tests {
         if !have_xcrun("a_generated_companion_prepares_as_the_oracle_loads_it") {
             return;
         }
-        let Ok(triangle) = llvm_assemble(&fixtures_dir().join("vertex_varying_triangle.ll")) else {
-            eprintln!("SKIPPED a_generated_companion_prepares_as_the_oracle_loads_it: llvm-as");
-            return;
-        };
+        let triangle = llvm_assemble(&fixtures_dir().join("vertex_varying_triangle.ll"));
         let mut observed = case(
             Stage::Vertex,
             "vertex_varying_triangle",

@@ -34,7 +34,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
@@ -43,7 +42,7 @@ use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, link_standalone, llvm_assemble, AssembleError,
+    engine_dir, fixtures_dir, link_standalone, llvm_assemble_text, try_llvm_assemble, AssembleError,
 };
 use crate::pipeline::{
     AccessSet, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, SlotClass,
@@ -479,18 +478,9 @@ fn bare_with_16_bit() -> Device {
     Device::from_queries(desc).unwrap_or_else(|e| panic!("{BARE_WITH_16_BIT}: {e}"))
 }
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once.
-fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-nonwritable-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assembled
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Each entry point of `library` that compiles on `device`, by name and stage. Refusals are skipped:
@@ -566,24 +556,11 @@ attributes #2 = { nounwind willreturn memory(argmem: read) }
 !6 = !{i32 2, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<float, read_write>", !"air.arg_name", !"texture"}
 "#;
 
-/// The one entry point of `body` compiled on profile `stem`, checked by both rules, with the
-/// `(set, binding)` of each of its resources. Each fragment texture slot in `storage` is a storage
-/// texture of `R32Float`, under the choice `storage_image_choice` makes on the profile. `None` when
-/// `llvm-as` is not installed.
-fn authored_module(
-    label: &str,
-    body: &str,
-    stem: &str,
-    storage: &[u32],
-) -> Option<(Vec<u32>, Bindings)> {
-    let bitcode = match assemble(&authored(body)) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects {label}: {why}"),
-    };
+/// The one entry point of `body` compiled on profile `stem`, checked by both rules, with the `(set,
+/// binding)` of each of its resources. Each fragment texture slot in `storage` is a storage texture
+/// of `R32Float`, under the choice `storage_image_choice` makes on the profile.
+fn authored_module(label: &str, body: &str, stem: &str, storage: &[u32]) -> (Vec<u32>, Bindings) {
+    let bitcode = assemble((&authored(body)));
     let library = Library::from_air(&bitcode).unwrap_or_else(|e| panic!("{label}: {e}"));
     let device = device(stem);
     let function = FunctionDescriptor::new(library.function_at(0).expect("the entry point"));
@@ -609,18 +586,14 @@ fn authored_module(
         .map(|&(_, stores)| stores)
         .expect("a listed profile");
     check(label, &words, stores);
-    Some((words, table.bindings))
+    (words, table.bindings)
 }
 
 /// The walk is not vacuous: decorating by hand the buffer the merged-stores kernel writes whole
 /// words to (`words`, bound on [`BINDS`]) is caught.
 #[test]
 fn the_walk_catches_a_decoration_on_a_written_buffer() {
-    let Some((words, bindings)) =
-        authored_module("the merged-stores kernel", MERGED_STORES, BINDS, &[])
-    else {
-        return;
-    };
+    let (words, bindings) = authored_module("the merged-stores kernel", MERGED_STORES, BINDS, &[]);
     let slot = ResourceSlot {
         stage: Stage::Kernel,
         kind: ResourceKind::Buffer,
@@ -774,14 +747,7 @@ fn decorated_with(words: &[u32], decoration: u32) -> BTreeSet<u32> {
 /// the `uint` slot does on both.
 #[test]
 fn a_store_merged_into_its_word_reports_a_read_of_its_slot() {
-    let bitcode = match assemble(&authored(MERGED_STORES)) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects the kernel: {why}"),
-    };
+    let bitcode = assemble((&authored(MERGED_STORES)));
     let library = Library::from_air(&bitcode).expect("the kernel decodes");
     // (Metal index, name, whether its store is narrower than a word)
     let buffers = [
@@ -907,14 +873,7 @@ attributes #0 = { nounwind }
 /// walk's coverage check does not reach them.
 #[test]
 fn an_escaped_slot_reports_what_loaded_pointers_may_do_to_it() {
-    let bitcode = match assemble(&authored(ESCAPED_SLOTS)) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects the kernels: {why}"),
-    };
+    let bitcode = assemble((&authored(ESCAPED_SLOTS)));
     let library = Library::from_air(&bitcode).expect("the kernels decode");
     let slot = |index| SlotRef {
         stage: Stage::Kernel,
@@ -1021,13 +980,9 @@ fn check_part(part: usize, of: usize) {
             .unwrap_or(&path)
             .display()
             .to_string();
-        let bitcode = match llvm_assemble(&path) {
+        let bitcode = match try_llvm_assemble(&path).map_err(AssembleError::rejection) {
             Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => {
+            Err(why) => {
                 eprintln!("{label}: this llvm-as rejects it, so it is not checked: {why}");
                 continue;
             }

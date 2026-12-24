@@ -3,8 +3,6 @@
 //! own, `air.thread_execution_width`, where a later one states it as `air.threads_per_simdgroup`.
 //! The kernel here is what Apple's compiler writes for `-std=macos-metal2.4`, a `ushort` parameter;
 //! its state is made, and every thread reads 32, the width of Metal's SIMD-group.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -16,7 +14,7 @@ mod on_device {
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The threads, each writing the word of its index.
     const THREADS: u32 = 64;
@@ -47,14 +45,7 @@ entry:
 
     #[test]
     fn every_device_answers_the_width_an_older_language_version_names() {
-        let bitcode = match llvm_assemble_text(KERNEL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("execution_width: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNEL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("execution_width").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

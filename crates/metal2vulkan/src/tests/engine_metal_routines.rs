@@ -9,14 +9,13 @@
 //! the device's widening, which the interpreter answers with the positive quiet NaN).
 //!
 //! Each kernel loops over its input buffer (`[[buffer(0)]]`, one word or halfword an element) in
-//! groups of its lanes, and writes three words an element to `[[buffer(1)]]`: the mantissa's
-//! bits (zero-extended), the exponent, and `ilogb` (mode 0 in the scalar kernels, 3 in the vector
-//! ones). `llvm-as` assembles the module; without it the tests skip visibly.
+//! groups of its lanes, and writes three words an element to `[[buffer(1)]]`: the mantissa's bits
+//! (zero-extended), the exponent, and `ilogb` (mode 0 in the scalar kernels, 3 in the vector ones).
 
 use crate::device::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError, Scratch,
+    compile, link_and_validate, llvm_assemble_text, profile, typed_module,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -349,21 +348,9 @@ fn module() -> String {
     s
 }
 
-/// Assemble the module, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-routines");
-    let dir = scratch.path();
-    let ll = dir.join("routines.ll");
-    std::fs::write(&ll, module()).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the routines module: {e}"),
-    }
+/// Assemble the module.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// The words kernel `k` writes on profile `p` (`what` names it), run on the interpreter.
@@ -424,9 +411,7 @@ fn half_nan(bits: u32) -> bool {
 /// `half` kernel records it, since the routines read the widened value's bits.
 #[test]
 fn frexp_and_ilogb_answer_as_metals_routines() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for k in &KERNELS {

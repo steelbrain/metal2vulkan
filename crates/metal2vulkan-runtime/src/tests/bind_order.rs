@@ -16,7 +16,6 @@
 //! Two forms, each a liberty, a device described so that it binds a kernel's buffers
 //! (`DeviceOptions::described`): storage views alone, and uniform views of the constant-space
 //! arguments, where the device's other answers allow (skipped, visibly, where they do not).
-//! `llvm-as` assembles the kernel; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -24,12 +23,13 @@ mod on_device {
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, Library,
         MemoryClass, StageSource,
     };
     use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     const WORDS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
@@ -63,16 +63,9 @@ entry:
     /// The dispatches: one for each subset of `a`, `b` and `c` bound, bit `s` slot `s`.
     const SUBSETS: u32 = 8;
 
-    /// The assembled [`WORDS`], or None where `llvm-as` is missing.
-    fn words_library() -> Option<Library> {
-        match llvm_assemble_text(WORDS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("bind_order_words: {error:?}"),
-        }
+    /// The assembled [`WORDS`].
+    fn words_library() -> Library {
+        Library::from_air(&llvm_assemble_text(WORDS)).expect("the library")
     }
 
     /// A Shared buffer of 256 bytes in a block of its own, its first word `word`.
@@ -175,13 +168,12 @@ entry:
     /// skipped, visibly.
     #[test]
     fn every_device_writes_a_set_null_where_nothing_is_bound() {
-        let Some(library) = words_library() else {
-            return;
-        };
+        let library = words_library();
         each_device_with(Label::BindOrder, storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
-                println!(
-                    "SKIPPED: {name}: binds no kernel's buffer arguments through storage views"
+                skipped(
+                    name,
+                    "binds no kernel's buffer arguments through storage views",
                 );
                 return;
             }
@@ -194,16 +186,15 @@ entry:
     /// device that reads no constant-space argument so is skipped, visibly.
     #[test]
     fn every_device_writes_a_set_null_where_nothing_is_bound_through_uniform_views() {
-        let Some(library) = words_library() else {
-            return;
-        };
+        let library = words_library();
         each_device_with(
             Label::BindOrderUniform,
             storage_range_raised,
             |name, _, device| {
                 if !device.core().constant_views {
-                    println!(
-                        "SKIPPED: {name}: reads no constant-space argument through a uniform view"
+                    skipped(
+                        name,
+                        "reads no constant-space argument through a uniform view",
                     );
                     return;
                 }

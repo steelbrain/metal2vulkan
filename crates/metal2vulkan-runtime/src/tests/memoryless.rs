@@ -14,18 +14,17 @@
 //!   `memoryless_uses.m`), of its own format, another, a swizzle or a range past its levels, while
 //!   a Private texture of the same descriptor makes its view.
 //! - Under a device cfg, on every device of the cfg's kind, as plain Metal fails a command buffer
-//!   whose draw or dispatch reads a memoryless texture through a texture slot its function uses,
-//!   or that uses one as a resource, with `InvalidResource` (probe `memoryless_bind.m`), each in a
+//!   whose draw or dispatch reads a memoryless texture through a texture slot its function uses, or
+//!   that uses one as a resource, with `InvalidResource` (probe `memoryless_bind.m`), each in a
 //!   command buffer of its own: the harness's `sample_down` sampling one at its slot 0, a compute
 //!   encoder's `use_resource` of one, `first_texel_fragment` reading one at its fragment slot 0,
 //!   and a render encoder's `use_resource` of one each answer `Ok`, record nothing (the kernel's
 //!   destination keeps its bytes, the pass's clear stands), and end the command buffer in
 //!   `InvalidResource`; with the memoryless texture at a slot the function does not use (the
 //!   kernel's slot 2, the fragment slot 1), the work runs with its texels and its command buffer
-//!   completes. A pass whose 4-sample colour attachment resolves into a memoryless texture ends
-//!   its command buffer in `InvalidResource` too, as plain Metal's (the header of probe
+//!   completes. A pass whose 4-sample colour attachment resolves into a memoryless texture ends its
+//!   command buffer in `InvalidResource` too, as plain Metal's (the header of probe
 //!   `memoryless_late_store_action.m`), and one that resolves into a Private texture completes.
-//!   `llvm-as` assembles the fixtures; without it the test skips visibly.
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLHeap.h` lets a heap of either
 //!   mode make a texture of memoryless storage: placed in a Private heap and in a Shared one, at
 //!   0, at the heap's end and past it, it is an image of its own, in no heap's memory and in the
@@ -445,12 +444,8 @@ mod on_device {
     #[test]
     fn every_device_fails_a_command_buffer_whose_draw_dispatch_or_use_reaches_a_memoryless_texture()
     {
-        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
-            return;
-        };
-        let Some(examples) = examples() else {
-            return;
-        };
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
+        let examples = examples();
         let sample_down = kernel(&workloads, "sample_down");
         let first_texel = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::MemorylessUses, |name, _, device| {
@@ -728,11 +723,11 @@ mod on_device {
             StageSource, StoreAction, Texture,
         };
         use ash::vk::ImageUsageFlags;
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         use std::sync::atomic::Ordering;
 
-        let Some(vertex) = examples() else { return };
-        let bitcode = match llvm_assemble_text(
+        let vertex = examples();
+        let bitcode = llvm_assemble_text(
             r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
 define <{ <4 x i32> }> @step_c1(<4 x i32> noundef %0) local_unnamed_addr {
@@ -790,11 +785,7 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
 !24 = !{!25}
 !25 = !{i32 0, !"air.render_target", i32 1, !"air.arg_type_name", !"float4", !"air.arg_name", !"tag"}
 !26 = !{ptr @fold_x1, !6, !24}"#,
-        ) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => return eprintln!("SKIPPED: {why}"),
-            Err(error) => panic!("assembling transient fetch AIR: {error:?}"),
-        };
+        );
         let lib = Library::from_air(&bitcode).expect("transient fetch library");
         let format = PixelFormat::RGBA32Uint;
         let extended = [PixelFormat::BGR10XR, PixelFormat::BGRA10XR];

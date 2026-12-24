@@ -7,15 +7,12 @@
 //! the vector word-phase fixture's `uint` and `float4` buffers, reached from their addresses as
 //! they are. Each is compiled on every identity profile and passes L3, and no 64-bit
 //! `OpShiftLeftLogical` or `OpIMul` reaches the integer an `OpConvertUToPtr` converts.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::engine_word_phases::identity_profiles;
 use crate::pipeline::testing::{
-    compile, compile_with, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, compile_with, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::Op;
@@ -51,32 +48,9 @@ entry:\n\
     )
 }
 
-/// `text` assembled in a scratch directory of its own, removed once `llvm-as` is done; `None`
-/// (the test skips) without `llvm-as`.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-offsets-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    assembled(name, r)
-}
-
-fn assembled(name: &str, r: Result<Vec<u8>, AssembleError>) -> Option<Vec<u8>> {
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{name}: {e:?}"),
-    }
+/// `text` assembled.
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The 64-bit `OpShiftLeftLogical`s and `OpIMul`s of serialized module `words` that reach the
@@ -130,9 +104,7 @@ fn wide_scales(words: &[u32]) -> (usize, usize) {
 fn no_access_address_is_scaled_in_64_bits() {
     let mut kernels: Vec<(String, Vec<u8>, &str)> = Vec::new();
     for align in [1, 2] {
-        let Some(bc) = assemble_text("words_below", &word_kernel(align)) else {
-            return;
-        };
+        let bc = assemble_text(&word_kernel(align));
         kernels.push((format!("words_below at {align}"), bc, "words_below"));
     }
     for (fixture, entry) in [
@@ -141,9 +113,7 @@ fn no_access_address_is_scaled_in_64_bits() {
         (FIXTURE, VEC16),
     ] {
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let Some(bc) = assembled(fixture, llvm_assemble(&path)) else {
-            return;
-        };
+        let bc = llvm_assemble(&path);
         kernels.push((entry.to_owned(), bc, entry));
     }
     for (what, bc, entry) in &kernels {
@@ -219,9 +189,7 @@ fn a_word_bound_slot_is_held_to_what_its_accesses_need() {
         (false, &bound, [(0, 8), (1, 4)]),
         (true, &bound, [(0, 8), (1, 8)]),
     ] {
-        let Some(bc) = assemble_text("held", &held_kernel(wide)) else {
-            return;
-        };
+        let bc = assemble_text(&held_kernel(wide));
         let bound = !inputs.word_bound_buffers.is_empty();
         let mut compiled = 0;
         for (stem, p) in &identity_profiles() {

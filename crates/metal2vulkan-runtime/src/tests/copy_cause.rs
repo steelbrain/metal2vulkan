@@ -28,6 +28,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device_in_both_forms;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, Device, Error, IndexClass, MemoryClass, PixelFormat, Refusal, Texture,
@@ -272,7 +273,7 @@ mod on_device {
 
             // Over host memory's import, where the device imports it.
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("copy cause: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let len = (4 * pitch).next_multiple_of(alignment);

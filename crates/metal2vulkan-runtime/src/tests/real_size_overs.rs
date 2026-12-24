@@ -113,6 +113,7 @@ pub(crate) mod on_device {
         copy_in, copy_out, kernel, kernel_read, read, sampled, Cells, Pack, Readers,
     };
     use crate::tests::real_size::{complement, unorm_pattern};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
@@ -764,7 +765,7 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
         let (block, under) = match memory {
             Memory::Host => {
                 let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                    println!("real-size: {name}: imports no host memory; not run over it");
+                    skipped(name, "imports no host memory");
                     return None;
                 };
                 let whole = len.next_multiple_of(*alignment);

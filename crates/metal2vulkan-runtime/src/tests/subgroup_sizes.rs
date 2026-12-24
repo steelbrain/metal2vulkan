@@ -94,6 +94,7 @@ mod on_device {
         floats, library, pass, read, run, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::tests::spirv_instructions;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, PixelFormat,
@@ -118,9 +119,7 @@ mod on_device {
     /// 32, as Metal's 32-wide simdgroups give (the module docs); elsewhere the test skips.
     #[test]
     fn every_device_whose_fragment_stage_pins_32_runs_its_fragments_32_wide() {
-        let Some(lanes) = library(&engine_dir().join("gsm2_fragment_lanes.ll")) else {
-            return;
-        };
+        let lanes = library(&engine_dir().join("gsm2_fragment_lanes.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 lanes.function(name).expect("the function"),
@@ -132,11 +131,7 @@ mod on_device {
         each_device(Label::FragmentSubgroupSize, |name, _, device| {
             let fragment = device.core().translator.profile().subgroups().fragment;
             if !(fragment.pinnable && fragment.fits(32)) {
-                println!(
-                    "SKIPPED {name}: its fragment stage takes no pinned subgroup size of 32 \
-                     (pinnable {}, sizes {}..={})",
-                    fragment.pinnable, fragment.sizes.min, fragment.sizes.max
-                );
+                skipped(name, format_args!("its fragment stage takes no pinned subgroup size of 32 (pinnable {}, sizes {}..={})", fragment.pinnable, fragment.sizes.min, fragment.sizes.max));
                 return;
             }
             let made = state(name, &device, &d);
@@ -165,12 +160,10 @@ mod on_device {
     /// size (the module docs); a device without `shaderQuadControl` refuses the state.
     #[test]
     fn every_device_fills_a_fragment_simdgroup_with_words_of_the_draw() {
-        let (Some(lanes), Some(quads)) = (
+        let (lanes, quads) = (
             library(&engine_dir().join("gsm2_fragment_lanes.ll")),
             library(&engine_dir().join("gsm2_quad_ops.ll")),
-        ) else {
-            return;
-        };
+        );
         let function = |library: &crate::Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -198,7 +191,7 @@ mod on_device {
                         ..
                     }) if !control => {
                         assert_eq!(u.feature, Feature::SubgroupOperations, "{name}: {u:?}");
-                        println!("SKIPPED {name}: no quad control; the state is refused");
+                        skipped(name, "no quad control; the state is refused");
                         return;
                     }
                     Err(error) => panic!("{name}: {error}"),

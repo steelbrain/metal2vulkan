@@ -13,18 +13,12 @@
 //!   value) is a 64-bit value, a `u64`, and both profiles compile it exactly.
 //! - A constant index is the same index whether the module spells its zero `0` or a null, which a
 //!   folded `freeze` of an `undef` is.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
 use crate::spirv::ids::{DemoteTy, ScalarTy};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -46,26 +40,8 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-gep-index-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over buffers `data` (0, read-write), `out` (1), and `params` (2, read, element
@@ -306,9 +282,7 @@ fn marker_bytes(marker: &str, bytes: u32) -> Vec<u8> {
 #[test]
 fn extended_loaded_indices_are_exact() {
     for k in index_kernels() {
-        let Some(bc) = assemble_text(k.name, &k.text()) else {
-            return;
-        };
+        let bc = assemble_text(&k.text());
         for (what, p) in profiles() {
             let what = format!("{what} {}", k.name);
             let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -351,9 +325,7 @@ fn extended_loaded_indices_are_exact() {
 #[test]
 fn a_grid_position_index_is_exact() {
     let body = "  %e = zext i32 %3 to i64\n  %p = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %e\n  %v = load i32, ptr addrspace(1) %p, align 4\n  %q = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %e\n  store i32 %v, ptr addrspace(1) %q, align 4\n";
-    let Some(bc) = assemble_text("grid_copy", &kernel("grid_copy", body, ("uint", 4), true)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("grid_copy", body, ("uint", 4), true));
     for (what, p) in profiles() {
         let a = compile(&bc, "grid_copy", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
@@ -400,9 +372,7 @@ fn an_extension_used_after_a_loop_is_exact() {
         ("loop_zext_index", "zext", false),
         ("loop_grid_index", "zext", true),
     ] {
-        let Some(bc) = assemble_text(name, &loop_kernel(name, ext, tid)) else {
-            return;
-        };
+        let bc = assemble_text(&loop_kernel(name, ext, tid));
         for (what, p) in profiles() {
             let what = format!("{what} {name}");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -502,9 +472,7 @@ fn an_extension_of_a_loop_header_phi_used_after_the_loop_is_exact() {
     for (shape, last) in [("latch", -1), ("body", -1), ("header", 0)] {
         for ext in ["sext", "zext"] {
             let name = format!("loop_phi_{shape}_{ext}");
-            let Some(bc) = assemble_text(&name, &loop_phi_kernel(&name, ext, shape)) else {
-                return;
-            };
+            let bc = assemble_text(&loop_phi_kernel(&name, ext, shape));
             let starts: &[i32] = if ext == "sext" {
                 &[-12, -3, 0, 4]
             } else {
@@ -588,9 +556,7 @@ fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
         ),
     ];
     for (name, params, body, value, index) in cases {
-        let Some(bc) = assemble_text(name, &kernel(name, body, params, false)) else {
-            return;
-        };
+        let bc = assemble_text(&kernel(name, body, params, false));
         for stem in PROFILES {
             let p = profile_with(stem);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
@@ -626,12 +592,10 @@ fn a_null_index_is_the_index_zero() {
         );
         kernel(name, &body, ("uint", 4), false)
     };
-    let (Some(null), Some(zero)) = (
-        assemble_text(name, &text("freeze i64 undef")),
-        assemble_text(name, &text("add i64 0, 0")),
-    ) else {
-        return;
-    };
+    let (null, zero) = (
+        assemble_text(&text("freeze i64 undef")),
+        assemble_text(&text("add i64 0, 0")),
+    );
     for (what, p) in profiles() {
         let [null, zero] = [&null, &zero].map(|bc| {
             let a = compile(bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));

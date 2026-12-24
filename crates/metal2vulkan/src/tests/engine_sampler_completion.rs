@@ -19,16 +19,12 @@
 //!
 //! - The owned fixture `engine/mip_level_sampling` reaches the base-level and implicit-level
 //!   strategies its authored cases run over a mipmapped texture.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::library::FunctionArtifact;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
-};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble, profile};
 use crate::spirv::testing::committed_profiles;
 
 /// The entries of `engine/sampling_completion` that compile on every profile.
@@ -42,17 +38,8 @@ const LOWERED: [&str; 7] = [
     "vertex_bias",
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("sampling_completion.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected sampling_completion: {why}")
-        }
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("sampling_completion.ll"))
 }
 
 fn m3() -> DeviceProfile {
@@ -118,9 +105,7 @@ fn uses(a: &FunctionArtifact, name: &str) -> u32 {
 /// sampler's clamped LOD query, among them.
 #[test]
 fn every_entry_compiles_or_refuses_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in LOWERED {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
@@ -162,9 +147,7 @@ fn every_entry_compiles_or_refuses_on_every_profile() {
 /// `OpImageQueryLod`.
 #[test]
 fn a_kernels_clamped_lod_query_reads_the_samplers_word() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for stem in ["lavapipe", "moltenvk-m3"] {
         let p = crate::pipeline::testing::profile(stem).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let a = ok(&bc, "lod_query_kernel", &p);
@@ -180,9 +163,7 @@ fn a_kernels_clamped_lod_query_reads_the_samplers_word() {
 /// it is an ordinary switch.
 #[test]
 fn a_selected_sampler_in_a_fragment_hoists_its_gradients() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "fragment_mixed_samplers", &m3());
     assert_eq!(uses(&a, "sampler.sample_hoisted_grad.switch"), 1);
     assert_eq!(uses(&a, "sampler.sample.switch"), 1);
@@ -196,9 +177,7 @@ fn a_selected_sampler_in_a_fragment_hoists_its_gradients() {
 /// A switch whose arms all fetch holds nothing tangled, so no gradient is hoisted.
 #[test]
 fn a_switch_of_pixel_fetches_hoists_nothing() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "fragment_select_pixel", &m3());
     assert_eq!(uses(&a, "sampler.sample.switch"), 1);
     assert_eq!(count(&a, OP_IMAGE_FETCH), 2);
@@ -213,9 +192,7 @@ fn a_switch_of_pixel_fetches_hoists_nothing() {
 /// texel, with no `PixelSamplerScaling`.
 #[test]
 fn a_clamp_to_zero_pixel_sampler_samples_its_texel_centre() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "sample_pixel_zero", &m3());
     assert_eq!(count(&a, OP_IMAGE_FETCH), 0);
     assert_eq!(uses(&a, "sampler.pixel_texel"), 1);
@@ -244,9 +221,7 @@ const MASK_OFFSET: u32 = 0x10;
 /// `shaderImageGatherExtended`, which the profile's check admitted.
 #[test]
 fn a_dynamic_sample_offset_is_an_offset_operand_of_its_low_four_bits() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "sample_dynamic_offset", &m3());
     assert_eq!(uses(&a, "sampler.sample"), 1);
     assert_eq!(
@@ -268,9 +243,7 @@ fn a_dynamic_sample_offset_is_an_offset_operand_of_its_low_four_bits() {
 /// operand, so the kernel needs no `shaderResourceMinLod` (it compiles on every profile, above).
 #[test]
 fn bias_and_clamp_outside_a_fragment_are_explicit_levels() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "sample_bias_kernel", &m3());
     assert_eq!(uses(&a, "sampler.sample_base_level"), 3);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 3);
@@ -293,14 +266,7 @@ fn bias_and_clamp_outside_a_fragment_are_explicit_levels() {
 /// every profile's compile.
 #[test]
 fn the_mip_fixture_reaches_the_base_level_and_implicit_strategies() {
-    let bc = match llvm_assemble(&engine_dir().join("mip_level_sampling.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected mip_level_sampling: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("mip_level_sampling.ll"));
     let p = m3();
     let names = |a: &FunctionArtifact| a.strategies.entries.keys().cloned().collect::<Vec<_>>();
     let k = ok(&bc, "mip_bias_kernel", &p);

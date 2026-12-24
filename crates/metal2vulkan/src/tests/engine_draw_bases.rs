@@ -12,8 +12,6 @@
 //! interpreter, each vertex of a draw from a large first vertex and instance reads the draw's
 //! bases, the narrow entry their low 16 bits. No GPU is used; the runtime's device test
 //! `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` draws the stored form.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -29,7 +27,7 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
+    engine_dir, link_and_validate, llvm_assemble, meter, typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -39,19 +37,12 @@ const NARROW: &str = "narrow_draw_bases_in_a_vertex_function";
 const TESSELLATED: &str = "base_instance_after_tessellation";
 const TESSELLATED_STORES: &str = "draw_bases_after_tessellation";
 
-fn fixture() -> Option<Vec<u8>> {
+fn fixture() -> Vec<u8> {
     assemble("rvc_draw_bases")
 }
 
-fn assemble(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+fn assemble(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 fn compile(bc: &[u8], entry: &str, p: &DeviceProfile) -> Result<Arc<FunctionArtifact>, Error> {
@@ -73,7 +64,7 @@ fn compile(bc: &[u8], entry: &str, p: &DeviceProfile) -> Result<Arc<FunctionArti
 /// for them alone.
 #[test]
 fn vertex_entries_read_the_builtins() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut builtins = 0;
     let profiles = committed_profiles().expect("committed profiles");
     for (stem, p) in profiles {
@@ -121,7 +112,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
 /// vertex of -3 (the interpreter draws no index buffer).
 #[test]
 fn each_vertex_reads_its_draw_s_bases() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("committed profiles") {
         if !p.fields().leaf.vertex_stores_and_atomics {
@@ -197,10 +188,8 @@ fn each_vertex_reads_its_draw_s_bases() {
 /// entry for its store alone.
 #[test]
 fn the_base_instance_after_tessellation_is_the_patch_input() {
-    let Some(bc) = fixture() else { return };
-    let Some(stores) = assemble("tess_draw_bases") else {
-        return;
-    };
+    let bc = fixture();
+    let stores = assemble("tess_draw_bases");
     let mut carried = 0;
     let profiles = committed_profiles().expect("committed profiles");
     for (stem, p) in profiles {
@@ -243,7 +232,7 @@ fn the_base_instance_after_tessellation_is_the_patch_input() {
 /// is refused as needing the feature: a vertex function's and a post-tessellation one's.
 #[test]
 fn a_draw_s_bases_need_shader_draw_parameters() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut desc = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
     assert!(desc.features.remove(&VkFeature::ShaderDrawParameters));
     let device = crate::device::Device::from_queries(desc).expect("device");

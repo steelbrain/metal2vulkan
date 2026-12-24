@@ -42,7 +42,7 @@ use crate::library::FunctionConstantValues;
 use crate::library::Library;
 use crate::pipeline::compile::{compile_stage, InputsFrom};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::FunctionDescriptor;
 use std::path::Path;
 
@@ -63,23 +63,17 @@ fn description(stem: &str) -> DeviceDescription {
     DeviceDescription::from_khronos_json(&text, None).expect("description")
 }
 
-/// The fixture's library, or `None` where `llvm-as` is absent.
-fn library() -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fixture parses")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {FIXTURE}.ll: {why}"),
-    }
+/// The fixture's library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))))
+        .expect("the fixture parses")
 }
 
 /// `RUN` translations of one kernel on one device derive the profile's fingerprint **not once
 /// each but not at all**: the device's own making derived the one they all take.
 #[test]
 fn a_run_of_compiles_derives_no_profile_fingerprint() {
-    let Some(library) = library() else { return };
+    let library = library();
     let start = fingerprints_derived();
     let device = Device::from_queries(description("moltenvk-m3")).expect("device");
     let made = fingerprints_derived() - start;

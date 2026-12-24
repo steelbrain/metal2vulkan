@@ -12,8 +12,6 @@
 //! so does a resolve with no rendering, which is a transfer. Without unified image layouts the
 //! barrier that moves a pass's images home at its end has every stage wait, so nothing runs ahead
 //! there and the values alone are held.
-//!
-//! `llvm-as` assembles the shaders; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -217,9 +215,7 @@ mod on_device {
     /// begin, which draw with another: their vertex stages run ahead.
     #[test]
     fn every_device_reads_the_last_pass_s_image_from_a_vertex_function() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
         let _recording = Recording::start();
@@ -270,9 +266,7 @@ mod on_device {
     /// attachments to the general layout for its fragments' input attachments.
     #[test]
     fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let _recording = Recording::start();
         each_device(Label::EarlyStagesLate, |name, _, device| {
             let handle = device.core().device.handle();
@@ -365,13 +359,11 @@ mod on_device {
     /// write left. The function runs once, at the end of a long pass, and adds 1 to a word.
     #[test]
     fn every_device_draws_by_the_vertices_and_arguments_the_last_pass_wrote() {
-        let (Some(reads), Some(writes), Some(examples)) = (
+        let (reads, writes, examples) = (
             library(&engine_dir().join("var_reads.ll")),
             library(&fixtures_dir().join("examples/lost_writes.ll")),
             examples(),
-        ) else {
-            return;
-        };
+        );
         let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let counting = pipeline(&writes, ["lw_cover", "lw_late_write"], (1, 1), true);
         let colored = pipeline(
@@ -463,12 +455,10 @@ mod on_device {
     /// before.
     #[test]
     fn every_device_writes_a_buffer_from_a_vertex_function_after_the_last_pass_read_it() {
-        let (Some(reads), Some(bases)) = (
+        let (reads, bases) = (
             library(&engine_dir().join("var_reads.ll")),
             library(&engine_dir().join("rvc_draw_bases.ll")),
-        ) else {
-            return;
-        };
+        );
         let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let mut writing =
             RenderPipelineDescriptor::new(function(&bases, "draw_bases_in_a_vertex_function"));
@@ -528,9 +518,7 @@ mod on_device {
     /// names, and the next command buffer has nothing left to wait for.
     #[test]
     fn every_device_copies_the_images_of_two_passes_whose_vertex_stages_ran_ahead() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let _recording = Recording::start();
         each_device(Label::EarlyStagesCopies, |name, _, device| {
@@ -586,9 +574,7 @@ mod on_device {
     /// though no state reads before the fragments.
     #[test]
     fn every_device_resolves_what_the_last_pass_drew_with_no_rendering() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 4), true);
         let direct = || DeviceOptions {
             driver_bugs: &[crate::floor::DriverBug::DrawlessResolve],
@@ -728,12 +714,10 @@ mod on_device {
     /// alive all along and made for such commands, holds back no pass that draws with another.
     #[test]
     fn every_device_has_every_stage_wait_before_an_execution_alone() {
-        let (Some(reads), Some(indexed)) = (
+        let (reads, indexed) = (
             library(&engine_dir().join("var_reads.ll")),
             library(&engine_dir().join("icb_merged_indexed.ll")),
-        ) else {
-            return;
-        };
+        );
         let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let _recording = Recording::start();
         indirect::each_form(Label::EarlyStagesExecutions, |name, _, device| {
@@ -799,9 +783,7 @@ mod on_device {
     /// pass between them waited or ran ahead.
     #[test]
     fn every_device_chains_fences_through_a_pass_between_two_others() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
         let _recording = Recording::start();

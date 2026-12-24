@@ -20,19 +20,13 @@
 //! Previously every kernel but the 2D `fetch_max` was refused `UnknownIntrinsic`, so these tests
 //! fail without it. A profile without a format's atomic feature refuses with the typed device gap,
 //! which the tests accept and count.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Needs};
 use crate::library::FunctionArtifact;
-use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, AssembleError,
-};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble};
 use crate::spirv::testing::committed_profiles;
 
 const OP_TYPE_INT: u16 = 21;
@@ -60,40 +54,15 @@ const FORMAT_R32UI: u32 = 33;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-texture-atomic-unk-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// `stem` with the robustness features removed.
@@ -190,9 +159,7 @@ fn op_uses(a: &FunctionArtifact, op: &str) -> u32 {
 
 #[test]
 fn every_texture_atomic_operation_is_one_image_atomic() {
-    let Some(bc) = fixture("unk_atomic_ops") else {
-        return;
-    };
+    let bc = fixture("unk_atomic_ops");
     let (mut compiled, mut gaps) = (0, 0);
     for (stem, p) in profiles() {
         let Some(a) = artifact(&bc, "unk_atomic_ops", &stem, &p) else {
@@ -299,9 +266,7 @@ fn compare_exchange_reads_and_writes_lane_zero_of_expected() {
         ("vector", vector),
         ("unread", String::new()),
     ] {
-        let Some(bc) = assemble(what, &exchange_kernel(&tail)) else {
-            return;
-        };
+        let bc = assemble(&exchange_kernel(&tail));
         for (stem, p) in profiles() {
             let Some(a) = artifact(&bc, "k", &stem, &p) else {
                 continue;
@@ -369,9 +334,7 @@ fn every_lane_of_results_and_expected_lowers() {
     );
     let mut compiled = 0;
     for (what, tail) in [("lane 1", lane1), ("lane 2 through a pointer", gep)] {
-        let Some(bc) = assemble(what, &exchange_kernel(&tail)) else {
-            return;
-        };
+        let bc = assemble(&exchange_kernel(&tail));
         for (stem, p) in profiles() {
             let Some(a) = artifact(&bc, "k", &stem, &p) else {
                 continue;
@@ -380,9 +343,7 @@ fn every_lane_of_results_and_expected_lowers() {
             assert_eq!(count(&a, OP_ATOMIC_COMPARE_EXCHANGE), 1, "{stem} {what}");
         }
     }
-    let Some(bc) = fixture("unk_atomic_lanes") else {
-        return;
-    };
+    let bc = fixture("unk_atomic_lanes");
     for (stem, p) in profiles() {
         let Some(a) = artifact(&bc, "unk_atomic_lanes", &stem, &p) else {
             continue;
@@ -496,23 +457,14 @@ fn alternate_texture_atomics_without_the_offset_compile_alike() {
         ("unk_ulong_atomics", "unk_ulong_atomics"),
         ("trh_texture_atomic", "trh_texture_atomic"),
     ] {
-        let Some(current) = fixture(stem) else {
-            return;
-        };
+        let current = fixture(stem);
         let text = std::fs::read_to_string(engine_dir().join(format!("{stem}.ll"))).expect("read");
         let (alternate_text, decls, calls) = alternate_atomics(&text);
         assert!(
             decls > 0 && calls >= decls,
             "{stem}: {decls} declarations, {calls} calls"
         );
-        let alternate = match llvm_assemble_text(&alternate_text) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected alternate {stem}: {why}"),
-        };
+        let alternate = llvm_assemble_text(&alternate_text);
         for (profile, p) in profiles() {
             let what = format!("{profile}: alternate {stem}");
             let a = artifact(&current, entry, &profile, &p);

@@ -18,7 +18,7 @@ use crate::case::{Answer, Failure};
 use crate::texture_query::Storage;
 use crate::work::{Clear, Done, Plane, Rect, Resource, Step, TextureKind, TextureSpec, Work};
 use metal2vulkan::metal::PixelFormat;
-use metal2vulkan_devtools::{engine_dir, llvm_assemble};
+use metal2vulkan_devtools::{engine_dir, try_llvm_assemble};
 use metal2vulkan_runtime as rt;
 use std::collections::BTreeSet;
 
@@ -977,7 +977,7 @@ impl Run<'_> {
             Failure::named("NoKernels", "the program states no fixture for its kernels")
         })?;
         let path = engine_dir().join(format!("{fixture}{}", crate::fixture::RUNTIME_TEXT));
-        let bitcode = llvm_assemble(&path).map_err(|error| {
+        let bitcode = try_llvm_assemble(&path).map_err(|error| {
             Failure::named("NoFixture", format!("{}: {error:?}", path.display()))
         })?;
         let on = self.on;

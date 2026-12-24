@@ -17,7 +17,7 @@ use crate::pipeline::testing::{compile_kept, link_and_validate};
 use crate::pipeline::SEQ_CST_FENCE_WORD;
 use crate::spirv::testing::committed_profiles;
 use metal2vulkan_devtools::litmus::store_buffering;
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 
 const OP_VARIABLE: u32 = 59;
 const OP_CONSTANT: u32 = 43;
@@ -32,16 +32,9 @@ const OP_ATOMIC_IADD: u32 = 234;
 const DEVICE: u32 = 1;
 const CLASS_PSB: u32 = 5349;
 
-/// Bitcode of `text` through `llvm-as`, or `None` (printing why) where it is missing.
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    match llvm_assemble_text(text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+/// Bitcode of `text` through `llvm-as`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// One `OpAtomicIAdd`: its scope, its semantics, the value it adds and its pointer's storage
@@ -159,9 +152,7 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
         if fence.contains("@air.wg.barrier") {
             text.push_str("\ndeclare void @air.wg.barrier(i32, i32, i32)\n");
         }
-        let Some(bc) = assemble(&text) else {
-            return;
-        };
+        let bc = assemble(&text);
         kernels.push((fence, want, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {
@@ -229,9 +220,7 @@ fn a_barrier_within_its_threadgroup_adds_nothing_to_the_fence_word() {
     let mut kernels = Vec::new();
     for (barrier, declaration) in cases {
         let text = format!("{}\n{declaration}\n", store_buffering(barrier));
-        let Some(bc) = assemble(&text) else {
-            return;
-        };
+        let bc = assemble(&text);
         kernels.push((barrier, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {
@@ -390,9 +379,7 @@ fn a_seq_cst_atomic_operation_takes_the_fence() {
     ];
     let mut kernels = Vec::new();
     for (store, load, exchange) in cases {
-        let Some(bc) = assemble(&ordered_litmus(store, load, exchange)) else {
-            return;
-        };
+        let bc = assemble(&ordered_litmus(store, load, exchange));
         kernels.push((store, load, exchange, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {

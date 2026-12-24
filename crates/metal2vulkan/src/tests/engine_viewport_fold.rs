@@ -10,8 +10,7 @@
 //!   vertex function is folded (`VariantKey::viewport_fold`) is made.
 //!
 //! What the fold draws is the conformance suite's `mirrored-viewports` and
-//! `viewports-past-the-largest-target` and the runtime's device test. `llvm-as` assembles the
-//! fixture; a missing tool skips visibly. No GPU is used.
+//! `viewports-past-the-largest-target` and the runtime's device test. No GPU is used.
 
 use std::path::Path;
 
@@ -29,19 +28,12 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
 use crate::spirv::testing::check_words_valid;
 
-/// The bitcode of `engine/rfb_viewports.ll`, or `None` (printed) where `llvm-as` is missing.
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rfb_viewports.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rfb_viewports.ll: {why}"),
-    }
+/// The bitcode of `engine/rfb_viewports.ll`.
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("rfb_viewports.ll"))
 }
 
 /// The lowering inputs with the viewport fold, and the depth range fold as given.
@@ -68,9 +60,7 @@ fn placed(a: &FunctionArtifact) -> Option<u32> {
 
 #[test]
 fn a_viewport_folded_vertex_function_reads_its_map_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for stem in [
         "amd-780m-radv",
         "lavapipe",
@@ -107,9 +97,7 @@ fn a_viewport_folded_vertex_function_reads_its_map_on_every_profile() {
 
 #[test]
 fn a_viewport_folded_render_pipeline_is_made_under_the_identity_domains() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(

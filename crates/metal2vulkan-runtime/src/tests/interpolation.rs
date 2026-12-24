@@ -10,8 +10,6 @@
 //!   what the function returns where it keeps its fragments;
 //! - the same reads in the first block, and before a discard: the state is made and draws the
 //!   colour.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -25,7 +23,7 @@ pub(crate) mod on_device {
         RenderPipelineState, StageSource, TextureUsage,
     };
     use metal2vulkan::error::{Feature, Needs};
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The state of `d` on `device`, its main pipelines finished, or None where it is refused as
     /// `Unsupported(DivergentInterpolation)`, `NotImplemented`, the typed gap of a read at a sample
@@ -167,16 +165,10 @@ keep:
 }
 "#;
 
-    /// The library of the fragment functions, or None where `llvm-as` is missing.
-    fn fragments() -> Option<Library> {
-        match llvm_assemble_text(&TEMPLATE.replace("BODIES", BODIES)) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fragment library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the fragments: {error:?}"),
-        }
+    /// The library of the fragment functions.
+    fn fragments() -> Library {
+        Library::from_air(&llvm_assemble_text(&TEMPLATE.replace("BODIES", BODIES)))
+            .expect("the fragment library")
     }
 
     /// A read at a sample or an offset past the first block, or after a discard in it, is one
@@ -185,9 +177,7 @@ keep:
     /// it keeps its fragments, and is named.
     #[test]
     fn every_device_refuses_interpolation_where_the_quad_may_have_left() {
-        let (Some(examples), Some(fragments)) = (examples(), fragments()) else {
-            return;
-        };
+        let (examples, fragments) = (examples(), fragments());
         let with = |name: &str| {
             let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
             d.fragment = Some(StageSource::Function(crate::FunctionDescriptor::new(

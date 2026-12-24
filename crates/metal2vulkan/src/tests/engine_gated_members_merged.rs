@@ -25,7 +25,7 @@
 //! phi, and loads both again and merges them by a select: a sampler loaded through the null `scene`
 //! meets an argument buffer's sampler, held as its resource ID, in both.
 //!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -37,27 +37,19 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
-    AssembleError, Scratch,
+    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "gmm_gated_members_merged";
 
-fn assemble() -> Option<Vec<u8>> {
+fn assemble() -> Vec<u8> {
     assemble_path(&engine_dir().join(format!("{STEM}.ll")))
 }
 
-fn assemble_path(ll: &std::path::Path) -> Option<Vec<u8>> {
-    match llvm_assemble(ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", ll.display()),
-    }
+fn assemble_path(ll: &std::path::Path) -> Vec<u8> {
+    llvm_assemble(ll)
 }
 
 /// `gmm_sampler_merges`, a kernel of `gmm_samplers`' arguments: `scene`'s and `fallback`'s
@@ -105,7 +97,7 @@ define void @gmm_sampler_merges(ptr addrspace(2) noundef readonly align 4 %0, pt
 "#;
 
 /// The fixture with [`SAMPLER_MERGES`] added as a kernel of `gmm_samplers`' arguments.
-fn assemble_with_sampler_merges() -> Option<Vec<u8>> {
+fn assemble_with_sampler_merges() -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join(format!("{STEM}.ll"))).expect("read");
     let kernels = "!air.kernel = !{!9, !23, !27}";
     let flags = "!llvm.module.flags = ";
@@ -128,9 +120,7 @@ fn assemble_with_sampler_merges() -> Option<Vec<u8>> {
 /// `has_scene` false and true.
 #[test]
 fn a_null_sampler_merged_with_an_argument_buffers_sampler_compiles() {
-    let Some(bc) = assemble_with_sampler_merges() else {
-        return;
-    };
+    let bc = assemble_with_sampler_merges();
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for on in [false, true] {
@@ -185,9 +175,7 @@ fn compile(
 /// true. Each outcome is printed before any is judged, so one run names every refusal.
 #[test]
 fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for (kernel, on) in [
@@ -236,7 +224,7 @@ fn detail_bytes(tint: [f32; 4]) -> Vec<u8> {
 /// `(1, 2, 3, 4)` and, with `has_scene` true, `scene`'s at one whose tint is `(11, 12, 13, 14)`,
 /// on the CPU interpreter in both scheduling orders.
 fn run_pointers(on: bool, mode: u32) -> Vec<[f32; 4]> {
-    let bc = assemble().expect("llvm-as");
+    let bc = assemble();
     let p = profile("gate-lavapipe").expect("profile");
     let (plan, m) = typed_module_specialized(&bc, "gmm_pointers", &p, &constants(on))
         .unwrap_or_else(|e| panic!("has_scene {on}: {e}"));
@@ -321,9 +309,6 @@ fn run_pointers(on: bool, mode: u32) -> Vec<[f32; 4]> {
 /// `out[3]` and `out[4]` which way the phi's branch went.
 #[test]
 fn a_gated_off_nested_address_merges_with_a_present_one() {
-    if assemble().is_none() {
-        return;
-    }
     let (nine, tint, none) = ([9.0; 4], [1.0, 2.0, 3.0, 4.0], [5.0; 4]);
     let (then, other) = ([1.0; 4], [2.0; 4]);
     assert_eq!(
@@ -349,9 +334,6 @@ fn a_gated_off_nested_address_merges_with_a_present_one() {
 /// `out[0]` says which of them equal `fallback`'s address (`scene`'s never does).
 #[test]
 fn a_present_nested_address_merges_with_the_other_present_one() {
-    if assemble().is_none() {
-        return;
-    }
     let (nine, fallback, scene) = ([9.0; 4], [1.0, 2.0, 3.0, 4.0], [11.0, 12.0, 13.0, 14.0]);
     let (then, other) = ([1.0; 4], [2.0; 4]);
     assert_eq!(

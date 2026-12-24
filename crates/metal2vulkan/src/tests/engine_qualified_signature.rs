@@ -10,16 +10,13 @@
 //! entry by entry, to the same SPIR-V words (or the same refusal). Every fixture that declares
 //! function constants is refused under the renamed signature exactly as under the
 //! linked-constants signature it wraps.
-//!
-//! `llvm-as` assembles the text; without it the tests skip visibly.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::DeviceProfile;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, meter, profile,
-    AssembleError,
+    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, llvm_assemble_text, meter,
+    profile,
 };
 
 /// `text` with an `!air.signature` appended: the linked-constants signature of one constant
@@ -44,20 +41,6 @@ fn signed(text: &str, name: &str, renamed: bool) -> String {
         out.push_str("!air.signature = !{!990002}\n");
     }
     out.push_str(linked);
-    out
-}
-
-/// Bitcode of `text` through `llvm-as`.
-fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v_qualified_signature_{}_{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).expect("write the signed text");
-    let out = llvm_assemble(&path);
-    let _ = std::fs::remove_file(&path);
     out
 }
 
@@ -110,14 +93,7 @@ fn a_renamed_function_compiles_as_its_signature_s_module() {
                 continue;
             }
         }
-        let old = match llvm_assemble(Path::new(&path)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED a_renamed_function_compiles_as_its_signature_s_module: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{name}: llvm-as: {why}"),
-        };
+        let old = llvm_assemble(Path::new(&path));
         let entries: Vec<String> = crate::air::decode(&old, &mut meter())
             .unwrap_or_else(|e| panic!("{name}: decode: {e}"))
             .abi
@@ -128,13 +104,11 @@ fn a_renamed_function_compiles_as_its_signature_s_module() {
         let Some(first) = entries.first() else {
             continue;
         };
-        let renamed = assemble(&signed(&text, first, true))
-            .unwrap_or_else(|e| panic!("{name} renamed: {e:?}"));
+        let renamed = llvm_assemble_text(&signed(&text, first, true));
         signed_fixtures += 1;
         if constants {
             // Refused as the linked-constants signature it wraps is.
-            let linked = assemble(&signed(&text, first, false))
-                .unwrap_or_else(|e| panic!("{name} linked: {e:?}"));
+            let linked = llvm_assemble_text(&signed(&text, first, false));
             for entry in &entries {
                 let a = outcome(&linked, entry, &p);
                 let b = outcome(&renamed, entry, &p);

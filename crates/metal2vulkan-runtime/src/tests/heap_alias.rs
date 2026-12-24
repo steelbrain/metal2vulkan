@@ -13,9 +13,8 @@
 //! texels its texture's last write wrote, as on a Mac, whose heap textures alias by the same rules.
 //!
 //! Vulkan's memory aliasing asks that an image over bytes another image wrote move from
-//! `VK_IMAGE_LAYOUT_UNDEFINED` before it is used; a device that keeps a compression state beside
-//! an image's bytes may read another image's state without that move. `llvm-as` assembles the
-//! kernels' libraries; without it the tests are skipped, visibly.
+//! `VK_IMAGE_LAYOUT_UNDEFINED` before it is used; a device that keeps a compression state beside an
+//! image's bytes may read another image's state without that move.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -54,10 +53,10 @@ pub(crate) mod on_device {
         invert: ComputePipelineState,
     }
 
-    /// The libraries, or None where `llvm-as` is missing.
-    pub(crate) fn libraries() -> Option<(Library, Library)> {
-        let rows = library(&fixtures_dir().join("examples/texel_rows.ll"))?;
-        Some((rows, examples()?))
+    /// The libraries.
+    pub(crate) fn libraries() -> (Library, Library) {
+        let rows = library(&fixtures_dir().join("examples/texel_rows.ll"));
+        (rows, examples())
     }
 
     pub(crate) fn kernels(
@@ -584,9 +583,7 @@ pub(crate) mod on_device {
     /// itself in turn in one command buffer: each read is its write.
     #[test]
     fn every_device_reads_each_aliased_heap_texture_s_write_in_one_command_buffer() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasOne, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = six(name, &device, &kernels, true);
@@ -598,9 +595,7 @@ pub(crate) mod on_device {
     /// As in one command buffer, with each write and each read in a command buffer of its own.
     #[test]
     fn every_device_reads_each_aliased_heap_texture_s_write_across_command_buffers() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasAcross, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = six(name, &device, &kernels, false);
@@ -613,9 +608,7 @@ pub(crate) mod on_device {
     /// buffer: C reads its write, and B reads A's texels inverted.
     #[test]
     fn every_device_reads_a_program_s_aliased_steps_in_separate_encoders() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasSteps, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = steps(name, &device, &kernels);
@@ -628,9 +621,7 @@ pub(crate) mod on_device {
     /// write.
     #[test]
     fn every_device_reads_each_aliased_array_s_write_in_one_command_buffer() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasArraysOne, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = arrays(name, &device, &kernels, true);
@@ -642,9 +633,7 @@ pub(crate) mod on_device {
     /// As in one command buffer, with the last array's steps in a second.
     #[test]
     fn every_device_reads_each_aliased_array_s_write_across_command_buffers() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasArraysAcross, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = arrays(name, &device, &kernels, false);
@@ -850,9 +839,7 @@ pub(crate) mod on_device {
     /// run after run, each read is its write.
     #[test]
     fn every_device_reads_each_aliased_write_in_one_serial_encoder_run_after_run() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasOneEncoder, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::OneEncoder);
@@ -863,9 +850,7 @@ pub(crate) mod on_device {
     /// As in one serial encoder, with B in the next command buffer of the same queue.
     #[test]
     fn every_device_reads_each_aliased_write_in_the_next_command_buffer_run_after_run() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasNextCommandBuffer, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::NextCommandBuffer);
@@ -876,9 +861,7 @@ pub(crate) mod on_device {
     /// As in one serial encoder, with A released and B placed and used on another queue.
     #[test]
     fn every_device_reads_each_aliased_write_on_another_queue_run_after_run() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasOtherQueue, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::OtherQueue);
@@ -971,9 +954,7 @@ pub(crate) mod on_device {
     /// that move ran ahead of the read, as RADV and ANV did not.
     #[test]
     fn every_device_reads_an_older_texture_before_a_newer_one_over_its_bytes_is_written() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::HeapAliasMovedOver, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = moved_over(name, &device, &kernels);

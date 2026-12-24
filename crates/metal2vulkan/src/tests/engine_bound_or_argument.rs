@@ -9,36 +9,28 @@
 //! level bias of its own, which no resource ID carries, is refused as `StaticAndHeap`, and so is a
 //! written slot that holds its texture through its storage alias, which none reaches.
 //!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::metal::format::{storage_image_choice, ExtendedRange};
 use crate::metal::PixelFormat;
 use crate::pipeline::sym::{PushField, ResourceKind, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept, compile_with, engine_dir, link_and_validate, llvm_assemble,
-    AssembleError,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_handles::uses;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("argument_buffer_or_bound.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("argument_buffer_or_bound.ll"))
 }
 
 /// Each kernel, the texture and sampler slots its interface states, the samplers its source states
 /// that it picks among, and whether its use of the pick is a sample, a write or a read.
 #[test]
 fn a_bound_handle_or_an_argument_buffers_is_one_heap_handle() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let cases: [(&str, &[u32], &[u32], usize, &[&str]); 7] = [
         ("aob_texture", &[0], &[], 0, &["texture.read.heap"]),
         ("aob_two_textures", &[0, 1], &[], 0, &["texture.read.heap"]),
@@ -110,7 +102,7 @@ fn a_bound_handle_or_an_argument_buffers_is_one_heap_handle() {
 /// buffer's sampler is refused, and names why.
 #[test]
 fn a_stated_level_bias_beside_an_argument_buffers_sampler_is_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         let Err(e) = compile(&bc, "aob_biased_sampler", &p) else {
             panic!("{stem}: compiled");
@@ -125,7 +117,7 @@ fn a_stated_level_bias_beside_an_argument_buffers_sampler_is_refused() {
 /// lowered for them compiles, and is refused where it is not.
 #[test]
 fn a_chosen_write_of_a_slot_held_through_its_alias_is_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let slot = SlotRef {
         stage: Stage::Kernel,
         class: SlotClass::Texture,

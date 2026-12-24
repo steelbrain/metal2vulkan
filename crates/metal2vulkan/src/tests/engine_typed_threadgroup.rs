@@ -12,19 +12,15 @@
 //! - Where the structure does not allow it the array stays in the arena: an access through a
 //!   punned pointer, a pointer merging two objects, a `[[threadgroup(n)]]` region beside it, an
 //!   integer threadgroup address, and a held form past the device's limit.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, device_nan_bits, link_and_validate, llvm_assemble, profile, typed_module,
-    AssembleError,
+    compile, device_nan_bits, link_and_validate, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{StorageClass, TypedModule};
@@ -37,29 +33,11 @@ fn p(stem: &str) -> DeviceProfile {
     profile(stem).expect("profile")
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-typed-tg-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 const KERNEL_MD: &str = r#"declare void @air.wg.barrier(i32, i32)
@@ -221,9 +199,7 @@ fn workgroup_variables(m: &TypedModule) -> usize {
 /// atomic), and every stored bit pattern reads back exactly.
 #[test]
 fn a_half_threadgroup_array_is_a_typed_workgroup_object() {
-    let Some(bc) = assemble("halves", &halves("halves", "", "")) else {
-        return;
-    };
+    let bc = assemble(&halves("halves", "", ""));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "halves", &prof, stem);
@@ -263,16 +239,11 @@ fn a_float_array_beside_the_half_one_is_typed_too() {
   store float 1.5, ptr addrspace(3) %pf, align 4
   %lf = load float, ptr addrspace(3) %pf, align 4
   %e = bitcast float %lf to i32"#;
-    let Some(bc) = assemble(
+    let bc = assemble(&halves(
         "mixed",
-        &halves(
-            "mixed",
-            "@f = internal addrspace(3) global [64 x float] undef, align 4",
-            extra,
-        ),
-    ) else {
-        return;
-    };
+        "@f = internal addrspace(3) global [64 x float] undef, align 4",
+        extra,
+    ));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "mixed", &prof, stem);
@@ -315,9 +286,7 @@ fn the_array_stays_in_the_arena_where_the_structure_does_not_allow_a_typed_objec
         ("literal", "", literal),
     ];
     for (name, globals, extra) in cases {
-        let Some(bc) = assemble(name, &halves(name, globals, extra)) else {
-            return;
-        };
+        let bc = assemble(&halves(name, globals, extra));
         for stem in PROFILES {
             let prof = p(stem);
             let what = format!("{name} on {stem}");
@@ -368,9 +337,7 @@ declare void @air.wg.barrier(i32, i32)
 !4 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 3, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"a"}
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
-    let Some(bc) = assemble("region", text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "region", &prof, stem);
@@ -404,9 +371,7 @@ define void @big(ptr addrspace(1) %out, i32 %t) {{
 {}"#,
         KERNEL_MD.replace("NAME", "big")
     );
-    let Some(bc) = assemble("big", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for stem in ["moltenvk-m3", "lavapipe"] {
         let prof = p(stem);
         l3(&bc, "big", &prof, stem);

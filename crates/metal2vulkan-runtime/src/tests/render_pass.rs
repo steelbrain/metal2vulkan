@@ -245,9 +245,7 @@ mod on_device {
     /// command buffer. At the device's drop both gauges read zero.
     #[test]
     fn every_device_renders_through_render_pass_objects_only_without_the_loop() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let test = Label::RenderPassObjects;
         each_device(test, |name, _, device| {
@@ -579,13 +577,8 @@ mod on_device {
         use crate::{
             ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
         };
-        let Some(examples) = examples() else {
-            return;
-        };
-        let Some(engine) = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))
-        else {
-            return;
-        };
+        let examples = examples();
+        let engine = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"));
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut storing =
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(

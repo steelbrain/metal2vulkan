@@ -10,8 +10,6 @@
 //! (with one and two colour attachments, made for indirect command buffers, a fragment function
 //! specialized by function constants), and the translator's answers of a tile pipeline with
 //! `threadgroupSizeMatchesTileSize`.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -26,7 +24,7 @@ mod on_device {
     use metal2vulkan::metal::DataType;
     use metal2vulkan::pipeline::TileRenderPipelineDescriptor;
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
     use std::path::{Path, PathBuf};
 
     /// The second process's part: the answers on the device and directory it names.
@@ -41,22 +39,15 @@ mod on_device {
         Tile(&'static str, Box<TileRenderPipelineDescriptor>),
     }
 
-    /// The library of `bitcode`'s assembly, or None where `llvm-as` is missing.
-    fn library(assembled: Result<Vec<u8>, AssembleError>, what: &str) -> Option<Library> {
-        match assembled {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{what}: {error:?}"),
-        }
+    /// The library of `bitcode`'s assembly.
+    fn library(assembled: Vec<u8>) -> Library {
+        Library::from_air(&assembled).expect("the library")
     }
 
-    /// The engine fixture `fixture.ll`'s library, or None where `llvm-as` is missing.
-    fn engine(fixture: &str) -> Option<Library> {
+    /// The engine fixture `fixture.ll`'s library.
+    fn engine(fixture: &str) -> Library {
         let ll = engine_dir().join(format!("{fixture}.ll"));
-        library(llvm_assemble(&ll), fixture)
+        library(llvm_assemble(&ll))
     }
 
     /// The function `entry` of `library`.
@@ -71,8 +62,8 @@ mod on_device {
         )))
     }
 
-    /// Every subject, or None where `llvm-as` is missing.
-    fn subjects() -> Option<Vec<Subject>> {
+    /// Every subject.
+    fn subjects() -> Vec<Subject> {
         let mut all = Vec::new();
         for (fixture, entry) in [
             ("a1_bool_from_float", "a1_bool_from_float"),
@@ -80,14 +71,14 @@ mod on_device {
             ("a3_early_return_barrier", "a3_early_return_barrier"),
             ("compute_thread_limit", "compute_thread_limit_64"),
         ] {
-            all.push(Subject::Compute(entry, kernel(&engine(fixture)?, entry)));
+            all.push(Subject::Compute(entry, kernel(&engine(fixture), entry)));
         }
         // `fold_config`'s configuration: the specialized path, layer 0 present with selector 1
         // and opcodes (1, 2, 3, 0), layer 1 absent, one layer.
         let bool_ = |v: u8| FunctionConstantValue::new(DataType::Bool, [v]);
         let uchar = |v: u8| FunctionConstantValue::new(DataType::UChar, [v]);
         let uchar4 = |v: [u8; 4]| FunctionConstantValue::new(DataType::UChar4, v);
-        let mut folded = function(&engine("fold_config_kernel")?, "fold_config");
+        let mut folded = function(&engine("fold_config_kernel"), "fold_config");
         folded.constants = FunctionConstantValues::defaults()
             .with_index(0, bool_(0))
             .with_index(1, bool_(1))
@@ -104,13 +95,13 @@ mod on_device {
                 folded,
             ))),
         ));
-        let examples = examples()?;
+        let examples = examples();
         let one = render_descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut two = one.clone();
         two.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
         let mut indirect = one.clone();
         indirect.support_indirect_command_buffers = true;
-        let absent = library(llvm_assemble_text(ABSENT_READ), "absent_read")?;
+        let absent = library(llvm_assemble_text(ABSENT_READ));
         let mut fragment = function(&absent, "absent_read_fragment");
         fragment.constants = FunctionConstantValues::defaults()
             .with_index(0, FunctionConstantValue::new(DataType::Bool, [0]));
@@ -125,7 +116,7 @@ mod on_device {
             Box::new(specialized),
         ));
         let mut tile = TileRenderPipelineDescriptor::new(StageSource::Function(function(
-            &engine("k10ts_tile_grid")?,
+            &engine("k10ts_tile_grid"),
             "k10ts_tile_grid",
         )));
         let formats = [
@@ -138,7 +129,7 @@ mod on_device {
         }
         tile.threadgroup_size_matches_tile_size = true;
         all.push(Subject::Tile("k10ts_tile_grid", Box::new(tile)));
-        Some(all)
+        all
     }
 
     /// Each subject's answers on `device`, one line each, in order; each subject made `makes`
@@ -237,9 +228,7 @@ mod on_device {
     /// directory that reads them, and one in a second process on the directory.
     #[test]
     fn every_device_answers_a_pipeline_s_reflection_alike_at_every_make() {
-        let Some(subjects) = subjects() else {
-            return;
-        };
+        let subjects = subjects();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -313,7 +302,7 @@ mod on_device {
         let dir = PathBuf::from(std::env::var_os("M2V_TEST_CACHE_DIR").expect("the directory"));
         let out = PathBuf::from(std::env::var_os("M2V_TEST_ANSWERS").expect("the answers' file"));
         let wanted = std::env::var("M2V_TEST_DEVICE").expect("the device");
-        let subjects = subjects().expect("the subjects");
+        let subjects = subjects();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         let (name, physical) = (devices.iter())

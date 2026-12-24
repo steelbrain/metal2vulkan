@@ -26,7 +26,7 @@ use crate::budget::{Budget, Meter};
 use crate::error::Error;
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble,
-    AssembleError,
+    try_llvm_assemble, AssembleError,
 };
 use crate::spirv::testing::committed_profiles;
 use crate::tests::golden_hashes::parallel;
@@ -718,7 +718,7 @@ fn assemble(path: &Path) -> Result<Vec<u8>, AssembleError> {
     if is_typed(path) {
         metal_assemble(path)
     } else {
-        llvm_assemble(path)
+        try_llvm_assemble(path).map_err(|error| AssembleError::Rejected(error.rejection()))
     }
 }
 
@@ -815,11 +815,7 @@ fn engine_fixtures_translate_alike_in_module_version_1() {
         .collect();
     let counts = parallel(paths.len(), |i| {
         let path = &paths[i];
-        let v2 = match llvm_assemble(path) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => return Err(why),
-            Err(AssembleError::Rejected(why)) => panic!("{path:?}: {why}"),
-        };
+        let v2 = llvm_assemble(path);
         let (v1, _) = to_version_1(&v2, Some(b""));
         let entries = decode(&v2)
             .unwrap_or_else(|e| panic!("{path:?}: {e}"))
@@ -851,20 +847,12 @@ fn engine_fixtures_translate_alike_in_module_version_1() {
                 ),
             }
         }
-        Ok((ok, refused))
+        (ok, refused)
     });
     let (mut ok, mut refused) = (0, 0);
-    for c in counts {
-        match c {
-            Ok((o, r)) => {
-                ok += o;
-                refused += r;
-            }
-            Err(why) => {
-                eprintln!("SKIP engine_fixtures_translate_alike_in_module_version_1: {why}");
-                return;
-            }
-        }
+    for (o, r) in counts {
+        ok += o;
+        refused += r;
     }
     eprintln!("{ok} entry points translated alike on {PROFILE}, {refused} refused alike");
     assert!(ok > 300, "only {ok} entry points translated");

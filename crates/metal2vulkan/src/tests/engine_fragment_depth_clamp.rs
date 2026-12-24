@@ -7,8 +7,7 @@
 //!   is the device's.
 //! - Every module passes L3 (`spirv-val` and requirements within the profile).
 //!
-//! What the depth stores is Metal probes 3 and 3b's. `llvm-as` assembles the fixture; a missing
-//! tool skips visibly. No GPU is used.
+//! What the depth stores is Metal probes 3 and 3b's. No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -17,19 +16,12 @@ use crate::library::FunctionArtifact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
 use crate::spirv::testing::check_words_valid;
 
-/// The bitcode of `engine/rfb_viewports.ll`, or `None` (printed) where `llvm-as` is missing.
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rfb_viewports.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rfb_viewports.ll: {why}"),
-    }
+/// The bitcode of `engine/rfb_viewports.ll`.
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("rfb_viewports.ll"))
 }
 
 /// Link `a` alone, relocate it, and run L3; its relocated words.
@@ -71,9 +63,7 @@ fn kills(c: &BTreeMap<u32, usize>) -> usize {
 /// one kill in `rfb_depth`, none in the functions that write no depth.
 #[test]
 fn a_positive_nan_depth_kills_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let inputs = LoweringInputs::new();
     for stem in [
         "amd-780m-radv",

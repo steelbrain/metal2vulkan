@@ -162,9 +162,7 @@ mod on_device {
 
     #[test]
     fn every_device_views_retargets_and_copies_a_texture_made_in_place_with_no_index() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let sd = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::InPlaceViews, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, FIRST, 8))

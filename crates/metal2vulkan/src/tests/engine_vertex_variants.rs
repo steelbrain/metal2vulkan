@@ -31,7 +31,7 @@
 //!   attributes on `moltenvk-m3`.
 //!
 //! Counts, not times: a count is the same on a loaded host as on a quiet one. No GPU is used, and
-//! `llvm-as` assembles the fixture, so a missing tool skips visibly.
+//! `llvm-as` assembles the fixture.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -49,7 +49,7 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::link::vertex::vertex_fetch_projection_for;
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::IoNumeric;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile};
 
 /// The venue the suite's recordings of these cases were taken on.
 const PROFILE: &str = "moltenvk-m3";
@@ -64,17 +64,8 @@ const TO_FLOAT4: &str = "int_attribute_to_float4";
 /// The entry whose `[[attribute(0)]]` is a `half4`.
 const TO_HALF4: &str = "int_attribute_to_half4";
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("dsx_int_attributes.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected dsx_int_attributes.ll: {why}")
-        }
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("dsx_int_attributes.ll"))
 }
 
 fn prof() -> DeviceProfile {
@@ -249,7 +240,7 @@ fn count(
 /// in the shader, one module a creation.
 #[test]
 fn a_float_read_compiles_one_module_for_the_fetched_formats() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let got = count(
         &bc,
         &prof(),
@@ -281,7 +272,7 @@ fn a_float_read_compiles_one_module_for_the_fetched_formats() {
 /// every attribute is pulled.
 #[test]
 fn a_half_read_compiles_one_module_for_the_fetched_formats() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let got = count(&bc, &prof(), TO_HALF4, VertexStepFunction::PerVertex, false);
     assert_eq!(got.creations, 45, "the swept formats");
     assert_eq!(
@@ -319,7 +310,7 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
     use crate::lower::stage_io::fetch::encoding;
     use crate::pipeline::testing::description;
     use crate::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
@@ -403,7 +394,7 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
 /// (`the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_fixed_function`).
 #[test]
 fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_device() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof();
     const FORMATS: [VertexFormat; 16] = [
         VertexFormat::UChar,
@@ -474,7 +465,7 @@ const NATIVE: [&str; 4] = [
 /// and read as a `half4`, the eight 16-bit ones. No other format records it.
 #[test]
 fn a_pulled_normalized_decode_notes_the_device_s_product() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof();
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
@@ -525,7 +516,7 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
 /// **two** modules, one an entry point. 34 modules to 2.
 #[test]
 fn the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_fixed_function() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     const FORMATS: [VertexFormat; 16] = [
         VertexFormat::UChar,
         VertexFormat::UChar2,

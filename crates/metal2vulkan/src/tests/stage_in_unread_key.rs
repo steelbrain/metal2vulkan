@@ -59,7 +59,7 @@ use crate::pipeline::descriptor::{
     StageInputLayoutDescriptor, StageSource,
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::FunctionDescriptor;
 
 /// The entry the sweep is over: a kernel whose `[[stage_in]]` declares and reads attributes 0 to 4.
@@ -88,15 +88,8 @@ fn device() -> Device {
     Device::from_queries(desc).expect("device")
 }
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("kernel_stage_in.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected kernel_stage_in.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("kernel_stage_in.ll"))
 }
 
 /// The sweep's one kernel.
@@ -516,7 +509,7 @@ fn every_row_states_a_descriptor_of_its_own() {
 /// A row whose words differed would be an input that has to stay in the key.
 #[test]
 fn an_unread_attribute_changes_no_word_of_the_module() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let rows = rows();
@@ -572,7 +565,7 @@ fn an_unread_attribute_changes_no_word_of_the_module() {
 /// that came back can land quietly.
 #[test]
 fn an_unread_attribute_keys_a_translation_of_its_own() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
@@ -638,7 +631,7 @@ fn an_unread_attribute_keys_a_translation_of_its_own() {
 /// (`pipeline::compile::key::canonical_inputs`), so that is what this compares.
 #[test]
 fn every_row_narrows_to_the_read_set_alone() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
@@ -678,7 +671,7 @@ fn every_row_narrows_to_the_read_set_alone() {
 /// must not drop.
 #[test]
 fn narrowing_the_inputs_changes_no_word_of_the_module() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
@@ -724,7 +717,7 @@ fn narrowing_the_inputs_changes_no_word_of_the_module() {
 /// descriptor, so a consumer that looks one up before creating it finds what the creation made.
 #[test]
 fn a_narrowed_kernel_still_makes_every_row_s_pipeline() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
@@ -768,7 +761,7 @@ fn a_narrowed_kernel_still_makes_every_row_s_pipeline() {
 /// only one checked.
 #[test]
 fn a_read_attribute_is_part_of_the_key() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();

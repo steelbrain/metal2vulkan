@@ -21,7 +21,7 @@ use metal2vulkan::pipeline::{EntryDescriptor, EntryRef, LoweringInputs};
 use metal2vulkan::Budget;
 use metal2vulkan_air::budget::Meter;
 use metal2vulkan_air::ir::InstKind;
-use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 use metal2vulkan_validation::budgets::ledger_covers;
 use metal2vulkan_validation::engine::load_profile;
 use metal2vulkan_validation::worker::alloc::{measure, CountingAllocator};
@@ -117,29 +117,14 @@ attributes #1 = {{ nounwind willreturn memory(none) \"call\"=\"payload\" }}
     )
 }
 
-/// The module's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("m2v-ledger-calls-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let ll = dir.join("call_payloads.ll");
-    std::fs::write(&ll, module()).expect("write");
-    let assembled = llvm_assemble(&ll);
-    std::fs::remove_dir_all(&dir).expect("remove temp dir");
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+/// The module's bitcode.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 #[test]
 fn the_ledger_carries_the_payloads_of_a_call_heavy_body() {
-    let Some(bitcode) = assemble() else {
-        return;
-    };
+    let bitcode = assemble();
 
     // The decoder charges each list of a record before allocating it and a call's two boxes as it
     // builds them, and holds the instruction slots twice at its peak (the record vector and the

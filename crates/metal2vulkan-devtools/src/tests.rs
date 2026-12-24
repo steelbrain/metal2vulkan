@@ -83,60 +83,41 @@ fn the_pipeline_library_repros_shaders_are_valid_spirv() {
 /// What makes [`missing_assembler_child`] assemble.
 const MISSING_ASSEMBLER_CHILD: &str = "M2V_MISSING_ASSEMBLER_CHILD";
 
-/// The child of `a_missing_assembler_fails_a_test_where_the_run_requires_it`, in a process of its
-/// own: a test that assembles its input and, as every such test does, skips where the assembler is
-/// missing. Without its variable, it does nothing.
+/// The child of `a_missing_assembler_fails_the_test_and_is_named`, in a process of its own: a test
+/// that takes the text its variable names, and does nothing without it.
 #[test]
 fn missing_assembler_child() {
-    if std::env::var_os(MISSING_ASSEMBLER_CHILD).is_none() {
-        return;
-    }
-    match crate::llvm_assemble_text("define void @probe() {\n ret void\n}\n") {
-        Err(crate::AssembleError::Missing(why)) => println!("SKIPPED: {why}"),
-        other => panic!("an assembler that is not there: {other:?}"),
+    const TEXT: &str = "define void @probe() {\n ret void\n}\n";
+    match std::env::var(MISSING_ASSEMBLER_CHILD).as_deref() {
+        Ok("assembled") => drop(crate::llvm_assemble_text(TEXT)),
+        Ok("perhaps rejected") => {
+            let assembled = crate::try_llvm_assemble_text(TEXT);
+            drop(assembled.map_err(crate::AssembleError::rejection));
+        }
+        _ => {}
     }
 }
 
-/// Where `llvm-as` is missing, a test that assembles its input skips and passes; under
-/// `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1` it fails instead, naming the variable and the tool, so
-/// a run that sets it cannot pass having tested nothing.
+/// A test that assembles a text fails where `llvm-as` is missing, naming the tool, and so does one
+/// that takes a rejection for an answer: neither passes having tested nothing.
 #[test]
-fn a_missing_assembler_fails_a_test_where_the_run_requires_it() {
-    const REQUIRE: &str = crate::REQUIRE_LLVM_AS;
+fn a_missing_assembler_fails_the_test_and_is_named() {
     let executable = std::env::current_exe().unwrap();
     let missing = executable.with_file_name("no-such-llvm-as");
     assert!(!missing.exists(), "{}", missing.display());
-    let child = |require: Option<&str>| {
-        let mut command = std::process::Command::new(&executable);
-        command
+    for takes in ["assembled", "perhaps rejected"] {
+        let output = std::process::Command::new(&executable)
             .args(["--exact", "tests::missing_assembler_child", "--nocapture"])
-            .env(MISSING_ASSEMBLER_CHILD, "1")
+            .env(MISSING_ASSEMBLER_CHILD, takes)
             .env("METAL2VULKAN_LLVM_AS", &missing)
-            .env_remove(REQUIRE);
-        if let Some(value) = require {
-            command.env(REQUIRE, value);
-        }
-        let output = command.output().unwrap();
+            .output()
+            .unwrap();
         let text = [output.stdout, output.stderr].concat();
-        (
-            output.status.success(),
-            String::from_utf8_lossy(&text).into_owned(),
-        )
-    };
-    for optional in [None, Some("0")] {
-        let (passed, text) = child(optional);
-        assert!(
-            passed && text.contains("SKIPPED: llvm-as not found"),
-            "{text}"
-        );
+        let text = String::from_utf8_lossy(&text);
+        assert!(!output.status.success(), "{takes}:\n{text}");
+        let named = format!("llvm-as not found ({})", missing.display());
+        assert!(text.contains(&named), "{takes}:\n{text}");
     }
-    let (passed, text) = child(Some("1"));
-    assert!(
-        !passed,
-        "a run that requires llvm-as passed without it:\n{text}"
-    );
-    let named = format!("{REQUIRE}=1: llvm-as not found ({})", missing.display());
-    assert!(text.contains(&named), "{text}");
 }
 
 /// A committed file names a lab's job by its bare number and a device by its card: no job label

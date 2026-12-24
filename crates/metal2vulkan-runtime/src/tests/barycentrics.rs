@@ -8,8 +8,6 @@
 //! `bw_vertex` (engine `bary_weights`) places a triangle whose three vertices have clip-space `w`
 //! of 1, 2 and 4, so the perspective-correct weights (`bw_perspective`) and the linear ones
 //! (`bw_linear`) differ at every drawn pixel; each writes its three weights.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -55,9 +53,7 @@ mod on_device {
     /// device names no barycentric extension.
     #[test]
     fn every_device_reads_metal_s_weights_where_it_offers_barycentrics() {
-        let Some(weights_library) = library(&engine_dir().join("bary_weights.ll")) else {
-            return;
-        };
+        let weights_library = library(&engine_dir().join("bary_weights.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 weights_library.function(name).expect("the function"),

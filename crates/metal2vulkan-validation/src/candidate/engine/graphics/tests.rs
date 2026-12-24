@@ -10,7 +10,7 @@ use crate::source::public_sources;
 use crate::store::CorpusStore;
 use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::FunctionConstantValues;
-use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 use std::path::Path;
 
 fn device(stem: &str) -> Device {
@@ -62,9 +62,7 @@ pub(crate) fn checked_companion(
 #[test]
 fn a_fragment_cases_depth_stencil_attachment_and_state_are_the_oracles() {
     use crate::literal::LiteralDepthStencil;
-    let Some(bitcode) = assembled(&fixtures_dir().join("fragment_depth_stencil.ll")) else {
-        return;
-    };
+    let bitcode = assembled(&fixtures_dir().join("fragment_depth_stencil.ll"));
     let mut authored = crate::companion::tests::case(
         Stage::Fragment,
         "fragment_depth_stencil",
@@ -187,12 +185,10 @@ fn a_fragment_cases_depth_stencil_attachment_and_state_are_the_oracles() {
 fn graphics_cases_map_onto_a_draw_with_their_companion() {
     use crate::companion::tests::case;
     let public = fixtures_dir();
-    let (Some(fragment), Some(triangle)) = (
+    let (fragment, triangle) = (
         assembled(&public.join("fragment_varying_color.ll")),
         assembled(&public.join("vertex_varying_triangle.ll")),
-    ) else {
-        return;
-    };
+    );
     let mut authored = case(
         Stage::Fragment,
         "fragment_varying_color",
@@ -381,15 +377,8 @@ fn render_target_outputs_select_rows_of_the_final_contents() {
     assert!(select_render_output(vertex_buffer, &finals).is_err());
 }
 
-fn assembled(path: &Path) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", path.display()),
-    }
+fn assembled(path: &Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
 /// The AIR bitcode each stage's function comes from: owned device tests draw a vertex and a
@@ -501,9 +490,7 @@ fn a_tessellation_case_maps_onto_the_oracles_patch_draw() {
         TessellationPartition, TessellationWinding,
     };
     use crate::executor_contract::tessellation as shared;
-    let Some(bitcode) = assembled(&fixtures_dir().join("engine/tessellation.ll")) else {
-        return;
-    };
+    let bitcode = assembled(&fixtures_dir().join("engine/tessellation.ll"));
     let mut authored = crate::companion::tests::case(
         Stage::Vertex,
         "tess_triangle_points",
@@ -845,9 +832,7 @@ fn a_slice_choosing_case_maps_the_oracles_one_layer_pass() {
     let scratch = crate::ScratchDir::new("slice-choosing-case").unwrap();
     let ll = scratch.path().join("case.ll");
     std::fs::write(&ll, &row.air_ll).unwrap();
-    let Some(bitcode) = assembled(&ll) else {
-        return;
-    };
+    let bitcode = assembled(&ll);
     let observer = render
         .companion
         .as_ref()

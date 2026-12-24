@@ -677,17 +677,10 @@ fn a_private_pointer_that_may_be_null_keeps_the_arena_s_first_word() {
     assert_eq!(plan.priv_arena.static_size, 16);
 }
 
-/// The owned fixture `pooled_cells`' kernel `stem`, specialized; `None` without `llvm-as`.
-fn pooled_cells(stem: &str) -> Option<Entry> {
-    use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
-    let bitcode = match llvm_assemble(&engine_dir().join("pooled_cells.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(e) => panic!("pooled_cells: {e:?}"),
-    };
+/// The owned fixture `pooled_cells`' kernel `stem`, specialized.
+fn pooled_cells(stem: &str) -> Entry {
+    use crate::pipeline::testing::{engine_dir, llvm_assemble};
+    let bitcode = llvm_assemble(&engine_dir().join("pooled_cells.ll"));
     let d = crate::air::decode(&bitcode, &mut meter()).expect("decode");
     let req = crate::air::SpecRequest {
         call_stack_depth: 1,
@@ -695,7 +688,7 @@ fn pooled_cells(stem: &str) -> Option<Entry> {
         entry: stem.to_owned(),
         constants: Default::default(),
     };
-    Some(crate::air::specialize(d, &req, &mut meter()).expect("specialize"))
+    crate::air::specialize(d, &req, &mut meter()).expect("specialize")
 }
 
 /// The loads of `ty`-typed pointers in `e`'s body (`space` their address space).
@@ -759,9 +752,7 @@ fn a_function_without_an_alloca_is_not_walked_for_pointer_cells() {
 /// `Dynamic` ones.
 #[test]
 fn an_array_of_structs_holding_thread_pointers_is_a_pool() {
-    let Some(e) = pooled_cells("pooled_closures") else {
-        return;
-    };
+    let e = pooled_cells("pooled_closures");
     let p = addressed();
     let plan = plan(&e, &p).expect("pooled_closures");
     assert_eq!(plan.cells.pooled.len(), 1, "{:?}", plan.cells);
@@ -784,9 +775,7 @@ fn an_array_of_structs_holding_thread_pointers_is_a_pool() {
 #[test]
 fn a_pointer_copied_into_a_pool_as_data_is_among_its_loads() {
     for stem in ["pooled_bytes", "pooled_spill"] {
-        let Some(e) = pooled_cells(stem) else {
-            return;
-        };
+        let e = pooled_cells(stem);
         let body = e
             .module
             .func(e.func)
@@ -826,9 +815,7 @@ fn a_pointer_copied_into_a_pool_as_data_is_among_its_loads() {
 /// the pool stays.
 #[test]
 fn a_pool_leaves_a_context_s_argument_buffer_pointer_resolved() {
-    let Some(e) = pooled_cells("pooled_context") else {
-        return;
-    };
+    let e = pooled_cells("pooled_context");
     let plan = plan(&e, &addressed()).expect("pooled_context");
     assert!(!plan.cells.pooled.is_empty());
     assert_eq!(pointer_loads(&e, AddrSpace::Constant), []);
@@ -1525,7 +1512,7 @@ fn class_join_is_a_lattice() {
 /// analyzed without an internal error or a panic; refusals are typed.
 #[test]
 fn every_public_fixture_analyzes_without_an_internal_error() {
-    use crate::pipeline::testing::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+    use crate::pipeline::testing::{engine_dir, fixtures_dir, try_llvm_assemble, AssembleError};
     let p = addressed();
     let mut files: Vec<std::path::PathBuf> = Vec::new();
     for dir in [fixtures_dir(), engine_dir()] {
@@ -1542,14 +1529,9 @@ fn every_public_fixture_analyzes_without_an_internal_error() {
     }
     let (mut analyzed, mut refused) = (0usize, 0usize);
     for path in files {
-        let bitcode = match llvm_assemble(&path) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            // Fixtures the installed llvm-as rejects are the assembler's, not memory's.
-            Err(AssembleError::Rejected(_)) => continue,
+        // Fixtures the installed llvm-as rejects are the assembler's, not memory's.
+        let Ok(bitcode) = try_llvm_assemble(&path).map_err(AssembleError::rejection) else {
+            continue;
         };
         let Ok(decoded) = crate::air::decode(&bitcode, &mut meter()) else {
             continue;
@@ -1601,16 +1583,9 @@ fn every_public_fixture_analyzes_without_an_internal_error() {
 /// parameter is a texture handle.
 #[test]
 fn hand_checked_fixtures() {
-    use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
-    let spec = |stem: &str| -> Option<Entry> {
-        let bitcode = match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(e) => panic!("{stem}: {e:?}"),
-        };
+    use crate::pipeline::testing::{engine_dir, llvm_assemble};
+    let spec = |stem: &str| -> Entry {
+        let bitcode = llvm_assemble(&engine_dir().join(format!("{stem}.ll")));
         let d = crate::air::decode(&bitcode, &mut meter()).expect("decode");
         let req = crate::air::SpecRequest {
             call_stack_depth: 1,
@@ -1618,22 +1593,20 @@ fn hand_checked_fixtures() {
             entry: stem.to_owned(),
             constants: Default::default(),
         };
-        Some(crate::air::specialize(d, &req, &mut meter()).expect("specialize"))
+        crate::air::specialize(d, &req, &mut meter()).expect("specialize")
     };
-    let Some(tg) = spec("threadgroup_32k") else {
-        return;
-    };
+    let tg = spec("threadgroup_32k");
     let p = addressed();
     let plan = plan(&tg, &p).expect("threadgroup_32k");
     assert_eq!(plan.tg_arena.static_size, 32768);
 
-    let e = spec("buffer_end_byte_load_constant").expect("fixture");
+    let e = spec("buffer_end_byte_load_constant");
     let plan = ok(&e);
     let input = plan.slots.iter().find(|s| s.param == 0).expect("slot 0");
     assert_eq!(input.window, Some(Window::Bounded { start: 5, len: 1 }));
     assert_eq!(input.access, AccessSet::READ);
 
-    let e = spec("storage_texture_write").expect("fixture");
+    let e = spec("storage_texture_write");
     let plan = ok(&e);
     let texture =
         e.ep.params

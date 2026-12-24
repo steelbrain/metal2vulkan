@@ -19,8 +19,7 @@
 //! `Metrics::chroma_launches`); no dispatch over the `RGBA8Unorm` texture does. Every value written
 //! is finite and within [0, 1].
 //!
-//! Run it on one device with `--run-ignored only`. `llvm-as` assembles the kernels; without it the
-//! test skips visibly.
+//! Run it on one device with `--run-ignored only`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -61,9 +60,7 @@ mod on_device {
     #[test]
     #[ignore = "prints GPU times; run it on one device with --run-ignored only"]
     fn time_a_linear_sample_of_a_1080p_frame() {
-        let Some(library) = library(&engine_dir().join("xr_samples.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("xr_samples.ll"));
         let n = WIDTH * HEIGHT;
         let positions: Vec<u8> = (0..HEIGHT)
             .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))

@@ -41,7 +41,7 @@ use metal2vulkan_devtools::fuzz::{
     access, bytes_words, inline, irreducible, pointer_select, structured, word_bytes, workgroup,
     Execute, Input, Kernel, Run, Target, GATE_SEEDS, THREADS, THREAD_COUNTS,
 };
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::try_llvm_assemble_text;
 
 /// The committed device profile the ordinary gate compiles the generated programs for: a
 /// desktop-class profile with 8/16/64-bit integers, so a refusal names a missing lowering rather
@@ -116,22 +116,12 @@ pub(super) struct CpuInterp {
 
 impl CpuInterp {
     /// The executor for committed profile `stem` (`validation/profiles/<stem>.json`, derived by
-    /// `Device::from_queries`), dispatching [`THREADS`] threads. `Ok(None)` when
-    /// `llvm-as` is not installed: the caller skips visibly, because there is no way to turn
-    /// generated text into bitcode.
-    pub(super) fn new(stem: &str) -> Result<Option<CpuInterp>, String> {
-        let profile = profile(stem)?;
-        match llvm_assemble_text("define void @probe() {\n  ret void\n}\n") {
-            Ok(_) => Ok(Some(CpuInterp {
-                profile,
-                threads: THREADS,
-            })),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                Ok(None)
-            }
-            Err(AssembleError::Rejected(why)) => Err(format!("llvm-as probe: {why}")),
-        }
+    /// `Device::from_queries`), dispatching [`THREADS`] threads.
+    pub(super) fn new(stem: &str) -> Result<CpuInterp, String> {
+        Ok(CpuInterp {
+            profile: profile(stem)?,
+            threads: THREADS,
+        })
     }
 
     /// This executor dispatching `threads` threads, one of [`THREAD_COUNTS`].
@@ -145,11 +135,9 @@ impl CpuInterp {
     }
 
     fn assemble(&self, kernel: &Kernel<'_>) -> Result<Vec<u8>, String> {
-        llvm_assemble_text(kernel.air).map_err(|error| match error {
-            AssembleError::Missing(why) => format!("llvm-as: {why}"),
-            // The generator wrote text LLVM rejects: a generator bug, reported as such.
-            AssembleError::Rejected(why) => format!("llvm-as rejected the generated text: {why}"),
-        })
+        // A text LLVM rejects is a generator bug, reported as such.
+        try_llvm_assemble_text(kernel.air)
+            .map_err(|e| format!("llvm-as rejected the generated text: {}", e.rejection()))
     }
 }
 
@@ -301,9 +289,8 @@ impl Execute for CpuInterp {
     }
 }
 
-/// The executor for [`PROFILE`] at [`THREADS`] threads, or `None` (after a visible `SKIPPED`
-/// line) when `llvm-as` is not installed.
-fn gate_executor() -> Option<CpuInterp> {
+/// The executor for [`PROFILE`] at [`THREADS`] threads.
+fn gate_executor() -> CpuInterp {
     CpuInterp::new(PROFILE).expect("the CPU-interpreter executor")
 }
 
@@ -312,9 +299,7 @@ fn gate_executor() -> Option<CpuInterp> {
 /// edge, each compared against the program interpreted in Rust.
 #[test]
 fn generated_structured_control_flow_computes_what_the_program_says_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     structured::check(&mut executor, GATE_SEEDS).assert_clean("structured (CpuInterp)", 12);
 }
 
@@ -322,9 +307,7 @@ fn generated_structured_control_flow_computes_what_the_program_says_on_the_cpu_i
 /// entered at every one of its blocks, compared against the automaton stepped in Rust.
 #[test]
 fn generated_irreducible_cycles_step_the_same_automaton_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     irreducible::check(&mut executor, GATE_SEEDS).assert_clean("irreducible (CpuInterp)", 12);
 }
 
@@ -332,9 +315,7 @@ fn generated_irreducible_cycles_step_the_same_automaton_on_the_cpu_interpreter()
 /// against the computation done in Rust.
 #[test]
 fn a_helper_computes_what_the_same_body_written_flat_computes_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     inline::check(&mut executor, GATE_SEEDS).assert_clean("inline (CpuInterp)", 12);
 }
 
@@ -342,9 +323,7 @@ fn a_helper_computes_what_the_same_body_written_flat_computes_on_the_cpu_interpr
 /// same rounds computed in Rust.
 #[test]
 fn a_threadgroup_slot_holds_what_its_own_thread_wrote_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     workgroup::check(&mut executor, GATE_SEEDS).assert_clean("workgroup (CpuInterp)", 12);
 }
 
@@ -352,27 +331,21 @@ fn a_threadgroup_slot_holds_what_its_own_thread_wrote_on_the_cpu_interpreter() {
 /// byte for byte against the layout rules computed in Rust.
 #[test]
 fn a_typed_access_chain_and_a_raw_byte_offset_name_the_same_word_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     access::check_load(&mut executor, GATE_SEEDS).assert_clean("access load (CpuInterp)", 12);
 }
 
 /// The whole-buffer store check (`fuzz::access`).
 #[test]
 fn a_stored_leaf_lands_on_its_own_bytes_and_no_others_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     access::check_store(&mut executor, GATE_SEEDS).assert_clean("access store (CpuInterp)", 12);
 }
 
 /// The sub-word store race (`fuzz::access`).
 #[test]
 fn one_threads_subword_store_does_not_erase_another_threads_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     access::check_race(&mut executor).assert_clean("access race (CpuInterp)", 12);
 }
 
@@ -381,9 +354,7 @@ fn one_threads_subword_store_does_not_erase_another_threads_on_the_cpu_interpret
 /// word over the whole output buffer against the chain resolved in Rust.
 #[test]
 fn a_selected_pointer_reads_and_writes_where_the_choice_says_on_the_cpu_interpreter() {
-    let Some(mut executor) = gate_executor() else {
-        return;
-    };
+    let mut executor = gate_executor();
     pointer_select::check(&mut executor, GATE_SEEDS).assert_clean("pointer select (CpuInterp)", 12);
 }
 

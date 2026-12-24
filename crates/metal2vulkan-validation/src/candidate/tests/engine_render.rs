@@ -79,7 +79,7 @@ fn drawn<T>(
 }
 
 fn public(name: &str) -> Vec<u8> {
-    llvm_assemble(&fixtures_dir().join(name)).expect("llvm-as on the device lane")
+    llvm_assemble(&fixtures_dir().join(name))
 }
 
 fn floats(values: &[f32]) -> Vec<u8> {
@@ -134,8 +134,7 @@ const LAYER_WRITTEN: &str = "Undefined-Value-Layer-Written";
 #[cfg(target_os = "linux")]
 #[test]
 fn an_index_past_a_one_layer_pass_renders_the_pass_s_slice() {
-    let library = llvm_assemble(&metal2vulkan_devtools::engine_dir().join("rt6_layered.ll"))
-        .expect("llvm-as on the device lane");
+    let library = llvm_assemble(&metal2vulkan_devtools::engine_dir().join("rt6_layered.ll"));
     // The length, the index each instance writes, and the word the slice holds.
     let passes: [(u32, &[u32], u32); 2] = [(1, &[0, 1], 2 << 8 | 1), (0, &[3], 1 << 8 | 3)];
     for (length, layers, word) in passes {
@@ -402,8 +401,7 @@ fn a_fragment_case_writes_its_depth_and_stencil_attachment() {
     #[cfg(target_os = "linux")]
     {
         let attachmentless =
-            metal2vulkan_devtools::llvm_assemble_text(crate::case::ATTACHMENTLESS_FRAGMENT_AIR)
-                .expect("llvm-as on the device lane");
+            metal2vulkan_devtools::llvm_assemble_text(crate::case::ATTACHMENTLESS_FRAGMENT_AIR);
         let depth = OutputSelection::Depth {
             origin: [0, 0],
             dimensions: [1, 1],
@@ -711,8 +709,7 @@ fn a_back_culled_patch_and_its_mirror_leave_exactly_one_drawn() {
 #[test]
 fn a_framebuffer_fetch_halves_its_attachment_once_per_overlapping_instance() {
     use metal2vulkan::pipeline::PrecisionNote;
-    let fragment = llvm_assemble(&metal2vulkan_devtools::engine_dir().join("fragment_fetch.ll"))
-        .expect("llvm-as on the device lane");
+    let fragment = llvm_assemble(&metal2vulkan_devtools::engine_dir().join("fragment_fetch.ll"));
     let mut authored =
         crate::companion::tests::case(Stage::Fragment, "fetch_scalar", TextureFormat::R32Float);
     let initial = [1.0f32, -2.0, 0.75, 96.0];

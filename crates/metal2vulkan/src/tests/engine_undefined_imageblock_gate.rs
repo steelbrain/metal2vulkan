@@ -15,7 +15,7 @@
 //! memory. With `ib_mode` 0 or 0xffffffff the kernel compiles. Metal, given no value, ran `kib`'s
 //! buffer way. A change to either answer shows here.
 //!
-//! `llvm-as` assembles the module; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantVa
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{llvm_assemble, meter, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble_text, meter};
 use crate::spirv::testing::threadgroup_profiles;
 
 /// The kernel (module docs). Argument 0 is the imageblock `block`, gated by `ib_on`; argument 1
@@ -99,19 +99,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 !21 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// [`MODULE`] assembled, or `None` (skipped visibly) without `llvm-as`.
-fn module() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-undefined-imageblock-gate");
-    let ll = scratch.path().join("undefined_imageblock_gate.ll");
-    std::fs::write(&ll, MODULE).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+/// [`MODULE`] assembled.
+fn module() -> Vec<u8> {
+    llvm_assemble_text(MODULE)
 }
 
 /// `kib` compiled on `p` with `ib_mode` at `value`, or without a value for `None`.
@@ -142,7 +132,7 @@ fn compile(
 /// `Imageblocks`, `Missing`, on every profile that takes threadgroup memory.
 #[test]
 fn an_imageblock_gated_on_a_constant_without_a_value_is_refused_missing() {
-    let Some(bc) = module() else { return };
+    let bc = module();
     for (stem, p) in threadgroup_profiles().expect("profiles") {
         match compile(&bc, None, &p) {
             Err(Error::Unsupported(u)) => {
@@ -162,7 +152,7 @@ fn an_imageblock_gated_on_a_constant_without_a_value_is_refused_missing() {
 /// imageblock present) the kernel compiles on every profile that takes threadgroup memory.
 #[test]
 fn an_imageblock_gated_on_a_constant_with_a_value_compiles() {
-    let Some(bc) = module() else { return };
+    let bc = module();
     for (stem, p) in threadgroup_profiles().expect("profiles") {
         for v in [0, u32::MAX] {
             compile(&bc, Some(v), &p).unwrap_or_else(|e| panic!("{stem} ib_mode {v:#x}: {e}"));

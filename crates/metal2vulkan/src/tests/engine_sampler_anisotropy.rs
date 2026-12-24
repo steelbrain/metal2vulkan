@@ -4,10 +4,6 @@
 //! sampler where it is made for a slot (`metal::sampler::vk_sampler`, the consumer's check). A
 //! runtime slot's sample compiles as the plain sample, which is Metal's for every sampler the slot
 //! can then be bound with. Never an internal error.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air::abi::{Filter, MipFilter};
 use crate::bind::state::SamplerDescriptor;
@@ -17,7 +13,7 @@ use crate::device::Device;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::metal::sampler::{vk_sampler, SamplerUse};
 use crate::metal::SamplerMinMagFilter;
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text};
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -34,26 +30,8 @@ fn words(aniso: u32) -> u64 {
     crate::lower::sampler::state_words(&s)[0]
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-anisotropy-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{body}"),
-    }
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// A fragment function sampling `texture2d<float>` slot 0 at its position over 16 at its
@@ -145,9 +123,7 @@ fn a_device_without_sampler_anisotropy_refuses_an_anisotropic_sampler() {
         let p = isotropic(stem);
         for aniso in [2, 8, 16] {
             let what = format!("{stem} constexpr maxAnisotropy {aniso}");
-            let Some(bc) = assemble(&what, &constexpr_fragment(aniso)) else {
-                return;
-            };
+            let bc = assemble(&constexpr_fragment(aniso));
             refused(compile(&bc, "k", &p).map(|_| ()), &what);
         }
         for (what, text) in [
@@ -155,9 +131,7 @@ fn a_device_without_sampler_anisotropy_refuses_an_anisotropic_sampler() {
             ("runtime slot", slot_fragment()),
         ] {
             let what = format!("{stem} {what}");
-            let Some(bc) = assemble(&what, &text) else {
-                return;
-            };
+            let bc = assemble(&text);
             let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         }

@@ -9,20 +9,13 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::sym::{HandleClass, ImageDim, ResourceKind, SampledType};
 use crate::pipeline::testing::{
-    compile, description, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, description, engine_dir, link_and_validate, llvm_assemble,
 };
 use crate::spirv::testing::committed_profiles;
 use crate::vk;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("abt_descriptor_sets.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("abt_descriptor_sets.ll"))
 }
 
 /// The heap arrays `a` declares: each class with its descriptor type.
@@ -67,9 +60,7 @@ fn read_types(p: &crate::device::profile::DeviceProfile) -> Vec<SampledType> {
 /// refused naming exactly it.
 #[test]
 fn a_texture_buffer_argument_is_a_texel_buffer_heap_class() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let entry = "abt_frag_texel_buffer";
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -127,9 +118,7 @@ fn a_texture_buffer_argument_is_a_texel_buffer_heap_class() {
 /// compiles a texture buffer member.
 #[test]
 fn a_device_made_from_the_recommendation_compiles_texture_buffers() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let entry = "abt_frag_texel_buffer";
     let desc = description("runtime-floor").expect("description");
     let rec = desc.recommended_enables();

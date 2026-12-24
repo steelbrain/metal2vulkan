@@ -160,7 +160,6 @@ macro_rules! surface {
     (@check [$($p:ident)::+]; $kind:tt $n:ident; $($rest:tt)*) => {
         {
             #[allow(unused_imports)]
-            use $($p)::+::$n as _;
         }
         surface!(@check [$($p)::+]; $($rest)*);
     };
@@ -725,15 +724,15 @@ fn with_color_writes(
 const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
     [Some(metal2vulkan::pipeline::ChannelWrite::Device); 4];
 
-/// Owned fixture `stem` as bitcode, or `None` (skipped visibly) without `llvm-as`. Assembling is
-/// test infrastructure; everything after it uses the public surface.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
+/// Owned fixture `stem` as bitcode. Assembling is test infrastructure; everything after it uses the
+/// public surface.
+fn fixture(stem: &str) -> Vec<u8> {
     let ll = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine")
         .join(format!("{stem}.ll"));
     let text =
         std::fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
-    common::llvm_as(&text, &format!("{stem}.ll"))
+    common::llvm_as(&text)
 }
 
 /// Committed profile `stem` as a device from `Device::from_queries`.
@@ -774,9 +773,7 @@ fn round_tripped(
 /// which already covers the words they describe.
 #[test]
 fn a_stage_states_what_its_module_contains() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = fixture("store_const");
     let dev = device("moltenvk-m3");
     let f = FunctionDescriptor::new(
         Library::from_air(&bc)
@@ -823,9 +820,7 @@ fn a_stage_states_what_its_module_contains() {
 
     // A kernel with control flow of its own: the constructs and loops are counted, and the
     // structurizer makes no loop the input does not have.
-    let Some(bc) = fixture("kernel_nested_loop_constant_weight_walk") else {
-        return;
-    };
+    let bc = fixture("kernel_nested_loop_constant_weight_walk");
     let looping = dev
         .compile_compute_pipeline(
             &ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
@@ -904,9 +899,7 @@ fn the_precision_contract_names_each_float_operations_notes() {
 /// an attachment keeps the fragment's common-path key.
 #[test]
 fn a_signed_integer_attachment_compiles_the_fragment_for_it() {
-    let Some(bc) = fixture("signed_color") else {
-        return;
-    };
+    let bc = fixture("signed_color");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("signed_color_v").expect("vertex"));
     let fragment = FunctionDescriptor::new(lib.function("signed_targets_f").expect("fragment"));
@@ -988,9 +981,7 @@ fn a_signed_integer_attachment_compiles_the_fragment_for_it() {
 /// varyings are read at the pixel center through a centered `InterpolateAtOffset`.
 #[test]
 fn a_multisampled_pipeline_compiles_the_fragment_for_it() {
-    let Some(bc) = fixture("multisample") else {
-        return;
-    };
+    let bc = fixture("multisample");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("multisample_vertex").expect("vertex"));
     let fragment = FunctionDescriptor::new(
@@ -1082,9 +1073,7 @@ fn stage_io_layout() -> VertexDescriptor {
 /// beside it.
 #[test]
 fn one_entry_of_a_bare_module_translates_through_the_public_api() {
-    let (Some(kernel), Some(stages)) = (fixture("store_const"), fixture("stage_io")) else {
-        return;
-    };
+    let (kernel, stages) = (fixture("store_const"), fixture("stage_io"));
     let budget = Budget::standard();
     let none = LoweringInputs::new();
     let layout = stage_io_layout();
@@ -1872,9 +1861,7 @@ fn every_public_entry_is_documented() {
 /// function, and it round-trips as an artifact.
 #[test]
 fn compiled_functions_round_trip_through_the_public_api() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = fixture("store_const");
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let dev = device(stem);
         let f = FunctionDescriptor::new(
@@ -1908,9 +1895,7 @@ fn compiled_functions_round_trip_through_the_public_api() {
 /// while one SPIR-V word moves it.
 #[test]
 fn content_digests_name_what_a_pipeline_says_not_its_build() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = fixture("store_const");
     let dev = device("moltenvk-m3");
     let f = FunctionDescriptor::new(
         Library::from_air(&bc)
@@ -1949,9 +1934,7 @@ fn content_digests_name_what_a_pipeline_says_not_its_build() {
 /// functions, and round-trips as an artifact.
 #[test]
 fn compiled_render_stages_round_trip_through_the_public_api() {
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("stage_io_vertex").expect("vertex"));
     let fragment = FunctionDescriptor::new(lib.function("stage_io_fragment").expect("fragment"));

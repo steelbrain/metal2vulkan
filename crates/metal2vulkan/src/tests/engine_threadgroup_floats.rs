@@ -15,11 +15,8 @@
 //!   form of the arena.
 //!
 //! Accesses past threadgroup memory at run-time offsets are `engine_threadgroup_in_range`'s.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::Device;
@@ -28,7 +25,7 @@ use crate::memory::arena::TgWords;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, description, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, description, link_and_validate, llvm_assemble_text, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -53,26 +50,8 @@ pub(super) fn queried(stem: &str) -> DeviceProfile {
     queried_device(stem).profile().clone()
 }
 
-pub(super) fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-tg-floats-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{body}"),
-    }
+pub(super) fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// The body over the 64 `float`s at `%base`, with 64 threads:
@@ -423,12 +402,8 @@ type Spec<'a> = &'a [(SpecKey, u64)];
 /// loaded), the `.floats` census names, no threadgroup check, and the exact answers.
 #[test]
 fn an_arena_of_float_accesses_is_a_float_array_through_from_queries() {
-    let Some(st) = assemble("tg_static", &static_kernel(64)) else {
-        return;
-    };
-    let Some(rg) = assemble("tg_region", &region_kernel()) else {
-        return;
-    };
+    let st = assemble(&static_kernel(64));
+    let rg = assemble(&region_kernel());
     // The kernel and the specialization of a 64-word arena.
     let short = [(SpecKey::TgLength(0), 256)];
     let cases: [Case<'_>; 2] = [(&st, "tg_static", &[]), (&rg, "tg_region", &short)];
@@ -524,9 +499,7 @@ declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)
 /// object's access takes its flat sink; word 0 is the 64 threads' atomic adds.
 #[test]
 fn threadgroup_arena_accesses_and_typed_ones_take_their_sinks_through_from_queries() {
-    let Some(bc) = assemble("tg_composed", COMPOSED) else {
-        return;
-    };
+    let bc = assemble(COMPOSED);
     let mut want: Vec<u32> = (0..64u32).map(|t| 63 - t).collect();
     want[63] += 64;
     want.extend((0..64u32).map(|t| 63 - t));
@@ -571,9 +544,7 @@ fn an_arena_filling_the_limit_answers_every_word_in_range() {
         for (n, region) in [(words, true), (words - 2, false)] {
             let entry = if region { "tg_region" } else { "tg_static" };
             let what = format!("{entry} of {n} words on {stem}");
-            let Some(bc) = assemble(entry, &fill_kernel(n, region)) else {
-                return;
-            };
+            let bc = assemble(&fill_kernel(n, region));
             let a = compile(&bc, entry, &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             let s = shape(&a.module.words);
@@ -650,9 +621,7 @@ fn a_constant_threadgroup_offset_outside_the_arena_loads_zero_and_stores_nothing
             .replace("FROM_Y", from_y)
             .replace("FROM_Z", from_z)
             .replace("TO", to);
-        let Some(bc) = assemble("tg_static", &static_of(64, &body)) else {
-            return;
-        };
+        let bc = assemble(&static_of(64, &body));
         for stem in PROFILES {
             let prof = queried(stem);
             let what = format!("{ty} accesses on {stem}");
@@ -707,9 +676,7 @@ declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)\n{}
         OUT_MD.replace("IX", "0"),
         TID_MD.replace("IX", "1"),
     );
-    let Some(bc) = assemble("tg_atomic", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     let want: Vec<u32> = std::iter::repeat_n(0, 64).chain(100..164).collect();
     for stem in PROFILES {
         let prof = queried(stem);

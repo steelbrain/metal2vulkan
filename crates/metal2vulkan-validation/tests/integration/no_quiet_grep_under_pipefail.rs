@@ -3,7 +3,7 @@
 //! under `pipefail` the pipeline's status is then the writer's, and it reads false on a match.
 //! Whether that happens depends on scheduling, so a check written that way passes alone and fails
 //! on a loaded host: `scripts/linux-gate-policy` once accepted a scratch directory inside the
-//! checkout that way. Such a test is matched in the shell instead (`[[ ... == *...* ]]`).
+//! checkout that way. Such a test is matched in the shell instead (`[[. == *.* ]]`).
 
 use std::fs;
 use std::path::{Path, PathBuf};

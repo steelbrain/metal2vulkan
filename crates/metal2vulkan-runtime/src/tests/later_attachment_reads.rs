@@ -23,7 +23,7 @@
 //! level it samples again, as the first's draws wrote over them after its own copies.
 //!
 //! `examples/runtime_examples`' `first_level_fragment` samples the first level of its texture.
-//! `llvm-as` assembles it; without it the test skips visibly.
+//! `llvm-as` assembles it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -46,9 +46,7 @@ mod on_device {
     /// draws level 2's texels.
     #[test]
     fn every_device_reads_a_later_attachment_of_its_image_through_the_loop_alone() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         const LEVELS: u32 = 4;
         const WIDTH: u32 = 1 << (LEVELS - 1);
         let format = PixelFormat::RGBA8Unorm;
@@ -167,9 +165,7 @@ mod on_device {
     /// while two attachments render it through the feedback loop alone.
     #[test]
     fn every_device_reads_a_level_the_pass_before_cleared_as_its_later_attachment() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         const LEVELS: u32 = 4;
         const WIDTH: u32 = 1 << (LEVELS - 1);
         let format = PixelFormat::RGBA8Unorm;
@@ -278,9 +274,7 @@ mod on_device {
     /// before the pyramid's level.
     #[test]
     fn every_device_copies_a_heap_pyramid_again_after_a_pass_that_renders_over_its_bytes() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         const LEVELS: u32 = 4;
         const WIDTH: u32 = 1 << (LEVELS - 1);
         let format = PixelFormat::RGBA8Unorm;

@@ -23,8 +23,6 @@
 //!   fields: one dispatch of the writing kernel, then one of a kernel that stores
 //!   `get_num_mip_levels` of a `texture2d<float, write>` (which answers 4), each one more; and the
 //!   two draws at levels 1 and 2 above, and the one at 5, three more.
-//!
-//! `llvm-as` assembles the functions; without it each test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -40,7 +38,7 @@ mod on_device {
         PixelFormat, PrimitiveType, Region, RenderPipelineDescriptor, StageSource, StorageMode,
         Texture, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// `level_write`: a kernel over `texture2d<float, write> t [[texture(0)]]` and `constant uint
     /// &lod [[buffer(0)]]` whose thread `(x, y)` writes `(x, y, lod, 1)` at texel `(x, y)` of
@@ -138,16 +136,9 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
     const SIDE: u32 = 8;
     const LEVELS: u32 = 4;
 
-    /// The library of `text`, or None where `llvm-as` is missing.
-    fn library(text: &str) -> Option<Library> {
-        match llvm_assemble_text(text) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("an owned function: {error:?}"),
-        }
+    /// The library of `text`.
+    fn library(text: &str) -> Library {
+        Library::from_air(&llvm_assemble_text(text)).expect("the library")
     }
 
     /// The state of `library`'s kernel `kernel`.
@@ -261,9 +252,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_writes_the_levels_a_kernel_reads_from_a_buffer() {
-        let Some(library) = library(LEVEL_WRITE) else {
-            return;
-        };
+        let library = library(LEVEL_WRITE);
         each_device(Label::StorageLevels, |name, _, device| {
             let state = state(name, &device, &library);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -295,9 +284,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_counts_the_dispatches_that_push_level_fields() {
-        let (Some(writes), Some(counts)) = (library(LEVEL_WRITE), library(LEVEL_COUNT)) else {
-            return;
-        };
+        let (writes, counts) = (library(LEVEL_WRITE), library(LEVEL_COUNT));
         each_device(Label::StorageLevelsCounted, |name, _, device| {
             let counters = device.counters();
             let pushed = || counters.metrics().level_field_commands;
@@ -338,9 +325,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_drops_a_write_past_the_level_count_and_at_nil() {
-        let Some(library) = library(LEVEL_WRITE) else {
-            return;
-        };
+        let library = library(LEVEL_WRITE);
         each_device(Label::StorageLevelsDropped, |name, _, device| {
             let state = state(name, &device, &library);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -370,9 +355,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_binds_a_texture_again_with_no_view_made() {
-        let Some(library) = library(LEVEL_WRITE) else {
-            return;
-        };
+        let library = library(LEVEL_WRITE);
         each_device(Label::StorageLevelsRebind, |name, _, device| {
             let counters = device.counters();
             let views = || counters.metrics().image_view_creates.count;
@@ -432,9 +415,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_writes_a_level_a_fragment_function_reads_from_a_buffer() {
-        let (Some(examples), Some(library)) = (examples(), library(LEVEL_WRITE_FRAGMENT)) else {
-            return;
-        };
+        let (examples, library) = (examples(), library(LEVEL_WRITE_FRAGMENT));
         let mut descriptor = RenderPipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(examples.function("colored_vertex").expect("the function")),
         ));
@@ -485,9 +466,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
 
     #[test]
     fn every_device_fills_the_level_elements_past_their_capacity() {
-        let Some(library) = library(LEVEL_WRITE) else {
-            return;
-        };
+        let library = library(LEVEL_WRITE);
         each_device(Label::StorageLevelsFull, |name, _, device| {
             let counters = device.counters();
             let runs = || counters.gauges().level_elements;

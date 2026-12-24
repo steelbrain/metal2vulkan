@@ -9,23 +9,19 @@ use crate::air::abi::ParamRole;
 use crate::budget::{Budget, Meter};
 use crate::library::Library;
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
-use crate::pipeline::testing::{fixtures_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{fixtures_dir, llvm_assemble};
 use crate::pipeline::{
     ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor,
     RenderPipelineDescriptor, StageEntries, StageSource,
 };
 use std::collections::BTreeSet;
 
-/// The fixture's library; `None` (skipped visibly) without `llvm-as`.
-fn library() -> Option<Library> {
-    match llvm_assemble(&fixtures_dir().join("examples/icb_linked_arguments.ll")) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fixture decodes")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+/// The fixture's library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(
+        &fixtures_dir().join("examples/icb_linked_arguments.ll"),
+    ))
+    .expect("the fixture decodes")
 }
 
 fn source(library: &Library, name: &str) -> StageSource {
@@ -43,9 +39,7 @@ fn color() -> Option<ColorAttachmentDescriptor> {
 /// a struct of its position alone, or a bare position.
 #[test]
 fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     for (vertex_function, returns) in [
         ("depth_vertex", true),
         ("position_only_vertex", true),
@@ -88,9 +82,7 @@ fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
 fn a_rasterizing_void_vertex_function_is_refused_at_its_link() {
     use crate::device::{Device, DeviceDescription};
     use crate::error::{DescriptorError, Error};
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles/lavapipe.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -208,9 +200,7 @@ fn setup(
 /// it keeps the whole color, whatever Metal does.
 #[test]
 fn a_fragment_function_keeps_its_texture_where_metal_does() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let rgb = ColorWriteMask::RED
         .union(ColorWriteMask::GREEN)
         .union(ColorWriteMask::BLUE);
@@ -307,9 +297,7 @@ fn a_fragment_function_keeps_its_texture_where_metal_does() {
 /// decides either) exactly where an instruction the linking keeps reads the parameter.
 #[test]
 fn values_followed_forward_reach_what_is_kept_exactly_where_the_linking_keeps_their_reads() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let names: Vec<String> = library.functions().map(|f| f.name.to_string()).collect();
     let mut checked = 0usize;
     for name in &names {
@@ -375,9 +363,7 @@ fn input_locations(words: &[u32]) -> Vec<u32> {
 #[test]
 fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
     use crate::device::{Device, DeviceDescription};
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let rgb = ColorWriteMask::RED
         .union(ColorWriteMask::GREEN)
         .union(ColorWriteMask::BLUE);
@@ -444,9 +430,7 @@ fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
 #[test]
 fn tessellated_and_mesh_pipelines_drop_an_unwritten_fragment_input_as_a_vertex_function_s() {
     use crate::device::{Device, DeviceDescription};
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     // A profile with tessellation and mesh shading.
     let stem = "nvidia-rtx5080-laptop";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -499,9 +483,7 @@ fn tessellated_and_mesh_pipelines_drop_an_unwritten_fragment_input_as_a_vertex_f
 fn two_keys_of_one_content_specialize_each_stage_once() {
     use crate::cache::VariantKey;
     use crate::device::Device;
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let description = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
     let device = Device::from_queries(description).expect("lavapipe");
     let budget = Budget::standard();
@@ -524,9 +506,7 @@ fn two_keys_of_one_content_specialize_each_stage_once() {
 fn a_private_sample_mask_s_lowering_reads_the_shared_entry() {
     use crate::cache::VariantKey;
     use crate::device::Device;
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let description = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
     let device = Device::from_queries(description).expect("lavapipe");
     let mut descriptor = RenderPipelineDescriptor::new(source(&library, "varying_vertex"));

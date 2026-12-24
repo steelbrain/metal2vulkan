@@ -37,8 +37,6 @@
 //!   its high 32 bits kept, and ORs a `Boolean` one into it; a mode with no draw, or of a draw that
 //!   passes no sample, keeps its word; a second `Accumulate` pass, in the same command buffer and
 //!   in the next, adds to the first's words, and a `Reset` pass after them writes in place.
-//!
-//! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -116,9 +114,7 @@ mod on_device {
     /// at the pass's end; a second pass rewrites its own offset alone.
     #[test]
     fn every_device_counts_the_samples_each_mode_s_draws_pass() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilityCounts, |name, _, device| {
             let state = state(name, &device, &d);
@@ -256,9 +252,7 @@ mod on_device {
     /// device drops.
     #[test]
     fn every_device_s_occlusion_pools_stay_flat_over_200_passes_and_end_with_it() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilityPoolsFlat, |name, _, device| {
             let state = state(name, &device, &d);
@@ -314,9 +308,7 @@ mod on_device {
     /// with no buffer. The mode set after them counts the encoder's draw.
     #[test]
     fn every_device_refuses_what_metal_refuses_of_a_visibility_mode() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilityRefusals, |name, _, device| {
             let state = state(name, &device, &d);
@@ -417,9 +409,7 @@ mod on_device {
     /// result across a barrier (128) to the first word. The fragment function wrote its word.
     #[test]
     fn every_device_counts_a_mode_s_draws_across_memory_barriers() {
-        let Some(library) = library(&engine_dir().join("cfb_tile_shadows.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("cfb_tile_shadows.ll"));
         let d = writing(&library);
         each_device(Label::VisibilitySplit, |name, _, device| {
             let state = state(name, &device, &d);
@@ -521,9 +511,7 @@ mod on_device {
     /// and a `Reset` pass after them writes its result in place.
     #[test]
     fn every_device_adds_an_accumulate_pass_s_results_into_their_words() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilitySums, |name, _, device| {
             let state = state(name, &device, &d);
@@ -624,9 +612,7 @@ mod on_device {
     /// going on in a second page that adds to the first's sum.
     #[test]
     fn every_device_sums_results_past_a_page() {
-        let Some(library) = library(&engine_dir().join("cfb_tile_shadows.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("cfb_tile_shadows.ll"));
         let d = writing(&library);
         each_device(Label::VisibilityPages, |name, _, device| {
             let state = state(name, &device, &d);
@@ -718,9 +704,7 @@ mod on_device {
     /// pass's clear before the first such read splits the query too; the second owes none.
     #[test]
     fn every_device_counts_an_attachment_read_while_a_mode_counts() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilityAttachmentRead, |name, _, device| {
@@ -787,9 +771,7 @@ mod on_device {
     /// set splits a query, as none has begun.
     #[test]
     fn every_device_splits_a_counting_query_around_a_barrier_inside_the_rendering() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::VisibilityBarrierInRendering, |name, _, device| {

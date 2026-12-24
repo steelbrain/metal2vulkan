@@ -68,6 +68,7 @@ mod on_device {
         Kernels, Placed,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::tests::texture_buffers::on_device as texels;
     use crate::texture::TextureObject;
     use crate::{
@@ -339,7 +340,7 @@ mod on_device {
             let Some(handle) = ExportHandle::ALL.into_iter().find(|handle| {
                 device.core().exports.offers(*handle) && (foreign || !handle.foreign())
             }) else {
-                println!("heap checks: {name}: SKIPPED: exports no memory");
+                skipped(name, "exports no memory");
                 return;
             };
             let kernels = kernels(name, &device, &libraries);
@@ -925,7 +926,7 @@ mod on_device {
             match store(&cb) {
                 Ok(()) => {}
                 Err(Error::Unsupported(gap @ Gap::StorageElement { .. })) => {
-                    println!("SKIPPED: heap checks: {name}: no texture buffer write: {gap:?}");
+                    skipped(name, format_args!("no texture buffer write: {gap:?}"));
                     drop(cb);
                     return;
                 }

@@ -16,10 +16,6 @@
 //! - The operand legality matrix: the refusals of unmodelled and unsupported forms.
 //! - Texel offsets on gathers and implicit-LOD samples: the value Metal applies, its low four bits,
 //!   as the `Offset` operand of a dynamic one, and the device's offset range containing Metal's.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{VkFeature, VkLimit, VkProperty};
@@ -30,7 +26,8 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::NumberedSampler;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, profile_without, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    profile_without,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -49,40 +46,15 @@ const ENTRIES: [&str; 9] = [
     "sample_min_lod",
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("sampling.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected sampling: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("sampling.ll"))
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-sampler-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 fn m3() -> DeviceProfile {
@@ -183,9 +155,7 @@ fn uses(a: &FunctionArtifact, name: &str) -> u32 {
 /// committed profile; the minimum-LOD clamp exactly where `shaderResourceMinLod` is.
 #[test]
 fn every_sampling_entry_compiles_or_refuses_on_every_profile() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in ENTRIES {
             match compile(&bc, entry, &p) {
@@ -221,9 +191,7 @@ fn every_sampling_entry_compiles_or_refuses_on_every_profile() {
 /// requires the device's own sampler (`VkProperty::DeviceSampling`) and validates.
 #[test]
 fn a_runtime_samplers_sample_is_the_device_s() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "sample_level", &p);
         assert_eq!(uses(&a, "sampler.sample"), 1, "{stem}");
@@ -283,12 +251,10 @@ declare {{ float, i8 }} @air.sample_compare_depth_2d.f32(ptr addrspace(1), ptr a
 fn a_constexpr_pixel_sampler_with_a_compare_function_is_refused() {
     let less = EDGE_WORDS & !(0xf << 16) | 1 << 16;
     let pixel = 1 << 15;
-    let (Some(normalized), Some(pixels)) = (
-        assemble("normalized_less", &constexpr_compare_kernel(less)),
-        assemble("pixel_less", &constexpr_compare_kernel(less | pixel)),
-    ) else {
-        return;
-    };
+    let (normalized, pixels) = (
+        assemble(&constexpr_compare_kernel(less)),
+        assemble(&constexpr_compare_kernel(less | pixel)),
+    );
     ok(&normalized, "k", &m3());
     for (stem, p) in &committed_profiles().expect("profiles") {
         match compile(&pixels, "k", p) {
@@ -334,13 +300,9 @@ fn a_constexpr_reduction_compiles_as_the_weighted_average() {
                 "!air.sampler_states = !{!6}\n!6 = !{!\"air.sampler_state\", ptr addrspace(2) @smp}",
             )
         };
-        let Some(average) = assemble(name, &kernel(0)) else {
-            return;
-        };
+        let average = assemble(&kernel(0));
         for reduction in [1, 2] {
-            let Some(bc) = assemble(name, &kernel(reduction)) else {
-                return;
-            };
+            let bc = assemble(&kernel(reduction));
             for (stem, p) in &committed_profiles().expect("profiles") {
                 match (compile(&average, "k", p), compile(&bc, "k", p)) {
                     (Ok(a), Ok(b)) => {
@@ -411,9 +373,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 /// such sites from 161,140 words to 315,131.
 #[test]
 fn a_runtime_samplers_implicit_sample_is_one_sample() {
-    let Some(bc) = assemble("slot_sample_fragment", SLOT_SAMPLE_FRAGMENT) else {
-        return;
-    };
+    let bc = assemble(SLOT_SAMPLE_FRAGMENT);
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "f", &p);
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
@@ -438,9 +398,7 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
 /// gather and read took a sample-heavy frame from 2.63 to 11.02 ms of GPU time on an RTX 5080.
 #[test]
 fn a_float_sample_site_calls_no_srgb_transfer() {
-    let Some(bc) = assemble("slot_sample_fragment", SLOT_SAMPLE_FRAGMENT) else {
-        return;
-    };
+    let bc = assemble(SLOT_SAMPLE_FRAGMENT);
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "f", &p);
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
@@ -535,9 +493,7 @@ fn uncontracted_differences(words: &[u32]) -> (usize, usize) {
 /// tangled, with no derivative mode.
 #[test]
 fn kernel_implicit_samples_read_the_base_level() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "sample_base", &m3());
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1);
@@ -547,9 +503,7 @@ fn kernel_implicit_samples_read_the_base_level() {
 /// Gathers of integer textures, half texels by gradients, and a constexpr pixel sampler.
 #[test]
 fn gathers_gradients_and_pixel_constexpr_samplers() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let p = m3();
     let g = ok(&bc, "gather_int", &p);
     assert_eq!(count(&g, OP_IMAGE_GATHER), 1);
@@ -571,9 +525,7 @@ fn gathers_gradients_and_pixel_constexpr_samplers() {
 /// the `HalfTexelConversion` note outright. A `float` sample takes none.
 #[test]
 fn half_samples_take_the_device_s_texel_noted() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let p = m3();
     let h = ok(&bc, "sample_grad", &p);
     assert!(h.precision.contains(&PrecisionNote::HalfTexelConversion));
@@ -585,9 +537,7 @@ fn half_samples_take_the_device_s_texel_noted() {
 /// cube samples through its own cube view.
 #[test]
 fn fragment_sampling_is_implicit_and_queries_lod() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let a = ok(&bc, "sample_fragment", &m3());
     assert_eq!(uses(&a, "sampler.sample_implicit"), 2);
     assert_eq!(uses(&a, "sampler.query_lod"), 2);
@@ -638,7 +588,7 @@ declare ptr addrspace(2) @air.get_read_sampler()
 
 /// The feature and needs of the refusal of kernel `text` on `moltenvk-m3` (its location aside).
 fn refusal(name: &str, text: &str) -> Option<(Feature, Needs)> {
-    let bc = assemble(name, text)?;
+    let bc = assemble(text);
     match compile(&bc, "k", &m3()) {
         Err(Error::Unsupported(u)) => Some((u.feature, u.needs)),
         other => panic!("{name}: {:?}", other.map(|_| ())),
@@ -654,25 +604,26 @@ fn unsupported_sampling_forms_are_typed_refusals() {
     let plain = |offset: &str, level: bool, value: &str| {
         sample_kernel("%s", offset, level, value, "", "", "")
     };
-    let Some(bc) = assemble("baseline", &plain("zeroinitializer", true, "0.0")) else {
-        return;
-    };
+    let bc = assemble(&plain("zeroinitializer", true, "0.0"));
     let p = m3();
     ok(&bc, "k", &p);
     // A nonzero bias outside a fragment function is an explicit level, not a refusal.
-    if let Some(bc) = assemble("bias", &plain("zeroinitializer", false, "1.0")) {
+    {
+        let bc = assemble(&plain("zeroinitializer", false, "1.0"));
         ok(&bc, "k", &p);
     }
     // A constant offset is the value Metal applies, its low four bits: `(64, 0)` is no offset, and
     // `(24, 0)` is `(-8, 0)`, beyond a `minTexelOffset` narrowed to -4.
-    if let Some(bc) = assemble("offset_64", &plain("<i32 64, i32 0>", true, "0.0")) {
+    {
+        let bc = assemble(&plain("<i32 64, i32 0>", true, "0.0"));
         let a = ok(&bc, "k", &p);
         assert_eq!(
             operand_masks(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5),
             [MASK_LOD]
         );
     }
-    if let Some(bc) = assemble("offset_24", &plain("<i32 24, i32 0>", true, "0.0")) {
+    {
+        let bc = assemble(&plain("<i32 24, i32 0>", true, "0.0"));
         ok(&bc, "k", &p);
         let narrow = m3_with(|l| l.min_texel_offset = -4);
         match compile(&bc, "k", &narrow) {
@@ -838,9 +789,7 @@ const OP_SWITCH: u16 = 251;
 /// (lavapipe, MoltenVK).
 #[test]
 fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
-    let Some(bc) = assemble("gather_dynamic_offset", &dynamic_offset_kernel(true)) else {
-        return;
-    };
+    let bc = assemble(&dynamic_offset_kernel(true));
     let lavapipe = profile("lavapipe").expect("profile");
     let a = ok(&bc, "k", &lavapipe);
     assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
@@ -869,9 +818,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
     ] {
         assert!(!a.requirements.features.contains(&f), "{f:?}");
     }
-    let Some(bc) = assemble("fragment_dynamic_offset", DYNAMIC_OFFSET_FRAGMENT) else {
-        return;
-    };
+    let bc = assemble(DYNAMIC_OFFSET_FRAGMENT);
     let a = ok(&bc, "f", &p);
     assert_eq!(uses(&a, "sampler.sample_implicit"), 1);
     // The zero bias is dropped: `Offset` is the only operand.
@@ -930,9 +877,7 @@ fn dynamic_offsets_need_the_device_range_to_contain_metals() {
         ),
         (true, &narrow_sample, None),
     ] {
-        let Some(bc) = assemble("dynamic_offset_range", &dynamic_offset_kernel(gather)) else {
-            return;
-        };
+        let bc = assemble(&dynamic_offset_kernel(gather));
         match (compile(&bc, "k", p), want) {
             (Ok(a), None) => {
                 link_and_validate(&a, p).unwrap_or_else(|e| panic!("gather {gather}: L3: {e}"));

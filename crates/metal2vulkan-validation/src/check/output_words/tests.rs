@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::check::loop_free::DecodedModule;
-use metal2vulkan_devtools::{
-    fixtures_dir, llvm_assemble, validation_dir, workspace_dir, AssembleError,
-};
+use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, validation_dir, workspace_dir};
 
 /// The committed public case named `name`.
 fn public_case(name: &str) -> AuthoredCase {
@@ -27,26 +25,18 @@ fn public_case(name: &str) -> AuthoredCase {
         .unwrap_or_else(|| panic!("no committed case {name}"))
 }
 
-/// The output words of the committed case `name` over its public fixture, or `None` where `llvm-as`
-/// is missing.
-fn public_words(name: &str) -> Option<OutputWords> {
+/// The output words of the committed case `name` over its public fixture.
+fn public_words(name: &str) -> OutputWords {
     let case = public_case(name);
     let source = case.public_source.clone().expect("a public source");
     let fixture = workspace_dir().join(&source);
     assert!(fixture.starts_with(fixtures_dir()), "{source}");
-    let bitcode = match llvm_assemble(&fixture) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {source}: {why}"),
-    };
+    let bitcode = llvm_assemble(&fixture);
     let decoded = DecodedModule::from_bitcode(name, &bitcode).expect("a decoded module");
     let abi = decoded.abi().expect("the AIR ABI");
     let interface = AirInterface::new(decoded.module(), abi, &case.entry, &BTreeMap::new())
         .expect("the interface");
-    Some(interface.output_words(&case))
+    interface.output_words(&case)
 }
 
 fn fed(families: &[Family]) -> Families {
@@ -59,9 +49,7 @@ fn fed(families: &[Family]) -> Families {
 /// reaches none, and past the 64 threads' words nothing is written.
 #[test]
 fn placed_stores_give_each_word_its_own_operations() {
-    let Some(words) = public_words("float-products-flushed-before-rounding") else {
-        return;
-    };
+    let words = public_words("float-products-flushed-before-rounding");
     let product = WordFacts {
         shape: WordShape::Float,
         fed_by: fed(&[Family::FloatArithmetic]),
@@ -84,10 +72,7 @@ fn placed_stores_give_each_word_its_own_operations() {
 /// never `half`, take none.
 #[test]
 fn packed_halves_keep_their_lanes_and_operations() {
-    let Some(words) = public_words("fused-multiply-add-rounding-and-fmuladd-without-fast-math")
-    else {
-        return;
-    };
+    let words = public_words("fused-multiply-add-rounding-and-fmuladd-without-fast-math");
     let fma = fed(&[Family::Fma]);
     let half_fma = fed(&[Family::Fma, Family::HalfArithmetic]);
     let float = |fed_by| WordFacts {
@@ -149,10 +134,7 @@ fn an_output_no_store_describes_is_reached_by_every_note() {
 fn a_render_targets_words_take_the_returned_colours_operations() {
     use crate::observation_contract::words::{reach, Reach};
     use metal2vulkan::pipeline::PrecisionNote;
-    let Some(words) = public_words("unclamped-and-clamped-lod-of-a-texture-selected-per-quad")
-    else {
-        return;
-    };
+    let words = public_words("unclamped-and-clamped-lod-of-a-texture-selected-per-quad");
     let lod = WordFacts {
         shape: WordShape::Float,
         fed_by: fed(&[Family::FloatArithmetic, Family::Texture, Family::StageInput]),
@@ -181,17 +163,13 @@ fn a_render_targets_words_take_the_returned_colours_operations() {
 /// word is also fed by the branch that decides it: the position and the arithmetic on it.
 #[test]
 fn a_helper_query_and_a_discard_feed_a_render_targets_words() {
-    let Some(whole) = public_words("helper-threads-in-a-fragment-function-over-full-quads") else {
-        return;
-    };
+    let whole = public_words("helper-threads-in-a-fragment-function-over-full-quads");
     let group = WordFacts {
         shape: WordShape::Opaque,
         fed_by: fed(&[Family::Group]),
     };
     assert_eq!(whole.words, vec![group; 4]);
-    let Some(discarding) = public_words("helper-threads-after-a-discard-over-full-quads") else {
-        return;
-    };
+    let discarding = public_words("helper-threads-after-a-discard-over-full-quads");
     let decided = WordFacts {
         shape: WordShape::Opaque,
         fed_by: fed(&[Family::FloatArithmetic, Family::Group, Family::StageInput]),
@@ -204,21 +182,14 @@ fn a_helper_query_and_a_discard_feed_a_render_targets_words() {
 /// answers a shared operand again for each of its uses answers (2^40 and more).
 const BOUND: u64 = 1_000;
 
-/// The stores the scan finds in entry `k` of `ll`, and how many values its analyses answered
-/// (past [`BOUND`] the scan panics); `None` (a visible skip) without `llvm-as`.
-fn bounded_scan(test: &str, ll: &str) -> Option<(Stores, u64)> {
+/// The stores the scan finds in entry `k` of `ll`, and how many values its analyses answered (past
+/// [`BOUND`] the scan panics).
+fn bounded_scan(ll: &str) -> (Stores, u64) {
     use crate::check::interface::tests::of_text;
     VISITS.with(|visits| visits.set((0, BOUND)));
-    let interface = match of_text(ll, "k", &BTreeMap::new()) {
-        Ok(interface) => interface,
-        Err(why) if why.contains("unavailable") => {
-            eprintln!("SKIP {test}: {why}");
-            return None;
-        }
-        Err(why) => panic!("{test}: {why}"),
-    };
+    let interface = of_text(ll, "k", &BTreeMap::new()).unwrap();
     let visits = VISITS.with(|visits| visits.get().0);
-    Some((interface.stores.expect("a scanned entry"), visits))
+    (interface.stores.expect("a scanned entry"), visits)
 }
 
 /// A kernel `k` over `out` (buffer 0, `float`) and the grid position `tid` (`uint`), with `body`
@@ -261,7 +232,6 @@ fn float_store() -> StoreFacts {
 /// placed at `2^42 * tid` bytes, its word a `float` product.
 #[test]
 fn an_index_whose_links_share_an_operand_is_answered_once_a_link() {
-    let test = "an_index_whose_links_share_an_operand_is_answered_once_a_link";
     let mut body = String::from("%x0 = zext i32 %tid to i64\n");
     for link in 1..=40 {
         body += &format!("%x{link} = add i64 %x{0}, %x{0}\n", link - 1);
@@ -271,9 +241,7 @@ fn an_index_whose_links_share_an_operand_is_answered_once_a_link() {
 %g = fmul float %f, %f
 store float %g, ptr addrspace(1) %p, align 4
 ret void";
-    let Some((stores, visits)) = bounded_scan(test, &kernel(&body)) else {
-        return;
-    };
+    let (stores, visits) = bounded_scan(&kernel(&body));
     assert!(visits <= BOUND, "{visits} visits");
     let mut store = float_store();
     store.place = Some(Place {
@@ -319,10 +287,7 @@ fn select_chain(links: usize) -> String {
 /// a pointer no buffer argument roots. Each link is answered once, not once for each path to it.
 #[test]
 fn a_pointer_whose_links_share_an_operand_is_answered_once_a_link() {
-    let test = "a_pointer_whose_links_share_an_operand_is_answered_once_a_link";
-    let Some((stores, visits)) = bounded_scan(test, &select_chain(40)) else {
-        return;
-    };
+    let (stores, visits) = bounded_scan(&select_chain(40));
     assert!(visits <= BOUND, "{visits} visits");
     assert_eq!(
         stores,
@@ -337,9 +302,7 @@ fn a_pointer_whose_links_share_an_operand_is_answered_once_a_link() {
             ..Stores::default()
         }
     );
-    let Some((stores, visits)) = bounded_scan(test, &select_chain(70)) else {
-        return;
-    };
+    let (stores, visits) = bounded_scan(&select_chain(70));
     assert!(visits <= BOUND, "{visits} visits");
     assert_eq!(
         stores,
@@ -356,7 +319,6 @@ fn a_pointer_whose_links_share_an_operand_is_answered_once_a_link() {
 /// unrooted pointer, and each value of the cycle is answered once.
 #[test]
 fn a_pointer_a_loop_carries_on_two_paths_is_answered_once() {
-    let test = "a_pointer_a_loop_carries_on_two_paths_is_answered_once";
     let body = "%f = uitofp i32 %tid to float
 br label %loop
 loop:
@@ -379,9 +341,7 @@ two:
 br label %loop
 exit:
 ret void";
-    let Some((stores, visits)) = bounded_scan(test, &kernel(body)) else {
-        return;
-    };
+    let (stores, visits) = bounded_scan(&kernel(body));
     assert!(visits <= BOUND, "{visits} visits");
     assert_eq!(
         stores,

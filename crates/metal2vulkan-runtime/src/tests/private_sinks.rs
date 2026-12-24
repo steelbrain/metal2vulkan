@@ -25,8 +25,6 @@
 //!   `nan_kept` is the same kernel without the two stores at `k`. Both answer the NaN's bits as
 //!   `in` held them: a device whose contained store or float move changed a NaN's payload would
 //!   show it here.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -36,7 +34,7 @@ mod on_device {
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, Library, MemoryClass, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threadgroups of a dispatch, and threads of each.
     const GROUPS: u32 = 2;
@@ -224,14 +222,7 @@ source_filename = "private_sinks.metal"
             (4u32, Label::PrivateSinks4),
             (2100, Label::PrivateSinks2100),
         ] {
-            let bitcode = match llvm_assemble_text(&module(n)) {
-                Ok(bitcode) => bitcode,
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("private_sinks: {error:?}"),
-            };
+            let bitcode = llvm_assemble_text(&module(n));
             let library = Library::from_air(&bitcode).expect("the library");
             let inside: Vec<u32> = (0..threads).map(|t| (5 * t + 1) % n).collect();
             let past: Vec<u32> = (0..threads)
@@ -359,14 +350,7 @@ source_filename = "private_sinks_nan.metal"
     #[test]
     fn a_store_past_a_private_array_keeps_the_bits_of_a_nan_at_element_0() {
         let threads = GROUPS * THREADS;
-        let bitcode = match llvm_assemble_text(&nan_module()) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("private_sinks nan: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&nan_module());
         let library = Library::from_air(&bitcode).expect("the library");
         // A quiet NaN with payload bits, a signalling one, and a negative quiet one.
         let nans = [0x7fc0_1234u32, 0x7f80_1234, 0xffc5_a5a5];

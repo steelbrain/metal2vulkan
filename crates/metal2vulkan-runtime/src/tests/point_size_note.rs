@@ -7,7 +7,7 @@
 //! A device test, under a device cfg on every device of the cfg's kind. The functions are those of
 //! the owned fixture `validation/fixtures/public/engine/rt6_render_state.ll`: `rt6_point`, a point
 //! of 4 pixels that writes `[[point_size]]`, `rt6_full`, Metal's fullscreen triangle, and
-//! `rt6_white`; `llvm-as` assembles them, and without it the test skips visibly.
+//! `rt6_white`; `llvm-as` assembles them.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -27,9 +27,7 @@ mod on_device {
     /// Metal's, and the state of `rt6_full` on no device.
     #[test]
     fn every_device_notes_its_point_size_where_a_vertex_function_writes_one() {
-        let Some(library) = library(&engine_dir().join("rt6_render_state.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rt6_render_state.ll"));
         let descriptor = |vertex| {
             let function = |name| {
                 StageSource::Function(FunctionDescriptor::new(

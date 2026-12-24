@@ -3,12 +3,11 @@
 //! workgroups do not divide: under a device cfg, on every device of the cfg's kind. Such a kernel
 //! runs in workgroups of the runtime's choosing (`encoder::choose`): an image-only one
 //! (`tiles_copy`, [`Form::Square`]) in square workgroups over a grid one deep and its tile over a
-//! deeper one, any other (`tiles_mark`, [`Form::Tiled`]) in the tiles its region carries. In
-//! Metal every thread of the grid, the threadgroups times their size, runs once at its own
-//! position: the copies leave each texel inside the grid copied and every other one as the host
-//! wrote it, and the marks hold each element's position and the grid's size, with nothing past
-//! the grid written. Each test states the form its kernel took, so the path it covers is the one
-//! that ran. `llvm-as` assembles the kernels; without it the tests are skipped, visibly.
+//! deeper one, any other (`tiles_mark`, [`Form::Tiled`]) in the tiles its region carries. In Metal
+//! every thread of the grid, the threadgroups times their size, runs once at its own position: the
+//! copies leave each texel inside the grid copied and every other one as the host wrote it, and the
+//! marks hold each element's position and the grid's size, with nothing past the grid written. Each
+//! test states the form its kernel took, so the path it covers is the one that ran.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -20,7 +19,7 @@ mod on_device {
         DispatchType, FunctionDescriptor, HostBytes, IndexClass, Library, MemoryClass, PixelFormat,
         Region, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     /// The 2D textures' size.
     const SIDES: [u32; 3] = [70, 45, 1];
@@ -45,16 +44,9 @@ mod on_device {
         ([4, 4, 2], [4, 4, 4]),
     ];
 
-    fn library() -> Option<Library> {
+    fn library() -> Library {
         let path = fixtures_dir().join("examples/dispatch_tiles.ll");
-        match llvm_assemble(&path) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: dispatch tiles: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", path.display()),
-        }
+        Library::from_air(&llvm_assemble(&path)).expect("the library")
     }
 
     /// The state of `f`, its main pipeline then finished, as a consumer finishes it once it has
@@ -326,9 +318,7 @@ mod on_device {
 
     #[test]
     fn partition_oblivious_kernels_run_every_thread_of_a_grid_their_workgroups_do_not_divide() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::DispatchTiles, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
@@ -365,9 +355,7 @@ mod on_device {
         use crate::Dispatch;
         use std::collections::HashSet;
 
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::DispatchTilesVariant, |name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
@@ -428,9 +416,7 @@ mod on_device {
         use crate::Dispatch;
 
         const REQUIRED: [u32; 3] = [8, 8, 1];
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::DispatchTilesRequired, |name, _, device| {
             let function = library.function("tiles_mark").expect("the function");
             let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(

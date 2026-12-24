@@ -19,8 +19,6 @@
 //!   run-time index, through one address or an address of the element first.
 //! - A table's address kept in a thread's array beside a pointer loaded from a buffer reads the
 //!   table, and the loaded one its memory.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -55,7 +53,7 @@ fn table(name: &str, from: u32, n: u32) -> String {
 }
 
 /// The kernel `look` over the table of `n` words: `b0[t] = table[b1[t]]`.
-fn look(n: u32) -> Option<Vec<u8>> {
+fn look(n: u32) -> Vec<u8> {
     let body = format!(
         "  %g = zext i32 %t to i64
   %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
@@ -66,11 +64,11 @@ fn look(n: u32) -> Option<Vec<u8>> {
   store i32 %x, ptr addrspace(1) %o, align 4
 "
     );
-    assemble("look", &kernel("look", 2, &body, &table("table", 0, n)))
+    assemble(&kernel("look", 2, &body, &table("table", 0, n)))
 }
 
 /// The vertex function `vlook` and the fragment function `flook` over the table of `n` words.
-fn render(n: u32) -> Option<Vec<u8>> {
+fn render(n: u32) -> Vec<u8> {
     let read = format!(
         "  %q = getelementptr inbounds [{n} x i32], ptr addrspace(2) @table, i32 0, i32 %i
   %x = load i32, ptr addrspace(2) %q, align 4
@@ -105,7 +103,7 @@ define <4 x float> @flook(<4 x float> %pos) {{
 "#,
         table = table("table", 0, n)
     );
-    assemble("render", &text)
+    assemble(&text)
 }
 
 /// What a kernel of `threads` threads leaves in its output `b0`, one word a thread, with `input`
@@ -180,9 +178,7 @@ fn held(m: &TypedModule) -> u64 {
 #[test]
 fn a_table_past_the_floor_compiles_in_every_stage() {
     for n in [4352, 8192, 54272] {
-        let (Some(kernels), Some(stages)) = (look(n), render(n)) else {
-            return;
-        };
+        let (kernels, stages) = (look(n), render(n));
         assert!(u64::from(n) * 4 > FLOOR);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
@@ -205,9 +201,7 @@ fn a_table_past_the_floor_compiles_in_every_stage() {
 #[test]
 fn a_table_past_the_floor_reads_its_elements_at_the_pushed_address() {
     let n = 4352;
-    let Some(bc) = look(n) else {
-        return;
-    };
+    let bc = look(n);
     let at = [0, 1, 255, 4095, 4096, n - 1, n, n + 1, 1 << 20, 7];
     let want: Vec<u32> = (at.iter())
         .map(|&i| if i < n { element(i) } else { 0 })
@@ -234,12 +228,7 @@ fn a_table_at_the_floor_is_the_modules() {
   store i32 %x, ptr addrspace(1) %o, align 4
 ";
     let decls = table("table", 0, n);
-    let (Some(words), Some(bytes)) = (
-        look(n),
-        assemble("bytes", &kernel("bytes", 1, bytes, &decls)),
-    ) else {
-        return;
-    };
+    let (words, bytes) = (look(n), assemble(&kernel("bytes", 1, bytes, &decls)));
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for (bc, entry, blob) in [(&words, "look", false), (&bytes, "bytes", true)] {
@@ -281,9 +270,7 @@ fn tables_that_pass_the_floor_together_are_one_block() {
         table("few", 9000, 4),
     ]
     .concat();
-    let Some(bc) = assemble("pair", &kernel("pair", 1, &body, &decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("pair", 1, &body, &decls));
     let threads = 8;
     let want: Vec<u32> = (0..threads)
         .map(|t| {
@@ -354,12 +341,10 @@ join:
             table("two", 7000, 16),
         ]
         .concat();
-        let (Some(walks), Some(picks)) = (
-            assemble("walk", &kernel("walk", 2, walk, &decls)),
-            assemble("pick", &kernel("pick", 2, pick, &decls)),
-        ) else {
-            return;
-        };
+        let (walks, picks) = (
+            assemble(&kernel("walk", 2, walk, &decls)),
+            assemble(&kernel("pick", 2, pick, &decls)),
+        );
         let at: Vec<u32> = (0..12).collect();
         let sums: Vec<u32> = (at.iter())
             .map(|&k| (0..k).fold(0u32, |s, i| s.wrapping_add(element(i))))
@@ -427,9 +412,7 @@ fn a_table_of_pointers_and_counts_reads_both_at_a_run_time_index() {
         .map(|&i| [element(2) + 3, element(104) + 5, element(208) + 9][i as usize])
         .collect();
     for (name, body) in [("one", &one), ("two", &two)] {
-        let Some(bc) = assemble(name, &kernel(name, 2, body, &decls)) else {
-            return;
-        };
+        let bc = assemble(&kernel(name, 2, body, &decls));
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             let what = format!("{stem} {name}");
@@ -474,9 +457,7 @@ fn a_table_kept_beside_a_loaded_pointer_is_its_address() {
         .map(|&i| element((i & 1) * 9000 + (i >> 1)))
         .collect();
     for n in [16, 5000] {
-        let Some(bc) = assemble("kept", &kernel("kept", 2, body, &table("table", 0, n))) else {
-            return;
-        };
+        let bc = assemble(&kernel("kept", 2, body, &table("table", 0, n)));
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             let what = format!("{stem}: {n} words");

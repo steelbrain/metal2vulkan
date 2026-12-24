@@ -1,6 +1,6 @@
 //! Shared pipeline test helpers: owned fixtures to bitcode, committed profiles under a chosen
-//! policy, compile, link, relocate, and L3 validation (`G-val`). Every engine test
-//! (`src/tests/engine_*.rs`) uses these.
+//! policy, compile, link, relocate, and `spirv-val`. Every engine test (`src/tests/engine_*.rs`)
+//! uses these.
 //!
 //! The crate's tests take the fixture assemblers and fixture directories from here too: they live
 //! in the dev-tools crate (`devtools/`), named here beside the helpers that use them. The helpers
@@ -28,7 +28,8 @@ use crate::pipeline::relocate::relocate;
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::check_words_valid;
 pub use metal2vulkan_devtools::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, AssembleError,
+    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, try_llvm_assemble,
+    try_llvm_assemble_text, AssembleError,
 };
 
 /// A scratch directory of the caller's own, `<temp dir>/<stem>-<process id>-<n>` with `n` from a
@@ -776,9 +777,8 @@ pub struct MoltenVkMslArgs {
 /// unless the stage allows a varying size), graphics stages fix up cube gradients (Apple GPUs), a
 /// vertex stage flips Y (`MVK_CONFIG_SHADER_CONVERSION_FLIP_VERTEX_Y` defaults on), and a fragment
 /// stage checks discarded stores. A runtime-sized descriptor array takes its descriptor set
-/// layout's count in MoltenVK, which no `spirv-cross` argument states: each set that holds one is
-/// put in the device address space instead (`--msl-device-argument-buffer`), where SPIRV-Cross
-/// takes an array of no stated size.
+/// layout's count in MoltenVK, which no `spirv-cross` argument states: the module it converts
+/// states one instead ([`with_layout_counts`]).
 ///
 /// Metal (`MVKDevice::getMTLCompileOptions` under the default on-demand fast math): language 4.0,
 /// and the math mode MoltenVK derives from the fast-math flags SPIRV-Cross reports for the entry
@@ -821,7 +821,7 @@ pub fn moltenvk_msl_args(words: &[u32]) -> Result<MoltenVkMslArgs, String> {
         ),
         other => return Err(format!("execution model {other:?} ({model})")),
     };
-    let mut spirv_cross = [
+    let spirv_cross = [
         "--msl",
         "--msl-version",
         "40000",
@@ -844,10 +844,6 @@ pub fn moltenvk_msl_args(words: &[u32]) -> Result<MoltenVkMslArgs, String> {
     .chain(stage_args)
     .map(|arg| (*arg).to_owned())
     .collect::<Vec<_>>();
-    for set in runtime_array_sets(&insts) {
-        spirv_cross.extend(["--msl-device-argument-buffer".to_owned(), set.to_string()]);
-    }
-
     let constants = insts
         .iter()
         .filter(|(op, _)| *op == Op::Constant)
@@ -926,35 +922,73 @@ pub fn moltenvk_msl_args(words: &[u32]) -> Result<MoltenVkMslArgs, String> {
     Ok(MoltenVkMslArgs { spirv_cross, metal })
 }
 
-/// The descriptor sets of `insts` that hold a runtime-sized descriptor array, each once: those of
-/// the variables whose type points at an `OpTypeRuntimeArray`.
-fn runtime_array_sets(insts: &[(crate::spv::Op, &[u32])]) -> std::collections::BTreeSet<u32> {
+/// The count [`with_layout_counts`] gives a runtime-sized descriptor array. MoltenVK gives each its
+/// layout's; the Metal text differs only in the number.
+const LAYOUT_COUNT: u32 = 1024;
+
+/// The module `words` with [`LAYOUT_COUNT`] descriptors in each runtime-sized descriptor array.
+/// MoltenVK hands SPIRV-Cross each binding's count from its descriptor set layout, so the Metal it
+/// compiles declares an array of that size; for an array of no size SPIRV-Cross writes another
+/// form, which Metal refuses in a raster order group. A descriptor array is the `OpTypeRuntimeArray`
+/// a variable with a descriptor set points at; a buffer block's own runtime array stays.
+fn with_layout_counts(words: &[u32]) -> Result<Vec<u32>, String> {
     use crate::spv::{Decoration, Op};
-    let (mut arrays, mut pointers, mut variables) = (
-        std::collections::HashSet::new(),
-        std::collections::HashSet::new(),
-        std::collections::HashSet::new(),
-    );
-    for (op, inst) in insts {
+    use std::collections::{HashMap, HashSet};
+    let insts = instructions(words)?;
+    let (mut bound, mut pointees, mut arrays) =
+        (HashSet::new(), HashMap::new(), HashSet::<u32>::new());
+    let mut uint = None;
+    for (op, inst) in &insts {
         match (op, inst.get(1..).unwrap_or_default()) {
-            (Op::TypeRuntimeArray, [id, ..]) => arrays.insert(*id),
-            (Op::TypePointer, [id, _, pointee]) if arrays.contains(pointee) => pointers.insert(*id),
-            (Op::Variable, [ty, id, ..]) if pointers.contains(ty) => variables.insert(*id),
-            _ => false,
-        };
-    }
-    insts
-        .iter()
-        .filter_map(|(op, inst)| match (op, inst.get(1..).unwrap_or_default()) {
-            (Op::Decorate, [target, decoration, set])
-                if *decoration == Decoration::DescriptorSet as u32
-                    && variables.contains(target) =>
+            (Op::Decorate, [target, decoration, _])
+                if *decoration == Decoration::DescriptorSet as u32 =>
             {
-                Some(*set)
+                bound.insert(*target);
             }
-            _ => None,
-        })
-        .collect()
+            (Op::TypeInt, [id, 32, 0]) => uint = Some(*id),
+            (Op::TypePointer, [id, _, pointee]) => {
+                pointees.insert(*id, *pointee);
+            }
+            (Op::Variable, [ty, id, ..]) if bound.contains(id) => arrays.extend(pointees.get(ty)),
+            _ => {}
+        }
+    }
+    // The count's type and value go before the first array that takes them, so the module's own
+    // declaration of the type goes there where it is a later one.
+    let count = *words.get(3).ok_or("no SPIR-V header")?;
+    let uint = uint.unwrap_or(count + 1);
+    let mut sized = words[..5].to_vec();
+    sized[3] = count + 2;
+    let (mut typed, mut stated) = (false, false);
+    for (op, words) in &insts {
+        match (op, words.get(1..).unwrap_or_default()) {
+            (Op::TypeInt, [id, ..]) if *id == uint => {
+                if !typed {
+                    sized.extend(*words);
+                }
+                typed = true;
+            }
+            (Op::TypeRuntimeArray, [id, element]) if arrays.contains(id) => {
+                if !typed {
+                    sized.extend(inst(Op::TypeInt, &[uint, 32, 0]));
+                }
+                if !stated {
+                    sized.extend(inst(Op::Constant, &[uint, count, LAYOUT_COUNT]));
+                }
+                (typed, stated) = (true, true);
+                sized.extend(inst(Op::TypeArray, &[*id, *element, count]));
+            }
+            _ => sized.extend(*words),
+        }
+    }
+    Ok(sized)
+}
+
+/// The instruction `op` with `operands`.
+fn inst(op: crate::spv::Op, operands: &[u32]) -> Vec<u32> {
+    let mut words = vec![((operands.len() as u32 + 1) << 16) | op as u32];
+    words.extend_from_slice(operands);
+    words
 }
 
 /// A SPIR-V literal string: UTF-8 bytes up to the first NUL.
@@ -969,8 +1003,7 @@ fn literal_string(words: &[u32]) -> Result<String, String> {
 
 /// Under `METAL2VULKAN_TEST_REQUIRE_SPIRV_CROSS=1` a run requires `spirv-cross`: a MoltenVK MSL
 /// check that cannot start it fails instead of skipping, so a host without it cannot pass those
-/// checks unseen (a host that runs them sets it, as CI's Linux job sets
-/// `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1` for `llvm-as`).
+/// checks unseen (a host that runs them sets it, as CI's Linux job does).
 const REQUIRE_SPIRV_CROSS: &str = "METAL2VULKAN_TEST_REQUIRE_SPIRV_CROSS";
 
 /// Run `cmd` for a MoltenVK MSL check: a tool that cannot start is `Missing` (a failure where the
@@ -1001,6 +1034,7 @@ fn convert_to_msl(
 ) -> Result<PathBuf, AssembleError> {
     let spv = scratch.path().join("module.spv");
     let msl = scratch.path().join("module.metal");
+    let words = with_layout_counts(words).map_err(AssembleError::Rejected)?;
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     std::fs::write(&spv, bytes).map_err(|e| AssembleError::Missing(format!("scratch: {e}")))?;
     let mut convert = vec![spv.as_os_str()];

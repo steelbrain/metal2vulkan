@@ -33,6 +33,7 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{followed, named, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
@@ -331,7 +332,7 @@ mod on_device {
     /// the device does not export the handle.
     fn rgba_surface(name: &str, device: &Device) -> Option<(crate::Surface, bool)> {
         if !device.core().exports.offers(OPAQUE) {
-            println!("linear planes: {name}: {OPAQUE:?} not exported");
+            skipped(name, format_args!("{OPAQUE:?} not exported"));
             return None;
         }
         let specs = [0; 2].map(|_| {
@@ -902,7 +903,7 @@ entry:
         let _recording = Recording::start();
         each_device(Label::LinearPlaneBeside, |name, _, device| {
             if !device.core().exports.offers(OPAQUE) {
-                println!("linear plane beside: {name}: {OPAQUE:?} not exported");
+                skipped(name, format_args!("{OPAQUE:?} not exported"));
                 return;
             }
             let (width, height) = (1920, 1080);

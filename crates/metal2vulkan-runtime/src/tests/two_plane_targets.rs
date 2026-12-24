@@ -45,7 +45,6 @@
 //! The targets are made with shader-read usage too, and their alpha planes are read as Metal reads
 //! them, by a kernel's read of each texel (`fpv_swizzled_reads`' `fpv_swz_read`), whose alpha is
 //! the plane's byte over 255: `getBytes` and a blit of the format move its colour words alone.
-//! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -53,6 +52,7 @@ mod on_device {
     use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
     use crate::tests::extended_range::on_device::Readers;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
@@ -278,12 +278,8 @@ mod on_device {
         dst: BlendFactor,
         blend: impl Fn([f32; 4], ([u32; 3], u32)) -> ([u32; 3], u32),
     ) {
-        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
-            return;
-        };
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let groups = library(&engine_dir().join("color_groups.ll"));
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 groups.function(name).expect("the function"),
@@ -554,9 +550,7 @@ mod on_device {
     /// colour attachment 0 alone are made, without blending and under premultiplied source-over.
     #[test]
     fn every_device_makes_a_private_two_plane_target_of_an_odd_extent_and_its_states() {
-        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
-            return;
-        };
+        let groups = library(&engine_dir().join("color_groups.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 groups.function(name).expect("the function"),
@@ -604,9 +598,7 @@ mod on_device {
 
     #[test]
     fn every_device_places_a_two_plane_target_s_alpha_plane_in_its_heap_answer() {
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         each_device(Label::TwoPlaneHeapTarget, |name, _, device| {
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -698,9 +690,7 @@ mod on_device {
     /// where the pass renders it in its own.
     #[test]
     fn every_device_moves_a_two_plane_heap_target_s_planes_each_to_its_own_home() {
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         each_device(Label::TwoPlaneHeapAlias, |name, _, device| {
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -807,15 +797,9 @@ mod on_device {
     /// reads the target's alpha, each texel the clear's byte.
     #[test]
     fn every_device_moves_a_two_plane_targets_alpha_home_after_a_read_of_its_colour() {
-        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
-            return;
-        };
-        let Some(fetch) = library(&engine_dir().join("xrf_fetch.ll")) else {
-            return;
-        };
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let groups = library(&engine_dir().join("color_groups.ll"));
+        let fetch = library(&engine_dir().join("xrf_fetch.ll"));
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let function = |library: &Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -828,7 +812,7 @@ mod on_device {
         let (color, alpha) = codes(CLEAR.map(|v| through_half(v as f32)));
         each_device(Label::TwoPlaneReadHome, |name, _, device| {
             if !device.core().capabilities.feedback_loop {
-                println!("two_plane_read_home: {name}: no attachment feedback loop, nothing run");
+                skipped(name, "no attachment feedback loop");
                 return;
             }
             (device.core().stands.plane_loop_refused)
@@ -937,12 +921,8 @@ mod on_device {
     #[test]
     fn every_device_makes_a_surface_s_two_plane_texture_over_its_planes_and_renders_it() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
-            return;
-        };
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let groups = library(&engine_dir().join("color_groups.ll"));
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 groups.function(name).expect("the function"),
@@ -1168,9 +1148,7 @@ mod on_device {
     /// has render-target usage alone, which a kernel reads all the same where [`reads_unasked`].
     #[test]
     fn every_device_reads_and_renders_both_planes_through_a_surface_s_own_format_view() {
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let filled: Vec<u8> = (0..SIDE)
             .flat_map(|y| (0..SIDE).map(move |x| surface_texel(x, y).1))
             .collect();
@@ -1277,12 +1255,8 @@ mod on_device {
     /// job's synchronization validation among it, nothing raises a message.
     #[test]
     fn every_device_reads_both_planes_of_a_surface_s_target_made_without_shader_reads() {
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
+        let libraries = Readers::libraries();
         each_device(Label::TwoPlaneSurfaceUnread, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1336,12 +1310,8 @@ mod on_device {
     /// require copies.
     #[test]
     fn every_device_fetches_a_surface_s_two_plane_alpha() {
-        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
-            return;
-        };
-        let Some(blend) = library(&engine_dir().join("exf_fetch_blend.ll")) else {
-            return;
-        };
+        let groups = library(&engine_dir().join("color_groups.ll"));
+        let blend = library(&engine_dir().join("exf_fetch_blend.ll"));
         let function = |library: &Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),

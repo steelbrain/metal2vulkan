@@ -2,7 +2,7 @@
 //! OpenCL C's `barrier(flags)` and `mem_fence(flags)` out of line, passing the flags on): decode
 //! keeps the call unbound, and specialization binds each inlined copy with its call site's
 //! constants, folding the integer arithmetic between, or refuses it where they are not constants.
-//! The modules are LLVM text written here, assembled with `llvm-as`; a run without it skips.
+//! The modules are LLVM text written here, assembled with `llvm-as`.
 
 use super::*;
 use crate::intrinsics::{MemFlags, MemoryOrder, Sync, ThreadScope};
@@ -21,29 +21,23 @@ const KERNEL_ABI: &str = "!air.kernel = !{!0}\n\
 !5 = !{i32 2, i32 8, i32 0}\n\
 !6 = !{!\"Metal\", i32 3, i32 2, i32 0}\n";
 
-/// `body` (functions and declarations) with the kernel ABI, decoded; `None` without `llvm-as`.
-fn decoded(test: &str, body: &str) -> Option<Result<crate::bitcode::Decoded, Error>> {
+/// `body` (functions and declarations) with the kernel ABI, decoded.
+fn decoded(body: &str) -> Result<crate::bitcode::Decoded, Error> {
     let text = format!("{HEAD}{body}{KERNEL_ABI}");
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("SKIP {test}: {e:?}");
-            return None;
-        }
-    };
-    Some(crate::bitcode::decode(&bitcode, &mut meter()))
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&text);
+    crate::bitcode::decode(&bitcode, &mut meter())
 }
 
 /// The kernel `@k` of `body` specialized, and the work units specialization metered.
-fn specialized(test: &str, body: &str) -> Option<(Result<Entry, Error>, u64)> {
-    let d = decoded(test, body)?.expect("decoded");
+fn specialized(body: &str) -> (Result<Entry, Error>, u64) {
+    let d = decoded(body).expect("decoded");
     let req = SpecRequest {
         entry: "k".into(),
         ..SpecRequest::default()
     };
     let mut m = meter();
     let entry = specialize(d.module, &d.abi, &req, &mut m);
-    Some((entry, m.work()))
+    (entry, m.work())
 }
 
 /// The barriers and fences of the specialized entry, in order.
@@ -92,12 +86,7 @@ fn barrier_module(barrier_flags: &str, calls: &str) -> String {
 #[test]
 fn a_barrier_whose_flags_are_its_callers_binds_each_call_site_with_its_own() {
     let calls = "  tail call fastcc void @wait(i32 2)\n  tail call fastcc void @wait(i32 1)\n";
-    let Some((entry, _)) = specialized(
-        "a_barrier_whose_flags_are_its_callers_binds_each_call_site_with_its_own",
-        &barrier_module("%flags", calls),
-    ) else {
-        return;
-    };
+    let (entry, _) = specialized(&barrier_module("%flags", calls));
     let entry = entry.expect("specialized");
     let scope = ThreadScope::from_raw(1).expect("scope");
     let barrier = |raw| Sync::Barrier {
@@ -114,14 +103,9 @@ fn a_barrier_whose_flags_are_its_callers_binds_each_call_site_with_its_own() {
 /// metering no more work than it.
 #[test]
 fn binding_a_callers_flags_does_no_work_of_its_own() {
-    let test = "binding_a_callers_flags_does_no_work_of_its_own";
     let calls = "  tail call fastcc void @wait(i32 2)\n";
-    let (Some((passed, passed_work)), Some((written, written_work))) = (
-        specialized(test, &barrier_module("%flags", calls)),
-        specialized(test, &barrier_module("2", calls)),
-    ) else {
-        return;
-    };
+    let (passed, passed_work) = specialized(&barrier_module("%flags", calls));
+    let (written, written_work) = specialized(&barrier_module("2", calls));
     let (passed, written) = (passed.expect("passed on"), written.expect("written"));
     assert_eq!(print(&passed.module), print(&written.module));
     assert!(
@@ -135,7 +119,7 @@ fn a_fence_whose_flags_its_callers_flags_compute_binds_after_folding() {
     // OpenCL C's `mem_fence(flags)` as Metal's compiler leaves it: CLK_GLOBAL_MEM_FENCE (2)
     // becomes `mem_device` (1) by reversing the two flag bits, an `i2` operation, and the fence's
     // order is acq_rel (4), as Apple's OpenCL compiler writes `mem_fence` (the probe
-    // opencl_operand_encodings, job 76799).
+    // opencl_operand_encodings).
     let body = "define void @k(ptr addrspace(1) %x) #0 {\n\
          \x20 store i32 1, ptr addrspace(1) %x, align 4\n\
          \x20 tail call fastcc void @fence(i32 2)\n\
@@ -153,12 +137,7 @@ fn a_fence_whose_flags_its_callers_flags_compute_binds_after_folding() {
          attributes #1 = { noinline nounwind }\n\
          attributes #2 = { nounwind willreturn }\n\
          attributes #3 = { nounwind readnone speculatable willreturn }\n";
-    let Some((entry, _)) = specialized(
-        "a_fence_whose_flags_its_callers_flags_compute_binds_after_folding",
-        body,
-    ) else {
-        return;
-    };
+    let (entry, _) = specialized(body);
     let entry = entry.expect("specialized");
     let fence = Sync::Fence {
         flags: flags(1),
@@ -173,12 +152,7 @@ fn a_barrier_whose_flags_the_run_computes_is_refused_at_the_call() {
     // The flags are read from the buffer: no call site makes them a constant.
     let calls =
         "  %f = load i32, ptr addrspace(1) %x, align 4\n  tail call fastcc void @wait(i32 %f)\n";
-    let Some((entry, _)) = specialized(
-        "a_barrier_whose_flags_the_run_computes_is_refused_at_the_call",
-        &barrier_module("%flags", calls),
-    ) else {
-        return;
-    };
+    let (entry, _) = specialized(&barrier_module("%flags", calls));
     let Err(Error::InvalidInput(e)) = entry else {
         panic!("{entry:?}");
     };

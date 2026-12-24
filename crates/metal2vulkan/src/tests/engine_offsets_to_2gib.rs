@@ -4,8 +4,6 @@
 //! that lies in no buffer, `ob1_storage_buffer` loads and stores at word indices up to the last
 //! word below 2 GiB through slots whose bytes are two buffers: one at the bind address and one
 //! ending at 2 GiB past it. Each access lands at its own word.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +11,7 @@ use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_
 use crate::lower::dispatch::region_bytes;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_kept, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_kept, engine_dir, llvm_assemble};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 const FIXTURE: &str = "ob1_storage_buffer";
@@ -62,14 +60,7 @@ fn at(word: u32) -> (usize, usize) {
 
 #[test]
 fn accesses_up_to_2_gib_land_at_their_own_words() {
-    let bc = match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("{FIXTURE}: {e:?}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll")));
     for (stem, p) in identity_profiles()
         .iter()
         .filter(|(s, _)| s == "lavapipe" || s == "amd-780m-radv")

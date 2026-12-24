@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{llvm_assemble, typed_module, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble_text, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
 
@@ -58,19 +58,9 @@ fn kernel(init: u32) -> String {
     )
 }
 
-/// `text` assembled from a scratch file, or `None` (a skip) without `llvm-as`.
-fn assemble(tag: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-engine-thread-local-{tag}"));
-    let path = scratch.path().join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}\n{text}"),
-    }
+/// `text` assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The words the kernel leaves in its buffer, from one threadgroup of [`THREADS`] threads on
@@ -122,9 +112,7 @@ fn dispatch(bc: &[u8], profile: &crate::device::DeviceProfile) -> Vec<u32> {
 #[test]
 fn a_thread_local_global_is_each_thread_s_own_from_its_initializer() {
     for init in [0u32, 7] {
-        let Some(bc) = assemble(&format!("init-{init}"), &kernel(init)) else {
-            return;
-        };
+        let bc = assemble(&kernel(init));
         let want: Vec<u32> = (0..THREADS).flat_map(|t| [init, 3 * t + 1]).collect();
         for (name, profile) in committed_profiles().expect("profiles") {
             for dispatch_number in 1..=2 {

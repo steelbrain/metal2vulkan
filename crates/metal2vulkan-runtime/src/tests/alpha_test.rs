@@ -9,8 +9,6 @@
 //! The fragment writes green at alpha 0.6, code 153, under `Greater`: the default reference (code
 //! 255) and 0.75 (code 191) kill it, 0.25 (code 64) and 0 (code 0) keep it. One draw a quadrant,
 //! through scissor rectangles, in two encoders.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -47,9 +45,7 @@ mod on_device {
     /// changes nothing, and its draw under 0 fills the quadrant the first encoder's 0.75 kept.
     #[test]
     fn every_device_alpha_tests_against_the_encoder_s_reference() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.private.alpha_test_enabled = true;
         d.private.alpha_test_function = GREATER;

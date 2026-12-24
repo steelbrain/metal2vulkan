@@ -28,7 +28,7 @@
 //! With `has_t` true each compiles too. Previously every one was refused
 //! `FunctionConstantArgument` while specializing.
 //!
-//! `llvm-as` assembles the module; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::sync::Arc;
 
@@ -42,7 +42,7 @@ use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{llvm_assemble, meter, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble_text, meter};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The kernels (module docs). Argument 0 is the removed texture `t` (a table `ts` in
@@ -264,21 +264,9 @@ const KERNELS: [&str; 7] = [
     "ah_sampler_stack",
 ];
 
-/// [`MODULE`] assembled, or `None` (skipped visibly) without `llvm-as`.
-fn module() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-absent-handles");
-    let dir = scratch.path();
-    let ll = dir.join("absent_handles.ll");
-    std::fs::write(&ll, MODULE).expect("write");
-    let r = llvm_assemble(&ll);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+/// [`MODULE`] assembled.
+fn module() -> Vec<u8> {
+    llvm_assemble_text(MODULE)
 }
 
 /// `entry` compiled on `p` with `has_t` set to `on`.
@@ -327,7 +315,7 @@ fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
 /// present texture a merge may still choose (no slot for the removed one), and validates.
 #[test]
 fn a_removed_handle_reached_through_any_shape_is_an_absent_read() {
-    let Some(bc) = module() else { return };
+    let bc = module();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in KERNELS {
             let a =
@@ -347,7 +335,7 @@ fn a_removed_handle_reached_through_any_shape_is_an_absent_read() {
 /// With `has_t` true the same kernels read their textures and samplers.
 #[test]
 fn a_present_handle_through_the_same_shapes_is_read() {
-    let Some(bc) = module() else { return };
+    let bc = module();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in KERNELS {
             match compile(&bc, entry, true, &p) {

@@ -50,7 +50,10 @@ step() {
 
 device_tests() {
     echo "$(wc -l < "$out/device-tests") device tests"
-    scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast
+    local keep
+    keep=$(python3 -c 'import sys; sys.path.insert(0, "scripts/matrix"); import results; print(results.KEEP)')
+    scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast --success-output final --failure-output final 2>&1 | awk "$keep" | tee "$out/kept"
+    echo "$(sed -n 's/^M2V-SKIPPED \([^ ]*\) .*/\1/p' "$out/kept" | sort -u | wc -l) device tests skipped"
 }
 
 device_tests_128() {

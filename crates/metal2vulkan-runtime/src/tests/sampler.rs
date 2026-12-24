@@ -62,7 +62,7 @@ mod on_device {
         StageSource, StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::sampler::SamplerWord;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
     use std::sync::Arc;
 
     #[test]
@@ -318,14 +318,9 @@ mod on_device {
         const SIDE: u32 = 16;
         const LEVELS: u32 = 5;
         const LANES: usize = 8;
-        let library = match llvm_assemble(&engine_dir().join("unv_runtime_levels.ll")) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("unv_runtime_levels.ll: {error:?}"),
-        };
+        let library =
+            Library::from_air(&llvm_assemble(&engine_dir().join("unv_runtime_levels.ll")))
+                .expect("the library");
         // Each row's binds in order, `None` a plain one, and the clamps it samples with.
         type Row = (&'static [Option<(f32, f32)>], (f32, f32));
         let rows: [Row; 8] = [

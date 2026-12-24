@@ -4,9 +4,9 @@
 //! [`WORDS`] pairs the two words of one source for each sampler option Metal 1.2 has (`xcrun metal
 //! -std=macos-metal1.2` and `-std=macos-metal2.0`; 1.1 writes 1.2's words but has no border): the
 //! later one adds the level of detail clamp, 0 to half's largest value, and differs in nothing
-//! else. `llvm-as` assembles the kernels; without it the test skips visibly.
+//! else.
 
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, AssembleError};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text};
 use crate::spirv::testing::committed_profiles;
 
 /// Each option's word in Metal 1.2 and in 2.0.
@@ -54,16 +54,9 @@ declare <4 x float> @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace
     )
 }
 
-/// The bitcode of `text`, or `None` (skipped visibly) without `llvm-as`.
-fn assembled(text: &str) -> Option<Vec<u8>> {
-    match llvm_assemble_text(text) {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(tool)) => {
-            eprintln!("SKIPPED: {tool}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as: {e}"),
-    }
+/// The bitcode of `text`.
+fn assembled(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 #[test]
@@ -76,12 +69,10 @@ fn a_literal_sampler_compiles_as_the_global_of_a_later_compile() {
             "@s = internal addrspace(2) constant i64 {stated}\n\
              !air.sampler_states = !{{!9}}\n!9 = !{{!\"air.sampler_state\", ptr addrspace(2) @s}}\n"
         );
-        let (Some(older), Some(later)) = (
+        let (older, later) = (
             assembled(&sampling(&pointer, "")),
             assembled(&sampling("@s", &global)),
-        ) else {
-            return;
-        };
+        );
         for (stem, p) in &profiles {
             let made = [&older, &later].map(|bitcode| {
                 let a = compile(bitcode, "sampled", p)
@@ -106,9 +97,7 @@ fn a_pointer_that_is_no_sampler_s_word_stays_refused() {
     // Without the bit every one-word sampler sets, and with a filter code no sampler has.
     for word in [0x0008_0049u64, 0x8000_0000_0008_0649] {
         let pointer = format!("inttoptr (i64 {} to ptr addrspace(2))", word.cast_signed());
-        let Some(bitcode) = assembled(&sampling(&pointer, "")) else {
-            return;
-        };
+        let bitcode = assembled(&sampling(&pointer, ""));
         for (stem, p) in committed_profiles().expect("profiles") {
             let made = compile(&bitcode, "sampled", &p);
             assert!(

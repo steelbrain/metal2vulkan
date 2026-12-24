@@ -4,8 +4,6 @@
 //! `R32Uint` 2D texture of 12 × 5 and three levels, and `abq_cube_array` the cube count of an
 //! `RGBA8Uint` cube array of two cubes, from each of four threads; the translator declares each
 //! member's array `Float`, as nothing but the member's MSL type name types a texture only queried.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -17,7 +15,7 @@ mod on_device {
         PixelFormat, Resource, ResourceUsage, StageSource, StorageMode, TextureDescriptor,
         TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threads a dispatch, all in one threadgroup.
     const THREADS: u32 = 4;
@@ -73,14 +71,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
     /// 12 and the cube array's 2 cubes, from every thread, the word past them kept.
     #[test]
     fn every_device_answers_a_query_only_argument_buffer_texture_of_another_numeric_type() {
-        let bitcode = match llvm_assemble_text(KERNELS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("query_only_textures: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNELS);
         let library = Library::from_air(&bitcode).expect("the library");
         let descriptor = |entry: &str| {
             let function = library.function(entry).expect("the kernel");

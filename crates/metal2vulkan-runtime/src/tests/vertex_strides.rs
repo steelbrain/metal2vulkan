@@ -107,9 +107,7 @@ mod on_device {
         use crate::tests::command::on_device::each_device_with;
         use crate::DeviceOptions;
         use metal2vulkan::vk::Format;
-        let Some(library) = library(&engine_dir().join("dsx_int_attributes.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("dsx_int_attributes.ll"));
         let options = || DeviceOptions {
             described: Some(|mut d| {
                 d.formats.formats.remove(&Format::R8G8_USCALED);
@@ -178,9 +176,7 @@ mod on_device {
     /// commands. The device must pull the attribute for each layout its binding cannot fetch.
     #[test]
     fn static_attributes_outside_fixed_function_are_read_in_the_shader() {
-        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
         each_device(Label::VertexStaticStrides, |name, _, device| {
             let limit = device.core().limits.max_vertex_stride;
             for (offset, stride) in [(0, 4096), (1, 8), (0, 7)] {
@@ -226,9 +222,7 @@ mod on_device {
     #[test]
     fn a_pulled_static_stride_does_not_wrap_into_a_small_binding() {
         use metal2vulkan::metal::VertexStepFunction::{PerInstance, PerVertex};
-        let Some(library) = library(&engine_dir().join("vertex_fetch_reach.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("vertex_fetch_reach.ll"));
         const FIRST: u32 = 715_827_883;
         each_device(Label::VertexStaticReach, |name, _, device| {
             for step in [PerVertex, PerInstance] {
@@ -268,9 +262,7 @@ mod on_device {
     /// vertex input and through a state made for indirect command buffers alike.
     #[test]
     fn every_device_draws_each_vertex_at_the_stride_its_bind_set() {
-        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
         // Each draw: its bind offset and stride.
         const DRAWS: [(u64, u64); 5] = [(0, 4), (0, 8), (4, 12), (0, 8), (0, 0)];
         let mut want = Vec::new();
@@ -333,9 +325,7 @@ mod on_device {
     /// serves them all.
     #[test]
     fn every_device_draws_at_strides_vertex_input_does_not_fetch_at() {
-        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
         const DRAWS: [(u64, u64); 8] = [
             (0, 8),
             (0, 1),
@@ -396,9 +386,7 @@ mod on_device {
     /// input fetches at no other address (`VUID-vkCmdDraw-format-10389`).
     #[test]
     fn every_device_rounds_a_vertex_bind_s_offset_down_to_the_component() {
-        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("icb_render_stride_template.ll"));
         const OFFSETS: [u64; 6] = [0, 1, 2, 3, 5, 7];
         // Byte `b` holds `0x10 + b`, so an element names the bytes read.
         let bytes: Vec<u8> = (0x10..0x50).collect();

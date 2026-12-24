@@ -93,7 +93,7 @@ use crate::recording::ShaderRef;
 use crate::transcript::{Digest, Node, Observed, Sites};
 use crate::values::PipelineOption;
 use metal2vulkan::metal::PixelFormat;
-use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{fixtures_dir, try_llvm_assemble, AssembleError};
 
 /// The site the library's make sits at.
 const LIBRARY: &str = "library";
@@ -316,7 +316,7 @@ fn render_bitcode() -> Result<Vec<u8>, String> {
     let path = fixtures_dir()
         .join("reflection")
         .join(format!("{RENDER_FIXTURE}{RUNTIME_TEXT}"));
-    llvm_assemble(&path).map_err(|error| match error {
+    try_llvm_assemble(&path).map_err(|error| match error {
         AssembleError::Missing(why) => format!("no llvm-as: {why}"),
         AssembleError::Rejected(why) => format!("llvm-as rejected {RENDER_FIXTURE}: {why}"),
     })

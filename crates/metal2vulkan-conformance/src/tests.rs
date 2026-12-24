@@ -2966,6 +2966,33 @@ fn the_report_counts_the_verdicts_and_lays_out_the_matrix() {
     assert_eq!(report.failures().len(), 1);
 }
 
+/// A venue that lacks a feature passes its row, so the count of such rows is a record of its own:
+/// the matrix fails a card whose count rose over its base's, and names the cases that joined.
+#[test]
+fn a_replay_records_how_many_cases_the_venue_lacks_a_feature_for() {
+    let case = WordsCase::new("words", 2);
+    let bytes = words(&[1, 2]);
+    let recording = recording_of(&case, case.transcript(bytes.clone(), "Completed", &[]), 3);
+    let row = replay_against(&case, &mut StubSide::new(bytes), &recording).expect("a row");
+    let mut lacking = row.clone();
+    lacking.verdict = Verdict::LacksFeature {
+        needs: "a feature the venue lacks".to_owned(),
+    };
+    let mut report = Report::new();
+    report.add_result(Ok(row));
+    assert_eq!(
+        report.lacking_records(),
+        "M2V-MATRIX metric conformance/lacks_feature 0\n"
+    );
+    report.add_result(Ok(lacking));
+    assert!(report.is_compliant());
+    assert_eq!(
+        report.lacking_records(),
+        "M2V-SKIPPED conformance/words a feature the venue lacks\n\
+         M2V-MATRIX metric conformance/lacks_feature 1\n"
+    );
+}
+
 #[test]
 fn every_seed_case_states_its_inputs_and_its_metal_source() {
     for case in crate::cases::all() {

@@ -69,25 +69,18 @@ fn with_template<'a>(
     case
 }
 
-/// `text` assembled with `llvm-as`, or `None` (a visible skip) without it.
-fn assembled(test: &str, text: &str) -> Option<Vec<u8>> {
-    match assemble(text) {
-        Ok(bitcode) => Some(bitcode),
-        Err(why) if why.contains("llvm-as is unavailable") => {
-            eprintln!("SKIP {test}: {why}");
-            None
-        }
-        Err(why) => panic!("{why}"),
-    }
+/// `text` assembled with `llvm-as`.
+fn assembled(text: &str) -> Vec<u8> {
+    assemble(text).unwrap()
 }
 
 /// A module whose definitions are `body`, under the fixture's target, declarations, and AIR
 /// metadata: the fixture's interface, compiled to other code. Assembled with `llvm-as`.
-fn bitcode(test: &str, body: &str) -> Option<Vec<u8>> {
+fn bitcode(body: &str) -> Vec<u8> {
     let fixture = fixture().air_ll;
     let (declarations, rest) = fixture.split_once("define ").unwrap();
     let metadata = &rest[rest.find("!air.kernel").unwrap()..];
-    assembled(test, &format!("{declarations}{body}\n{metadata}"))
+    assembled(&format!("{declarations}{body}\n{metadata}"))
 }
 
 /// The compile step, supplying `case` for the case's own row and `template` for the template's,
@@ -133,27 +126,16 @@ fn looping_body() -> String {
 /// loop-free.
 #[test]
 fn a_compiled_case_module_the_checker_refuses_is_refused() {
-    let test = "a_compiled_case_module_the_checker_refuses_is_refused";
-    let Some(external) = bitcode(
-        test,
-        &format!(
-            "declare void @ext(ptr addrspace(1))\n\
+    let external = bitcode(&format!(
+        "declare void @ext(ptr addrspace(1))\n\
              define void @{ENTRY}(ptr addrspace(1) %out) {{\n  \
              call void @ext(ptr addrspace(1) %out)\n  ret void\n}}\n"
-        ),
-    ) else {
-        return;
-    };
-    let Some(recursive) = bitcode(
-        test,
-        &format!(
-            "define void @r(ptr %f) {{\n  call void %f(ptr %f)\n  ret void\n}}\n\
+    ));
+    let recursive = bitcode(&format!(
+        "define void @r(ptr %f) {{\n  call void %f(ptr %f)\n  ret void\n}}\n\
              define void @{ENTRY}(ptr addrspace(1) %out) {{\n  \
              call void @r(ptr @r)\n  ret void\n}}\n"
-        ),
-    ) else {
-        return;
-    };
+    ));
     let scratch = crate::ScratchDir::new("oracle-modules-refused").unwrap();
     let source = fixture();
     let checked = checked(&scratch, &source);
@@ -182,7 +164,6 @@ fn a_compiled_case_module_the_checker_refuses_is_refused() {
 /// fixes their work. The same call with a dynamic inner dimension stays refused.
 #[test]
 fn a_compiled_case_module_calling_matmul2d_with_a_constant_descriptor_runs() {
-    let test = "a_compiled_case_module_calling_matmul2d_with_a_constant_descriptor_runs";
     let body = |k: i32| {
         format!(
             "@desc = internal constant {{ i32, i32, i32, i8, i8, i8, i32 }} \
@@ -197,9 +178,7 @@ fn a_compiled_case_module_calling_matmul2d_with_a_constant_descriptor_runs() {
              i32 2, ptr %t, i32 2, ptr %t, i32 2, i32 32)\n  ret void\n}}\n"
         )
     };
-    let (Some(fixed), Some(dynamic)) = (bitcode(test, &body(32)), bitcode(test, &body(-1))) else {
-        return;
-    };
+    let (fixed, dynamic) = (bitcode(&body(32)), bitcode(&body(-1)));
     let scratch = crate::ScratchDir::new("oracle-modules-matmul2d").unwrap();
     let source = fixture();
     let checked = checked(&scratch, &source);
@@ -220,12 +199,7 @@ fn a_compiled_case_module_calling_matmul2d_with_a_constant_descriptor_runs() {
 /// although the checked row is loop-free.
 #[test]
 fn a_looping_compiled_case_module_runs_under_the_case_fuel() {
-    let Some(looping) = bitcode(
-        "a_looping_compiled_case_module_runs_under_the_case_fuel",
-        &looping_body(),
-    ) else {
-        return;
-    };
+    let looping = bitcode(&looping_body());
     let scratch = crate::ScratchDir::new("oracle-modules-fuel").unwrap();
     let source = fixture();
     let mut checked = checked(&scratch, &source);
@@ -244,14 +218,9 @@ fn a_looping_compiled_case_module_runs_under_the_case_fuel() {
 /// module is loop-free, and one whose compiled module is loop-free runs.
 #[test]
 fn a_looping_compiled_template_is_refused() {
-    let test = "a_looping_compiled_template_is_refused";
-    let Some(looping) = bitcode(test, &looping_body()) else {
-        return;
-    };
+    let looping = bitcode(&looping_body());
     let source = fixture();
-    let Some(flat) = assembled(test, &source.air_ll) else {
-        return;
-    };
+    let flat = assembled(&source.air_ll);
     let scratch = crate::ScratchDir::new("oracle-modules-template").unwrap();
     let checked = with_template(&scratch, &source);
     let refused = bound_modules(&checked, compiling(&flat, &looping)).err();
@@ -273,9 +242,7 @@ fn a_looping_compiled_template_is_refused() {
 #[test]
 fn undecodable_compiled_bytes_are_refused() {
     let source = fixture();
-    let Some(flat) = assembled("undecodable_compiled_bytes_are_refused", &source.air_ll) else {
-        return;
-    };
+    let flat = assembled(&source.air_ll);
     let scratch = crate::ScratchDir::new("oracle-modules-undecoded").unwrap();
     let garbage = b"not AIR bitcode";
     let refused = bound_modules(&checked(&scratch, &source), compiling(garbage, &[])).err();
@@ -307,30 +274,23 @@ fn undecodable_compiled_bytes_are_refused() {
 /// named, with its type's size, where the committed row declares `air.write`.
 #[test]
 fn a_compiled_module_that_binds_otherwise_fails() {
-    let test = "a_compiled_module_that_binds_otherwise_fails";
     let source = fixture();
     let variant = |from: &str, to: &str| {
         let text = source.air_ll.replace(from, to);
         assert_ne!(text, source.air_ll);
-        assembled(test, &text)
+        assembled(&text)
     };
-    let Some(flat) = assembled(test, &source.air_ll) else {
-        return;
-    };
-    let Some(moved) = variant(
+    let flat = assembled(&source.air_ll);
+    let moved = variant(
         "!\"air.location_index\", i32 0",
         "!\"air.location_index\", i32 3",
-    ) else {
-        return;
-    };
-    let Some(described) = variant(
+    );
+    let described = variant(
         "!\"air.write\", !\"air.address_space\", i32 1, !\"air.arg_type_name\", !\"uint*\"",
         "!\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, \
          !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", \
          !\"air.arg_name\", !\"output\"",
-    ) else {
-        return;
-    };
+    );
     let scratch = crate::ScratchDir::new("oracle-modules-binding").unwrap();
     let checked = with_template(&scratch, &source);
     for (case, template, label) in [

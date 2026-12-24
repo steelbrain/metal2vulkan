@@ -28,6 +28,7 @@
 use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
 use crate::tests::command::on_device::{each_device, fill, finished, stocked, Arena, PATIENCE};
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device, Error,
@@ -179,7 +180,7 @@ pub(crate) fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
     };
     let handle = ExportHandle::ALL.into_iter().find(|&h| offered(h));
     if handle.is_none() {
-        println!("SKIPPED: {name}: exports no handle, so makes no hand-over");
+        skipped(name, "exports no handle, so makes no hand-over");
     }
     handle
 }
@@ -220,7 +221,10 @@ fn making_surface(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)
     let (surface, export) = (device.new_exported_surface(&spec))
         .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
     if export.form != SurfaceForm::InPlace {
-        println!("SKIPPED: {name}: a surface of {handle:?} is no image on its own memory");
+        skipped(
+            name,
+            format_args!("a surface of {handle:?} is no image on its own memory"),
+        );
         return None;
     }
     owe_nothing(name, device);

@@ -10,8 +10,6 @@
 //! sampler slot, which read the same texels. `hs_sample`'s textures placed in a heap and reached
 //! through their indices by a pass that names only the heap are read as they were where their
 //! last handles drop right after the commit (a GPU hazard).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -23,7 +21,7 @@ mod on_device {
         Resource, ResourceUsage, SamplerDescriptor, StageSource, Texture, TextureDescriptor,
         TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     /// The SPIR-V opcodes `OpImageSampleExplicitLod` and `OpSwitch`.
     const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u32 = 88;
@@ -75,16 +73,9 @@ mod on_device {
         -1.5 - (4 * i + c) as f32
     }
 
-    /// The library of fixture `path`, or None where `llvm-as` is missing.
-    fn library(path: &str) -> Option<Library> {
-        match llvm_assemble(&fixtures_dir().join(path)) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{path}: {error:?}"),
-        }
+    /// The library of fixture `path`.
+    fn library(path: &str) -> Library {
+        Library::from_air(&llvm_assemble(&fixtures_dir().join(path))).expect("the library")
     }
 
     /// A 2D texture of `format` (`texel` bytes a texel), `side` a side, shader-read, at texture
@@ -172,9 +163,7 @@ mod on_device {
     /// nearest sampler state at slot 0, and writes the four answers: each is the texel.
     #[test]
     fn every_device_samples_an_argument_buffers_textures_through_slot_and_constexpr_samplers() {
-        let Some(library) = library("examples/heap_samples.ll") else {
-            return;
-        };
+        let library = library("examples/heap_samples.ll");
         each_device(Label::ArgumentSampling, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
@@ -267,9 +256,7 @@ mod on_device {
         use crate::tests::gpu_span::on_device::{dispatches_for, long, words, WORDS};
         use crate::tests::labels::Label;
         use crate::HeapRange;
-        let Some(library) = library("examples/heap_samples.ll") else {
-            return;
-        };
+        let library = library("examples/heap_samples.ll");
         each_device(Label::ArgumentSamplingReleased, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 6),
@@ -454,9 +441,7 @@ mod on_device {
             [blue, blue, blue, blue],
             [green, white, blue, zero],
         ];
-        let Some(library) = library("engine/sampler_table.ll") else {
-            return;
-        };
+        let library = library("engine/sampler_table.ll");
         each_device(Label::ArgumentSamplingConstexprTable, |name, _, device| {
             let _grants = [(IndexClass::Texture, 1, 1), (IndexClass::Sampler, 1, 4)].map(
                 |(class, first, count)| {
@@ -545,9 +530,7 @@ mod on_device {
     fn every_device_samples_an_argument_buffers_texture_through_its_own_sampler() {
         use crate::SamplerMinMagFilter;
         const EDGE_SIDE: u32 = 4;
-        let Some(library) = library("engine/tail_argument_samplers.ll") else {
-            return;
-        };
+        let library = library("engine/tail_argument_samplers.ll");
         each_device(Label::ArgumentSamplingOwnSampler, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
@@ -644,9 +627,7 @@ mod on_device {
     fn every_device_writes_no_element_for_an_equal_sampler_at_an_index_an_id_reads() {
         use crate::{CommandBufferStatus, SamplerMinMagFilter};
         const EDGE_SIDE: u32 = 4;
-        let Some(library) = library("engine/tail_argument_samplers.ll") else {
-            return;
-        };
+        let library = library("engine/tail_argument_samplers.ll");
         each_device(Label::ArgumentSamplingEqualSampler, |name, _, device| {
             let counters = device.counters();
             let samplers_before = counters.gauges().device_samplers;
@@ -797,12 +778,10 @@ mod on_device {
         use crate::{SamplerAddressMode, SamplerBorderColor};
         const WIDTH: u32 = 5;
         const HEIGHT: u32 = 3;
-        let (Some(slots), Some(arguments)) = (
+        let (slots, arguments) = (
             library("engine/xr_samples.ll"),
             library("engine/px_samplers.ll"),
-        ) else {
-            return;
-        };
+        );
         let modes = [
             SamplerAddressMode::ClampToEdge,
             SamplerAddressMode::ClampToZero,

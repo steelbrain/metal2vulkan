@@ -35,8 +35,6 @@
 //! reaches keeps its device address). On the CPU interpreter, lavapipe's address form, with the
 //! arm's condition off and `k` bound shorter than the load (its mapping ending there), the load
 //! reads nothing outside it.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,7 +45,7 @@ use crate::lower::select::LowerInputs;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile_kept, compile_kept_with, link_and_validate, llvm_assemble, AssembleError,
+    compile_kept, compile_kept_with, link_and_validate, llvm_assemble_text,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -184,28 +182,14 @@ join:\n\
         .replace("ARM", arm)
 }
 
-/// The hoist kernel assembled in a scratch directory of its own, removed once `llvm-as` is done.
-fn assemble() -> Option<Vec<u8>> {
-    assemble_text("hoist", &hoist_kernel())
+/// The hoist kernel assembled.
+fn assemble() -> Vec<u8> {
+    assemble_text(&hoist_kernel())
 }
 
-/// Kernel `text` (`name`) assembled in a scratch directory of its own, removed once `llvm-as` is
-/// done.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("m2v-{name}-contain-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{name}: {e:?}"),
-    }
+/// Kernel `text` (`name`) assembled.
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn slot(index: u32) -> SlotRef {
@@ -242,9 +226,7 @@ fn assert_checked(what: &str, fields: &BTreeSet<PushField>, words: &[u32], flag_
 /// profile under the identity domains.
 #[test]
 fn a_hoisted_load_is_checked_in_the_address_form() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -260,9 +242,7 @@ fn a_hoisted_load_is_checked_in_the_address_form() {
 /// it is a storage view, unchecked in the shader as before.
 #[test]
 fn a_word_bound_slot_checks_its_hoisted_load_and_a_bound_view_does_not() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let profiles: Vec<_> = bound_identity_profiles()
         .into_iter()
         .filter(|(_, p)| p.binds_kernel_buffers())
@@ -376,9 +356,7 @@ fn dispatch(bc: &[u8], flag: u32, extra: Extra) -> Result<Vec<u32>, String> {
 /// binding, short or unbound, and `out` keeps its words; with the flag on it reads the word.
 #[test]
 fn a_hoisted_load_reads_nothing_outside_a_short_or_unbound_binding() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let cases = [
         ("flag on, extra whole", 1, Extra::Whole, VALUE),
         ("flag off, extra whole", 0, Extra::Whole, SENTINEL),
@@ -411,9 +389,7 @@ fn a_hoisted_load_reads_nothing_outside_a_short_or_unbound_binding() {
 /// identity domains; the hoist leaves it where it is, behind the store to `out`.
 #[test]
 fn a_speculated_arms_constant_reference_load_is_checked_in_the_address_form() {
-    let Some(bc) = assemble_text("spec", &spec_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&spec_kernel());
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -432,15 +408,10 @@ fn a_speculated_arms_constant_reference_load_is_checked_in_the_address_form() {
     }
 }
 
-/// The `wide` kernel of each form: its name and its bitcode, `None` where `llvm-as` is missing.
-fn wide_kernels() -> Option<Vec<(&'static str, Vec<u8>)>> {
+/// The `wide` kernel of each form: its name and its bitcode.
+fn wide_kernels() -> [(&'static str, Vec<u8>); 2] {
     [("wide, word", false), ("wide, pointer", true)]
-        .into_iter()
-        .map(|(what, pointer)| {
-            let name = if pointer { "wide-pointer" } else { "wide-word" };
-            assemble_text(name, &wide_kernel(pointer)).map(|bc| (what, bc))
-        })
-        .collect()
+        .map(|(what, pointer)| (what, assemble_text(&wide_kernel(pointer))))
 }
 
 /// A speculated arm's load of `k` through a wide pointer, of a word or of a pointer, is checked
@@ -450,9 +421,7 @@ fn wide_kernels() -> Option<Vec<(&'static str, Vec<u8>)>> {
 /// no pointer loaded through a wide pointer).
 #[test]
 fn a_speculated_arms_load_through_a_wide_pointer_is_checked() {
-    let Some(kernels) = wide_kernels() else {
-        return;
-    };
+    let kernels = wide_kernels();
     let profiles: Vec<(String, _)> = (identity_profiles().into_iter())
         .chain(
             (bound_identity_profiles().into_iter())
@@ -585,9 +554,7 @@ fn dispatch_wide(bc: &[u8], bytes: usize, flag: u32, k: K) -> Result<Vec<u32>, S
 /// and the `select`'s load).
 #[test]
 fn a_speculated_arms_load_through_a_wide_pointer_reads_nothing_outside_a_short_binding() {
-    let Some(kernels) = wide_kernels() else {
-        return;
-    };
+    let kernels = wide_kernels();
     let off = 7777 + W_WORD;
     let cases = [
         ("flag on, k whole", 1, K::Whole, 2 * K_WORD),

@@ -38,7 +38,7 @@ use crate::library::{CompiledFunction, Library};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::relocate::{relocate, relocated, relocations_done};
 use crate::pipeline::sym::Symbol;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageEntries,
     StageSource,
@@ -74,16 +74,10 @@ fn device() -> Device {
     Device::from_queries(description).expect("device")
 }
 
-/// The fixture's library, or `None` where `llvm-as` is absent.
-fn library() -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fixture parses")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {FIXTURE}.ll: {why}"),
-    }
+/// The fixture's library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))))
+        .expect("the fixture parses")
 }
 
 /// The pair compiled once, as a consumer's memo holds it across a sweep's creations.
@@ -121,7 +115,7 @@ fn pair(device: &Device, library: &Library) -> (CompiledFunction, CompiledFuncti
 /// first creation's two relocations are the ones every sibling's stages take.
 #[test]
 fn a_run_of_sibling_creations_relocates_once_a_stage() {
-    let Some(library) = library() else { return };
+    let library = library();
     let device = device();
     let (vertex, fragment) = pair(&device, &library);
     let budget = Budget::standard();
@@ -179,7 +173,7 @@ fn a_run_of_sibling_creations_relocates_once_a_stage() {
 /// and neither is ever answered with the other's: the slot keys on what link assigned.
 #[test]
 fn a_differing_link_gets_its_own_words() {
-    let Some(library) = library() else { return };
+    let library = library();
     let device = device();
     let (vertex, _fragment) = pair(&device, &library);
     let artifact = vertex.artifact();

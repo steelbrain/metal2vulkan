@@ -7,6 +7,7 @@
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::{
     BlitOption, Buffer, BufferLayout, Device, DispatchType, Error, HeapRange, IndexClass, Limit,
     LoadAction, MemoryClass, PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode,
@@ -433,7 +434,10 @@ pub(crate) fn refused_by_the_row(device: &Device, what: &str, texture: &Texture)
     let row = core.has_bug(crate::floor::DriverBug::MultisampleStencilCopy);
     if row {
         refused_with_no_counts(what, texture, texture.contents_info());
-        println!("SKIPPED: {what}: refused by the driver-bug row of multisample stencil copies");
+        skipped(
+            what,
+            "refused by the driver-bug row of multisample stencil copies",
+        );
     }
     row
 }

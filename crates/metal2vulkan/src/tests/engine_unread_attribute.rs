@@ -13,7 +13,7 @@
 //! read goes and the pipeline's vertex input names attribute 0 alone; gated on, the descriptor
 //! without attribute 1 is `InvalidDescriptor(VertexAttribute { attribute: 1 })`.
 //!
-//! `llvm-as` assembles the fixture; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::budget::Budget;
 use crate::device::Device;
@@ -25,20 +25,13 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, RenderPipelineDescriptor, VertexAttributeDescriptor,
     VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
 use crate::pipeline::{FunctionDescriptor, StageSource};
 use crate::spirv::testing::check_words_valid;
 
-fn fixture() -> Option<Vec<u8>> {
+fn fixture() -> Vec<u8> {
     let path = engine_dir().join("fca_vertex_unread_attribute.ll");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", path.display()),
-    }
+    llvm_assemble(&path)
 }
 
 /// The fixture's pipeline on `dev` with constant 0 `has_color` and a vertex descriptor of
@@ -90,7 +83,7 @@ fn fetched(p: &RenderPipeline, dev: &Device, what: &str) -> usize {
 /// with it fetches both (the module docs).
 #[test]
 fn an_attribute_read_only_into_a_gated_off_varying_needs_no_descriptor_entry() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     for stem in [
         "moltenvk-m3",

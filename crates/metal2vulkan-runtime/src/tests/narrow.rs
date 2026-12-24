@@ -21,8 +21,6 @@
 //! those bits set, a wrapping add, multiply, subtract and shift left, an arithmetic shift right,
 //! a byte load, a bitcast's lanes, and a `half` result; and a converted byte load compared with a
 //! fractional threshold answers the comparison of its value.
-//!
-//! `llvm-as` assembles the functions; without it each test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -40,7 +38,7 @@ mod on_device {
         VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The edge values, as words: each lane reads its low 16 or 8 bits.
     const EDGES: [u32; 16] = [
@@ -189,14 +187,7 @@ entry:
     /// zero-extended on every device.
     #[test]
     fn every_device_zero_extends_a_narrow_clamped_sum() {
-        let bitcode = match llvm_assemble_text(KERNEL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("narrow_clamps: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNEL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("narrow_clamps").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -314,14 +305,7 @@ entry:
     /// element of one buffer, and a draw of 16 points runs the function once per vertex.
     #[test]
     fn every_device_masks_a_narrow_vertex_attribute() {
-        let bitcode = match llvm_assemble_text(VERTEX) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("narrow_attributes: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(VERTEX);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("narrow_attributes").expect("the function");
         let mut d =
@@ -432,14 +416,7 @@ entry:
     /// answers every word of both, the value truncated toward zero and saturated, on every device.
     #[test]
     fn every_device_zero_extends_a_narrow_vector_conversion() {
-        let bitcode = match llvm_assemble_text(CONVERT) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("narrow_conversions: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(CONVERT);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("narrow_conversions").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -681,14 +658,7 @@ entry:
     /// one.
     #[test]
     fn every_device_converts_a_narrow_unsigned_integer_to_its_value() {
-        let bitcode = match llvm_assemble_text(UNSIGNED_FLOATS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("narrow_floats: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(UNSIGNED_FLOATS);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("narrow_floats").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

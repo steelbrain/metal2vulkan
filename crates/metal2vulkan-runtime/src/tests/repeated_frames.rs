@@ -41,8 +41,6 @@
 //! long one, both of 1024 by 1024. And a one-sample colour target that RADV compresses can lose
 //! writes of a draw of many small triangles: the other two frames' targets are 512 by 512 in the
 //! short tests, a size RADV compresses no one-sample colour of, and 1024 by 1024 in the long ones.
-//!
-//! `llvm-as` assembles the fixture `repeated_frames`; without it the tests skip visibly.
 
 #[cfg(m2v_gpu)]
 mod on_device {
@@ -92,8 +90,8 @@ mod on_device {
         result.unwrap_or_else(|error| panic!("{error}"))
     }
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn fixture() -> Option<Library> {
+    /// The fixture's library.
+    fn fixture() -> Library {
         library(&fixtures_dir().join("repeated_frames/repeated_frames.ll"))
     }
 
@@ -356,9 +354,7 @@ mod on_device {
 
     /// Depth and colour of `count` samples, written, then read.
     fn depth_scene(label: Label, frames: u32, count: u32) {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         each_device(label, |name, _, device| {
             let device = &device;
             let format = PixelFormat::RGBA8Unorm;
@@ -412,9 +408,7 @@ mod on_device {
     /// Two render targets and a kernel's texture over one memory, each read before the next is
     /// written.
     fn one_memory(label: Label, frames: u32, side: u32) {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         each_device(label, |name, _, device| {
             let device = &device;
             let scene_of = ["rf_scene_vertex", "rf_scene_fragment"];
@@ -466,9 +460,7 @@ mod on_device {
     /// Vertices, indirect arguments and a mipmapped texture a kernel wrote, fetched and sampled by
     /// the draw of the same command buffer.
     fn made_draws(label: Label, frames: u32, side: u32) {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         each_device(label, |name, _, device| {
             let device = &device;
             let made = ["rf_made_vertex", "rf_made_fragment"];

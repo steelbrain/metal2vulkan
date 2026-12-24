@@ -17,29 +17,22 @@
 use super::samples::{sample_kernel, words, Through};
 use super::*;
 use crate::error::Unsupported;
-use crate::pipeline::testing::engine_dir;
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 
 /// A padded or bfloat form's bicubic sample and a gather through a bicubic sampler are refused,
 /// `NotImplemented(SamplerBicubicFilter)`, but a two-plane form's gather, which is refused under
 /// any sampler, `NotImplemented(Format)`; each compiles without the slot's variant.
 #[test]
 fn unmeasured_bicubic_samples_are_refused() {
-    let fixture = match llvm_assemble(&engine_dir().join("xr_bicubic.ll")) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected xr_bicubic: {why}"),
-    };
+    let fixture = llvm_assemble(&engine_dir().join("xr_bicubic.ll"));
     // Bicubic minification and magnification, clamp to edge.
     let cubic_edge = words(false, 1, false, 0) | 2 << 9 | 2 << 11;
-    let Some(gather) = assemble(
-        "bicubic gather",
-        &sample_kernel(Through::Constexpr(cubic_edge), false, (0, 0), true),
-    ) else {
-        return;
-    };
+    let gather = assemble(&sample_kernel(
+        Through::Constexpr(cubic_edge),
+        false,
+        (0, 0),
+        true,
+    ));
     let unmeasured = [
         ExtendedRange::R10X6,
         ExtendedRange::R10X6Srgb,

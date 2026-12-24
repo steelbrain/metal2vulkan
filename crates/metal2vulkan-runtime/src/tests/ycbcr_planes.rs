@@ -21,14 +21,13 @@
 //! Such a texture over a Managed buffer with a device copy, its chroma plane at a pitch no linear
 //! image takes: each of Metal's Managed events reaches both planes, the texture's making, the GPU's
 //! write of the buffer, `didModifyData` and a synchronize of the texture.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
     use crate::tests::labels::Label;
+    use crate::tests::skips::{other_form, skipped};
     use crate::texture::TextureObject;
     use crate::{
         Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -36,7 +35,7 @@ mod on_device {
         PixelFormat, Region, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
         TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     /// The index `sample_up`'s constexpr sampler takes.
     const CONSTEXPR: u32 = 2;
@@ -44,16 +43,10 @@ mod on_device {
     /// The buffers' offset in their blocks: a multiple of every linear image's memory alignment.
     const AT: u64 = 65_536;
 
-    /// The harness's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble(&fixtures_dir().join("harness/workloads.ll")) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("workloads.ll: {error:?}"),
-        }
+    /// The harness's library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble(&fixtures_dir().join("harness/workloads.ll")))
+            .expect("the library")
     }
 
     /// The state of the harness's `sample_up`: its constexpr sampler at [`CONSTEXPR`], its
@@ -334,9 +327,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_two_plane_surface_s_planes_through_a_linear_filter() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::YcbcrPlanesProbe, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 32)).expect("a grant");
@@ -687,16 +678,14 @@ mod on_device {
         use crate::{BlitCommandEncoder, StoreAction};
         use crate::{ClearColor, LoadAction, RenderPassDescriptor, Resource, SamplerDescriptor};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(library) = swizzled() else {
-            return;
-        };
+        let library = swizzled();
         each_device_in_both_forms(Label::ManagedPlanes, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("managed planes: {name}: refused, no second-plane array");
+                skipped(name, "refused, no second-plane array");
                 return;
             }
             if device.core().unified_memory() {
-                println!("managed planes: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -842,12 +831,10 @@ mod on_device {
         };
         use crate::{RenderPassDescriptor, SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(library) = swizzled() else {
-            return;
-        };
+        let library = swizzled();
         each_device(Label::YcbcrCodes10, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE ten-bit codes {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = device
@@ -987,12 +974,10 @@ mod on_device {
         };
         use crate::SamplerDescriptor;
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(library) = swizzled() else {
-            return;
-        };
+        let library = swizzled();
         each_device(Label::YcbcrIntegerGreen, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE integer-green {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = device
@@ -1083,12 +1068,10 @@ mod on_device {
         };
         use crate::{SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(library) = swizzled() else {
-            return;
-        };
+        let library = swizzled();
         each_device(Label::BytePlanes, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE byte-planes {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
@@ -1253,7 +1236,7 @@ mod on_device {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         each_device(Label::PlaneReadsOutside, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE plane-reads-outside {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -1375,12 +1358,10 @@ mod on_device {
         const W: u32 = 64;
         const H: u32 = 16;
         const ROW: u64 = 256;
-        let (Some(slots), Some(handles)) = (swizzled(), library_of("px_edges")) else {
-            return;
-        };
+        let (slots, handles) = (swizzled(), library_of("px_edges"));
         each_device(Label::YcbcrCodes10LowBits, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE ten-bit low bits {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2)).expect("textures");
@@ -1460,12 +1441,10 @@ mod on_device {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         const W: u32 = 4;
         const H: u32 = 3;
-        let Some(library) = library_of("px_edges") else {
-            return;
-        };
+        let library = library_of("px_edges");
         each_device(Label::PlaneHandleGather, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE plane-handle-gather {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
@@ -1559,12 +1538,10 @@ mod on_device {
             SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
         };
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        let Some(library) = swizzled() else {
-            return;
-        };
+        let library = swizzled();
         each_device(Label::Border10Bit, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("PROBE ten-bit-border {name}: refused, no second-plane array");
+                skipped(name, "no second-plane array");
                 return;
             }
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))

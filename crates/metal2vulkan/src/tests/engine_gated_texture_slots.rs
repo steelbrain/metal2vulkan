@@ -22,18 +22,15 @@
 //! - **Literal slots**, the control: the two textures written down at `[[texture(0)]]` under `x`
 //!   and `!x`, Metal's own spelling of mutually exclusive alternatives. Under each value the one
 //!   alternative left keeps slot 0, so "drop every gated texture" cannot pass the test above.
-//!
-//! `llvm-as` assembles the templates; without it the tests skip visibly.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{CompiledFunction, FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
 use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{link_and_validate, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{link_and_validate, llvm_assemble_text};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs};
 use crate::Budget;
 
@@ -127,26 +124,9 @@ entry:
 !4 = !{i32 1, !"air.function_constant", !6, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"live"}
 "#;
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-gated-texture-slots-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects an input:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device(stem: &str) -> Device {
@@ -167,8 +147,8 @@ fn compile(
     form: &str,
     x: bool,
     stem: &str,
-) -> Option<(Device, Result<CompiledFunction, Error>)> {
-    let bitcode = assemble(&format!("{HEADER}\n{common}\n{form}\n{TRAILER}"))?;
+) -> (Device, Result<CompiledFunction, Error>) {
+    let bitcode = assemble(&format!("{HEADER}\n{common}\n{form}\n{TRAILER}"));
     let device = device(stem);
     let library = Library::from_air(&bitcode).expect("the kernel decodes");
     let mut descriptor = FunctionDescriptor::new(library.function("blit").expect("the kernel"));
@@ -177,34 +157,31 @@ fn compile(
         FunctionConstantValue::new(DataType::Bool, vec![u8::from(x)]),
     );
     let compiled = device.compile_function(&descriptor, &LoweringInputs::new(), &Budget::default());
-    Some((device, compiled))
+    (device, compiled)
 }
 
 /// The kernel of `form` with constant `x` set to `x`, compiled and checked at L3 on `stem`: its
 /// texture slots' indices.
-fn texture_slots(form: &str, live_gate: &str, x: bool, stem: &str) -> Option<Vec<u32>> {
-    let (device, compiled) = compile(&COMMON.replace("LIVE_GATE", live_gate), form, x, stem)?;
+fn texture_slots(form: &str, live_gate: &str, x: bool, stem: &str) -> Vec<u32> {
+    let (device, compiled) = compile(&COMMON.replace("LIVE_GATE", live_gate), form, x, stem);
     let compiled = compiled.unwrap_or_else(|e| panic!("{stem}, x = {x}: {e:?}"));
     link_and_validate(compiled.artifact(), device.profile())
         .unwrap_or_else(|e| panic!("{stem}, x = {x}: L3: {e:?}"));
-    Some(
-        compiled
-            .artifact()
-            .interface
-            .slots
-            .keys()
-            .filter(|slot| slot.class == SlotClass::Texture)
-            .map(|slot| slot.index)
-            .collect(),
-    )
+
+    compiled
+        .artifact()
+        .interface
+        .slots
+        .keys()
+        .filter(|slot| slot.class == SlotClass::Texture)
+        .map(|slot| slot.index)
+        .collect()
 }
 
 #[test]
 fn a_summed_slot_the_constants_leave_out_takes_no_slot() {
     for stem in PROFILES {
-        let Some(off) = texture_slots(SUMMED, "true", false, stem) else {
-            return;
-        };
+        let off = texture_slots(SUMMED, "true", false, stem);
         assert_eq!(
             off,
             vec![0],
@@ -219,9 +196,7 @@ fn a_summed_slot_the_constants_leave_out_takes_no_slot() {
 fn a_literal_slot_keeps_its_slot_under_its_own_constant() {
     for stem in PROFILES {
         for x in [false, true] {
-            let Some(slots) = texture_slots(LITERAL, "%not_x", x, stem) else {
-                return;
-            };
+            let slots = texture_slots(LITERAL, "%not_x", x, stem);
             assert_eq!(
                 slots,
                 vec![0],
@@ -253,9 +228,7 @@ fn a_write_through_the_left_out_summed_texture_is_dropped() {
         "br label %write_gated",
     );
     for stem in PROFILES {
-        let Some((device, compiled)) = compile(&unconditional, SUMMED, false, stem) else {
-            return;
-        };
+        let (device, compiled) = compile(&unconditional, SUMMED, false, stem);
         let compiled = compiled.unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         let (_, words) = link_and_validate(compiled.artifact(), device.profile())
             .unwrap_or_else(|e| panic!("{stem}: L3: {e:?}"));
@@ -296,9 +269,7 @@ fn a_read_through_the_left_out_texture_is_an_absent_read() {
         );
     assert!(reading.contains("@air.get_width_texture_2d_array(ptr addrspace(1) %gated"));
     for stem in PROFILES {
-        let Some((device, compiled)) = compile(&reading, SUMMED, false, stem) else {
-            return;
-        };
+        let (device, compiled) = compile(&reading, SUMMED, false, stem);
         let compiled = compiled.unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         link_and_validate(compiled.artifact(), device.profile())
             .unwrap_or_else(|e| panic!("{stem}: L3: {e:?}"));

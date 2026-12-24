@@ -9,6 +9,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ExportHandle, IndexClass, Metrics, PixelFormat, PlaneSpec, SurfaceForm, SurfaceSpec,
         TextureDescriptor, TextureType, TextureUsage,
@@ -66,6 +67,7 @@ mod on_device {
             for handle in ExportHandle::ALL {
                 let exports = &device.core().exports;
                 if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                    skipped(name, format_args!("{handle:?} not exported"));
                     continue;
                 }
                 let mut descriptor =

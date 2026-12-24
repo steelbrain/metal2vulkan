@@ -1,8 +1,6 @@
 //! Tests of the artifact encoding: round trips of compiled functions and pipelines over the owned
 //! fixtures, and refusal of stale, corrupted, foreign, other-profile, and other-key bytes,
 //! including bodies that pass the checksum but fail decoding or the sanity scan.
-//!
-//! `llvm-as` assembles the owned fixtures; a missing tool skips a test visibly.
 
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
@@ -15,7 +13,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use std::ffi::CStr;
 use std::path::Path;
 
@@ -26,16 +24,9 @@ use super::{
     ArtifactError, PipelineArtifact, PipelineKey, ARTIFACT_FORMAT_VERSION, SEMANTICS_VERSION,
 };
 
-/// Owned fixture `stem` as bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+/// Owned fixture `stem` as bitcode.
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// Committed profile `stem` as a device.
@@ -49,8 +40,8 @@ fn device(stem: &str) -> Device {
 }
 
 /// `store_const` compiled on `dev`, with its compute pipeline.
-fn store_const(dev: &Device) -> Option<(CompiledFunction, ComputePipeline)> {
-    let bc = fixture("store_const")?;
+fn store_const(dev: &Device) -> (CompiledFunction, ComputePipeline) {
+    let bc = fixture("store_const");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("store_const")
@@ -68,7 +59,7 @@ fn store_const(dev: &Device) -> Option<(CompiledFunction, ComputePipeline)> {
             &Budget::standard(),
         )
         .expect("pipeline");
-    Some((compiled, pipe))
+    (compiled, pipe)
 }
 
 /// `c` with its artifact changed by `edit`, sealed with a valid frame and checksum.
@@ -104,16 +95,12 @@ fn every_compiled_fixture_round_trips() {
     let mut functions = 0usize;
     let mut pipelines = 0usize;
     let mut two_stage = 0usize;
-    let fragment_vertex = fixture("stage_io").map(|bc| {
-        Library::from_air(&bc)
-            .expect("library")
-            .function("stage_io_vertex_position")
-            .expect("vertex")
-    });
+    let fragment_vertex = Library::from_air(&fixture("stage_io"))
+        .expect("library")
+        .function("stage_io_vertex_position")
+        .expect("vertex");
     for stem in &stems {
-        let Some(bc) = fixture(stem) else {
-            return;
-        };
+        let bc = fixture(stem);
         let lib = Library::from_air(&bc).expect("library");
         for info in lib.functions().collect::<Vec<_>>() {
             let f = lib.function(info.name).expect("function");
@@ -143,7 +130,7 @@ fn every_compiled_fixture_round_trips() {
                         d.rasterization_enabled = false;
                         d
                     } else {
-                        let Some(v) = &fragment_vertex else { continue };
+                        let v = &fragment_vertex;
                         let mut d = RenderPipelineDescriptor::new(StageSource::Function(
                             FunctionDescriptor::new(v.clone()),
                         ));
@@ -182,9 +169,7 @@ fn every_compiled_fixture_round_trips() {
 #[test]
 fn a_decoded_function_links_like_the_original() {
     let dev = device("moltenvk-m3");
-    let Some((compiled, pipe)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, pipe) = store_const(&dev);
     let back = CompiledFunction::from_bytes(&compiled.to_bytes(), &dev).expect("decode");
     assert_eq!(back.artifact().profile, dev.profile().fingerprint());
     assert_eq!(back.artifact().kernel, compiled.artifact().kernel);
@@ -204,9 +189,7 @@ fn a_decoded_function_links_like_the_original() {
 #[test]
 fn foreign_bytes_are_refused() {
     let dev = device("moltenvk-m3");
-    let Some((compiled, pipe)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, pipe) = store_const(&dev);
     let other = device("runtime-floor");
     assert_ne!(other.profile().fingerprint(), dev.profile().fingerprint());
     assert_eq!(
@@ -253,9 +236,7 @@ fn foreign_bytes_are_refused() {
 #[test]
 fn corrupted_bytes_are_refused() {
     let dev = device("moltenvk-m3");
-    let Some((compiled, _)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, _) = store_const(&dev);
     let good = compiled.to_bytes();
     for (at, expect) in [
         (0, ArtifactError::Stale),
@@ -295,9 +276,7 @@ fn corrupted_bytes_are_refused() {
 #[test]
 fn earlier_format_versions_are_stale() {
     let dev = device("moltenvk-m3");
-    let Some((compiled, pipe)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, pipe) = store_const(&dev);
     const { assert!(ARTIFACT_FORMAT_VERSION >= 4) };
     for good in [compiled.to_bytes(), pipe.to_bytes()] {
         for version in 1..ARTIFACT_FORMAT_VERSION {
@@ -583,9 +562,7 @@ fn the_merged_members_round_trip_in_one_render_pipeline() {
         PrecisionNote::SrgbTexelDecode,
     ];
     let dev = device("moltenvk-m3");
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = fixture("stage_io");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_position")
@@ -613,9 +590,7 @@ fn the_merged_members_round_trip_in_one_render_pipeline() {
 #[test]
 fn checksummed_bodies_are_still_scanned() {
     let dev = device("moltenvk-m3");
-    let Some((compiled, _)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, _) = store_const(&dev);
     assert!(!compiled.artifact().module.relocs.is_empty());
     assert_eq!(
         CompiledFunction::from_bytes(&resealed(&compiled, |_| {}), &dev),
@@ -830,9 +805,7 @@ fn the_scan_bounds_the_header() {
         Ok(())
     );
     let dev = device("moltenvk-m3");
-    let Some((compiled, pipe)) = store_const(&dev) else {
-        return;
-    };
+    let (compiled, pipe) = store_const(&dev);
     assert_eq!(scan_relocatable(&compiled.artifact().module), Ok(()));
     assert_eq!(scan_words(&pipe.stage.spirv), Ok(()));
 }
@@ -844,9 +817,7 @@ fn the_scan_bounds_the_header() {
 fn a_content_digest_is_the_content_not_the_key() {
     use crate::pipeline::artifact::PrecisionNote;
     let dev = device("moltenvk-m3");
-    let Some((_, pipe)) = store_const(&dev) else {
-        return;
-    };
+    let (_, pipe) = store_const(&dev);
     let digest = pipe.content_digest();
     let decoded = ComputePipeline::from_bytes(&pipe.to_bytes(), &dev).expect("decode");
     assert_eq!(decoded.content_digest(), digest);
@@ -872,9 +843,7 @@ fn a_content_digest_is_the_content_not_the_key() {
         .push(PrecisionNote::ReductionOrder);
     assert_ne!(edited.content_digest(), digest);
 
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = fixture("stage_io");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_position")

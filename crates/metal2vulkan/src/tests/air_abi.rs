@@ -4,8 +4,9 @@
 //! `engine/*.air.ll` companion with `xcrun metal-as` (typed pointers, as Apple's compiler
 //! writes them). The tests check that each fixture's ABI decodes and cross-checks against its IR,
 //! that each entry kind decodes to the roles its metadata states, and that the typed and opaque
-//! spellings of one fixture decode to the same ABI (pointees only feed decode-time checks). A
-//! missing tool skips its test visibly; a tool that rejects any fixture fails it.
+//! spellings of one fixture decode to the same ABI (pointees only feed decode-time checks). A tool
+//! that rejects any fixture fails its test, and so does a missing `llvm-as`; without `metal-as`
+//! the typed half is skipped visibly.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,25 +19,9 @@ use crate::air::abi::{
 use crate::air::bitcode::decode;
 use crate::air::ir::{AddrSpace, FuncId, Type, TypeId, TypeTable};
 use crate::budget::{Budget, Meter};
-use crate::pipeline::testing::Scratch;
+use crate::pipeline::testing::{llvm_assemble, Scratch};
 
 // ---- Tools and fixtures ----
-
-/// `llvm-as`: the `METAL2VULKAN_LLVM_AS` override, else `PATH`, else the Homebrew LLVM prefixes.
-fn llvm_as() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("METAL2VULKAN_LLVM_AS") {
-        return Some(PathBuf::from(p));
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("llvm-as"))
-        .find(|p| p.is_file())
-}
 
 fn have_metal_as() -> bool {
     cfg!(target_os = "macos")
@@ -83,12 +68,6 @@ fn opaque_fixtures() -> Vec<PathBuf> {
     }
     out.sort();
     out
-}
-
-/// The bitcode of `ll`. Every committed fixture assembles, so a rejection fails.
-fn llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Vec<u8> {
-    let out = scratch.path().join("fixture.bc");
-    assemble(tool, &[ll.as_os_str()], &out).unwrap_or_else(|| panic!("llvm-as rejected {ll:?}"))
 }
 
 fn metal_assemble(air_ll: &Path, scratch: &Scratch) -> Vec<u8> {
@@ -245,10 +224,9 @@ fn spelled(types: &TypeTable, id: TypeId) -> String {
 }
 
 /// The ABI of the opaque fixture `name` (relative to the public fixture directory).
-fn fixture_abi(tool: &Path, name: &str) -> AirAbi {
-    let scratch = Scratch::new("m2v-air-abi");
+fn fixture_abi(name: &str) -> AirAbi {
     let path = fixtures_dir().join(name);
-    let bytes = llvm_assemble(tool, &path, &scratch);
+    let bytes = llvm_assemble(&path);
     abi_of(&bytes, &path)
 }
 
@@ -274,16 +252,11 @@ fn slot_index(r: &ParamRole) -> Option<AbiInt> {
 /// otherwise).
 #[test]
 fn every_public_fixture_decodes_its_abi() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-abi");
     let (mut kernels, mut vertex, mut fragment, mut meshes) = (0, 0, 0, 0);
     let (mut constants, mut samplers) = (0, 0);
     let mut decoded = 0;
     for path in opaque_fixtures() {
-        let bytes = llvm_assemble(&tool, &path, &scratch);
+        let bytes = llvm_assemble(&path);
         let mut m = Meter::new(&Budget::default());
         // Relative to the public fixture directory: a `engine/` fixture may share a top-level
         // fixture's file name (the compiled replacements do).
@@ -340,11 +313,7 @@ fn mesh_outputs(e: &EntryPoint) -> &MeshOutputs {
 /// grid handle, and the mesh output type's fields, counts and topology.
 #[test]
 fn object_and_mesh_roles() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
-    let abi = fixture_abi(&tool, "engine/mesh_order.ll");
+    let abi = fixture_abi("engine/mesh_order.ll");
     let object = entry(&abi, "mesh_order_object");
     assert_eq!(
         object.stage,
@@ -413,7 +382,7 @@ fn object_and_mesh_roles() {
         Stage::Fragment { .. }
     ));
 
-    let abi = fixture_abi(&tool, "engine/mesh_outputs.ll");
+    let abi = fixture_abi("engine/mesh_outputs.ll");
     let points = mesh_outputs(entry(&abi, "mesh_outputs_points"));
     assert_eq!(
         (points.max_vertices, points.max_primitives, points.topology),
@@ -486,11 +455,7 @@ fn object_and_mesh_roles() {
 
 #[test]
 fn kernel_roles() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
-    let abi = fixture_abi(&tool, "engine/storage_texture_write.ll");
+    let abi = fixture_abi("engine/storage_texture_write.ll");
     let [e] = &abi.entries[..] else {
         panic!("one entry")
     };
@@ -506,7 +471,7 @@ fn kernel_roles() {
         e.params[1].role,
         ParamRole::Builtin(Builtin::ThreadPositionInGrid)
     );
-    let abi = fixture_abi(&tool, "engine/buffer_end_byte_load_constant.ll");
+    let abi = fixture_abi("engine/buffer_end_byte_load_constant.ll");
     let spaces: Vec<_> = abi.entries[0]
         .params
         .iter()
@@ -524,11 +489,7 @@ fn kernel_roles() {
 /// The vertex output and the fragment input of one varying carry the same user key.
 #[test]
 fn vertex_and_fragment_roles() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
-    let vs = fixture_abi(&tool, "vertex_varying_triangle.ll");
+    let vs = fixture_abi("vertex_varying_triangle.ll");
     let vs = &vs.entries[0];
     assert!(matches!(vs.stage, Stage::Vertex { patch: None }));
     let inputs: Vec<_> = vs.params.iter().map(|p| slot_index(&p.role)).collect();
@@ -541,7 +502,7 @@ fn vertex_and_fragment_roles() {
         OutputRole::Position { invariant: false }
     );
 
-    let fs = fixture_abi(&tool, "fragment_varying_color.ll");
+    let fs = fixture_abi("fragment_varying_color.ll");
     let fs = &fs.entries[0];
     let ParamRole::FragmentInput(v) = &fs.params[1].role else {
         panic!("fragment input")
@@ -557,7 +518,7 @@ fn vertex_and_fragment_roles() {
         }
     ));
 
-    let ds = fixture_abi(&tool, "fragment_depth_stencil.ll");
+    let ds = fixture_abi("fragment_depth_stencil.ll");
     let roles: Vec<_> = ds.entries[0]
         .outputs
         .iter()
@@ -571,17 +532,13 @@ fn vertex_and_fragment_roles() {
 
 #[test]
 fn function_constants_and_constexpr_samplers() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
-    let abi = fixture_abi(&tool, "kernel_function_constant_gate_fold.ll");
+    let abi = fixture_abi("kernel_function_constant_gate_fold.ll");
     let [fc] = &abi.function_constants[..] else {
         panic!("one function constant")
     };
     assert_eq!(fc.index, 0);
 
-    let abi = fixture_abi(&tool, "kernel_bicubic_repeat_wrap.ll");
+    let abi = fixture_abi("kernel_bicubic_repeat_wrap.ll");
     let [s] = &abi.static_samplers[..] else {
         panic!("one sampler")
     };
@@ -610,10 +567,6 @@ fn function_constants_and_constexpr_samplers() {
 /// it last, while `metal-as` keeps it where Apple's compiler put it, between the definitions.
 #[test]
 fn typed_and_opaque_spellings_decode_the_same_abi() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP: llvm-as not found; set METAL2VULKAN_LLVM_AS");
-        return;
-    };
     if !have_metal_as() {
         eprintln!("SKIP: xcrun metal-as not available (typed-pointer bitcode)");
         return;
@@ -628,7 +581,7 @@ fn typed_and_opaque_spellings_decode_the_same_abi() {
         let scratch = Scratch::new("m2v-air-abi");
         let mut typed_spelling = spelling(&metal_assemble(&typed, &scratch), &typed);
         let opaque = engine_dir().join(format!("{stem}.ll"));
-        let bytes = llvm_assemble(&tool, &opaque, &scratch);
+        let bytes = llvm_assemble(&opaque);
         let opaque_spelling = spelling(&bytes, &opaque);
         assert_eq!(
             typed_spelling.constant_types, opaque_spelling.constant_types,

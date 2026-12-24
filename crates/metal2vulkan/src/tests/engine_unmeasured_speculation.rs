@@ -1,38 +1,28 @@
 //! A quad operation in a branch's arm of a shape no probe of Metal's speculation covers
-//! (`air::canon::speculate`): the owned fixture `unmeasured_speculation`. On every committed profile
-//! the pipeline of `quad_first_in_an_unmeasured_arm`, `quad_broadcast_first` beside `sin` in the
-//! arm, records `PrecisionNote::UnmeasuredGroupSpeculation`. That of `sin_in_an_unmeasured_arm`,
-//! the same arm without the broadcast, records none, nor does that of `gsm2_quad_ops`'
-//! `quad_first_in_a_speculated_arm`, whose arm Metal was measured to speculate. `llvm-as` assembles
-//! the fixtures; without it the test skips visibly.
+//! (`air::canon::speculate`): the owned fixture `unmeasured_speculation`. On every committed
+//! profile the pipeline of `quad_first_in_an_unmeasured_arm`, `quad_broadcast_first` beside `sin`
+//! in the arm, records `PrecisionNote::UnmeasuredGroupSpeculation`. That of
+//! `sin_in_an_unmeasured_arm`, the same arm without the broadcast, records none, nor does that of
+//! `gsm2_quad_ops`' `quad_first_in_a_speculated_arm`, whose arm Metal was measured to speculate.
 
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
 
-/// Fixture `name` assembled, or `None` (skipped visibly) without `llvm-as`.
-fn assemble(name: &str) -> Option<Vec<u8>> {
+/// Fixture `name` assembled.
+fn assemble(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine")
         .join(format!("{name}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected {name}: {e}"),
-    }
+    llvm_assemble(&path)
 }
 
 #[test]
 fn only_a_group_operation_in_an_unmeasured_arm_is_noted() {
-    let (Some(unmeasured), Some(quad_ops)) = (
+    let (unmeasured, quad_ops) = (
         assemble("unmeasured_speculation"),
         assemble("gsm2_quad_ops"),
-    ) else {
-        return;
-    };
+    );
     let kernels = [
         (&unmeasured, "quad_first_in_an_unmeasured_arm", true),
         (&unmeasured, "sin_in_an_unmeasured_arm", false),

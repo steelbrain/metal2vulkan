@@ -187,9 +187,7 @@ fn call_observes(callee: &Callee) -> bool {
 mod tests {
     use crate::budget::{Budget, Meter};
     use crate::library::FunctionConstantValues;
-    use crate::pipeline::testing::{
-        compile, llvm_assemble_text, profile, specialized_entry, AssembleError,
-    };
+    use crate::pipeline::testing::{compile, llvm_assemble_text, profile, specialized_entry};
 
     /// A kernel `k` of `device uint *out [[buffer(0)]]` and the builtin `air.<builtin>` as a
     /// `uint`, with `extra` parameters and their metadata, `globals`, a `body` that defines `%v`
@@ -252,17 +250,8 @@ entry:
         /// The kernel's bitcode, assembled straight out of memory: the text goes down a pipe
         /// into `llvm-as` and the bitcode comes back, so this helper writes no file and has nothing
         /// to clean up (`the_bitcode_helper_leaves_nothing_under_the_temp_directory`).
-        fn bitcode(&self, name: &str) -> Option<Vec<u8>> {
-            match llvm_assemble_text(&self.text()) {
-                Ok(b) => Some(b),
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    None
-                }
-                Err(AssembleError::Rejected(why)) => {
-                    panic!("llvm-as rejected {name}: {why}\n{}", self.text())
-                }
-            }
+        fn bitcode(&self) -> Vec<u8> {
+            llvm_assemble_text(&self.text())
         }
     }
 
@@ -290,7 +279,7 @@ entry:
                 .collect()
         };
 
-        let _ = PLAIN.bitcode("leaves-nothing-behind");
+        let _ = PLAIN.bitcode();
 
         let left = ours();
         assert!(
@@ -301,7 +290,7 @@ entry:
 
     /// Whether kernel `k`'s specialized entry observes its partition.
     fn observes(name: &str, k: &Kernel<'_>) -> Option<bool> {
-        let bc = k.bitcode(name)?;
+        let bc = k.bitcode();
         let mut m = Meter::new(&Budget::default());
         let none = FunctionConstantValues::defaults();
         let e = specialized_entry(&bc, "k", &none, &[], &mut m)
@@ -549,9 +538,7 @@ entry:
                 false,
             ),
         ] {
-            let Some(bc) = k.bitcode(name) else {
-                return;
-            };
+            let bc = k.bitcode();
             let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(a.kernel.partition_oblivious, want, "{name}");
         }

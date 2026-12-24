@@ -22,12 +22,10 @@
 //!   cell, and a pointer slot the fill covers reads null, directly and through a copy; a fill over
 //!   part of a slot opens the cell.
 //!
-//! Every module passes L3 on the tested profiles and runs on the CPU interpreter. `llvm-as`
-//! assembles the kernels; without it the tests skip visibly.
+//! Every module passes L3 on the tested profiles and runs on the CPU interpreter.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::engine_word_phases::{bounds_word, slot_word};
 
@@ -41,8 +39,8 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc, Window};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, meter, typed_module_with,
-    AssembleError,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter,
+    typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::{AtomicOp, Inst, StorageClass, Type, TypedModule};
@@ -86,26 +84,8 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-pub(super) fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-pointer-memory-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{text}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+pub(super) fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}"))
 }
 
 /// Kernel metadata for `name`: `buffers` read-write `device` buffers of element type `uint`
@@ -404,12 +384,7 @@ declare float @air.atomic.global.max.f32(ptr addrspace(1), float, i32, i32, i1)
 #[test]
 fn atomics_through_a_loaded_pointer_are_exact() {
     const N: u32 = 64;
-    let Some(bc) = assemble(
-        "wide_atomics",
-        &kernel("wide_atomics", 2, WIDE_BODY, WIDE_DECLS),
-    ) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_atomics", 2, WIDE_BODY, WIDE_DECLS));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "wide_atomics", &p, &LowerInputs::new(), &what);
         // add and max.
@@ -474,9 +449,7 @@ const WIDE64_BODY: &str = "  %p = load ptr addrspace(1), ptr addrspace(1) %b0, a
 fn int64_atomics_through_a_loaded_pointer_follow_the_profile() {
     const N: u32 = 64;
     let decls = "declare i64 @air.atomic.global.max.u.i64(ptr addrspace(1), i64, i32, i32, i1)\n";
-    let Some(bc) = assemble("wide64", &kernel("wide64", 2, WIDE64_BODY, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide64", 2, WIDE64_BODY, decls));
     for (what, p) in profiles() {
         if !p.fields().leaf.buffer_int64_atomics {
             let e = compile(&bc, "wide64", &p).expect_err("refused");
@@ -563,9 +536,7 @@ const NARROW_BODY: &str = "  %p = load ptr addrspace(1), ptr addrspace(1) %b0, a
 #[test]
 fn narrow_atomics_through_a_loaded_pointer_are_exact() {
     const N: u32 = 64;
-    let Some(bc) = assemble("wide_narrow", &kernel("wide_narrow", 2, NARROW_BODY, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_narrow", 2, NARROW_BODY, ""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "wide_narrow", &p, &LowerInputs::new(), &what);
         // The load; the add, cmpxchg and max.
@@ -685,12 +656,7 @@ fn narrow_psb_accesses(m: &TypedModule) -> ([u32; 4], u32) {
 #[test]
 fn narrow_stores_through_a_loaded_pointer_are_native_where_the_profile_has_the_access() {
     const N: u32 = 64;
-    let Some(bc) = assemble(
-        "wide_narrow_store",
-        &kernel("wide_narrow_store", 2, NARROW_STORE_BODY, ""),
-    ) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_narrow_store", 2, NARROW_STORE_BODY, ""));
     let both = [
         VkFeature::StorageBuffer8BitAccess,
         VkFeature::StorageBuffer16BitAccess,
@@ -792,12 +758,7 @@ fn coherent_accesses_through_a_loaded_pointer_are_exact() {
     use crate::error::{Capability, Error, Feature, Unsupported};
     use crate::spirv::ir::Inst;
     const N: usize = 64;
-    let Some(bc) = assemble(
-        "wide_coherent",
-        &kernel("wide_coherent", 2, COHERENT_BODY, COHERENT_DECLS),
-    ) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_coherent", 2, COHERENT_BODY, COHERENT_DECLS));
     for (what, p) in profiles() {
         if !p.fields().vulkan_memory_model {
             let e = compile(&bc, "wide_coherent", &p).expect_err("refused");
@@ -930,9 +891,7 @@ fn check_field_atomic(plan: &Plan, m: &TypedModule, what: &str) {
 /// (The copied and zero-filled variants below keep the struct a forwarding cell.)
 #[test]
 fn a_pointer_parked_in_a_private_struct_is_exact() {
-    let Some(bc) = assemble("field_atomic", FIELD_ATOMIC) else {
-        return;
-    };
+    let bc = assemble(FIELD_ATOMIC);
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
         assert_eq!(uses(&plan, "access.cell.store"), 0, "{what}");
@@ -970,9 +929,7 @@ fn field_atomic_copied(extra: &str) -> String {
 /// the one stored into the original, a static fat pointer.
 #[test]
 fn a_pointer_copied_through_a_private_struct_is_exact() {
-    let Some(bc) = assemble("field_atomic", &field_atomic_copied("")) else {
-        return;
-    };
+    let bc = assemble(&field_atomic_copied(""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
         assert_eq!(uses(&plan, "access.cell.store"), 2, "{what}");
@@ -995,9 +952,7 @@ fn a_pointer_copied_through_an_open_private_struct_is_its_guest_address() {
                 %peek = load i64, ptr %peek.at, align 8\n  %peek.ones = icmp eq i64 %peek, -1\n  \
                 br i1 %peek.ones, label %peek.never, label %peek.go\npeek.never:\n  store i32 1, \
                 ptr addrspace(1) %1, align 4\n  br label %peek.go\npeek.go:\n";
-    let Some(bc) = assemble("field_atomic", &field_atomic_copied(peek)) else {
-        return;
-    };
+    let bc = assemble(&field_atomic_copied(peek));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
         assert_eq!(uses(&plan, "access.cell.store"), 0, "{what}");
@@ -1041,9 +996,7 @@ fn field_atomic_zeroed(len: u32) -> String {
 /// the compare-exchange through it is exact.
 #[test]
 fn a_pointer_parked_in_a_zero_filled_private_struct_is_exact() {
-    let Some(bc) = assemble("field_atomic", &field_atomic_zeroed(16)) else {
-        return;
-    };
+    let bc = assemble(&field_atomic_zeroed(16));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
         let census = plan.census();
@@ -1062,9 +1015,7 @@ fn a_pointer_parked_in_a_zero_filled_private_struct_is_exact() {
 /// guest address, and the result the same.
 #[test]
 fn a_zero_fill_over_part_of_a_pointer_slot_opens_the_cell() {
-    let Some(bc) = assemble("field_atomic", &field_atomic_zeroed(4)) else {
-        return;
-    };
+    let bc = assemble(&field_atomic_zeroed(4));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "field_atomic", &p, &LowerInputs::new(), &what);
         let census = plan.census();
@@ -1114,9 +1065,7 @@ fn a_zero_filled_pointer_slot_reads_null() {
     const N: usize = 32;
     let decls = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n\
                  declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n";
-    let Some(bc) = assemble("zero_filled", &kernel("zero_filled", 2, ZERO_FILLED, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("zero_filled", 2, ZERO_FILLED, decls));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "zero_filled", &p, &LowerInputs::new(), &what);
         let census = plan.census();
@@ -1232,9 +1181,7 @@ fn stored_pointers_are_guest_addresses_that_resolve_back() {
             (vec![(WG, 2), (SB, 4)], vec![(WG, 2), (SB, 4)]),
         ),
     ] {
-        let Some(bc) = assemble("round_trip", text) else {
-            return;
-        };
+        let bc = assemble(text);
         check_round_trip(&bc, form, &want_volatile);
     }
 }
@@ -1330,9 +1277,7 @@ fn pointers_through_a_slot_reached_by_device_address_are_named_psb() {
   store i32 %v1, ptr addrspace(1) %back, align 4
   %n = atomicrmw add ptr addrspace(1) %b1, i64 1 monotonic, align 8
 ";
-    let Some(bc) = assemble("psb_cells", &kernel("psb_cells", 2, body, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("psb_cells", 2, body, ""));
     for (what, p) in profiles() {
         if !p.fields().leaf.buffer_int64_atomics {
             let e = compile(&bc, "psb_cells", &p).expect_err("refused");
@@ -1429,9 +1374,7 @@ fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
   store i32 %v, ptr addrspace(1) %r, align 4
 ";
     let decls = "declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)\n";
-    let Some(bc) = assemble("bound", &kernel("bound", 2, body, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("bound", 2, body, decls));
     let binds = [Bind {
         slot: 0,
         alloc: 0,
@@ -1487,14 +1430,7 @@ fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
 /// a kernel's buffers at their device addresses.
 #[test]
 fn a_pointer_in_a_byte_buffer_bound_off_a_word_lies_at_its_own_bytes() {
-    let bc = match llvm_assemble(&engine_dir().join("byte_buffer_pointers.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("byte_buffer_pointers: {e:?}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("byte_buffer_pointers.ll"));
     let binds = [Bind {
         slot: 0,
         alloc: 0,
@@ -1591,9 +1527,7 @@ fn ptrtoint_truncates_the_guest_address_to_each_width() {
   %o6 = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 6
   store i64 %f, ptr addrspace(1) %o6, align 8
 ";
-    let Some(bc) = assemble("to_narrow", &kernel("to_narrow", 2, body, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("to_narrow", 2, body, ""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "to_narrow", &p, &LowerInputs::new(), &what);
         assert_eq!(uses(&plan, "access.pointer.ptrtoint"), 6, "{what}");
@@ -1655,9 +1589,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 /// needs, and a zero-length copy through null touches nothing.
 #[test]
 fn memory_intrinsics_through_loaded_pointers_are_exact() {
-    let Some(bc) = assemble("wide_mem", &kernel("wide_mem", 3, MEM_BODY, MEM_DECLS)) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_mem", 3, MEM_BODY, MEM_DECLS));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "wide_mem", &p, &LowerInputs::new(), &what);
         // Copies into a wide pointer reach a device address at their destination, the copy from
@@ -1738,12 +1670,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 /// The copies are exact for lengths that run the tail bytes alone, whole words alone, and both.
 #[test]
 fn i64_lengths_between_wide_endpoints_count_in_64_bits() {
-    let Some(bc) = assemble(
-        "wide_mem64",
-        &kernel("wide_mem64", 2, MEM64_BODY, MEM64_DECLS),
-    ) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_mem64", 2, MEM64_BODY, MEM64_DECLS));
     let mut ptrs = vec![0u8; 16];
     ptrs[..8].copy_from_slice(&alloc_guest(0).to_le_bytes());
     ptrs[8..].copy_from_slice(&alloc_guest(1).to_le_bytes());
@@ -1804,9 +1731,7 @@ fn a_memmove_between_static_slots_compares_metal_addresses() {
 ";
     let decls =
         "declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1)\n";
-    let Some(bc) = assemble("slot_move", &kernel("slot_move", 3, body, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("slot_move", 3, body, decls));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "slot_move", &p, &LowerInputs::new(), &what);
         let name = format!("access.memmove.dynamic{}", reach(&p));
@@ -1845,9 +1770,7 @@ fn a_memmove_between_slots_aliasing_one_allocation_is_exact() {
 ";
     let decls =
         "declare void @llvm.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)\n";
-    let Some(bc) = assemble("alias_move", &kernel("alias_move", 3, body, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("alias_move", 3, body, decls));
     let inputs = LowerInputs::new();
     let binds = [
         Bind {
@@ -1915,9 +1838,7 @@ fn a_memmove_to_before_a_slots_address_compares_metal_addresses() {
 ";
     let decls =
         "declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1)\n";
-    let Some(bc) = assemble("before_move", &kernel("before_move", 3, body, decls)) else {
-        return;
-    };
+    let bc = assemble(&kernel("before_move", 3, body, decls));
     let binds = [
         Bind {
             slot: 0,
@@ -1992,9 +1913,7 @@ fn a_memmove_to_and_from_before_a_slots_address_keeps_its_overlap() {
         ("%b2", 496, "%d64", "%s64", &by[..]),
     ] {
         let body = (body.replace("TO", to).replace("FROM", from)).replace("SOURCE", source);
-        let Some(bc) = assemble("own_move", &kernel("own_move", 3, &body, decls)) else {
-            return;
-        };
+        let bc = assemble(&kernel("own_move", 3, &body, decls));
         for (what, p) in profiles() {
             let (plan, m) = checked(&bc, "own_move", &p, &LowerInputs::new(), &what);
             // A bound view inside an allocation is not modelled.
@@ -2026,15 +1945,8 @@ fn a_memmove_to_and_from_before_a_slots_address_keeps_its_overlap() {
     );
 }
 
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join(format!("{stem}.ll")))
 }
 
 /// The public fixture `kernel_escaping_pointer_integers` subtracts the integer addresses of a
@@ -2042,9 +1954,7 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
 /// difference is exact.
 #[test]
 fn the_escaping_pointer_integers_fixture_is_exact() {
-    let Some(bc) = fixture("kernel_escaping_pointer_integers") else {
-        return;
-    };
+    let bc = fixture("kernel_escaping_pointer_integers");
     let entry = "escaping_pointer_integers";
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, entry, &p, &LowerInputs::new(), &what);
@@ -2072,9 +1982,7 @@ fn the_escaping_pointer_integers_fixture_is_exact() {
 #[test]
 fn the_buffer_address_round_trip_fixture_is_exact() {
     const N: u32 = 8;
-    let Some(bc) = fixture("kernel_buffer_address_round_trip") else {
-        return;
-    };
+    let bc = fixture("kernel_buffer_address_round_trip");
     let entry = "buffer_address_round_trip";
     // Rows of three `ushort`s; the kernel starts one row in.
     let rows: Vec<u8> = (0..(N + 1) * 3)
@@ -2160,9 +2068,7 @@ fn a_wide_pointers_bits_through_a_cell_are_its_guest_address() {
     const N: u32 = 32;
     for shape in ["bits", "word", "bits_word"] {
         let name = format!("wide_{shape}");
-        let Some(bc) = assemble(&name, &kernel(&name, 4, &wide_bits_body(shape), "")) else {
-            return;
-        };
+        let bc = assemble(&kernel(&name, 4, &wide_bits_body(shape), ""));
         let b2: Vec<u32> = (0..N).map(|i| i * 7 + 1).collect();
         let b3: Vec<u32> = (0..N).map(|i| i * 11 + 1000).collect();
         let want: Vec<u32> = (0..N as usize)
@@ -2238,9 +2144,7 @@ exit:
 /// (the old form read `host`, `bind_offset`, `size` and the sink's `host` per access: 8 here).
 #[test]
 fn accesses_through_a_loaded_pointer_read_no_root_entry_in_a_loop() {
-    let Some(bc) = assemble("loop_access", LOOP_ACCESS) else {
-        return;
-    };
+    let bc = assemble(LOOP_ACCESS);
     let mut reloaded = Vec::new();
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "loop_access", &p, &LowerInputs::new(), &what);

@@ -5,8 +5,6 @@
 //! (made resident by `useResource:usage:`); thread `i` of `sp_open_cell` stores `&buf[i]` and
 //! `&buf[i + 1]` into a thread cell and writes back, read as an integer at an index only the run
 //! knows, the one `i & 1` names.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -16,7 +14,7 @@ mod on_device {
         Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         Resource, ResourceUsage, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threads a dispatch, all in one threadgroup.
     const THREADS: u64 = 16;
@@ -96,14 +94,7 @@ define void @sp_open_cell(ptr addrspace(1) noundef %out, ptr addrspace(1) nounde
     /// the last thread's keeps its bytes.
     #[test]
     fn every_device_stores_a_slot_pointer_as_its_metal_address() {
-        let bitcode = match llvm_assemble_text(KERNELS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("stored_slot_pointers: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNELS);
         let library = Library::from_air(&bitcode).expect("the library");
         let descriptor = |entry: &str| {
             let function = library.function(entry).expect("the kernel");

@@ -7,8 +7,6 @@
 //! The public fixture `fragment_depth_stencil` returns a depth and a stencil; the engine fixture
 //! `stx_stencil` and `stx_stencil_ms` hold a stencil alone, one beside memory writes, and one beside
 //! a color. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use crate::budget::Budget;
 use crate::device::requirements::VkExtension;
@@ -21,25 +19,18 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble,
 };
 use crate::pipeline::{PrecisionNote, RuntimeDependency};
 use crate::spirv::testing::committed_profiles;
 
-fn assemble(path: &std::path::Path) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", path.display()),
-    }
+fn assemble(path: &std::path::Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
 const ENTRY: &str = "fragment_depth_stencil";
 
-fn stencil_fixture() -> Option<Vec<u8>> {
+fn stencil_fixture() -> Vec<u8> {
     assemble(&fixtures_dir().join("fragment_depth_stencil.ll"))
 }
 
@@ -88,9 +79,7 @@ fn assert_drawn_by_bits(a: &FunctionArtifact, what: &str) {
 /// stencil export, and is drawn by bits elsewhere, the module passing L3 in both forms.
 #[test]
 fn the_stencil_output_takes_the_extension_or_draws_by_bits() {
-    let Some(bc) = stencil_fixture() else {
-        return;
-    };
+    let bc = stencil_fixture();
     // [exported, by bits]
     let mut forms = [0usize; 2];
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -142,12 +131,10 @@ fn function(bc: &[u8], name: &str) -> StageSource {
 /// overlap; and refused naming the extension where it is made for indirect command buffers.
 #[test]
 fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
-    let (Some(io), Some(stencil)) = (
+    let (io, stencil) = (
         assemble(&engine_dir().join("stage_io.ll")),
         stencil_fixture(),
-    ) else {
-        return;
-    };
+    );
     {
         let dev = device("nvidia-rtx50-linux");
         assert!(!dev.profile().fields().fragment.stencil_export);
@@ -189,12 +176,10 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
 /// (`stx_stencil_discard`) draw it by bits.
 #[test]
 fn without_stencil_export_a_function_that_writes_a_color_or_memory_refuses_the_output() {
-    let (Some(stx), Some(ms)) = (
+    let (stx, ms) = (
         assemble(&engine_dir().join("stx_stencil.ll")),
         assemble(&engine_dir().join("stx_stencil_ms.ll")),
-    ) else {
-        return;
-    };
+    );
     let mut seen = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if p.fields().fragment.stencil_export {

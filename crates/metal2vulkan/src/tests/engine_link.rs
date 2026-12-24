@@ -7,8 +7,6 @@
 //! The pipeline-level refusals (a foreign projection, a color attachment of another class, a
 //! dual-source blend without its second output) are typed. A kernel reached by device address
 //! states that the consumer must build the resident root table. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -31,7 +29,7 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoNumeric, IoRole};
 use crate::pipeline::sym::VaryingKey;
 use crate::pipeline::testing::{
-    compile, engine_dir, fragment_inputs, llvm_assemble, meter, profile, AssembleError,
+    compile, engine_dir, fragment_inputs, llvm_assemble, meter, profile,
 };
 use crate::spirv::testing::{check_words_valid, spirv_dis};
 use crate::vk;
@@ -39,15 +37,8 @@ use crate::vk;
 /// Profiles whose format tables list the fixture's vertex and attachment formats.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "lavapipe", "amd-780m-radv"];
 
-fn assemble(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(name)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn assemble(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(name))
 }
 
 fn prof(stem: &str) -> DeviceProfile {
@@ -153,9 +144,7 @@ fn validate_all(l: &Linked, stages: &[&FunctionArtifact], p: &DeviceProfile) -> 
 /// colors at their attachments, and L3 on both relocated modules.
 #[test]
 fn a_vertex_fragment_pipeline_links_end_to_end() {
-    let Some(bc) = assemble("stage_io.ll") else {
-        return;
-    };
+    let bc = assemble("stage_io.ll");
     for stem in PROFILES {
         let p = prof(stem);
         assert!(
@@ -219,9 +208,7 @@ fn a_vertex_fragment_pipeline_links_end_to_end() {
 /// format's), and a color attachment whose numeric class differs from the output's.
 #[test]
 fn pipeline_mismatches_are_typed_refusals() {
-    let Some(bc) = assemble("stage_io.ll") else {
-        return;
-    };
+    let bc = assemble("stage_io.ll");
     let p = prof("moltenvk-m3");
     let v = vertex_under(&bc, &vertex_descriptor(), &p).expect("vertex");
     // The fragment compiled for the attachments' color writes, which every change below keeps.
@@ -275,9 +262,7 @@ fn pipeline_mismatches_are_typed_refusals() {
 /// the function still writes the location.
 #[test]
 fn a_color_without_an_attachment_is_written_nowhere() {
-    let Some(bc) = assemble("stage_io.ll") else {
-        return;
-    };
+    let bc = assemble("stage_io.ll");
     let uint_output = "OpTypePointer Output %v4uint";
     for stem in PROFILES {
         let p = prof(stem);
@@ -369,9 +354,7 @@ fn color_class(a: &FunctionArtifact, attachment: u32) -> Option<IoNumeric> {
 /// (`ColorAttachment`); a narrower integer output to one is `NotImplemented`.
 #[test]
 fn a_signed_integer_attachment_takes_an_int_output() {
-    let Some(bc) = assemble("signed_color.ll") else {
-        return;
-    };
+    let bc = assemble("signed_color.ll");
     for stem in PROFILES {
         let p = prof(stem);
         for format in [
@@ -456,9 +439,7 @@ fn a_signed_integer_attachment_takes_an_int_output() {
 /// attachment; the dual-source entry links, the single-output one is refused.
 #[test]
 fn dual_source_blending_needs_the_second_output() {
-    let Some(bc) = assemble("stage_io.ll") else {
-        return;
-    };
+    let bc = assemble("stage_io.ll");
     let p = prof("moltenvk-m3");
     let v = compile(&bc, "stage_io_vertex_position", &p).expect("vertex");
     let mut r = RenderLinkInputs::new();
@@ -489,9 +470,7 @@ fn dual_source_blending_needs_the_second_output() {
 /// The fixture's vertex function compiles fixed function for the descriptor's attributes.
 #[test]
 fn the_projection_of_the_fixture_is_fixed_function() {
-    let Some(bc) = assemble("stage_io.ll") else {
-        return;
-    };
+    let bc = assemble("stage_io.ll");
     let p = prof("moltenvk-m3");
     let v = vertex_under(&bc, &vertex_descriptor(), &p).expect("vertex");
     let attrs = v.interface.io.attributes();
@@ -510,9 +489,7 @@ fn the_projection_of_the_fixture_is_fixed_function() {
 #[test]
 fn half_float_writes_note_the_nan_encoding_where_the_device_rewrites_it() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("rt6_samples.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_samples.ll");
     let note = PrecisionNote::DeviceNanEncoding;
     for (stem, float_note, half_note) in [
         ("lavapipe", true, true),
@@ -555,9 +532,7 @@ fn half_float_writes_note_the_nan_encoding_where_the_device_rewrites_it() {
 #[test]
 fn constant_colors_without_a_nan_record_no_nan_encoding() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("ncw_constant_colors.ll") else {
-        return;
-    };
+    let bc = assemble("ncw_constant_colors.ll");
     let note = PrecisionNote::DeviceNanEncoding;
     for stem in ["lavapipe", "moltenvk-m3"] {
         let p = prof(stem);
@@ -597,9 +572,7 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
     use crate::metal::{BlendFactor, TextureWriteRoundingMode};
     use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::color_writes::HALF_NEAREST;
-    let Some(bc) = assemble("rt6_samples.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_samples.ll");
     for stem in [
         "moltenvk-m3",
         "lavapipe",
@@ -682,9 +655,7 @@ fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
     use crate::metal::TextureWriteRoundingMode as Mode;
     use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::color_writes::HALF_NEAREST;
-    let Some(bc) = assemble("rt6_samples.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_samples.ll");
     let pf = PixelFormat::RGB84202P;
     let usages = [FormatUsage::ColorAttachment].into();
     let mut rendered = 0;
@@ -764,9 +735,7 @@ fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
 fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
     use crate::metal::TextureWriteRoundingMode as Mode;
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("tob_renders.ll") else {
-        return;
-    };
+    let bc = assemble("tob_renders.ll");
     // Whether the write records the mode, and whether it records the note at the default mode
     // and at mode 2 (`None`: not held, a formatless slot's note being its clauses').
     for stem in ["lavapipe", "amd-780m-radv"] {
@@ -828,9 +797,7 @@ fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
 #[test]
 fn integers_past_a_channel_s_range_are_noted_as_the_device_s() {
     use crate::pipeline::artifact::PrecisionNote::DeviceColorConversion;
-    let Some(bc) = assemble("integer_channel_writes.ll") else {
-        return;
-    };
+    let bc = assemble("integer_channel_writes.ll");
     for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop", "lavapipe"] {
         let p = prof(stem);
         for (entry, noted) in [
@@ -883,9 +850,7 @@ fn integers_past_a_channel_s_range_are_noted_as_the_device_s() {
 #[test]
 fn color_conversions_are_left_to_the_device() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("rt6_samples.ll") else {
-        return;
-    };
+    let bc = assemble("rt6_samples.ll");
     for stem in [
         "amd-780m-radv",
         "intel-irisxe-rplp-anv",
@@ -949,12 +914,10 @@ fn color_conversions_are_left_to_the_device() {
 /// profile.
 #[test]
 fn the_graphics_state_states_what_the_vertex_function_writes() {
-    let (Some(ob3), Some(rt6)) = (
+    let (ob3, rt6) = (
         assemble("ob3_index_buffer.ll"),
         assemble("rt6_render_state.ll"),
-    ) else {
-        return;
-    };
+    );
     for stem in ["lavapipe", "moltenvk-m3"] {
         let p = prof(stem);
         let mut r = RenderLinkInputs::new();
@@ -1084,14 +1047,7 @@ fn half_to_float_varyings_compile_link_and_validate_end_to_end() {
 !3 = !{{!4}}\n!4 = !{{i32 0, !\"air.fragment_input\", !\"user(slot8)\", {interp}, !\"air.arg_type_name\", !\"{msl}\", !\"air.arg_name\", !\"v\"}}\n"
         )
     };
-    let asm = |text: &str| match llvm_assemble_text(text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected:\n{text}\n{why}"),
-    };
+    let asm = |text: &str| Some(llvm_assemble_text(text));
     let var_shape = |words: &[u32], sc: StorageClass| -> (u32, u32) {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let m = parse_bytes(&bytes).expect("parse");

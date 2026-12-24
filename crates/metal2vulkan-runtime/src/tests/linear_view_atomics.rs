@@ -25,8 +25,6 @@
 //!   at its use, none at the make), and, where the texture is copied, ` missing=` and each listed
 //!   format whose linear tiling lacks a feature, with the features it lacks, then ` cause=` and the
 //!   copy's cause. A texture in place has no such format.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -371,9 +369,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 
     #[test]
     fn every_device_copies_a_texture_whose_listed_format_s_linear_tiling_lacks_the_atomic() {
-        let Some(library) = library("linear view atomics", llvm_assemble_text(KERNELS)) else {
-            return;
-        };
+        let library = library("linear view atomics", llvm_assemble_text(KERNELS));
         each_device(Label::LinearViewAtomics, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             (device.core().stands.linear_atomics_dropped).store(true, Ordering::Relaxed);
@@ -406,9 +402,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 
     #[test]
     fn every_device_updates_a_texture_over_a_buffer_through_its_r32uint_view_in_its_form() {
-        let Some(library) = library("linear view atomics", llvm_assemble_text(KERNELS)) else {
-            return;
-        };
+        let library = library("linear view atomics", llvm_assemble_text(KERNELS));
         each_device(Label::LinearViewAtomicsR32uintView, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             let found = case(name, &device, (&slot, &handle));

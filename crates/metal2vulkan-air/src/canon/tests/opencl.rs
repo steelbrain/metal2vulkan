@@ -1,8 +1,8 @@
 //! OpenCL mode (`SpecRequest::open_cl_mode`): a kernel in the shape Apple's OpenCL compiler writes
 //! takes the three hidden buffers after its own parameters, each buffer-indexed argument 3 past its
 //! index, and each work-item read a read of its built-in or of the first buffer. Without the mode
-//! the same kernel specializes as Metal AIR, its OpenCL-only reads left for lowering to refuse.
-//! The modules are LLVM text written here, assembled with `llvm-as`; a run without it skips.
+//! the same kernel specializes as Metal AIR, its OpenCL-only reads left for lowering to refuse. The
+//! modules are LLVM text written here, assembled with `llvm-as`.
 
 use super::*;
 use crate::abi::Builtin;
@@ -63,22 +63,16 @@ attributes #2 = { nounwind readnone willreturn }\n\
 !6 = !{i32 2, i32 9, i32 0}\n\
 !7 = !{!\"Metal\", i32 1, i32 1, i32 0}\n";
 
-/// [`KERNEL`] specialized, in OpenCL mode where `open_cl_mode`; `None` without `llvm-as`.
-fn specialized(test: &str, open_cl_mode: bool) -> Option<Entry> {
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{KERNEL}")) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("SKIP {test}: {e:?}");
-            return None;
-        }
-    };
+/// [`KERNEL`] specialized, in OpenCL mode where `open_cl_mode`.
+fn specialized(open_cl_mode: bool) -> Entry {
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{KERNEL}"));
     let d = crate::bitcode::decode(&bitcode, &mut meter()).expect("decoded");
     let req = SpecRequest {
         entry: "k".into(),
         open_cl_mode,
         ..SpecRequest::default()
     };
-    Some(specialize(d.module, &d.abi, &req, &mut meter()).expect("specialized"))
+    specialize(d.module, &d.abi, &req, &mut meter()).expect("specialized")
 }
 
 /// The slot index of each of the entry's resource parameters, by parameter and role.
@@ -118,10 +112,7 @@ fn calls(e: &Entry, keep: impl Fn(&AirIntrinsic) -> bool) -> usize {
 
 #[test]
 fn opencl_mode_moves_buffer_indices_past_the_three_hidden_buffers() {
-    let test = "opencl_mode_moves_buffer_indices_past_the_three_hidden_buffers";
-    let (Some(plain), Some(cl)) = (specialized(test, false), specialized(test, true)) else {
-        return;
-    };
+    let (plain, cl) = (specialized(false), specialized(true));
     assert_eq!(
         slots(&plain),
         [(0, "buffer", 0), (1, "buffer", 1), (2, "threadgroup", 0)]
@@ -193,10 +184,7 @@ fn opencl_mode_moves_buffer_indices_past_the_three_hidden_buffers() {
 
 #[test]
 fn opencl_work_item_reads_become_built_ins_and_the_first_hidden_buffer() {
-    let test = "opencl_work_item_reads_become_built_ins_and_the_first_hidden_buffer";
-    let (Some(plain), Some(cl)) = (specialized(test, false), specialized(test, true)) else {
-        return;
-    };
+    let (plain, cl) = (specialized(false), specialized(true));
     let work_item = |op: &AirIntrinsic| matches!(op, AirIntrinsic::WorkItem(_));
     let builtin = |op: &AirIntrinsic| matches!(op, AirIntrinsic::GlobalBuiltin(_));
     // As Metal AIR: the offset and the dimension count stay calls, as do the reads at dimension
@@ -330,22 +318,16 @@ attributes #3 = { nounwind willreturn }\n\
 !10 = !{i32 2, i32 9, i32 0}\n\
 !11 = !{!\"Metal\", i32 1, i32 1, i32 0}\n";
 
-/// [`IMAGES`] specialized, in OpenCL mode where `open_cl_mode`; `None` without `llvm-as`.
-fn images(test: &str, open_cl_mode: bool) -> Option<Entry> {
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{IMAGES}")) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("SKIP {test}: {e:?}");
-            return None;
-        }
-    };
+/// [`IMAGES`] specialized, in OpenCL mode where `open_cl_mode`.
+fn images(open_cl_mode: bool) -> Entry {
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{IMAGES}"));
     let d = crate::bitcode::decode(&bitcode, &mut meter()).expect("decoded");
     let req = SpecRequest {
         entry: "img".into(),
         open_cl_mode,
         ..SpecRequest::default()
     };
-    Some(specialize(d.module, &d.abi, &req, &mut meter()).expect("specialized"))
+    specialize(d.module, &d.abi, &req, &mut meter()).expect("specialized")
 }
 
 /// The texture operations the entry's body calls: each one's operation and texture shape.
@@ -369,10 +351,7 @@ fn texture_ops(e: &Entry) -> Vec<(TexOp, crate::intrinsics::ImageDim, bool)> {
 #[test]
 fn opencl_image_formats_read_their_words_of_the_third_hidden_buffer() {
     use crate::intrinsics::{ImageDim, Query};
-    let test = "opencl_image_formats_read_their_words_of_the_third_hidden_buffer";
-    let (Some(plain), Some(cl)) = (images(test, false), images(test, true)) else {
-        return;
-    };
+    let (plain, cl) = (images(false), images(true));
     let format = |op: &(TexOp, ImageDim, bool)| {
         matches!(
             op.0,
@@ -425,10 +404,7 @@ fn opencl_image_formats_read_their_words_of_the_third_hidden_buffer() {
 #[test]
 fn opencl_1d_images_are_read_written_and_queried_as_2d_textures() {
     use crate::intrinsics::{ImageDim, Query};
-    let test = "opencl_1d_images_are_read_written_and_queried_as_2d_textures";
-    let (Some(plain), Some(cl)) = (images(test, false), images(test, true)) else {
-        return;
-    };
+    let (plain, cl) = (images(false), images(true));
     let ops = |e: &Entry| {
         let mut v: Vec<_> = texture_ops(e)
             .into_iter()
@@ -511,10 +487,7 @@ fn opencl_1d_images_are_read_written_and_queried_as_2d_textures() {
 /// keeps its own.
 #[test]
 fn opencl_1d_images_take_their_2d_textures_types() {
-    let test = "opencl_1d_images_take_their_2d_textures_types";
-    let (Some(plain), Some(cl)) = (images(test, false), images(test, true)) else {
-        return;
-    };
+    let (plain, cl) = (images(false), images(true));
     let names = |e: &Entry| -> Vec<(u32, String)> {
         e.ep.params
             .iter()

@@ -2,8 +2,7 @@
 //!
 //! metalfe-32023.35 writes `generated(__air_placeholder__)` after the location of an
 //! `air.patch_input` and of each `air.patch_control_point_input` field. The owned fixture
-//! `vertex_patch_input_user_key` carries both. `llvm-as` assembles the fixture; a missing tool
-//! skips visibly.
+//! `vertex_patch_input_user_key` carries both.
 
 use std::collections::BTreeMap;
 
@@ -16,18 +15,11 @@ use crate::pipeline::link::tessellation::patch_fetch_projection;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::testing::{
-    compile, compile_with, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, compile_with, fixtures_dir, link_and_validate, llvm_assemble, profile,
 };
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join("vertex_patch_input_user_key.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join("vertex_patch_input_user_key.ll"))
 }
 
 /// On `nvidia-rtx50-linux`, without a vertex descriptor, the function asks for attribute 2's, the
@@ -36,7 +28,7 @@ fn fixture() -> Option<Vec<u8>> {
 /// the key does.
 #[test]
 fn a_patch_input_with_its_user_key_binds_by_location() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("nvidia-rtx50-linux").expect("profile");
     match compile(&bc, "patch_input_user_key", &p) {
         Err(Error::NeedsInput(RuntimeInput::VertexDescriptor { attribute: 2 })) => {}
@@ -52,7 +44,7 @@ fn a_patch_input_with_its_user_key_binds_by_location() {
 /// those two attributes, links and validates.
 #[test]
 fn a_patch_input_with_its_user_key_compiles_with_a_descriptor() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let mut d = VertexDescriptor::new();
     for (attribute, format, buffer) in [(0, VertexFormat::UChar4, 0), (2, VertexFormat::UInt, 1)] {

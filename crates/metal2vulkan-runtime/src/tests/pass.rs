@@ -721,9 +721,7 @@ mod on_device {
     /// the whole target: the area rounded up to 64 a side and cut to 40, as a Mac's clear reaches.
     #[test]
     fn every_device_clears_a_33_pixel_area_s_reach_of_a_40_pixel_target() {
-        let Some(library) = crate::tests::draw::on_device::examples() else {
-            return;
-        };
+        let library = crate::tests::draw::on_device::examples();
         each_device(Label::PassReachClear, |name, _, device| {
             let got = reach(name, &device, &library, Bound::Scissor8);
             texels_are(name, "the reach cleared", &got, |x, y| {
@@ -739,9 +737,7 @@ mod on_device {
     /// writes Metal's area alone: the scissor is cut to it, not to the area's reach.
     #[test]
     fn every_device_draws_nothing_past_metal_s_area() {
-        let Some(library) = crate::tests::draw::on_device::examples() else {
-            return;
-        };
+        let library = crate::tests::draw::on_device::examples();
         each_device(Label::PassReachDraw, |name, _, device| {
             let got = reach(name, &device, &library, Bound::WholeLevel);
             texels_are(name, "drawn in Metal's area", &got, |x, y| {
@@ -757,9 +753,7 @@ mod on_device {
     /// area alone: the default scissor is Metal's area.
     #[test]
     fn every_device_scissors_to_metal_s_area_where_no_rectangle_is_set() {
-        let Some(library) = crate::tests::draw::on_device::examples() else {
-            return;
-        };
+        let library = crate::tests::draw::on_device::examples();
         each_device(Label::PassReachScissor, |name, _, device| {
             let got = reach(name, &device, &library, Bound::NoScissor);
             texels_are(name, "the default scissor", &got, |x, y| {

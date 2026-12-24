@@ -8,10 +8,9 @@
 //! rewritten node; Metal takes it (`abi::check`'s `read_through_constant`), and the runtime's
 //! `read_through_constant` device test runs both forms against the M3 Max's answers.
 //!
-//! `llvm-as` assembles the modules; without it the test skips visibly. The owned fixture
-//! `engine/kernel_read_through_constant` holds the same kernel in MSL with the rewritten node, and
-//! its typed-pointer text (`metal-as`, macOS only) points the parameter at the 160-byte `Params`
-//! while the node states one `char`.
+//! The owned fixture `engine/kernel_read_through_constant` holds the same kernel in MSL with the
+//! rewritten node, and its typed-pointer text (`metal-as`, macOS only) points the parameter at the
+//! 160-byte `Params` while the node states one `char`.
 
 use crate::air::abi::{Access, ParamRole};
 use crate::air::ir::AddrSpace;
@@ -76,14 +75,7 @@ entry:\n\
 /// its buffer's declared `device` space and read access.
 #[test]
 fn a_read_only_device_buffer_read_through_a_constant_pointer_compiles() {
-    let assemble = |node| match llvm_assemble_text(&kernel(node)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+    let assemble = |node| Some(llvm_assemble_text(&kernel(node)));
     let (Some(constant), Some(device)) = (assemble(AS_CONSTANT), assemble(AS_DEVICE_CHAR)) else {
         return;
     };
@@ -121,8 +113,7 @@ fn the_typed_fixture_compiles_as_its_opaque_form_does() {
         }
         Err(AssembleError::Rejected(why)) => panic!("metal-as rejected the fixture: {why}"),
     };
-    let opaque = llvm_assemble(&dir.join("kernel_read_through_constant.ll"))
-        .unwrap_or_else(|e| panic!("llvm-as: {e:?}"));
+    let opaque = llvm_assemble(&dir.join("kernel_read_through_constant.ll"));
     for stem in ["lavapipe", "moltenvk-m3", "amd-780m-radv", "runtime-floor"] {
         let p = profile(stem).expect("profile");
         let [typed, opaque] = [&typed, &opaque].map(|bc| {

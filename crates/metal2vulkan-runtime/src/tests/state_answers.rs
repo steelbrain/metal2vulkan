@@ -11,8 +11,6 @@
 //! of another fragment function. A state answers `allocatedSize` as the bytes of its translated
 //! SPIR-V: a compute state its kernel's module, a render state its stages' modules summed, the
 //! translator's of its descriptor; never zero, and one size for two states of one content.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -31,9 +29,7 @@ mod on_device {
 
     #[test]
     fn every_device_answers_a_state_s_metal_answers() {
-        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
-            return;
-        };
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
         let kernel = |function: &str| {
             let function = workloads.function(function).expect("the kernel");
             ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)))
@@ -47,9 +43,7 @@ mod on_device {
             ("sample_down", kernel("sample_down"), 0, [0; 3]),
             ("block_scan at 256", sized, 1024, [256, 1, 1]),
         ];
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let mut drawn = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         drawn.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float));
         each_device(Label::StateAnswers, |name, _, device| {
@@ -92,9 +86,7 @@ mod on_device {
     /// A program may set `supportIndirectCommandBuffers` on a state it dispatches itself.
     #[test]
     fn every_device_dispatches_a_state_made_for_indirect_command_buffers() {
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let function = (examples.function("scale_and_offset")).expect("the kernel");
         let mut d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
             function,
@@ -136,9 +128,7 @@ mod on_device {
 
     #[test]
     fn every_device_s_render_states_answer_their_pipelines_content_digest() {
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::R8Unorm);
         each_device(Label::ContentDigest, |name, _, device| {
@@ -171,12 +161,8 @@ mod on_device {
 
     #[test]
     fn every_device_s_states_answer_their_translated_spirv_s_bytes_as_allocated_size() {
-        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
-            return;
-        };
-        let Some(examples) = examples() else {
-            return;
-        };
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
+        let examples = examples();
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         each_device(Label::AllocatedSize, |name, _, device| {
             // `block_scan` observes its threadgroup partition and keeps its plain module;

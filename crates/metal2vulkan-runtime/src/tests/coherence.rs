@@ -71,8 +71,6 @@
 //! finding its facts held: neither for draws that reach only their bound slots, reads for draws
 //! and dispatches that read a texture through an argument buffer, writes for dispatches that
 //! write the textures one holds.
-//!
-//! `llvm-as` assembles the kernels' fixtures; without it those tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -86,6 +84,7 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{coherence_calls, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
@@ -99,9 +98,7 @@ mod on_device {
     };
     use metal2vulkan::bind::function_table_entry_offset;
     use metal2vulkan::pipeline::LinkedFunctions;
-    use metal2vulkan_devtools::{
-        engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, AssembleError,
-    };
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text};
     use std::sync::atomic::Ordering;
 
     /// From `before` to `after`: the flushes, their bytes, the invalidates, their bytes, the
@@ -264,16 +261,10 @@ mod on_device {
             .collect()
     }
 
-    /// The fixture `fixture`'s library, or None where `llvm-as` is missing.
-    fn library(fixture: &str) -> Option<Library> {
-        match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{fixture}: {error:?}"),
-        }
+    /// The fixture `fixture`'s library.
+    fn library(fixture: &str) -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))))
+            .expect("the library")
     }
 
     /// A command buffer of `queue` with one fill of `range` of `buffer` to `value`, committed and
@@ -746,9 +737,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_a_buffer_declared_with_use_resource() {
         let _recording = Recording::start();
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device_under_the_view(Label::CoherenceUseResource, |name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
@@ -807,9 +796,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_and_settles_a_shared_heap_named_by_use_heap() {
         let _recording = Recording::start();
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device_under_the_view(Label::CoherenceUseHeap, |name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
@@ -918,12 +905,10 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_a_function_tables_words_before_a_call() {
         let _recording = Recording::start();
         const CALLS: u32 = 12;
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("visible_table_caller"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
             .with_function(function("table_add"))
@@ -1208,7 +1193,7 @@ mod on_device {
             );
 
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("coherence_upload: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let imported = (AT + SOURCE).next_multiple_of(*alignment);
@@ -1221,7 +1206,7 @@ mod on_device {
                 Ok(import) => import,
                 Err(error @ Error::Limit(Limit::ImportType { .. })) => {
                     free(mapping);
-                    println!("coherence_upload: {name}: an import under the view: {error}");
+                    skipped(name, format_args!("an import under the view: {error}"));
                     return;
                 }
                 Err(error) => panic!("{name}: an import: {error}"),
@@ -1364,14 +1349,7 @@ mod on_device {
     fn every_device_opened_under_the_view_settles_the_buffer_under_a_texture_a_kernel_writes() {
         let _recording = Recording::start();
         const HEIGHT: u32 = 4;
-        let bitcode = match llvm_assemble_text(FILL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("fill: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(FILL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("fill").expect("the kernel");
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
@@ -1467,9 +1445,7 @@ mod on_device {
     fn every_device_opened_under_the_view_settles_the_buffer_under_a_texture_a_draw_writes() {
         let _recording = Recording::start();
         const HEIGHT: u32 = 4;
-        let Some(writes) = draw::library(&fixtures_dir().join("examples/lost_writes.ll")) else {
-            return;
-        };
+        let writes = draw::library(&fixtures_dir().join("examples/lost_writes.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 writes.function(name).expect("the function"),
@@ -1577,9 +1553,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_a_block_declared_read_and_settles_none_of_it() {
         let _recording = Recording::start();
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device_under_the_view(Label::CoherenceReadBlock, |name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
@@ -1813,15 +1787,9 @@ mod on_device {
     /// textures an argument buffer holds. Nothing is committed.
     #[test]
     fn every_device_answers_whether_its_commands_reach_past_their_bound_slots() {
-        let Some(examples) = draw::examples() else {
-            return;
-        };
-        let Some(heap) = draw::library(&fixtures_dir().join("examples/heap_draws.ll")) else {
-            return;
-        };
-        let Some(writes) = draw::library(&engine_dir().join("a8r_buffers.ll")) else {
-            return;
-        };
+        let examples = draw::examples();
+        let heap = draw::library(&fixtures_dir().join("examples/heap_draws.ll"));
+        let writes = draw::library(&engine_dir().join("a8r_buffers.ll"));
         let colored = draw::descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(

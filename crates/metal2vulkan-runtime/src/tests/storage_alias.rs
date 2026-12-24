@@ -49,8 +49,6 @@
 //! dispatch is `Gap::StorageElement` with no slot and `StorageElementCase::SlotAlias` (`Absent`
 //! where the texture has no alias); the same texture's write at `fpv_srgb_write`'s slot runs, or
 //! is refused where it has none.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -72,7 +70,7 @@ mod on_device {
     use metal2vulkan::device::{DeviceDescription, FormatUsage, VkFeature};
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Each format written: its texel's bytes, the format its image holds where the device stores
     /// it directly (`None` for a format always held through another), and its storage alias, the
@@ -659,19 +657,17 @@ mod on_device {
         );
     }
 
-    /// The fixtures' libraries, or None where `llvm-as` is missing.
-    fn libraries() -> Option<(Library, Library)> {
-        Some((
-            fixture("fpv_srgb_storage")?,
-            fixture("fpv_srgb_draw_storage")?,
-        ))
+    /// The fixtures' libraries.
+    fn libraries() -> (Library, Library) {
+        (
+            fixture("fpv_srgb_storage"),
+            fixture("fpv_srgb_draw_storage"),
+        )
     }
 
     #[test]
     fn bgr10_xr_srgb_storage_alias_preserves_packed_channels() {
-        let Some((kernels, draws)) = libraries() else {
-            return;
-        };
+        let (kernels, draws) = libraries();
         each_device(Label::StorageAliasSrgbXr, |name, _, device| {
             // The same R32_UINT alias must keep blue in the low bits in either view.
             let twins = [PixelFormat::BGR10XR, PixelFormat::BGR10XRSRGB]
@@ -682,9 +678,7 @@ mod on_device {
 
     #[test]
     fn every_device_writes_each_format_at_a_slot_as_metal_stores_it() {
-        let Some((kernels, draws)) = libraries() else {
-            return;
-        };
+        let (kernels, draws) = libraries();
         each_device(Label::StorageAliases, |name, _, device| {
             writes(
                 name,
@@ -698,9 +692,7 @@ mod on_device {
 
     #[test]
     fn every_device_writes_each_format_through_its_storage_alias() {
-        let Some((kernels, draws)) = libraries() else {
-            return;
-        };
+        let (kernels, draws) = libraries();
         each_device_with(
             Label::StorageAliasesDescribed,
             described(aliased),
@@ -718,9 +710,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_a_slots_write_where_no_image_takes_the_alias() {
-        let Some((kernels, draws)) = libraries() else {
-            return;
-        };
+        let (kernels, draws) = libraries();
         each_device_unextended(Label::StorageAliasesUnextended, |name, device| {
             writes(name, device, &kernels, &draws, CASES)
         });
@@ -796,17 +786,9 @@ mod on_device {
 
     #[test]
     fn every_device_drops_an_undeclared_write_of_an_aliased_texture_and_refuses_a_declared_one() {
-        let library = match llvm_assemble_text(ARGUMENT_KERNELS) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the argument kernels: {error:?}"),
-        };
-        let Some(kernels) = fixture("fpv_srgb_storage") else {
-            return;
-        };
+        let library =
+            Library::from_air(&llvm_assemble_text(ARGUMENT_KERNELS)).expect("the library");
+        let kernels = fixture("fpv_srgb_storage");
         let case = |name: &str, device: &Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

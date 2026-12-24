@@ -4,8 +4,8 @@
 //! `engine/*.air.ll` companion with `xcrun metal-as` (typed pointers). The tests check that
 //! every entry point of every fixture either specializes into a verified single-function module
 //! or is refused with a typed, non-internal error; that specialization is deterministic; and that
-//! the typed and opaque spellings of one program specialize to the same printed module. A missing
-//! tool skips its test visibly; a tool that rejects an engine fixture fails it.
+//! the typed and opaque spellings of one program specialize to the same printed module. A
+//! missing `metal-as` skips its test visibly; a tool that rejects an engine fixture fails it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,23 +16,7 @@ use crate::air::ir::print::print;
 use crate::air::{decode, specialize, ConstValue, Decoded, Entry, SpecRequest};
 use crate::budget::{Budget, Meter};
 use crate::metal::DataType;
-use crate::pipeline::testing::Scratch;
-
-/// `llvm-as`: the `METAL2VULKAN_LLVM_AS` override, else `PATH`, else the Homebrew LLVM prefixes.
-fn llvm_as() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("METAL2VULKAN_LLVM_AS") {
-        return Some(PathBuf::from(p));
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("llvm-as"))
-        .find(|p| p.is_file())
-}
+use crate::pipeline::testing::{llvm_assemble, try_llvm_assemble, AssembleError, Scratch};
 
 fn have_metal_as() -> bool {
     cfg!(target_os = "macos")
@@ -78,13 +62,11 @@ fn opaque_fixtures(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Opaque bitcode of `ll`; `None` when this `llvm-as` rejects a legacy top-level fixture.
-fn llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Option<Vec<u8>> {
-    let bytes = assemble(tool, &[ll.as_os_str()], &scratch.path().join("fixture.bc"));
-    assert!(
-        bytes.is_some() || !ll.starts_with(engine_dir()),
-        "llvm-as rejected {ll:?}"
-    );
-    bytes
+fn assembled(ll: &Path) -> Option<Vec<u8>> {
+    if ll.starts_with(engine_dir()) {
+        return Some(llvm_assemble(ll));
+    }
+    try_llvm_assemble(ll).map_err(AssembleError::rejection).ok()
 }
 
 fn metal_assemble(air_ll: &Path, scratch: &Scratch) -> Vec<u8> {
@@ -127,16 +109,11 @@ fn spec_of(d: Decoded, entry: &str) -> Result<Entry, Error> {
 /// error. An internal error (a broken invariant) always fails.
 #[test]
 fn every_public_entry_specializes_or_is_refused_typed() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP every_public_entry_specializes_or_is_refused_typed: no llvm-as");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-canon");
     let (mut ok, mut refused, mut abi_refused) = (0, 0, 0);
     let mut fixtures = opaque_fixtures(&fixtures_dir());
     fixtures.extend(opaque_fixtures(&engine_dir()));
     for ll in fixtures {
-        let Some(bytes) = llvm_assemble(&tool, &ll, &scratch) else {
+        let Some(bytes) = assembled(&ll) else {
             continue;
         };
         // A hand-written legacy fixture whose ABI does not decode is `air::abi`'s concern
@@ -179,13 +156,8 @@ fn every_public_entry_specializes_or_is_refused_typed() {
 
 #[test]
 fn specialization_is_deterministic() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP specialization_is_deterministic: no llvm-as");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-canon");
     for ll in opaque_fixtures(&engine_dir()) {
-        let bytes = llvm_assemble(&tool, &ll, &scratch).unwrap();
+        let bytes = llvm_assemble(&ll);
         for name in entry_names(&decode(&bytes, &mut meter()).unwrap()) {
             // A refusal (an entry that needs a function constant) must be deterministic too.
             let a = spec(&bytes, &name).map(|e| print(&e.module));
@@ -199,13 +171,8 @@ fn specialization_is_deterministic() {
 /// the bodies, and every entry specializes from it as from the decode.
 #[test]
 fn a_decodes_code_specializes_as_the_decode() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP a_decodes_code_specializes_as_the_decode: no llvm-as");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-canon");
     for ll in opaque_fixtures(&engine_dir()) {
-        let bytes = llvm_assemble(&tool, &ll, &scratch).unwrap();
+        let bytes = llvm_assemble(&ll);
         let kept = decode(&bytes, &mut meter()).unwrap();
         let parts = kept.code().module.into_parts();
         assert!(!kept.module.named_md().is_empty(), "{ll:?}");
@@ -261,10 +228,6 @@ fn opaque_intrinsic_names(text: &str) -> String {
 /// pointee manglings in overloaded `llvm.*` names.
 #[test]
 fn typed_and_opaque_fixtures_specialize_identically() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP typed_and_opaque_fixtures_specialize_identically: no llvm-as");
-        return;
-    };
     if !have_metal_as() {
         eprintln!("SKIP typed_and_opaque_fixtures_specialize_identically: no xcrun metal-as");
         return;
@@ -272,7 +235,7 @@ fn typed_and_opaque_fixtures_specialize_identically() {
     let scratch = Scratch::new("m2v-air-canon");
     let mut compared = 0;
     for ll in opaque_fixtures(&engine_dir()) {
-        let opaque = llvm_assemble(&tool, &ll, &scratch).unwrap();
+        let opaque = llvm_assemble(&ll);
         let typed = metal_assemble(&ll.with_extension("air.ll"), &scratch);
         for name in entry_names(&decode(&opaque, &mut meter()).unwrap()) {
             match (spec(&opaque, &name), spec(&typed, &name)) {
@@ -300,10 +263,6 @@ fn typed_and_opaque_fixtures_specialize_identically() {
 /// specialized as committed and with its `llvm.memset` declaration moved before every function.
 #[test]
 fn the_order_of_declarations_reaches_no_specialized_module() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP the_order_of_declarations_reaches_no_specialized_module: no llvm-as");
-        return;
-    };
     let scratch = Scratch::new("m2v-air-canon");
     let ll = engine_dir().join("zws_compositor.ll");
     let text = std::fs::read_to_string(&ll).unwrap();
@@ -320,8 +279,8 @@ fn the_order_of_declarations_reaches_no_specialized_module() {
     assert_ne!(moved, text);
     let reordered = scratch.path().join("reordered.ll");
     std::fs::write(&reordered, &moved).unwrap();
-    let a = llvm_assemble(&tool, &ll, &scratch).unwrap();
-    let b = llvm_assemble(&tool, &reordered, &scratch).unwrap();
+    let a = llvm_assemble(&ll);
+    let b = llvm_assemble(&reordered);
     let a = spec(&a, "zws_box").unwrap();
     let b = spec(&b, "zws_box").unwrap();
     assert_eq!(print(&a.module), print(&b.module));
@@ -333,13 +292,8 @@ fn the_order_of_declarations_reaches_no_specialized_module() {
 /// false way; with one, the static initializer bakes the copy and SCCP folds every branch on it.
 #[test]
 fn a_static_initializer_fixture_specializes_with_its_constant() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP a_static_initializer_fixture_specializes_with_its_constant: no llvm-as");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-canon");
     let ll = fixtures_dir().join("kernel_function_constant_gate_fold.ll");
-    let bytes = llvm_assemble(&tool, &ll, &scratch).unwrap();
+    let bytes = llvm_assemble(&ll);
     let undefined = print(&spec(&bytes, "fcfold").unwrap().module);
     assert!(!undefined.contains("switch"), "{undefined}");
     let mut m = meter();
@@ -371,15 +325,9 @@ fn a_static_initializer_fixture_specializes_with_its_constant() {
 /// the copy and fold the sum of its lanes into the store.
 #[test]
 fn a_vector_function_constant_bakes_through_the_static_initializer() {
-    let Some(tool) = llvm_as() else {
-        eprintln!(
-            "SKIP a_vector_function_constant_bakes_through_the_static_initializer: no llvm-as"
-        );
-        return;
-    };
     let scratch = Scratch::new("m2v-air-canon");
     let ll = engine_dir().join("kernel_vector_function_constant.ll");
-    let mut spellings = vec![llvm_assemble(&tool, &ll, &scratch).unwrap()];
+    let mut spellings = vec![llvm_assemble(&ll)];
     if have_metal_as() {
         spellings.push(metal_assemble(&ll.with_extension("air.ll"), &scratch));
     }

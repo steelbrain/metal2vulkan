@@ -10,8 +10,7 @@
 //! slice is an attachment of its own read through a 2D view, and through one copy of the one slice
 //! where it is not; and both slices hold the read slice's colour after the pass.
 //!
-//! `layer_reads/layer_reads` holds the functions. `llvm-as` assembles it; without it the test skips
-//! visibly.
+//! `layer_reads/layer_reads` holds the functions. `llvm-as` assembles it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -184,9 +183,7 @@ mod on_device {
 
     #[test]
     fn every_device_reads_the_slice_of_a_one_slice_view_whatever_its_type() {
-        let Some(library) = library(&fixtures_dir().join("layer_reads/layer_reads.ll")) else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("layer_reads/layer_reads.ll"));
         let pipelines = CASES.each_ref().map(|case| case.pipeline(&library));
         each_device_and_without(
             Label::LayerReads,
@@ -281,9 +278,7 @@ mod on_device {
     /// its own and reading that layer, the second beside what the first drew.
     #[test]
     fn every_device_fetches_a_colour_beside_another_slice_of_its_image() {
-        let Some(library) = library(&fixtures_dir().join("layer_reads/layer_reads.ll")) else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("layer_reads/layer_reads.ll"));
         let case = Case {
             what: "a colour fetched beside a 2D view",
             fragment: "lrd_fetch",

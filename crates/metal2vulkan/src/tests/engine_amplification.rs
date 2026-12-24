@@ -12,9 +12,8 @@
 //! - On the CPU interpreter, a vertex function run in two views reads each view as its
 //!   amplification id and the specialized count.
 //!
-//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under
-//! the stage-only numbering. `llvm-as` assembles the fixture; a missing tool skips visibly. No GPU
-//! is used.
+//! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under the
+//! stage-only numbering. No GPU is used.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,17 +37,8 @@ use crate::spirv::testing::check_words_valid;
 use crate::device::SpirvCapability;
 use crate::spv::Capability as Cap;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("vertex_amplification.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected vertex_amplification.ll: {why}")
-        }
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("vertex_amplification.ll"))
 }
 
 fn prof(stem: &str) -> DeviceProfile {
@@ -90,7 +80,7 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) -> Vec<(SpecKey, u64)> {
 /// every vertex of a primitive: it is stored to `ViewportIndex`.
 #[test]
 fn amplification_builtins_are_the_view_index_and_a_specialized_count() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["nvidia-rtx50-linux", "lavapipe"] {
         let p = prof(stem);
         for (entry, count) in [
@@ -144,7 +134,7 @@ fn amplification_builtins_are_the_view_index_and_a_specialized_count() {
 /// A profile that does not enable `multiview` cannot declare `ViewIndex`.
 #[test]
 fn amplification_id_needs_multiview() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = nvidia_without(&[F::Multiview, F::MultiviewTessellationShader]);
     let p = dev.profile();
     for entry in ["amp_vertex", "amp_fragment", "amp_post_tessellation"] {
@@ -171,15 +161,8 @@ fn amplification_id_needs_multiview() {
 /// as MoltenVK's MSL.
 #[test]
 fn a_vertex_function_writing_its_slice_reads_amplification_id_zero() {
-    let Some(bc) = fixture() else { return };
-    let public = match llvm_assemble(&fixtures_dir().join("vertex_amplification_id_layer.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = fixture();
+    let public = llvm_assemble(&fixtures_dir().join("vertex_amplification_id_layer.ll"));
     let without = nvidia_without(&[F::Multiview, F::MultiviewTessellationShader]);
     let cases = [
         (&bc, "amp_vertex_layer"),
@@ -236,7 +219,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
 /// each view reads its own index and both read the specialized count.
 #[test]
 fn each_view_reads_its_amplification_id_and_the_specialized_count() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof("moltenvk-m3");
     let (plan, m) = typed_module(&bc, "amp_vertex_store", &p).expect("amp_vertex_store");
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];

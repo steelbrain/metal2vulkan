@@ -3,11 +3,10 @@
 //! An owned kernel computes `i16` and `i8` results through every kind of use: one that reads only
 //! the low bits (another wrapping operation, a truncation, a sign extension, a signed divide's
 //! operand), one that passes the bits on (a `select`, a phi, a bitwise and or or) and one that
-//! reads them (a zero extension, a comparison, a logical shift right). `Device::from_queries`
-//! drops the wrap of every result whose bits above its width no use reads and keeps every other.
-//! The kernel translates and validates on every committed profile, and answers LLVM's words on the
-//! CPU interpreter. `llvm-as` assembles the kernel; without it the tests skip visibly. No GPU is
-//! used.
+//! reads them (a zero extension, a comparison, a logical shift right). `Device::from_queries` drops
+//! the wrap of every result whose bits above its width no use reads and keeps every other. The
+//! kernel translates and validates on every committed profile, and answers LLVM's words on the CPU
+//! interpreter. No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +17,7 @@ use crate::lower::select::Plan;
 use crate::lower::strategy::Strategy;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, description, link_and_validate, llvm_assemble_text, typed_module, AssembleError,
+    compile, description, link_and_validate, llvm_assemble_text, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -211,16 +210,9 @@ fn want(gid: u32) -> [u32; WORDS] {
     ]
 }
 
-/// The kernel's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn bitcode() -> Option<Vec<u8>> {
-    match llvm_assemble_text(KERNEL) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {ENTRY}: {why}"),
-    }
+/// The kernel's bitcode.
+fn bitcode() -> Vec<u8> {
+    llvm_assemble_text(KERNEL)
 }
 
 /// `Device::from_queries`' profile of committed description `stem`.
@@ -249,9 +241,7 @@ fn wraps(plan: &Plan) -> Vec<(BinOp, bool)> {
 /// wraps; the kernel translates and validates.
 #[test]
 fn from_queries_masks_only_the_narrow_bits_a_use_reads() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let read: Vec<_> = READ_WRAPS.to_vec();
     for (stem, p) in &committed_profiles().expect("profiles") {
         let (plan, _) = typed_module(&bc, ENTRY, p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
@@ -264,9 +254,7 @@ fn from_queries_masks_only_the_narrow_bits_a_use_reads() {
 /// The module answers LLVM's words over every pair of edges on the CPU interpreter.
 #[test]
 fn unmasked_narrow_results_answer_the_same_words() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let input: Vec<u8> = EDGES.iter().flat_map(|w| w.to_le_bytes()).collect();
     let expected: Vec<u32> = (0..THREADS).flat_map(want).collect();
     let ctor = "nvidia-rtx50-linux";

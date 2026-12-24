@@ -25,13 +25,12 @@
 //! values numbered, so each fixture perturbs a few names, but the sweep grows with the fixtures.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionStage, Library};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, link_standalone, llvm_assemble, AssembleError,
+    engine_dir, fixtures_dir, link_standalone, try_llvm_assemble_text, AssembleError,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource};
 use crate::Budget;
@@ -291,18 +290,9 @@ fn compile_all(
     Ok(out)
 }
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once.
-fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-name-independence-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assembled
+/// `llvm-as` of `text`, or why it rejects it.
+fn assemble(text: &str) -> Result<Vec<u8>, String> {
+    try_llvm_assemble_text(text).map_err(AssembleError::rejection)
 }
 
 /// What [`assert_name_independent`] found.
@@ -321,7 +311,7 @@ enum Checked {
 }
 
 /// Compile `source` and its renamed twin on `devices`, and require every entry point to compile to
-/// the same words or be refused the same way. `None` when `llvm-as` is not installed (printed).
+/// the same words or be refused the same way.
 fn assert_name_independent(
     label: &str,
     source: &str,
@@ -337,11 +327,7 @@ fn assert_name_independent(
     let (renamed_source, renamed) = rename_names_the_contract_does_not_own(source);
     let original = match assemble(source) {
         Ok(bitcode) => compile_all(&bitcode, devices),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => return Some(Checked::Unassembled(why)),
+        Err(why) => return Checked::Unassembled(why),
     };
     let perturbed = match assemble(&renamed_source) {
         Ok(bitcode) => compile_all(&bitcode, devices),

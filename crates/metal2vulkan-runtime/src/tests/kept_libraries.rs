@@ -9,7 +9,7 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, PixelFormat, StageSource};
     use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
     use std::path::Path;
 
     /// A metallib entry of `name` over `bitcode`.
@@ -24,20 +24,13 @@ mod on_device {
         }
     }
 
-    /// The bitcode of `ll`, wrapped, or None where `llvm-as` is missing.
-    fn module_at(ll: &Path) -> Option<Vec<u8>> {
-        match llvm_assemble(ll) {
-            Ok(bitcode) => Some(wrap(&bitcode)),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        }
+    /// The bitcode of `ll`, wrapped.
+    fn module_at(ll: &Path) -> Vec<u8> {
+        wrap(&llvm_assemble(ll))
     }
 
-    /// The bitcode of the example `name`, wrapped, or None where `llvm-as` is missing.
-    fn module(name: &str) -> Option<Vec<u8>> {
+    /// The bitcode of the example `name`, wrapped.
+    fn module(name: &str) -> Vec<u8> {
         module_at(&fixtures_dir().join(format!("examples/{name}.ll")))
     }
 
@@ -56,9 +49,7 @@ mod on_device {
     /// more of the library than `pool_reach`'s own module.
     #[test]
     fn a_state_keeps_no_more_of_a_released_library_than_its_kernels_module() {
-        let (Some(kernel), Some(other)) = (module("pool_reach"), module("heap_samples")) else {
-            return;
-        };
+        let (kernel, other) = (module("pool_reach"), module("heap_samples"));
         let bytes = with_four_others(entry("pool_reach", 2, &kernel), &other);
         each_device(Label::KeptLibraries, |name, _, device| {
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
@@ -94,14 +85,10 @@ mod on_device {
     #[test]
     fn a_render_state_keeps_no_more_of_a_released_library_than_its_functions_module() {
         let fragment = module_at(&engine_dir().join("a2_front_facing.ll"));
-        let (Some(fragment), Some(other)) = (fragment, module("heap_samples")) else {
-            return;
-        };
+        let other = module("heap_samples");
         let bytes = with_four_others(entry("a2_front_facing", 1, &fragment), &other);
         each_device(Label::KeptLibrariesRender, |name, _, device| {
-            let Some(examples) = examples() else {
-                return;
-            };
+            let examples = examples();
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let function = library.function("a2_front_facing").expect("the fragment");
             let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
@@ -138,17 +125,13 @@ mod on_device {
     #[test]
     fn a_live_library_and_its_states_hold_each_module_once() {
         let fragment = module_at(&engine_dir().join("a2_front_facing.ll"));
-        let (Some(kernel), Some(fragment)) = (module("pool_reach"), fragment) else {
-            return;
-        };
+        let kernel = module("pool_reach");
         let bytes = metallib(&[
             entry("pool_reach", 2, &kernel),
             entry("a2_front_facing", 1, &fragment),
         ]);
         each_device(Label::KeptLibrariesLive, |name, _, device| {
-            let Some(examples) = examples() else {
-                return;
-            };
+            let examples = examples();
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let own = |function: &str| library.function(function).expect("the function");
             let compute: Vec<_> = (0..2)

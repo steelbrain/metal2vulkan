@@ -25,8 +25,6 @@
 //!   allocation the first part reads waits for that part.
 //! - (f) Textures released under a command buffer in flight are all handed on once it retired,
 //!   before the block-maker thread frees idle memory (`GateAt::Window`).
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use crate::memory::GateAt;
 use crate::reaper::Free;
@@ -136,9 +134,7 @@ fn kept_until_retired(
 /// is still in the pool at the next ask's answer, and is freed once that command buffer retired.
 #[test]
 fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_reaching_work() {
-    let Some(library) = library("ab_pointers") else {
-        return;
-    };
+    let library = library("ab_pointers");
     each_device(Label::FreeWindowGiveBacks, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -208,9 +204,7 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
 /// handed on, and the command buffer completes once the event is set.
 #[test]
 fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_work() {
-    let Some(library) = library("ab_tier2") else {
-        return;
-    };
+    let library = library("ab_tier2");
     each_device(Label::FreeWindowMark, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
@@ -272,9 +266,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
     use crate::{SamplerDescriptor, StorageMode};
     use std::sync::Arc;
 
-    let Some(library) = library("ab_pointers") else {
-        return;
-    };
+    let library = library("ab_pointers");
     each_device(Label::FreeWindowLateImage, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -341,9 +333,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
 /// before the view's image views reach the pool. They must still go through the queue.
 #[test]
 fn every_device_releases_views_after_the_index_taken_from_the_queue() {
-    let Some(library) = library("ab_tier2") else {
-        return;
-    };
+    let library = library("ab_tier2");
     each_device(Label::FreeWindowViews, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
@@ -404,9 +394,7 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
 /// (`GateAt::Window`), a free that can take long in the driver: no release still waits there.
 #[test]
 fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
-    let Some(library) = library("ab_pointers") else {
-        return;
-    };
+    let library = library("ab_pointers");
     each_device(Label::FreeWindowReady, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -557,9 +545,7 @@ fn kept_past_an_early_end(
     ends: impl Fn(&Device, &CommandQueue),
     ended: impl Fn(&CommandBufferError) -> bool,
 ) {
-    let Some(library) = library("ab_pointers") else {
-        return;
-    };
+    let library = library("ab_pointers");
     each_device(label, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let core = device.core();

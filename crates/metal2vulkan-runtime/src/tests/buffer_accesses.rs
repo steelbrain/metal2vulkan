@@ -8,8 +8,6 @@
 //! The states' bitmasks of buffer slots are the same facts, a bit a slot: a compute state's
 //! `(used, writable)`, and a render state's `(vertex, fragment)`, used and writable, whose
 //! `colored_vertex` reads slots 0 and 1 beside a fragment function of no buffer.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -24,9 +22,7 @@ mod on_device {
 
     #[test]
     fn every_device_answers_a_state_s_buffer_accesses() {
-        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
-            return;
-        };
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
         let cases = [
             (
                 "scale_offset",
@@ -60,9 +56,7 @@ mod on_device {
 
     #[test]
     fn every_device_answers_a_render_state_s_buffer_masks() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::RenderBufferMasks, |name, _, device| {
             let descriptor = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
             let state = state(name, &device, &descriptor);

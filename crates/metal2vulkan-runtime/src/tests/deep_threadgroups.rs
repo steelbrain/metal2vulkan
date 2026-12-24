@@ -13,8 +13,6 @@
 //! of each. The module each create hands the driver holds no specialization constant: the
 //! workgroup's size is its entry point's `LocalSize` literals (`Create::specialize`), so no driver
 //! can size a workgroup from a constant's default.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -24,7 +22,7 @@ mod on_device {
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
 
     /// The threadgroup's depth: past `DEEP_THREADGROUP`, the floor's z.
     const DEPTH: u32 = 96;
@@ -39,14 +37,7 @@ mod on_device {
     #[test]
     fn every_device_runs_a_threadgroup_deeper_than_the_floor() {
         let path = engine_dir().join("simd_ops.ll");
-        let bitcode = match llvm_assemble(&path) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("simd_ops: {error:?}"),
-        };
+        let bitcode = llvm_assemble(&path);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("simd_sum_k").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -135,14 +126,7 @@ entry:
     /// row (`[1, 1, 96]`) or as its own workgroup (`[8, 8, 1]`, `[4, 4, 4]`), on every device.
     #[test]
     fn every_device_runs_every_thread_of_each_workgroup_deep_or_not() {
-        let bitcode = match llvm_assemble_text(GRID_WORDS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("grid_words: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(GRID_WORDS);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("grid_words").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -211,14 +195,7 @@ entry:
     /// the threadgroup's own, or one row of its threads for the deep one.
     #[test]
     fn a_kernel_reaches_the_driver_with_its_workgroup_size_as_literals() {
-        let bitcode = match llvm_assemble_text(GRID_WORDS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("grid_words: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(GRID_WORDS);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("grid_words").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

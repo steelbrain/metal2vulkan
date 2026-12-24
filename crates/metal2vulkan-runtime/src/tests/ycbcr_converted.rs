@@ -40,8 +40,6 @@
 //!   texture (`Metrics::ycbcr_unstored_textures`) and a pass into it is refused at its start
 //!   (`YCbCrPlanesGap::LinearStorage`). Over the same surface, an explicit render target must
 //!   store both planes back into the buffer. The test prints the formats that lack linear storage.
-//!
-//! `llvm-as` assembles the pipeline's functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -49,6 +47,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{floats, library, state, Buffers};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::tests::ycbcr_render::on_device::image_halfs;
     use crate::texture::{kept_features, linear_losses, TextureObject};
     use crate::{
@@ -438,8 +437,8 @@ pub(crate) mod on_device {
     ];
 
     /// `rt6_fill_rgba32float`'s pipeline into a target of `pf`.
-    fn fill(device: &Device, name: &str, pf: PixelFormat) -> Option<RenderPipelineState> {
-        let fills = library(&engine_dir().join("rt6_samples.ll"))?;
+    fn fill(device: &Device, name: &str, pf: PixelFormat) -> RenderPipelineState {
+        let fills = library(&engine_dir().join("rt6_samples.ll"));
         let function = |entry| {
             StageSource::Function(FunctionDescriptor::new(
                 fills.function(entry).expect("the function"),
@@ -448,7 +447,7 @@ pub(crate) mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
         d.fragment = Some(function("rt6_fill_rgba32float"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
-        Some(state(name, device, &d))
+        state(name, device, &d)
     }
 
     /// A texture of `pf` over `surface`'s planes at index `at`, of render-target and shader-read
@@ -541,7 +540,7 @@ pub(crate) mod on_device {
         let flat: Vec<f32> = values.iter().flatten().copied().collect();
         each_device(Label::YcbcrConvertedStore, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -557,9 +556,7 @@ pub(crate) mod on_device {
             let mut at = first;
             let mut whole = Vec::new();
             for pf in FORMATS {
-                let Some(state) = fill(&device, name, pf) else {
-                    return;
-                };
+                let state = fill(&device, name, pf);
                 for conversion in CONVERSIONS {
                     let rule = Rule::of(pf, conversion);
                     let what = format!("{pf:?} under {conversion:?}");
@@ -634,7 +631,7 @@ pub(crate) mod on_device {
         ];
         each_device(Label::YcbcrConvertedLoadedBox, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -649,9 +646,7 @@ pub(crate) mod on_device {
             let fills = (&fills.0, &fills.1);
             let mut random = Random(0xB0C5);
             for (at, (pf, conversion)) in (first..).zip(cases) {
-                let Some(state) = fill(&device, name, pf) else {
-                    return;
-                };
+                let state = fill(&device, name, pf);
                 let rule = Rule::of(pf, conversion);
                 let what = format!("{pf:?} under {conversion:?}");
                 let original = random_bytes(&rule, &mut random);
@@ -744,7 +739,7 @@ pub(crate) mod on_device {
     fn every_device_lays_a_converted_target_s_planes_in_place_where_the_store_s_writes_hold() {
         each_device(Label::YcbcrConvertedPlanesInPlace, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -808,7 +803,7 @@ pub(crate) mod on_device {
     fn every_device_copies_converted_planes_for_their_store_only_for_an_explicit_target() {
         each_device(Label::YcbcrConvertedUnstored, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
-                println!("{name}: no second-plane array, no texture held as its planes");
+                skipped(name, "no second-plane array, no texture held as its planes");
                 return;
             }
             let first = IndexClass::Texture.range().start;

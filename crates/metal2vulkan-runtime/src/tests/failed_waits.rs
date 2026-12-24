@@ -14,6 +14,7 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
 use crate::{
     CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, Metrics, OverCause,
@@ -134,7 +135,7 @@ fn a_failed_device_idle_wait_is_made_again() {
 fn a_failed_restore_wait_is_made_again() {
     each_device(Label::FailedRestoreWait, |name, _, device| {
         let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
-            println!("failed restore wait: {name}: imports no host memory; not run");
+            skipped(name, "imports no host memory");
             return;
         };
         let (width, height) = (16, 4);
@@ -157,7 +158,7 @@ fn a_failed_restore_wait_is_made_again() {
         match buffer.new_texture_in_place(&d, Some(first), 0, pitch) {
             Ok(texture) => drop(texture),
             Err(error) => {
-                println!("failed restore wait: {name}: no texture in place ({error}); not run");
+                skipped(name, format_args!("no texture in place ({error})"));
                 drop((buffer, import));
                 wait_until(&device, "the release", || released.load(SeqCst));
                 free(mapping);

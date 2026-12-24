@@ -11,7 +11,7 @@ use super::*;
 
 const FIXTURE: &str = "../metal2vulkan-validation/fixtures/public/engine/rate_map_integer.ll";
 
-/// The fixture's module, assembled; `None` (the test skips visibly) without `llvm-as`.
+/// The fixture's module, assembled.
 fn fixture() -> Option<Vec<u8>> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
     assemble(&std::fs::read_to_string(path).expect("the fixture"))

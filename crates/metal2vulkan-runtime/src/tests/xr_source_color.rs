@@ -36,8 +36,6 @@
 //! forms of attachment read, including a device where neither is available. Test
 //! equations that need the decoded destination even on devices with dual-source blending. At
 //! four samples the function reads and blends each sample of its own (`bgra_samples`).
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -46,6 +44,7 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, run, without_dual_source, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, FunctionDescriptor, HostBytes, IndexClass,
         Library, LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
@@ -240,8 +239,8 @@ mod on_device {
         [(word >> 20) & 1023, (word >> 10) & 1023, word & 1023]
     }
 
-    /// The fixture's library; `None` (skipped) without `llvm-as`.
-    fn fills() -> Option<Library> {
+    /// The fixture's library.
+    fn fills() -> Library {
         library(&engine_dir().join("rt6_samples.ll"))
     }
 
@@ -434,9 +433,7 @@ mod on_device {
 
     #[test]
     fn every_device_blends_bgr10_xr_by_the_source_color_through_a_second_output() {
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         each_device(Label::ExtendedRangeSourceColorBlend, |name, _, device| {
             let form = match dual_source(&device) {
                 true => Form::DualSource,
@@ -448,9 +445,7 @@ mod on_device {
 
     #[test]
     fn bgr10_xr_source_color_blends_without_dual_source_blending_are_the_functions() {
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         let options = || crate::DeviceOptions {
             reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
@@ -468,9 +463,7 @@ mod on_device {
     #[test]
     fn bgr10_xr_source_color_blends_read_in_order_without_the_feedback_loop() {
         use crate::floor::ATTACHMENT_READ_EXTENSIONS;
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         let options = || crate::DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             reported: Some(without_dual_source),
@@ -493,9 +486,7 @@ mod on_device {
     #[test]
     fn bgr10_xr_blends_with_destination_color_and_reverse_subtraction() {
         use crate::tests::command::on_device::{each_device_and_without, Without};
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         each_device_and_without(
             Label::ExtendedRangeBgrDestination,
             Without::FeedbackLoop,
@@ -765,9 +756,7 @@ mod on_device {
 
     #[test]
     fn bgra10_xr_blends_both_terms_without_dual_source_blending() {
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         let options = || crate::DeviceOptions {
             reported: Some(without_dual_source),
             ..Default::default()
@@ -780,9 +769,7 @@ mod on_device {
 
     #[test]
     fn bgra10_xr_blends_both_terms_without_the_feedback_loop() {
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         let options = || crate::DeviceOptions {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             reported: Some(without_dual_source),
@@ -797,9 +784,7 @@ mod on_device {
 
     #[test]
     fn bgra10_xr_blends_with_destination_factors() {
-        let Some(library) = fills() else {
-            return;
-        };
+        let library = fills();
         each_device(Label::ExtendedRangeBgraDestination, |name, _, device| {
             bgra_blends(name, &device, &library, DESTINATION);
         });
@@ -842,7 +827,10 @@ mod on_device {
         let state = device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers);
         let under = match state {
             Err(e) if !can_read && refused_read(&e) => {
-                println!("{name}: BGRA10_XR at four samples: no ordered input or feedback loop");
+                skipped(
+                    name,
+                    "no ordered input or feedback loop for BGRA10_XR at four samples",
+                );
                 return;
             }
             made => made.unwrap_or_else(|e| panic!("{name}: {e}")),
@@ -909,9 +897,7 @@ mod on_device {
 
     #[test]
     fn bgra10_xr_blends_each_sample_over_its_own() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::ExtendedRangeBgraSamples, |name, _, device| {
             bgra_samples(name, &device, &library);
         });
@@ -919,9 +905,7 @@ mod on_device {
 
     #[test]
     fn bgra10_xr_blends_each_sample_without_the_feedback_loop() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let options = || crate::DeviceOptions {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             ..Default::default()

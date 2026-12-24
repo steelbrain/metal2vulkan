@@ -9,8 +9,6 @@
 //! refused `NotImplemented(Format)`, naming `FormatCause::ExtendedRangeBlend`; a blend into an `_sRGB` twin of Apple's
 //! extended-range forms, which Metal's tile holds as `half`, is refused (`blended_pipelines`). No
 //! GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::path::Path;
 
@@ -25,21 +23,14 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::link::RenderLinkInputs;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{compile_with, engine_dir, fragment_inputs, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, fragment_inputs};
 use crate::spirv::testing::committed_profiles;
 
-/// Fixture `stem` assembled; `None` (skipped) without `llvm-as`.
-fn assembled(stem: &str) -> Option<Vec<u8>> {
+/// Fixture `stem` assembled.
+fn assembled(stem: &str) -> Vec<u8> {
     let text =
         std::fs::read_to_string(engine_dir().join(format!("{stem}.ll"))).expect("the fixture");
-    match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+    metal2vulkan_devtools::llvm_assemble_text(&text)
 }
 
 /// The padded 10-bit formats.
@@ -148,9 +139,7 @@ fn pipeline(
 /// committed profile, under every blend and mask here (the module docs).
 #[test]
 fn a_blend_into_a_padded_attachment_is_refused_on_every_device() {
-    let (Some(fills), Some(dual)) = (assembled("rt6_samples"), assembled("xrb_dual")) else {
-        return;
-    };
+    let (fills, dual) = (assembled("rt6_samples"), assembled("xrb_dual"));
     // Each function, its vertex function, and the blends it takes.
     let entries: [(&[u8], &str, &str, &[Factors]); 4] = [
         (
@@ -212,9 +201,7 @@ fn a_blend_into_a_padded_attachment_is_refused_on_every_device() {
 /// unblended is made where the device makes the attachment (the negative control).
 #[test]
 fn a_blend_into_a_bfloat_attachment_is_metals_pipeline_error() {
-    let Some(fills) = assembled("rt6_samples") else {
-        return;
-    };
+    let fills = assembled("rt6_samples");
     let invalid = Error::InvalidDescriptor(DescriptorError::ColorAttachment {
         index: 0,
         metal: MetalAnswer::EndsProcess,

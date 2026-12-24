@@ -29,7 +29,6 @@
 //! `SimdgroupMatrix16x16x16` on every committed profile. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air::intrinsics::Fp8;
 use crate::device::requirements::VkFeature;
@@ -43,8 +42,8 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::{AccessSet, Window};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble, profile,
-    typed_module, AssembleError,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    metal_assemble, profile, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -59,22 +58,8 @@ const ENTRIES: [&str; 3] = [
     "matrix_threadgroup_block",
 ];
 
-fn assembled(r: Result<Vec<u8>, AssembleError>, what: &str) -> Option<Vec<u8>> {
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-    }
-}
-
-fn owned() -> Option<Vec<u8>> {
-    assembled(
-        llvm_assemble(&engine_dir().join("simd_matrix.ll")),
-        "simd_matrix",
-    )
+fn owned() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("simd_matrix.ll"))
 }
 
 fn moltenvk() -> DeviceProfile {
@@ -299,7 +284,7 @@ fn check_plan(plan: &Plan, tier: Tier, what: &str) {
 /// cell by cell.
 #[test]
 fn thread_elements_are_the_distributed_cells() {
-    let Some(bc) = owned() else { return };
+    let bc = owned();
     let entry = "matrix_thread_elements";
     for (p, tier, lanes, locals) in tiers() {
         let (plan, m) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
@@ -344,7 +329,7 @@ fn thread_elements_are_the_distributed_cells() {
 /// device addresses, below the runtime's floor), which refuses it (`DescriptorCount`).
 #[test]
 fn mixed_products_compute_the_matrix_product() {
-    let Some(bc) = owned() else { return };
+    let bc = owned();
     let entry = "matrix_mixed";
     let (fa, ha, ba) = (ints(64, 1), ints(64, 2), ints(64, 3));
     let (f, h, b) = (block(&fa), block(&ha), block(&ba));
@@ -389,7 +374,7 @@ fn mixed_products_compute_the_matrix_product() {
 /// x float], @t, 0, 0)` rather than the global (canonicalized to it).
 #[test]
 fn threadgroup_blocks_follow_stride_origin_and_transpose() {
-    let Some(opaque) = owned() else { return };
+    let opaque = owned();
     let mut sources = vec![opaque];
     match metal_assemble(&engine_dir().join("simd_matrix.air.ll")) {
         Ok(b) => sources.push(b),
@@ -434,12 +419,7 @@ fn threadgroup_blocks_follow_stride_origin_and_transpose() {
 #[test]
 fn public_block_fixture_matches_the_msl_formulas() {
     let stem = "kernel_simdgroup_matrix_transposed_and_offset_block";
-    let Some(bc) = assembled(
-        llvm_assemble(&fixtures_dir().join(format!("{stem}.ll"))),
-        stem,
-    ) else {
-        return;
-    };
+    let bc = llvm_assemble(&fixtures_dir().join(format!("{stem}.ll")));
     let input = ints(256, 9);
     let t = |r: usize, c: usize| input[r * 16 + c];
     let cells = |f: &dyn Fn(usize, usize) -> f64| -> M8 {
@@ -485,7 +465,7 @@ fn public_block_fixture_matches_the_msl_formulas() {
 /// lane-dependent index keep the whole buffer.
 #[test]
 fn block_accesses_are_exact_memory_facts() {
-    let Some(bc) = owned() else { return };
+    let bc = owned();
     let p = moltenvk();
     let (r, w) = (AccessSet::READ, AccessSet::WRITE);
     let cases: [(&str, Vec<SlotFact>); 3] = [
@@ -522,26 +502,8 @@ fn block_accesses_are_exact_memory_facts() {
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-matrix-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over device buffers `%b0..` (`[[buffer(i)]]`) and `%t`, the thread index in
@@ -626,9 +588,7 @@ fn fp8_bytes(l: Fp8Layout, seed: u32) -> Vec<u8> {
 fn fp8_factors_multiply_exactly() {
     for (fmt, f) in FP8 {
         let name = format!("mac_{fmt}");
-        let Some(bc) = assemble_text(&name, &fp8_kernel(&name, fmt)) else {
-            return;
-        };
+        let bc = assemble_text(&fp8_kernel(&name, fmt));
         let l = Fp8Layout::of(f);
         let (ab, bb) = (fp8_bytes(l, 11), fp8_bytes(l, 12));
         let mut a = [[0.0; 8]; 8];
@@ -701,12 +661,7 @@ fn refused_kernels() -> Vec<(&'static str, String)> {
 /// these products only on an Apple10 GPU and later, so their fragment layout is not measured.
 #[test]
 fn products_of_16x16x16_are_refused_as_their_own_feature() {
-    let Some(bc) = assembled(
-        llvm_assemble(&engine_dir().join("simd_matrix16.ll")),
-        "simd_matrix16",
-    ) else {
-        return;
-    };
+    let bc = llvm_assemble(&engine_dir().join("simd_matrix16.ll"));
     let names: Vec<String> = ["f32_f32", "f16_f16", "s_s"]
         .iter()
         .flat_map(|form| ["00", "01", "10", "11"].map(|tt| format!("m16_{form}_{tt}")))
@@ -731,9 +686,7 @@ fn products_of_16x16x16_are_refused_as_their_own_feature() {
 fn unmeasured_forms_are_refused() {
     let p = moltenvk();
     for (name, text) in refused_kernels() {
-        let Some(bc) = assemble_text(name, &text) else {
-            return;
-        };
+        let bc = assemble_text(&text);
         match compile(&bc, name, &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, Feature::SimdgroupMatrix, "{name}");
@@ -823,9 +776,7 @@ fn words(v: &[u32]) -> Vec<u8> {
 #[test]
 fn runtime_descriptors_address_the_formula_cells() {
     let name = "runtime_descriptors";
-    let Some(bc) = assemble_text(name, &runtime_descriptor_kernel(name)) else {
-        return;
-    };
+    let bc = assemble_text(&runtime_descriptor_kernel(name));
     let (n, m, ox, oy) = (12usize, 10usize, 3usize, 2usize);
     let input = ints(128, 13);
     let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
@@ -880,9 +831,7 @@ fn block_at_arguments_kernel(name: &str) -> String {
 #[test]
 fn a_block_at_a_buffer_s_start_is_checked_against_its_end() {
     let name = "block_at_arguments";
-    let Some(bc) = assemble_text(name, &block_at_arguments_kernel(name)) else {
-        return;
-    };
+    let bc = assemble_text(&block_at_arguments_kernel(name));
     // Row `r` of the block starts at element `16 r`: 68 elements end inside row 4, 100 inside
     // row 6.
     let (loaded, stored) = (68, 100);
@@ -955,9 +904,7 @@ fn block_through_pointers_kernel(name: &str) -> String {
 #[test]
 fn a_block_through_a_loaded_pointer_stands_at_its_address() {
     let name = "block_through_pointers";
-    let Some(bc) = assemble_text(name, &block_through_pointers_kernel(name)) else {
-        return;
-    };
+    let bc = assemble_text(&block_through_pointers_kernel(name));
     let (n, start, back) = (12usize, 20usize, 3usize);
     let input = ints(128, 23);
     let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
@@ -993,9 +940,7 @@ fn a_block_through_a_loaded_pointer_stands_at_its_address() {
 #[test]
 fn constant_geps_into_the_threadgroup_arena_keep_their_displacement() {
     let name = "threadgroup_offsets";
-    let Some(bc) = assemble_text(name, &threadgroup_offset_kernel(name)) else {
-        return;
-    };
+    let bc = assemble_text(&threadgroup_offset_kernel(name));
     let input = ints(256, 17);
     let mut want = Vec::new();
     for r in 0..8 {
@@ -1026,7 +971,7 @@ fn constant_geps_into_the_threadgroup_arena_keep_their_displacement() {
 /// per-step rounding through `f32`.
 #[test]
 fn products_record_their_precision() {
-    let Some(bc) = owned() else { return };
+    let bc = owned();
     let p = moltenvk();
     let a = compile(&bc, "matrix_mixed", &p).expect("compile");
     for note in [
@@ -1050,15 +995,13 @@ fn matrix_kernels_compile_or_refuse_with_the_tier() {
     // Each kernel with its operations' class: a product shuffles, the blocks alone read the lane.
     let product = OpBits::BASIC.union(OpBits::SHUFFLE);
     let mut kernels: Vec<(String, Vec<u8>, OpBits)> = Vec::new();
-    let Some(bc) = owned() else { return };
+    let bc = owned();
     for e in ENTRIES {
         kernels.push((e.to_string(), bc.clone(), product));
     }
     for (fmt, _) in FP8 {
         let name = format!("mac_{fmt}");
-        let Some(bc) = assemble_text(&name, &fp8_kernel(&name, fmt)) else {
-            return;
-        };
+        let bc = assemble_text(&fp8_kernel(&name, fmt));
         kernels.push((name, bc, product));
     }
     for (name, text) in [
@@ -1071,9 +1014,7 @@ fn matrix_kernels_compile_or_refuse_with_the_tier() {
             threadgroup_offset_kernel("threadgroup_offsets"),
         ),
     ] {
-        let Some(bc) = assemble_text(name, &text) else {
-            return;
-        };
+        let bc = assemble_text(&text);
         kernels.push((name.to_string(), bc, OpBits::BASIC));
     }
     let (mut ok, mut refused) = (0, 0);
@@ -1125,9 +1066,7 @@ fn a_block_is_named_by_the_memory_it_reaches() {
     use crate::pipeline::compile::{plan_bitcode, EntryRef};
     use crate::pipeline::testing::meter;
 
-    let Some(bc) = owned() else {
-        return;
-    };
+    let bc = owned();
     let p = moltenvk();
     let blocks = |entry: &str, inputs: &LowerInputs| {
         let plan = plan_bitcode(
@@ -1331,9 +1270,7 @@ fn an_array_of_matrices_holding_fragments_holds_two_elements_each() {
             Index::Carried { admitted: false },
         ),
     ] {
-        let Some(bc) = assemble_text(name, &fragment_kernel(name, n as u32, spoil, index)) else {
-            return;
-        };
+        let bc = assemble_text(&fragment_kernel(name, n as u32, spoil, index));
         let whole = spoil || matches!(index, Index::Carried { admitted: false });
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
@@ -1425,9 +1362,7 @@ fn held_elements_accessed_through_memory_keep_the_fragment() {
         ("matrices_lane_through_memory", Through::Lane(1)),
         ("matrices_past_the_fragment", Through::Lane(2)),
     ] {
-        let Some(bc) = assemble_text(name, &through_memory_kernel(name, n as u32, through)) else {
-            return;
-        };
+        let bc = assemble_text(&through_memory_kernel(name, n as u32, through));
         let whole = matches!(through, Through::Lane(i) if i > 1);
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
@@ -1472,9 +1407,7 @@ fn a_shuffle_into_a_fragment_moves_only_its_two_elements() {
         ),
         ("whole_shuffle", Index::Carried { admitted: false }, false),
     ] {
-        let Some(bc) = assemble_text(name, &fragment_kernel(name, n as u32, false, index)) else {
-            return;
-        };
+        let bc = assemble_text(&fragment_kernel(name, n as u32, false, index));
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
                 typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1519,9 +1452,7 @@ fn matrices_held_as_fragments_count_their_two_elements() {
         } else {
             "matrices_fragments"
         };
-        let Some(bc) = assemble_text(name, &fragment_kernel(name, 16, spoil, Index::Const)) else {
-            return;
-        };
+        let bc = assemble_text(&fragment_kernel(name, 16, spoil, Index::Const));
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let arena = (a.facts.iter()).find_map(|f| match f {
             crate::pipeline::facts::RuntimeFact::PrivateArena { slot_bytes } => Some(*slot_bytes),
@@ -1632,12 +1563,10 @@ const STORE3: &str = "air.simdgroup_matrix_8x8_store.v64f32.p3f32";
 #[test]
 fn air27_block_operations_compile_to_their_air28_words() {
     let name = "legacy_blocks";
-    let (Some(old), Some(new)) = (
-        assemble_text("legacy", &legacy_pair_kernel(name, true)),
-        assemble_text("modern", &legacy_pair_kernel(name, false)),
-    ) else {
-        return;
-    };
+    let (old, new) = (
+        assemble_text(&legacy_pair_kernel(name, true)),
+        assemble_text(&legacy_pair_kernel(name, false)),
+    );
     let mut compiled = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         let words = |bc: &[u8]| {

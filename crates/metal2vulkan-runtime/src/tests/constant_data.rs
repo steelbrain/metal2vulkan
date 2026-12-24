@@ -19,8 +19,6 @@
 //! The kernel `chosen` reads a table of 256 elements, which the module could hold, through a
 //! pointer that is the table where the address its argument buffer holds is null and that address
 //! where it is not.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -34,7 +32,7 @@ mod on_device {
         Buffer, ComputePipelineDescriptor, Dispatch, DispatchType, Library, PrimitiveType,
         RenderPassDescriptor, RenderPipelineDescriptor, Resource, ResourceUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The pass's width: a draw's fragments are `WIDTH` elements a row.
     const WIDTH: u32 = 256;
@@ -194,14 +192,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
             (496u32, Label::ConstantDataChunk),
             (3392, Label::ConstantDataBlock),
         ] {
-            let bitcode = match llvm_assemble_text(&module(rows)) {
-                Ok(bitcode) => bitcode,
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("constant_data: {error:?}"),
-            };
+            let bitcode = llvm_assemble_text(&module(rows));
             let library = Library::from_air(&bitcode).expect("the library");
             // Every element, one far past the end, then whole rows of the draw's pass.
             let mut at: Vec<u32> = (0..16 * rows).collect();
@@ -289,14 +280,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
         const WHOLE: u32 = 16 * ROWS + 32;
         /// No whole number of threadgroups of 64 or 48.
         const RAGGED: u32 = WHOLE - 18;
-        let bitcode = match llvm_assemble_text(&module(ROWS)) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("constant_data: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&module(ROWS));
         let library = Library::from_air(&bitcode).expect("the library");
         let at: Vec<u32> = (0..WHOLE).map(|i| i % (16 * ROWS)).collect();
         each_device(Label::ConstantDataModules, |name, _, device| {
@@ -407,14 +391,7 @@ define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
 
     #[test]
     fn every_device_reads_a_table_where_a_loaded_address_is_null() {
-        let bitcode = match llvm_assemble_text(&chosen()) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("chosen: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&chosen());
         let library = Library::from_air(&bitcode).expect("the library");
         let table: Vec<u32> = (0..256).map(edge).collect();
         let own: Vec<u32> = (0..256).map(triangle).collect();

@@ -1,10 +1,10 @@
 //! Oracle-fuel tests. CPU only: nothing here loads a library on a device.
 //!
-//! - Synthetic modules (`llvm-as`, skipped visibly where it is absent) check the plan and the
-//!   rewrite: which loops get which check, the threaded state, barrier budgets, and the typed
-//!   refusals. Every instrumented function is checked for the bound itself: with its check blocks
-//!   removed, its CFG is acyclic, so every cycle passes a check; or, where the oracle left counted
-//!   loops unchecked, every cycle left is a counted loop within [`ORACLE_NEST_LIMIT`].
+//! - Synthetic modules (`llvm-as`) check the plan and the rewrite: which loops get which check, the
+//!   threaded state, barrier budgets, and the typed refusals. Every instrumented function is
+//!   checked for the bound itself: with its check blocks removed, its CFG is acyclic, so every
+//!   cycle passes a check; or, where the oracle left counted loops unchecked, every cycle left is a
+//!   counted loop within [`ORACLE_NEST_LIMIT`].
 //! - Round trips (`xcrun`, skipped visibly where it is absent) write the instrumented module,
 //!   assemble it with `metal-as`, decode it again, check the bound again, and hand the AIR to
 //!   `metal-opt -passes=verify` and `metallib`, the oracle's next steps: synthetic typed MSL and
@@ -42,23 +42,6 @@ fn config() -> FuelConfig {
 }
 
 // ---- Inputs ----
-
-/// Whether `llvm-as` is available; prints a visible skip line when it is not. Under
-/// `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1` (CI's Linux job) a missing `llvm-as` fails instead,
-/// so these tests cannot pass there by skipping.
-fn llvm_as(test: &str) -> bool {
-    match crate::check::loop_free::assemble("define void @probe() {\n ret void\n}\n") {
-        Ok(_) => true,
-        Err(why) => {
-            assert!(
-                std::env::var_os("METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM").is_none_or(|v| v != "1"),
-                "{test}: METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 and llvm-as is unavailable: {why}"
-            );
-            eprintln!("SKIP {test}: {why}");
-            false
-        }
-    }
-}
 
 fn have_xcrun(test: &str) -> bool {
     let ok = cfg!(target_os = "macos") && crate::gpu::compile::has_tool("metal-as");
@@ -325,9 +308,6 @@ done:
 
 #[test]
 fn nested_loops_get_a_fuel_check_on_every_latch() {
-    if !llvm_as("nested_loops_get_a_fuel_check_on_every_latch") {
-        return;
-    }
     let out = run(kernel(NESTED, "")).unwrap();
     assert_eq!(
         out.report,
@@ -439,9 +419,6 @@ done:
 
 #[test]
 fn calls_in_loops_draw_from_the_callers_fuel() {
-    if !llvm_as("calls_in_loops_draw_from_the_callers_fuel") {
-        return;
-    }
     let original = kernel(CALLS, CALLEES);
     let plain_before = original
         .module
@@ -542,9 +519,6 @@ done:
 /// place.
 #[test]
 fn an_edited_body_is_charged_exactly_its_footprint() {
-    if !llvm_as("an_edited_body_is_charged_exactly_its_footprint") {
-        return;
-    }
     let decoded = kernel(CALLS, CALLEES);
     let original = body(&decoded.module, "k").clone();
     let (call, arg) = original
@@ -594,9 +568,6 @@ fn reset_budgets(m: &Module, b: &Body) -> Vec<u64> {
 
 #[test]
 fn barrier_loops_count_uniformly_by_their_nesting_depth() {
-    if !llvm_as("barrier_loops_count_uniformly_by_their_nesting_depth") {
-        return;
-    }
     let out = run(kernel(BARRIERS, BARRIER_CALLEE)).unwrap();
     // `outer` holds a barrier loop and calls @step, whose loop reaches a barrier: three barrier
     // loops on chains of length 2 (outer -> inner, outer -> @step's loop). `free` follows them
@@ -627,9 +598,6 @@ fn barrier_loops_count_uniformly_by_their_nesting_depth() {
 
 #[test]
 fn an_irreducible_loop_is_bounded_unless_it_reaches_a_barrier() {
-    if !llvm_as("an_irreducible_loop_is_bounded_unless_it_reaches_a_barrier") {
-        return;
-    }
     let ping_pong = |barrier: &str| {
         format!(
             r#"entry:
@@ -669,9 +637,6 @@ done:
 
 #[test]
 fn unthreadable_loops_and_call_cycles_are_refused() {
-    if !llvm_as("unthreadable_loops_and_call_cycles_are_refused") {
-        return;
-    }
     // A looping function whose address is taken cannot take the state.
     let taken = kernel(
         "entry:\n  store ptr @spin, ptr addrspace(1) %out, align 8\n  call void @spin(i32 %n)\n  ret void",
@@ -725,9 +690,6 @@ const CHOSEN: &str = "define internal void @spin(i32 %n) noinline {\nentry:\n  b
 
 #[test]
 fn a_closed_indirect_call_passes_the_state_to_every_target() {
-    if !llvm_as("a_closed_indirect_call_passes_the_state_to_every_target") {
-        return;
-    }
     let out = run(kernel(&chooser(""), CHOSEN)).unwrap();
     assert_eq!(
         out.report,
@@ -801,9 +763,6 @@ const ENTRY_AND_CALLEE_LOOPS: &str = "entry:\n  store i32 %n, ptr addrspace(1) %
 
 #[test]
 fn a_compile_probe_checks_only_the_loops_it_selects() {
-    if !llvm_as("a_compile_probe_checks_only_the_loops_it_selects") {
-        return;
-    }
     let spin = "define internal void @spin(i32 %n) noinline {\nentry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  br i1 %c, label %l, label %d\nd:\n  ret void\n}";
     let probe = |loops| {
         let d = kernel(ENTRY_AND_CALLEE_LOOPS, spin);
@@ -862,9 +821,6 @@ done:\n  store i32 %i1, ptr addrspace(1) %out, align 4\n  ret void";
 
 #[test]
 fn a_compile_probe_selects_loops_by_kind() {
-    if !llvm_as("a_compile_probe_selects_loops_by_kind") {
-        return;
-    }
     let probe = |loops| {
         let d = kernel(LOOP_KINDS, "");
         let pointees = Pointees::from_table(&d.pointees, &d.module);
@@ -893,9 +849,6 @@ fn a_compile_probe_selects_loops_by_kind() {
 /// largest is `a`'s 16 visits.
 #[test]
 fn the_oracle_leaves_counted_loops_unchecked() {
-    if !llvm_as("the_oracle_leaves_counted_loops_unchecked") {
-        return;
-    }
     let out = run(kernel(LOOP_KINDS, "")).unwrap();
     assert_eq!(
         out.report,
@@ -931,9 +884,6 @@ fn counted_nest(outer_visits: u32, inner_visits: u32) -> String {
 /// past it, the inner loop stays exempt and the outer one is checked, once per inner run.
 #[test]
 fn a_counted_nest_is_exempt_up_to_the_limit_on_its_product() {
-    if !llvm_as("a_counted_nest_is_exempt_up_to_the_limit_on_its_product") {
-        return;
-    }
     // 32 x 32 = 2^10: nothing needs the state, so the module runs as written.
     let within = run(kernel(&counted_nest(32, 32), "")).unwrap();
     assert_eq!(
@@ -974,9 +924,6 @@ fn a_counted_nest_is_exempt_up_to_the_limit_on_its_product() {
 /// draws no fuel.
 #[test]
 fn a_counted_nest_counts_across_calls_and_checked_loops() {
-    if !llvm_as("a_counted_nest_counts_across_calls_and_checked_loops") {
-        return;
-    }
     let caller = |visits: u32| {
         format!(
             "entry:\n  br label %l\n\
@@ -1054,9 +1001,6 @@ fn a_counted_nest_counts_across_calls_and_checked_loops() {
 /// Without `nuw`, loop `e` of [`LOOP_KINDS`] wraps at 255 and then reaches 3: counted.
 #[test]
 fn a_loop_that_wraps_without_a_flag_is_counted() {
-    if !llvm_as("a_loop_that_wraps_without_a_flag_is_counted") {
-        return;
-    }
     let body = LOOP_KINDS.replace("%m1 = add nuw i8", "%m1 = add i8");
     let d = kernel(&body, "");
     let pointees = Pointees::from_table(&d.pointees, &d.module);
@@ -1072,9 +1016,6 @@ fn a_loop_that_wraps_without_a_flag_is_counted() {
 
 #[test]
 fn an_entry_without_a_stage_argument_list_is_refused() {
-    if !llvm_as("an_entry_without_a_stage_argument_list_is_refused") {
-        return;
-    }
     let text = "define void @k(i32 %n) {\nentry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  br i1 %c, label %l, label %d\nd:\n  ret void\n}\n";
     let d = decode_bytes(&crate::check::loop_free::assemble(text).unwrap());
     let pointees = Pointees::from_table(&d.pointees, &d.module);
@@ -1135,9 +1076,6 @@ fn calls_to(m: &Module, caller: &str, callee: &str) -> Vec<(TailKind, usize)> {
 /// promises nothing about the callee's accesses, and a call that passes no state keeps its marker.
 #[test]
 fn a_call_that_passes_the_fuel_state_drops_its_tail_marker() {
-    if !llvm_as("a_call_that_passes_the_fuel_state_drops_its_tail_marker") {
-        return;
-    }
     let original = kernel(TAIL_CALLS, TAIL_CALLEES);
     assert_eq!(
         calls_to(&original.module, "k", "fill"),
@@ -1170,9 +1108,6 @@ fn a_call_that_passes_the_fuel_state_drops_its_tail_marker() {
 /// here, and everything on the loop-free `@mark` and its call.
 #[test]
 fn the_fuel_state_drops_only_the_attributes_it_falsifies() {
-    if !llvm_as("the_fuel_state_drops_only_the_attributes_it_falsifies") {
-        return;
-    }
     let attrs = "mustprogress nofree nosync nounwind speculatable willreturn";
     let callees = TAIL_CALLEES
         .replace(
@@ -1255,9 +1190,6 @@ fn the_fuel_state_drops_only_the_attributes_it_falsifies() {
 #[test]
 fn a_function_that_takes_the_fuel_state_and_makes_a_musttail_call_is_refused() {
     let test = "a_function_that_takes_the_fuel_state_and_makes_a_musttail_call_is_refused";
-    if !llvm_as(test) {
-        return;
-    }
     const LOOP: &str = "entry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  \
                         %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  \
                         br i1 %c, label %l, label %d\nd:\n";
@@ -1659,9 +1591,6 @@ fn public_fixtures_with_loops_round_trip_instrumented() {
 /// operands as its declaration takes.
 #[test]
 fn the_status_atomics_take_the_form_of_the_modules_air_version() {
-    if !llvm_as("the_status_atomics_take_the_form_of_the_modules_air_version") {
-        return;
-    }
     const LOOP: &str = "entry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  \
                         %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  \
                         br i1 %c, label %l, label %d\nd:\n  ret void";
@@ -1725,9 +1654,6 @@ fn the_status_atomics_take_the_form_of_the_modules_air_version() {
 /// `i8 addrspace(1)*` parameter in 45 cases).
 #[test]
 fn the_status_atomics_keep_their_air_signature_when_only_barrier_loops_call_them() {
-    if !llvm_as("the_status_atomics_keep_their_air_signature_when_only_barrier_loops_call_them") {
-        return;
-    }
     let out = run(kernel(
         "entry:\n  br label %loop\nloop:\n  %i = phi i32 [ 0, %entry ], [ %i2, %loop ]\n  \
          call void @air.wg.barrier(i32 2, i32 1)\n  %i2 = add i32 %i, 1\n  \
@@ -1806,9 +1732,6 @@ kernel void b(device uint* out [[buffer(0)]], constant uint& n [[buffer(1)]],
 /// declared for a parameter the entry does not have (`metal-opt` crashed on that).
 #[test]
 fn an_entry_that_reaches_no_loop_is_left_as_it_is() {
-    if !llvm_as("an_entry_that_reaches_no_loop_is_left_as_it_is") {
-        return;
-    }
     // A looping helper nothing executes does not count.
     let dead = "define internal void @dead(i32 %n) {\nentry:\n  br label %loop\nloop:\n  \
                 %i = phi i32 [ 0, %entry ], [ %i2, %loop ]\n  %i2 = add i32 %i, 1\n  \

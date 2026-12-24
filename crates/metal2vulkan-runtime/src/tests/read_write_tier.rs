@@ -21,8 +21,6 @@
 //! read without a format: `BGRA8Unorm` and `BGR10A2Unorm` where the device does not store them),
 //! and is `Gap::StorageElement` at the dispatch everywhere else: such a read is outside Vulkan's
 //! valid usage (`VUID-vkCmdDispatch-OpTypeImage-07028`).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -36,7 +34,7 @@ mod on_device {
         TextureUsage,
     };
     use metal2vulkan::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The texture's side: 16 texels, one threadgroup of 4 by 4, and a read-back of 256 bytes.
     const SIDE: u32 = 4;
@@ -239,23 +237,14 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
         }
     }
 
-    /// The library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble_text(KERNELS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the read-write tier kernels: {error:?}"),
-        }
+    /// The library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble_text(KERNELS)).expect("the library")
     }
 
     #[test]
     fn every_device_reads_and_writes_each_format_of_read_write_tier_2() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::ReadWriteTier, |name, _, device| {
             assert_eq!(
                 device.read_write_texture_support(),
@@ -418,9 +407,7 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
 
     #[test]
     fn every_device_refuses_a_storage_read_its_device_cannot_make_without_a_format() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::ReadWriteBeyond, |name, _, device| {
             let function = library.function("rw_tier_f").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

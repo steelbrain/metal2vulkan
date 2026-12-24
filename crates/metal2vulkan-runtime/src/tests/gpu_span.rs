@@ -36,6 +36,7 @@ pub(crate) mod on_device {
     use crate::tests::compute::on_device::step;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
+    use crate::tests::skips::other_form;
     use crate::{
         Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineState, Device,
         DispatchType, MemoryClass,
@@ -130,7 +131,7 @@ pub(crate) mod on_device {
     fn every_device_leaves_a_copy_in_out_of_the_gpu_span_it_goes_ahead_of() {
         each_device_in_both_forms(Label::CopyInOutsideTheSpan, |name, _, device| {
             if device.has_unified_memory() {
-                println!("copy-in outside the span: {name}: unified, no copy-in");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let cpu = (device.take_block(MemoryClass::Shared, NAMED))

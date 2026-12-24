@@ -14,9 +14,7 @@
 //!   (`access.buffer_table.load.address`), and the access reaches the one chosen.
 //!
 //! Every case compiles on `runtime-floor` and `moltenvk-m3`, passes L3, and runs byte-exact on the
-//! CPU interpreter. `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
+//! CPU interpreter.
 
 use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, LowerFamily, Needs};
@@ -24,7 +22,7 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -45,26 +43,8 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-buffer-table-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over `out` (`[[buffer(0)]]`, a `device uint *`) and the table `tab`
@@ -136,9 +116,7 @@ fn buffers(input: u32) -> Vec<Buffer> {
 #[test]
 fn constant_table_indices_reach_their_elements_exactly() {
     let body = "  %e0 = load ptr addrspace(1), ptr %1, align 8\n  %t2 = getelementptr inbounds ptr addrspace(1), ptr %1, i64 2\n  %e2 = load ptr addrspace(1), ptr %t2, align 8\n  %a = load i32, ptr addrspace(1) %e0, align 4\n  %q = getelementptr inbounds i32, ptr addrspace(1) %e2, i64 1\n  %b = load i32, ptr addrspace(1) %q, align 4\n  %s = add i32 %a, %b\n  %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  store i32 %s, ptr addrspace(1) %o, align 4\n  store i32 %a, ptr addrspace(1) %e2, align 4\n";
-    let Some(bc) = assemble_text("table_const", &kernel("table_const", body)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("table_const", body));
     for (what, p) in profiles() {
         let a = compile(&bc, "table_const", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         let names: Vec<&String> = a.strategies.entries.keys().collect();
@@ -188,9 +166,7 @@ fn a_dynamic_table_index_is_exact_and_clamped_into_the_table() {
         let body = format!(
             "  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = {ext} i32 %k to i64\n  %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 %x\n  %el = load ptr addrspace(1), ptr %tp, align 8\n  %v = load i32, ptr addrspace(1) %el, align 4\n  %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  store i32 %v, ptr addrspace(1) %o, align 4\n  %w = getelementptr inbounds i32, ptr addrspace(1) %el, i64 1\n  store i32 %k, ptr addrspace(1) %w, align 4\n"
         );
-        let Some(bc) = assemble_text(&name, &kernel(&name, &body)) else {
-            return;
-        };
+        let bc = assemble_text(&kernel(&name, &body));
         for (what, p) in profiles() {
             let what = format!("{what} {name}");
             let a = compile(&bc, &name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -334,9 +310,7 @@ fn an_element_chosen_beside_a_loaded_pointer_is_its_address() {
 #[test]
 fn a_table_pointer_crossing_blocks_is_exact() {
     let body = "  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = zext i32 %k to i64\n  %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 %x\n  %c = icmp ult i32 %k, 7\n  br i1 %c, label %read, label %done\nread:\n  %el = load ptr addrspace(1), ptr %tp, align 8\n  %v = load i32, ptr addrspace(1) %el, align 4\n  %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  store i32 %v, ptr addrspace(1) %o, align 4\n  br label %done\ndone:\n";
-    let Some(bc) = assemble_text("table_cross", &kernel("table_cross", body)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("table_cross", body));
     for (what, p) in profiles() {
         let a = compile(&bc, "table_cross", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
@@ -369,9 +343,7 @@ fn a_table_pointer_crossing_blocks_is_exact() {
 #[test]
 fn a_table_pointer_parked_in_a_private_cell_is_exact() {
     let body = "  %cell = alloca ptr, align 8\n  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = zext i32 %k to i64\n  %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 %x\n  store ptr %tp, ptr %cell, align 8\n  store ptr %tp, ptr %cell, align 8\n  %back = load ptr, ptr %cell, align 8\n  %el = load ptr addrspace(1), ptr %back, align 8\n  %v = load i32, ptr addrspace(1) %el, align 4\n  %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  store i32 %v, ptr addrspace(1) %o, align 4\n";
-    let Some(bc) = assemble_text("table_cell", &kernel("table_cell", body)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("table_cell", body));
     for (what, p) in profiles() {
         let a = compile(&bc, "table_cell", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         let names: Vec<&String> = a.strategies.entries.keys().collect();
@@ -404,9 +376,7 @@ fn a_table_pointer_parked_in_a_private_cell_is_exact() {
 #[test]
 fn an_underaligned_dynamic_table_load_is_refused() {
     let body = "  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = zext i32 %k to i64\n  %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 %x\n  %el = load ptr addrspace(1), ptr %tp, align 4\n  %v = load i32, ptr addrspace(1) %el, align 4\n  store i32 %v, ptr addrspace(1) %0, align 4\n";
-    let Some(bc) = assemble_text("table_underaligned", &kernel("table_underaligned", body)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("table_underaligned", body));
     for (what, p) in profiles() {
         match compile(&bc, "table_underaligned", &p) {
             Err(Error::Unsupported(u)) => {
@@ -426,9 +396,7 @@ fn an_underaligned_dynamic_table_load_is_refused() {
 #[test]
 fn table_and_buffer_pointers_carried_in_a_struct_are_forwarded() {
     let body = "  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = zext i32 %k to i64\n  %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 %x\n  %r0 = insertvalue { ptr, i64 } poison, ptr %tp, 0\n  %r1 = insertvalue { ptr, i64 } %r0, i64 3, 1\n  %s0 = insertvalue { { ptr, i64 }, ptr addrspace(1) } poison, { ptr, i64 } %r1, 0\n  %s1 = insertvalue { { ptr, i64 }, ptr addrspace(1) } %s0, ptr addrspace(1) %0, 1\n  br label %use\nuse:\n  %back = extractvalue { { ptr, i64 }, ptr addrspace(1) } %s1, 0, 0\n  %n = extractvalue { { ptr, i64 }, ptr addrspace(1) } %s1, 0, 1\n  %out = extractvalue { { ptr, i64 }, ptr addrspace(1) } %s1, 1\n  %el = load ptr addrspace(1), ptr %back, align 8\n  %v = load i32, ptr addrspace(1) %el, align 4\n  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 1\n  store i32 %v, ptr addrspace(1) %o, align 4\n  %n32 = trunc i64 %n to i32\n  %o2 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 2\n  store i32 %n32, ptr addrspace(1) %o2, align 4\n";
-    let Some(bc) = assemble_text("table_struct", &kernel("table_struct", body)) else {
-        return;
-    };
+    let bc = assemble_text(&kernel("table_struct", body));
     for (what, p) in profiles() {
         let a = compile(&bc, "table_struct", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         let forwards = a
@@ -475,9 +443,7 @@ fn a_table_pointer_copied_between_cells_is_exact() {
         "{}\ndeclare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)\n",
         kernel("table_copied", body)
     );
-    let Some(bc) = assemble_text("table_copied", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     for (what, p) in profiles() {
         let a = compile(&bc, "table_copied", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
@@ -533,9 +499,7 @@ fn check_inout_phi(
     members: u32,
     runs: &[(u32, u32, u32)],
 ) {
-    let Some(bc) = assemble_text("inout_phi", &inout_phi(carry)) else {
-        return;
-    };
+    let bc = assemble_text(&inout_phi(carry));
     for (what, p) in profiles {
         let a = compile(&bc, "inout_phi", p).unwrap_or_else(|e| panic!("{what}: {e}"));
         let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
@@ -610,7 +574,7 @@ fn a_phi_member_with_a_null_private_pointer_is_refused() {
              b:\n  %sb = insertvalue {{ ptr, i64 }} poison, ptr {other}, 0\n  %sb1 = insertvalue {{ ptr, i64 }} %sb, i64 5, 1\n  br label %m\n\
              m:\n  %s = phi {{ ptr, i64 }} [ %sa1, %a ], [ %sb1, %b ]\n  %n = extractvalue {{ ptr, i64 }} %s, 1\n  %n32 = trunc i64 %n to i32\n  %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  store i32 %n32, ptr addrspace(1) %o, align 4\n"
         );
-        assemble_text(name, &kernel(name, &body))
+        assemble_text(&kernel(name, &body))
     };
     let (Some(null), Some(undef)) = (
         kernel_with("member_null", "null"),

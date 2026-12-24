@@ -1546,22 +1546,6 @@ impl Drop for Scratch {
     }
 }
 
-/// `llvm-as`: the `METAL2VULKAN_LLVM_AS` override, else `PATH`, else the Homebrew LLVM prefixes.
-fn llvm_as() -> Option<PathBuf> {
-    if let Some(p) = metal2vulkan_devtools::tools::tool_path_override("llvm-as") {
-        return Some(PathBuf::from(p));
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("llvm-as"))
-        .find(|p| p.is_file())
-}
-
 fn fixtures_dir() -> PathBuf {
     metal2vulkan_devtools::fixtures_dir()
 }
@@ -1687,17 +1671,11 @@ fn check_fixture(t: &ModuleTables, text: &str, what: &Path) {
 
 #[test]
 fn public_fixtures_decode_and_verify() {
-    let Some(tool) = llvm_as() else {
-        eprintln!(
-            "SKIP public_fixtures_decode_and_verify: llvm-as not found (set METAL2VULKAN_LLVM_AS)"
-        );
-        return;
-    };
-    let scratch = Scratch::new();
-    let out = scratch.0.join("fixture.bc");
     let (mut decoded, mut skipped) = (0, Vec::new());
     for ll in opaque_fixtures() {
-        let Some(bytes) = assemble(&tool, &[ll.as_os_str()], &out) else {
+        let Ok(bytes) = metal2vulkan_devtools::try_llvm_assemble(&ll)
+            .map_err(metal2vulkan_devtools::AssembleError::rejection)
+        else {
             // The fixture is not valid for this llvm-as; its text is not our input.
             skipped.push(ll);
             continue;
@@ -1716,14 +1694,8 @@ fn public_fixtures_decode_and_verify() {
 
 #[test]
 fn a_public_fixture_survives_mutation() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP a_public_fixture_survives_mutation: llvm-as not found");
-        return;
-    };
-    let scratch = Scratch::new();
-    let out = scratch.0.join("store_const.bc");
     let ll = fixtures_dir().join("engine/store_const.ll");
-    let bytes = assemble(&tool, &[ll.as_os_str()], &out).expect("llvm-as store_const.ll");
+    let bytes = metal2vulkan_devtools::llvm_assemble(&ll);
     mutate(stream_of(&bytes));
 }
 
@@ -1732,18 +1704,9 @@ fn a_public_fixture_survives_mutation() {
 /// family's `frexp`, and one that defines a function of that name calls its own definition.
 #[test]
 fn a_defined_function_named_as_a_runtime_routine_is_the_modules_own() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP a_defined_function_named_as_a_runtime_routine_is_the_modules_own: llvm-as not found");
-        return;
-    };
-    let scratch = Scratch::new();
     let kernel = "define void @k(ptr addrspace(1) %out) {\n  %e = alloca i32\n  %r = call float @___metal_frexp_float_pthreadint32(float 1.0, ptr %e)\n  store float %r, ptr addrspace(1) %out\n  ret void\n}\n";
     let decoded = |routine: &str, stem: &str| -> ModuleTables {
-        let ll = scratch.0.join(format!("{stem}.ll"));
-        std::fs::write(&ll, format!("{routine}\n{kernel}")).unwrap();
-        let out = scratch.0.join(format!("{stem}.bc"));
-        let bytes = assemble(&tool, &[ll.as_os_str()], &out)
-            .unwrap_or_else(|| panic!("llvm-as rejected the {stem} module"));
+        let bytes = metal2vulkan_devtools::llvm_assemble_text(&format!("{routine}\n{kernel}"));
         decode(stream_of(&bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"))
     };
     let callee = |t: &ModuleTables| -> crate::ir::Callee {
@@ -1818,10 +1781,6 @@ fn have_metal_as() -> bool {
 /// the field is demonstrably what decides it.
 #[test]
 fn an_argument_buffer_member_takes_its_space_from_the_holding_struct() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP an_argument_buffer_member_takes_its_space_from_the_holding_struct: llvm-as not found");
-        return;
-    };
     if !have_metal_as() {
         eprintln!(
             "SKIP an_argument_buffer_member_takes_its_space_from_the_holding_struct: xcrun metal-as not found"
@@ -1866,8 +1825,7 @@ fn an_argument_buffer_member_takes_its_space_from_the_holding_struct() {
         "typed-pointer bitcode reads each member's own field"
     );
     let ll = dir.join("air_2_4_front_end.ll");
-    let opaque =
-        assemble(&tool, &[ll.as_os_str()], &scratch.0.join("o.bc")).expect("llvm-as the .ll form");
+    let opaque = metal2vulkan_devtools::llvm_assemble(&ll);
     assert_eq!(
         spaces(&opaque),
         [crate::ir::AddrSpace::Device, crate::ir::AddrSpace::Device],
@@ -2093,16 +2051,12 @@ fn pointee_free_summary(t: &ModuleTables) -> Vec<String> {
 
 #[test]
 fn typed_and_opaque_fixtures_agree_modulo_pointees() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP typed_and_opaque_fixtures_agree_modulo_pointees: llvm-as not found");
-        return;
-    };
     if !have_metal_as() {
         eprintln!("SKIP typed_and_opaque_fixtures_agree_modulo_pointees: xcrun metal-as not found");
         return;
     }
     let scratch = Scratch::new();
-    let (bc, air) = (scratch.0.join("o.bc"), scratch.0.join("t.air"));
+    let air = scratch.0.join("t.air");
     let dir = fixtures_dir().join("engine");
     let mut compared = 0;
     for ll in opaque_fixtures()
@@ -2110,7 +2064,7 @@ fn typed_and_opaque_fixtures_agree_modulo_pointees() {
         .filter(|p| p.starts_with(&dir))
     {
         let air_ll = ll.with_extension("air.ll");
-        let opaque = assemble(&tool, &[ll.as_os_str()], &bc).expect("llvm-as");
+        let opaque = metal2vulkan_devtools::llvm_assemble(&ll);
         let args = [std::ffi::OsStr::new("metal-as"), air_ll.as_os_str()];
         let typed = assemble(Path::new("xcrun"), &args, &air)
             .unwrap_or_else(|| panic!("xcrun metal-as rejected {air_ll:?}"));

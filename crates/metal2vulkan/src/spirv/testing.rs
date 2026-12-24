@@ -1,7 +1,7 @@
 //! Shared SPIR-V test helpers: for the crate's tests, `spirv_val` for an explicit target
-//! environment and the profile-driven `assert_valid` every test that produces SPIR-V goes through
-//! (`G-val`), on the plan the profile gives (`DeviceProfile::spirv_validation`: its target
-//! environments and the layout relaxations it enables).
+//! environment and the profile-driven `assert_valid` every test that produces SPIR-V goes through,
+//! on the plan the profile gives (`DeviceProfile::spirv_validation`: its target environments and
+//! the layout relaxations it enables).
 //!
 //! The product runs no external tool: the `spirv-val` and `spirv-dis` runs are the dev-tools
 //! crate's (`metal2vulkan_devtools::spirv`), so the helpers that run them are the crate's tests'
@@ -196,20 +196,8 @@ pub fn check_words_valid(
     requirements: &Requirements,
     profile: &DeviceProfile,
 ) -> Result<(), String> {
-    check_words_l3(words, requirements, profile).map_err(|failure| failure.to_string())
-}
-
-/// [`check_words_valid`] with the failure typed, so a missing or broken `spirv-val` is not
-/// reported as an invalid module.
-#[cfg(test)]
-pub fn check_words_l3(
-    words: &[u32],
-    requirements: &Requirements,
-    profile: &DeviceProfile,
-) -> Result<(), L3Failure> {
-    profile
-        .check(requirements)
-        .map_err(|c| L3Failure::Requirements(format!("requirements exceed the profile: {c:?}")))?;
+    let exceeds = |c| format!("requirements exceed the profile: {c:?}");
+    profile.check(requirements).map_err(exceeds)?;
     let plan = profile.spirv_validation();
     metal2vulkan_devtools::spirv::check_l3(
         words,
@@ -218,10 +206,11 @@ pub fn check_words_l3(
         &plan.relaxations.join(" "),
         &format!("{requirements:?}"),
     )
+    .map_err(|failure| failure.to_string())
 }
 
-/// [`check_valid`], panicking with the failure. Every test that produces SPIR-V for a profile
-/// uses it (`G-val`).
+/// [`check_valid`], panicking with the failure. Every test that produces SPIR-V for a profile uses
+/// it.
 #[cfg(test)]
 #[track_caller]
 pub fn assert_valid(m: TypedModule, profile: &DeviceProfile) -> Vec<u32> {

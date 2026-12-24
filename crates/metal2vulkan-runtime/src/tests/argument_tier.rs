@@ -26,8 +26,6 @@
 //! names, as tier 2's layout lets it. The floor holds every feature tier 2 rests on (buffer device addresses, and the
 //! set-1 arrays' runtime descriptor arrays, partial binding and update-after-bind of sampled and
 //! storage images), so the tier is a floor fact.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -39,18 +37,12 @@ pub(crate) mod on_device {
         IndexClass, Library, MemoryClass, PixelFormat, Region, Resource, ResourceUsage,
         SharedEvent, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
-    /// The fixture `name`'s library, or None where `llvm-as` is missing.
-    pub(crate) fn library(name: &str) -> Option<Library> {
-        match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{name}.ll: {error:?}"),
-        }
+    /// The fixture `name`'s library.
+    pub(crate) fn library(name: &str) -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll"))))
+            .expect("the library")
     }
 
     /// The state of `entry`, each texture read's sampler at index 0.
@@ -171,9 +163,7 @@ pub(crate) mod on_device {
     /// former's texels, then writes `color[0]` into it and `color[1]` into the latter.
     #[test]
     fn every_device_reads_and_writes_the_writable_textures_an_argument_buffer_holds() {
-        let Some(library) = library("a8r_buffers") else {
-            return;
-        };
+        let library = library("a8r_buffers");
         each_device(Label::ArgumentTierWritable, |name, _, device| {
             assert_eq!(
                 device.argument_buffers_support(),
@@ -240,9 +230,7 @@ pub(crate) mod on_device {
     /// dispatch reads the texture through the copy.
     #[test]
     fn every_device_reads_through_an_argument_buffer_the_gpu_wrote() {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         each_device(Label::ArgumentTierGpuWritten, |name, _, device| {
             let copy = state(name, &device, &library, "ab_copy");
             let read = state(name, &device, &library, "ab_read");
@@ -284,9 +272,7 @@ pub(crate) mod on_device {
     /// it has the ID the buffer holds, and the same dispatch reads the other texture's texel.
     #[test]
     fn every_device_reads_another_texture_through_the_held_id_of_a_retargeted_view() {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         each_device(Label::ArgumentTierRetargeted, |name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
@@ -335,9 +321,7 @@ pub(crate) mod on_device {
     /// reads the texture through it.
     #[test]
     fn every_device_reads_through_a_private_argument_buffer() {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         each_device(Label::ArgumentTierPrivate, |name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -385,9 +369,7 @@ pub(crate) mod on_device {
     /// (`ab_indexed`).
     #[test]
     fn every_device_reads_the_texture_an_argument_buffer_a_pointer_member_reaches_holds() {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         each_device(Label::ArgumentTierIndexed, |name, _, device| {
             let read = state(name, &device, &library, "ab_indexed");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
@@ -479,9 +461,7 @@ pub(crate) mod on_device {
     /// `i` stores `a[i] + b[i]` (`ab_sum`).
     #[test]
     fn every_device_sums_the_buffers_an_argument_buffers_pointer_members_reach() {
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierPointerMembers, |name, _, device| {
             let sum = state(name, &device, &library, "ab_sum");
             let mut shared = Shared::new(&device);
@@ -509,9 +489,7 @@ pub(crate) mod on_device {
     /// thread `i` stores the word `i` past that address (`ab_address`).
     #[test]
     fn every_device_reads_a_buffer_through_a_gpu_address_the_cpu_wrote() {
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierStoredAddress, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let mut shared = Shared::new(&device);
@@ -542,9 +520,7 @@ pub(crate) mod on_device {
         use crate::tests::command::on_device::shared_event;
         use crate::tests::labels::Label;
         const LEN: u64 = 17 << 20;
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierIdleFree, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
@@ -778,9 +754,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_holds_a_release_until_the_work_committed_before_it_retires() {
         use crate::tests::command::on_device::{shared_event, within};
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierHeldRelease, |name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
@@ -847,9 +821,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_counts_a_command_buffer_held_unsubmitted_and_the_releases_behind_it() {
         use crate::tests::command::on_device::{shared_event, within};
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierUnsubmitted, |name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
@@ -972,9 +944,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_holds_a_release_for_the_reaching_work_committed_before_it_alone() {
         use crate::tests::command::on_device::{shared_event, within};
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierReachingRelease, |name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
@@ -1049,9 +1019,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_frees_a_release_whose_own_commits_completed_under_a_later_submission() {
         use crate::tests::command::on_device::{shared_event, within, PATIENCE};
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierReleaseBeforeLater, |name, _, device| {
             let (counters, core) = (device.counters(), device.core());
             let read = state(name, &device, &library, "ab_address");
@@ -1110,9 +1078,7 @@ pub(crate) mod on_device {
     /// `4 i`.
     #[test]
     fn every_device_answers_a_slot_pointer_converted_to_an_integer_as_its_gpu_address() {
-        let Some(library) = library("ab_pointers") else {
-            return;
-        };
+        let library = library("ab_pointers");
         each_device(Label::ArgumentTierSlotAddress, |name, _, device| {
             let convert = state(name, &device, &library, "ab_slot_address");
             let mut shared = Shared::new(&device);

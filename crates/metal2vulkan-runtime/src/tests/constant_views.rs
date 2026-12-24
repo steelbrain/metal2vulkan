@@ -40,8 +40,7 @@
 //! without `/dev/udmabuf`, is skipped, visibly.
 //!
 //! A device that binds no constant-space argument as a uniform buffer, or whose
-//! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
-//! without it the test skips visibly.
+//! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly.
 //!
 //! A consumer's upload chunk, a Managed buffer of 64 KiB made as a consumer makes its slab (its
 //! device copy, where the device keeps one, holding the consumer's bytes from the make), in the
@@ -140,13 +139,14 @@ mod on_device {
     use crate::tests::draw::on_device::library;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions,
         DispatchType, Error, FunctionDescriptor, Gap, KernelInputKind, Library, MemoryClass,
         StageSource,
     };
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble_text};
 
     /// The bytes of the table `cv_fields` reads: 1,024 `uint4`s, Vulkan's least
     /// `maxUniformBufferRange`.
@@ -158,8 +158,8 @@ mod on_device {
     /// The entries `cv_fields` folds, in its order.
     const FIELDS: [u32; 8] = [0, 1, 2, 3, 67, 256, 511, 1023];
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn fixture() -> Option<Library> {
+    /// The fixture's library.
+    fn fixture() -> Library {
         library(&fixtures_dir().join("constant_views/constant_views.ll"))
     }
 
@@ -259,7 +259,7 @@ mod on_device {
     fn binds(name: &str, device: &Device) -> bool {
         let binds = device.translator().profile().binds_constant_buffers();
         if !binds {
-            println!("SKIPPED: {name}: binds no constant buffer as a uniform buffer");
+            skipped(name, "binds no constant buffer as a uniform buffer");
         }
         binds
     }
@@ -269,17 +269,18 @@ mod on_device {
     /// the kernel the consumer compiled reads it too; both write the host's folds.
     #[test]
     fn every_device_reads_a_constant_table_bound_past_its_uniform_range() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         each_device(Label::ConstantViews, |name, _, device| {
             let translator = device.translator();
             let profile = translator.profile();
             let range = u64::from(profile.limits().max_uniform_buffer_range);
             if !profile.binds_constant_buffers() || range > MOST {
-                println!(
-                    "SKIPPED: {name}: binds constant buffers: {}, maxUniformBufferRange {range}",
-                    profile.binds_constant_buffers()
+                skipped(
+                    name,
+                    format_args!(
+                        "binds constant buffers: {}, maxUniformBufferRange {range}",
+                        profile.binds_constant_buffers()
+                    ),
                 );
                 return;
             }
@@ -331,9 +332,7 @@ mod on_device {
     /// uniform descriptor starts at the new bind address, and reads the table there.
     #[test]
     fn every_device_writes_a_set_where_only_a_constant_table_s_offset_moves() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         let offsets = [0, 1024];
         each_device(Label::ConstantViewsMoved, |name, _, device| {
             if !binds(name, &device) {
@@ -392,9 +391,7 @@ mod on_device {
     /// [`moved_back`] in the device's own form.
     #[test]
     fn every_device_reads_a_constant_table_at_each_offset_it_moves_to() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         each_device(Label::ConstantViewsMovedBack, |name, _, device| {
             moved_back(name, &device, &fixture);
         });
@@ -404,9 +401,7 @@ mod on_device {
     /// table as a uniform buffer where its other answers allow.
     #[test]
     fn every_device_reads_a_table_at_each_offset_it_moves_to_through_uniform_views() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         let test = Label::ConstantViewsMovedBackUniform;
         each_device_with(test, storage_range_raised, |name, _, device| {
             moved_back(name, &device, &fixture);
@@ -422,9 +417,7 @@ mod on_device {
     /// the binding (`Refusal::BufferOffsetAlignment`).
     #[test]
     fn every_device_reads_a_constant_table_bound_below_its_alignment_at_its_address() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         each_device(Label::ConstantViewsWordBound, |name, _, device| {
             if !binds(name, &device) {
                 return;
@@ -449,16 +442,14 @@ mod on_device {
     /// starts: the dispatch runs the storage variant, made there, and reads the table at it.
     #[test]
     fn every_device_reads_a_constant_table_off_its_uniform_alignment_through_a_storage_view() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         each_device(Label::ConstantViewsOffAlignment, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
             let base = device.translator().profile().uniform_base_alignment();
             if base <= 16 {
-                println!("SKIPPED: {name}: a uniform base alignment of {base}");
+                skipped(name, format_args!("a uniform base alignment of {base}"));
                 return;
             }
             let offset = base / 2;
@@ -482,9 +473,7 @@ mod on_device {
     /// naming the table's index.
     #[test]
     fn every_device_refuses_a_compiled_kernel_reading_constants_through_uniform_buffers() {
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         each_device(Label::ConstantViewsRefused, |name, _, device| {
             if !binds(name, &device) {
                 return;
@@ -523,9 +512,7 @@ mod on_device {
     #[test]
     fn every_device_reads_constants_in_memory_off_64_bytes_through_a_storage_view() {
         use crate::tests::import::on_device::dma_buf;
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         // A zero table leaves each thread's fold its index.
         let want: Vec<u32> = (0..THREADS).collect();
         each_device(Label::ConstantViewsUnpadded, |name, _, device| {
@@ -538,7 +525,7 @@ mod on_device {
             // decides.
             for (len, made) in [(4096 + 40, 1), (4096, 0)] {
                 let Some((fd, _memfd)) = dma_buf(8192) else {
-                    println!("SKIPPED: {name}: no /dev/udmabuf here");
+                    skipped(name, "no /dev/udmabuf here");
                     return;
                 };
                 let block = match device.import_dma_buf((fd, len), len, None) {
@@ -549,7 +536,10 @@ mod on_device {
                         | crate::Limit::ImportType { .. }
                         | crate::Limit::ImportCoherence { .. }),
                     )) => {
-                        println!("SKIPPED: {name}: imports no dma-buf of host pages: {error}");
+                        skipped(
+                            name,
+                            format_args!("imports no dma-buf of host pages: {error}"),
+                        );
                         return;
                     }
                     // A length below the buffer's memory requirements: no import of it, so no
@@ -769,25 +759,16 @@ entry:
         );
     }
 
-    /// The assembled [`CHUNK_WORDS`], or None where `llvm-as` is missing.
-    fn chunk_library() -> Option<Library> {
-        match llvm_assemble_text(CHUNK_WORDS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("chunk_words: {error:?}"),
-        }
+    /// The assembled [`CHUNK_WORDS`].
+    fn chunk_library() -> Library {
+        Library::from_air(&llvm_assemble_text(CHUNK_WORDS)).expect("the library")
     }
 
     /// A consumer's upload chunk in the device's own form, with one copy and with two: each part
     /// a command buffer of its own reads the puts noted before its commit.
     #[test]
     fn every_device_reads_a_managed_chunk_s_noted_puts_through_constant_arguments() {
-        let Some(library) = chunk_library() else {
-            return;
-        };
+        let library = chunk_library();
         each_device_in_both_forms(Label::ConstantViewsManagedChunk, |name, _, device| {
             chunk_case(name, &device, &library);
         });
@@ -816,9 +797,7 @@ entry:
     /// lavapipe's 128 MiB, binds them so, as a discrete GPU's runtime does.
     #[test]
     fn every_device_reads_a_managed_chunk_s_noted_puts_through_uniform_views() {
-        let Some(library) = chunk_library() else {
-            return;
-        };
+        let library = chunk_library();
         let test = Label::ConstantViewsManagedChunkUniform;
         each_device_in_both_forms_with(test, storage_range_raised, |name, _, device| {
             if !binds(name, &device) {
@@ -835,9 +814,7 @@ entry:
     fn every_device_reads_what_a_dispatch_wrote_through_a_uniform_view() {
         const ROUNDS: u64 = 8;
         const FOLDS: u64 = THREADS as u64 * 4;
-        let Some(fixture) = fixture() else {
-            return;
-        };
+        let fixture = fixture();
         let test = Label::ConstantViewsWritten;
         each_device_with(test, storage_range_raised, |name, _, device| {
             if !binds(name, &device) {

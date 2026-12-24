@@ -147,6 +147,7 @@ mod on_device {
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         AllocationId, AllocationInfo, Block, BlockId, BlockInfo, BlockMappings, Buffer,
         CommandBufferStatus, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
@@ -522,7 +523,7 @@ mod on_device {
                         ..
                     }),
                 ) => {
-                    eprintln!("SKIPPED: {name}: no Private block of 2 GiB: {error}");
+                    skipped(name, format_args!("no Private block of 2 GiB: {error}"));
                     continue;
                 }
                 Err(error) => panic!("{name}: {error}"),

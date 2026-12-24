@@ -2156,6 +2156,7 @@ mod on_device {
     };
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, HostBytes, IndexClass, LoadAction, MemoryClass, PixelFormat,
@@ -2207,10 +2208,8 @@ mod on_device {
                 d.usage = TextureUsage::SHADER_READ;
                 texture = (buffer.new_texture(&d, Some(first), 0, pitch))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                println!(
-                    "layouts: {name}: no render target over a buffer in place (the linear \
-                     tiling's answer): the pass is not run"
-                );
+                // The linear tiling's answer.
+                skipped(name, "no render target over a buffer in place");
             }
             assert!(texture.copied_over().is_none(), "{name}: in place");
             let mut plain_d = d;

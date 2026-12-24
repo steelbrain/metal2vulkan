@@ -1,7 +1,6 @@
 //! OpenCL C's vector data functions (`air.vload*`, `air.vstore*`) become their element accesses:
 //! lane `i` at element `offset * stride + i` of the data, a `half` widened or narrowed for the
-//! `half` forms. The module is LLVM text written here, assembled with `llvm-as`; a run without it
-//! skips.
+//! `half` forms. The module is LLVM text written here, assembled with `llvm-as`.
 
 use super::*;
 
@@ -62,14 +61,7 @@ fn element(ty: Option<&Type>) -> &'static str {
 
 #[test]
 fn opencl_vector_data_functions_become_their_element_accesses() {
-    let test = "opencl_vector_data_functions_become_their_element_accesses";
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{KERNEL}")) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("SKIP {test}: {e:?}");
-            return;
-        }
-    };
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{KERNEL}"));
     let d = crate::bitcode::decode(&bitcode, &mut meter()).expect("decoded");
     let req = SpecRequest {
         entry: "vd".into(),

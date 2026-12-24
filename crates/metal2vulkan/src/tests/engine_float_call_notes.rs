@@ -18,17 +18,13 @@
 //! whose NaN's bits are the device's (`HalfUse::widens`, `HalfUse::encodes`,
 //! `NativeNanEncoding`), and without `shaderFloat16` its denormals too (`UnpackHalf2x16`,
 //! `PackHalf2x16`, `NativeHalfConversion`), which the test adds to the operation's notes.
-//!
-//! `llvm-as` assembles the modules; without it the test skips visibly.
 
 use crate::air::intrinsics::{AirIntrinsic, Elem, Math, NumTy, Operand};
 use crate::air::ir::{BinOp, FastMath};
 use crate::device::DeviceProfile;
 use crate::lower::arith::{float_binop_notes, float_call_notes, narrow, FloatFmt};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::testing::{
-    compile, llvm_assemble, meter, typed_module, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, llvm_assemble_text, meter, typed_module};
 use crate::spirv::testing::committed_profiles;
 use std::collections::BTreeSet;
 
@@ -267,20 +263,8 @@ fn module(kernels: &[Kernel]) -> String {
     s
 }
 
-fn assemble(token: &str, chunk: usize, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-float-call-notes-{token}-{chunk}"));
-    let dir = scratch.path();
-    let ll = dir.join("notes.ll");
-    std::fs::write(&ll, text).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The first committed profile by name.
@@ -300,9 +284,7 @@ fn exported_float_notes_are_the_ones_a_compile_records() {
     for (elem, token, ll, fmt) in ELEMS {
         // A compile decodes its whole module: small modules keep the test fast.
         for (chunk, kernels) in kernels(elem, token, ll, fmt, any).chunks(16).enumerate() {
-            let Some(bitcode) = assemble(token, chunk, &module(kernels)) else {
-                return;
-            };
+            let bitcode = assemble(&module(kernels));
             for (stem, p) in &profiles {
                 for k in kernels {
                     let what = format!("{} on {stem}", k.name);
@@ -508,9 +490,7 @@ fn a_signalling_float_nan_constant_records_the_devices_nan_encoding() {
         store("qnan", "float", "i32 2143290145", 4),
         store("half_snan", "half", "i16 31745", 2),
     ];
-    let Some(bc) = assemble("snan", 0, &module(&kernels)) else {
-        return;
-    };
+    let bc = assemble(&module(&kernels));
     for (stem, p) in first_profile() {
         for (name, noted) in [("snan", true), ("qnan", false), ("half_snan", false)] {
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));

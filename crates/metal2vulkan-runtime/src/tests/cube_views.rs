@@ -21,8 +21,6 @@
 //! A cube's and a cube array's storage element is the 2D array of its faces, which a kernel's
 //! storage cube writes by face: the owned fixture `cube_face_writes` writes every face of a cube
 //! and of a cube array's second cube, and each face holds exactly its writes.
-//!
-//! `llvm-as` assembles the fixtures; without it the sampling and writing tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -36,7 +34,7 @@ mod on_device {
     };
     use ash::vk;
     use metal2vulkan::device::VkFeature;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The array's side, and its slices.
     const SIDE: u32 = 4;
@@ -46,16 +44,9 @@ mod on_device {
     /// The constexpr sampler's index the test gives `tvc_cube`.
     const CONSTEXPR: u32 = 1;
 
-    /// The engine fixture `file`'s library, or None where `llvm-as` is missing.
-    fn library(file: &str) -> Option<Library> {
-        match llvm_assemble(&engine_dir().join(file)) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{file}: {error:?}"),
-        }
+    /// The engine fixture `file`'s library.
+    fn library(file: &str) -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join(file))).expect("the library")
     }
 
     /// The array's texel `(x, y)` of slice `slice`: each channel names it.
@@ -70,9 +61,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_cube_view_of_six_slices_of_a_2d_array_as_its_faces() {
-        let Some(library) = library("tvc_samples.ll") else {
-            return;
-        };
+        let library = library("tvc_samples.ll");
         each_device(Label::CubeViewOfA2dArray, |name, _, device| {
             let function = library.function("tvc_cube").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -235,9 +224,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_cube_array_and_a_cube_view_of_its_first_cube() {
-        let Some(library) = library("unk_cube_grad_lod.ll") else {
-            return;
-        };
+        let library = library("unk_cube_grad_lod.ll");
         each_device(Label::CubeArray, |name, _, device| {
             let enabled = &device.core().translator.profile().enabled().features;
             assert!(
@@ -370,9 +357,7 @@ mod on_device {
     /// cube holds its writes, the first cube keeps its fill, and the sizes are 2, 2 and 2.
     #[test]
     fn every_device_writes_a_storage_cube_and_a_cube_array_by_face() {
-        let Some(library) = library("cube_face_writes.ll") else {
-            return;
-        };
+        let library = library("cube_face_writes.ll");
         const W: u32 = 2;
         each_device(Label::StorageCubes, |name, _, device| {
             let function = library.function("cube_face_writes").expect("the kernel");

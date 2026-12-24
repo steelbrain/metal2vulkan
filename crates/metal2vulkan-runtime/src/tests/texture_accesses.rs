@@ -4,8 +4,6 @@
 //! beside `colored_vertex`, a vertex function of no texture, and no slot for a stage a render
 //! state has no function of. Each is the slot list a dispatch or a draw of the state marks in its
 //! hazards.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -21,12 +19,8 @@ mod on_device {
 
     #[test]
     fn every_device_answers_a_state_s_texture_accesses() {
-        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
-            return;
-        };
-        let Some(examples) = examples() else {
-            return;
-        };
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
+        let examples = examples();
         let function = workloads.function("sample_down").expect("the kernel");
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),

@@ -16,13 +16,14 @@
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, ExportHandle, FunctionDescriptor, IndexClass, Library, MemoryClass,
         PixelFormat, Resource, ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     const WIDTH: u32 = 64;
     const HEIGHT: u32 = 8;
@@ -224,19 +225,12 @@ entry:
 
     #[test]
     fn an_exported_blocks_texture_is_copied_in_once_a_change() {
-        let library = match llvm_assemble_text(STORE_THROUGH) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: the writes through an address: {why}");
-                None
-            }
-            Err(error) => panic!("store_through: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(STORE_THROUGH)).expect("the library");
         each_device(Label::ExportedOvers, |name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {
-                println!("exported_overs: {name}: exports no handle");
+                skipped(name, "exports no handle");
                 return;
             };
             let addressed = || device.counters().metrics().exported_blocks_addressed;
@@ -296,10 +290,7 @@ entry:
                  fill and no event: {} {} {} {}",
                 acquired.0, filled.0, zeroed.0, unchanged.0
             );
-            let Some(library) = &library else {
-                return;
-            };
-            let (state, _block, held, target) = store_through(name, &device, library);
+            let (state, _block, held, target) = store_through(name, &device, &library);
             let writer = Writer {
                 state: &state,
                 held: &held,

@@ -35,8 +35,7 @@
 //!   format) are each refused typed. Its views of its own format are `texture_buffer_views`'.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
-//! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
-//! visibly.
+//! buffer's view freed with it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -44,6 +43,7 @@ pub(crate) mod on_device {
         each_device, each_device_in_both_forms, each_device_with, finished,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass,
@@ -53,7 +53,7 @@ pub(crate) mod on_device {
     };
     use ash::vk;
     use metal2vulkan::device::{DeviceDescription, VkFeature};
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
 
     /// The bytes of the Shared block every buffer of a test lies in.
     const BLOCK: u64 = 16 << 10;
@@ -62,16 +62,9 @@ pub(crate) mod on_device {
     /// What the bytes around a texture buffer hold, before and after.
     const SENTINEL: u32 = 0x5a5a_5a5a;
 
-    /// `bitcode`'s library, or None where `llvm-as` is missing.
-    pub(crate) fn library(name: &str, bitcode: Result<Vec<u8>, AssembleError>) -> Option<Library> {
-        match bitcode {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{name}: {error:?}"),
-        }
+    /// `bitcode`'s library.
+    pub(crate) fn library(bitcode: Vec<u8>) -> Library {
+        Library::from_air(&bitcode).expect("the library")
     }
 
     /// The kernel `name`'s state.
@@ -158,9 +151,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_and_writes_texture_buffers_over_a_buffer_s_bytes() {
         let name = "ob1_texel_buffer.ll";
-        let Some(library) = library(name, llvm_assemble(&engine_dir().join(name))) else {
-            return;
-        };
+        let library = library(name, llvm_assemble(&engine_dir().join(name)));
         each_device(Label::TextureBuffers, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -217,7 +208,7 @@ pub(crate) mod on_device {
                         backing: TextureBacking::Buffer,
                     })),
                 ) => {
-                    println!("{name}: a texture buffer written without a format is refused");
+                    skipped(name, "writes no texture buffer without a format");
                     return;
                 }
                 (writes, other) => panic!(
@@ -323,9 +314,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     #[test]
     fn every_device_updates_a_texture_buffer_s_texels_by_an_atomic() {
         let name = "tb_atomic";
-        let Some(library) = library(name, llvm_assemble_text(ATOMIC_KERNEL)) else {
-            return;
-        };
+        let library = library(name, llvm_assemble_text(ATOMIC_KERNEL));
         let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -417,9 +406,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     #[test]
     fn every_device_makes_texture_buffers_in_place_in_a_heap() {
         let name = "tb_atomic";
-        let Some(library) = library(name, llvm_assemble_text(ATOMIC_KERNEL)) else {
-            return;
-        };
+        let library = library(name, llvm_assemble_text(ATOMIC_KERNEL));
         each_device_in_both_forms(Label::HeapTextureBuffers, |name, _, device| {
             // One index for each placement, as a texture's index is free again only once it is gone.
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 6))
@@ -510,9 +497,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     fn every_device_updates_a_texture_s_texels_by_an_atomic_declared_with_its_format() {
         let kernel = (ATOMIC_KERNEL.replace("texture_buffer_1d", "texture_1d"))
             .replace("texture_buffer<uint", "texture1d<uint");
-        let Some(library) = library("t1d_atomic", llvm_assemble_text(&kernel)) else {
-            return;
-        };
+        let library = library("t1d_atomic", llvm_assemble_text(&kernel));
         let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -582,9 +567,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
     /// each texel's channels as their bytes over 255.
     #[test]
     fn every_device_fills_a_texture_buffer_by_a_blit_and_reads_it_back() {
-        let Some(library) = library("tb_blit_read", llvm_assemble_text(BLIT_READ_KERNEL)) else {
-            return;
-        };
+        let library = library("tb_blit_read", llvm_assemble_text(BLIT_READ_KERNEL));
         each_device(Label::TextureBufferBlits, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

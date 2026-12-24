@@ -29,8 +29,6 @@
 //!   device to what Vulkan promises: every pixel the triangle covers ran at least once and no
 //!   other pixel ran, and the masks a pixel's runs read are its coverage at the standard sample
 //!   locations, exactly. It prints how many runs each count of covered samples took.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -52,7 +50,7 @@ mod on_device {
     const TEXTURES: u32 = 4096;
     const SAMPLER: u32 = 3;
 
-    fn fixture() -> Option<Library> {
+    fn fixture() -> Library {
         library(&fixtures_dir().join("examples/lost_writes.ll"))
     }
 
@@ -219,9 +217,7 @@ mod on_device {
     /// early-tests function wrote none, every texel still the sentinel.
     #[test]
     fn every_device_keeps_an_early_tests_fragments_texture_writes_at_four_samples() {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         let pixels = (WIDTH * HEIGHT) as usize;
         each_device(Label::LostWritesEarlyTests, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, TEXTURES, 1))
@@ -263,9 +259,7 @@ mod on_device {
     /// code and coordinates, and every discarded one the sentinel.
     #[test]
     fn every_device_keeps_the_texture_writes_beside_a_discard_after_a_texture_sample() {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         let d = descriptor(&library, "lw_cover", "lw_dropped", 1);
         each_device(Label::LostWritesDiscard, |name, _, device| {
             for (class, first, count) in [
@@ -362,9 +356,7 @@ mod on_device {
     /// once, no other pixel ran, and the masks each pixel's runs ORed are its coverage exactly.
     #[test]
     fn every_device_runs_a_memory_writing_fragment_at_least_once_per_covered_pixel() {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         let d = descriptor(&library, "lw_half", "lw_count", 4);
         each_device(Label::LostWritesPerSample, |name, _, device| {
             let state = state(name, &device, &d);

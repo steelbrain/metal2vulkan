@@ -29,9 +29,7 @@
 //!
 //! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for
 //! each stage module; on `moltenvk-m3` the multisampled fragment modules also convert to MSL and
-//! compile as MoltenVK's do
-//! (`spirv-cross` and `xcrun metal`, compile only). `llvm-as` assembles the fixtures; a missing
-//! tool skips visibly. No GPU is used.
+//! compile as MoltenVK's do (`spirv-cross` and `xcrun metal`, compile only). No GPU is used.
 
 use std::path::Path;
 
@@ -68,19 +66,12 @@ const FETCH_DEPTH: &str = "multisample_fetch_depth";
 const FLOOR: u32 = 8;
 const INTERPOLATE_AT_OFFSET: u32 = 78;
 
-fn fixture() -> Option<Library> {
+fn fixture() -> Library {
     library("multisample")
 }
 
-pub(super) fn library(name: &str) -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(Library::from_air(&b).expect("library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+pub(super) fn library(name: &str) -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll")))).expect("library")
 }
 
 pub(super) fn description(stem: &str) -> DeviceDescription {
@@ -254,7 +245,7 @@ pub(super) fn pixel_form(dev: &Device) -> bool {
 /// notes `DeviceFragmentRuns` at four samples only.
 #[test]
 fn multisampled_fragments_read_the_pixel_center_or_are_refused() {
-    let Some(lib) = fixture() else { return };
+    let lib = fixture();
     let mut checked = 0usize;
     let mut unformed = 0usize;
     let mut writers = 0usize;
@@ -398,9 +389,7 @@ fn multisampled_fragments_read_the_pixel_center_or_are_refused() {
 /// floor lacks the pipeline's depth format.)
 #[test]
 fn a_pixel_rate_center_varying_reads_the_pixel_center_where_the_device_has_the_form() {
-    let Some(lib) = library("stage_io") else {
-        return;
-    };
+    let lib = library("stage_io");
     let mut with_form = 0usize;
     let mut without_form = Vec::new();
     for stem in stems() {
@@ -456,10 +445,8 @@ fn a_pixel_rate_center_varying_reads_the_pixel_center_where_the_device_has_the_f
 /// pixel forms, note nothing.
 #[test]
 fn a_pixel_rate_read_at_an_unstated_position_is_noted() {
-    let Some(lib) = fixture() else { return };
-    let Some(stage_io) = library("stage_io") else {
-        return;
-    };
+    let lib = fixture();
+    let stage_io = library("stage_io");
     for stem in ["moltenvk-m3", "amd-780m-radv"] {
         let dev = Device::from_queries(description(stem)).expect("device");
         for samples in [1, 4] {
@@ -493,9 +480,7 @@ fn a_pixel_rate_read_at_an_unstated_position_is_noted() {
 /// the read.
 #[test]
 fn programmable_blending_beside_position_w_compiles_noted() {
-    let Some(lib) = library("multisample_fetch") else {
-        return;
-    };
+    let lib = library("multisample_fetch");
     let mut compiled = Vec::new();
     for stem in stems() {
         let dev = Device::from_queries(description(&stem)).expect("device");
@@ -532,7 +517,7 @@ fn programmable_blending_beside_position_w_compiles_noted() {
 /// on `moltenvk-m3`.
 #[test]
 fn the_interface_states_the_pixel_reads() {
-    let Some(lib) = fixture() else { return };
+    let lib = fixture();
     let mut multisampled = LoweringInputs::new();
     multisampled.multisampled = true;
     for stem in ["lavapipe", "moltenvk-m3"] {
@@ -573,7 +558,7 @@ fn the_interface_states_the_pixel_reads() {
 /// `MultisamplePosition`, rather than being refused.
 #[test]
 fn a_center_varying_at_sample_rate_needs_the_interpolation_functions() {
-    let Some(lib) = fixture() else { return };
+    let lib = fixture();
     let feature = VkFeature::ShaderSampleRateInterpolationFunctions;
     for withheld in [true, false] {
         let mut desc = description("moltenvk-m3");
@@ -631,14 +616,7 @@ fn a_center_varying_at_sample_rate_needs_the_interpolation_functions() {
 #[test]
 fn the_sample_count_reads_alike_without_its_operand() {
     let code = |fixture: &str| {
-        let bc = match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{fixture}: {why}"),
-        };
+        let bc = llvm_assemble(&engine_dir().join(format!("{fixture}.ll")));
         let p = profile("moltenvk-m3").expect("profile");
         let (_, m) = typed_module(&bc, fixture, &p).unwrap_or_else(|e| panic!("{fixture}: {e}"));
         Some(format!("{:?}", m.blocks()))
@@ -651,14 +629,7 @@ fn the_sample_count_reads_alike_without_its_operand() {
 /// asks for the sample count alone pushes none.
 #[test]
 fn a_sample_position_reads_the_pushed_words() {
-    let bitcode = |fixture: &str| match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{fixture}: {why}"),
-    };
+    let bitcode = |fixture: &str| Some(llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))));
     for (fixture, reads) in [("sample_position_reads", true), ("spc_num_samples", false)] {
         let Some(bc) = bitcode(fixture) else {
             return;

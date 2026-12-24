@@ -20,6 +20,7 @@ mod on_device {
     use crate::tests::draw::on_device::{examples, run};
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Block, BlockCaptureInfo, ComputePipelineDescriptor, Device, DeviceOptions, DispatchType,
         Error, FunctionDescriptor, Gauges, Limit, MemoryClass, PhysicalDevice, Refusal,
@@ -106,12 +107,13 @@ mod on_device {
         let device = Device::new(physical, DeviceOptions::default())
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let Some(granule) = device.dma_buf_replay_granule() else {
-            println!(
-                "import_replay: {name}: replays no import's address; capture and replay {}, \
-                 dma-bufs behind a sparse buffer at {:?}",
+            let why = format_args!(
+                "replays no import's address; capture and replay {}, dma-bufs behind a sparse \
+                 buffer at {:?}",
                 device.buffer_device_address_capture_replay(),
                 device.dma_buf_granule()
             );
+            skipped(name, why);
             return None;
         };
         assert!(device.buffer_device_address_capture_replay(), "{name}");
@@ -126,7 +128,7 @@ mod on_device {
         let mut held = Vec::new();
         for (index, (cuts, length, _)) in shapes(granule).into_iter().enumerate() {
             let Some((chunks, file)) = dma_bufs(index, &cuts) else {
-                println!("import_replay: {name}: no /dev/udmabuf here; not run");
+                skipped(name, "no /dev/udmabuf here");
                 return None;
             };
             let made = import(&device, chunks, length, None);
@@ -456,12 +458,10 @@ mod on_device {
     /// address, the length the runtime pushes does.
     #[test]
     fn every_device_keeps_an_imports_padding_from_its_shaders() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::ImportPadding, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
-                println!("import_replay: {name}: no granule, so no padding; not run");
+                skipped(name, "no granule, so no padding");
                 return;
             };
             let total = 4 * granule;
@@ -482,7 +482,7 @@ mod on_device {
             };
             for refused in [0, total + 1, total - granule] {
                 let Some((chunks, _file)) = made() else {
-                    println!("import_replay: {name}: no /dev/udmabuf here; not run");
+                    skipped(name, "no /dev/udmabuf here");
                     return;
                 };
                 let answer = import(&device, chunks, refused, None);
@@ -507,7 +507,7 @@ mod on_device {
                 Err(Error::Limit(
                     refused @ (Limit::ImportType { .. } | Limit::ImportCoherence { .. }),
                 )) => {
-                    println!("import_replay: {name}: no dma-buf of host pages: {refused}");
+                    skipped(name, format_args!("no dma-buf of host pages: {refused}"));
                     return;
                 }
                 Err(error) => panic!("{name}: {error}"),

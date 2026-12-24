@@ -1,12 +1,12 @@
 //! `[[front_facing]]` in an older front end's ABI: Apple's compiler at an iOS 13 simulator target
 //! (metalfe-32023.884) passes a fragment's `bool [[front_facing]]` argument as `i8`, read through
 //! `trunc i8 %0 to i1`, where today's passes `i1 zeroext`. The argument's `air.front_facing`
-//! metadata names the builtin and its type says how it is held, so either form reads the
-//! fragment's face: the `i8` one as 1 or 0. Today's compiler emits no such module and
-//! `scripts/regen-air-fixtures` cannot make one, so the module is written here: both forms side
-//! by side. `llvm-as` assembles; a missing tool skips visibly. No GPU is used.
+//! metadata names the builtin and its type says how it is held, so either form reads the fragment's
+//! face: the `i8` one as 1 or 0. Today's compiler emits no such module and
+//! `scripts/regen-air-fixtures` cannot make one, so the module is written here: both forms side by
+//! side. `llvm-as` assembles. No GPU is used.
 
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, AssembleError};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text};
 use crate::spirv::testing::committed_profiles;
 
 /// Two fragment functions of one module, each answering `float4(1)` for a front face and
@@ -95,14 +95,7 @@ fn front_facing_reads(words: &[u32]) -> Vec<(u64, u64)> {
 /// the argument as 1 for a front face and 0 for a back one, which `trunc` reads as the face.
 #[test]
 fn an_i8_front_facing_argument_reads_the_face_as_one_or_zero() {
-    let bc = match llvm_assemble_text(MODULE) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+    let bc = llvm_assemble_text(MODULE);
     let profiles = committed_profiles().expect("profiles");
     for (stem, p) in &profiles {
         for entry in ["ff_bool", "ff_byte"] {

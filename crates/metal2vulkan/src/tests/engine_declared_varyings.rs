@@ -9,17 +9,14 @@
 //! prunes no global. These tests pin the pair end to end: a vertex function that leaves a declared
 //! varying undefined, and a fragment function that reads it, link into a render pipeline, and the
 //! vertex module's output locations are the fragment module's input locations.
-//!
-//! `llvm-as` assembles the templates; without it the tests skip visibly.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-use crate::pipeline::testing::{llvm_assemble, AssembleError};
+use crate::pipeline::testing::llvm_assemble_text;
 use crate::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
 
@@ -74,26 +71,9 @@ entry:
 !16 = !{i32 2, !"air.fragment_input", !"generated(9unwrittenDv2_f)", !"air.center", !"air.perspective", !"air.arg_type_name", !"float2", !"air.arg_name", !"unwritten"}
 "#;
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-declared-varyings-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects an input:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device(stem: &str) -> Device {
@@ -143,9 +123,7 @@ const PROFILES: [&str; 3] = ["nvidia-rtx5080-laptop", "moltenvk-m3", "runtime-fl
 fn an_unwritten_varying_has_a_producer_for_the_fragment_that_reads_it() {
     const INPUT: u32 = 1;
     const OUTPUT: u32 = 3;
-    let Some(bitcode) = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}")) else {
-        return;
-    };
+    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     for stem in PROFILES {
         let device = device(stem);
         let library = Library::from_air(&bitcode).expect("the shaders decode");

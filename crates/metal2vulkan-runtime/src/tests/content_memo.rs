@@ -25,8 +25,6 @@
 //!   thread, two states in turn, with no 4:2:2 texture alive and with one, printed per set and
 //!   draw in an optimised build where the kernel offers the counter (`crate::tests::budget`), and
 //!   held to lavapipe's bars on a CPU device.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -192,13 +190,11 @@ mod on_device {
     /// looks the map up twice, once a state.
     #[test]
     fn every_device_looks_up_a_state_s_content_once_for_its_draws_passes_and_dispatches() {
-        let (Some(engine), Some(examples), Some(edges)) = (
+        let (engine, examples, edges) = (
             library(&engine_dir().join("resident_draws.ll")),
             examples(),
             library(&engine_dir().join("px_edges.ll")),
-        ) else {
-            return;
-        };
+        );
         let masks = [
             ColorWriteMask::ALL,
             ColorWriteMask::RED | ColorWriteMask::GREEN,
@@ -338,9 +334,7 @@ mod on_device {
     fn every_device_makes_a_state_s_content_once_past_the_map_s_bound() {
         const STATES: u32 = 12;
         const ROUNDS: u64 = 3;
-        let Some(engine) = library(&engine_dir().join("resident_draws.ll")) else {
-            return;
-        };
+        let engine = library(&engine_dir().join("resident_draws.ll"));
         let descriptors: Vec<RenderPipelineDescriptor> = (16 - STATES..16)
             .map(|mask| entry_descriptor(&engine, mask))
             .collect();
@@ -410,9 +404,7 @@ mod on_device {
     fn every_device_sets_and_draws_with_a_four_two_two_texture_alive_within_the_instruction_budget()
     {
         const ROUNDS: u64 = 512;
-        let Some(engine) = library(&engine_dir().join("resident_draws.ll")) else {
-            return;
-        };
+        let engine = library(&engine_dir().join("resident_draws.ll"));
         let descriptors = [0xf, 0xc].map(|mask| entry_descriptor(&engine, mask));
         let test = Label::DrawChromaAliveInstructions;
         let instance = crate::tests::validation::unlayered(test.name());

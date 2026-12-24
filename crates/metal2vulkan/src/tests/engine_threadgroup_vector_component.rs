@@ -15,8 +15,6 @@
 //!   clamped index ([`unbounded_chains`]), but for the ones whose masks the IR bounds inside the
 //!   array (`access::extent`); a store past the array changes no word of it.
 //! - **Its words.** Every word the kernels write is the one the program stores there.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use crate::pipeline::testing::{compile, link_and_validate, typed_module};
 
@@ -289,9 +287,7 @@ enum Form {
 /// Kernel `name` translates and validates on every profile, takes `form`, stays in its memory with
 /// `bare` accesses at a run-time index its masks bound, and writes `want` in the interpreter.
 fn check(name: &str, source: &str, (form, bare): (Form, usize), want: &[Option<u32>]) {
-    let Some(bc) = assemble(name, source) else {
-        return;
-    };
+    let bc = assemble(source);
     for stem in PROFILES {
         let what = format!("{name} on {stem}");
         let prof = queried(stem);

@@ -693,46 +693,37 @@ fn a_request_is_a_key_a_consumer_joins_fills_by() {
 pub(crate) mod on_device {
     use super::Scratch;
     use crate::stage::{keep_entry, Entry};
+    use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
         serve_stage, ComputePipelineDescriptor, Device, DeviceOptions, Dispatch, DispatchType,
         Error, FunctionDescriptor, Gap, Library, Limit, StageBreach, StageGap, StageRequest,
         StageSource, StageSpans,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
     use std::path::Path;
     use std::sync::atomic::Ordering::Relaxed;
 
     /// The tiling kernel of the engine fixture `a1_bool_from_float.ll`, whose one `VkPipeline` the
-    /// state's make makes; None where `llvm-as` is missing.
-    fn tiled() -> Option<ComputePipelineDescriptor> {
+    /// state's make makes.
+    fn tiled() -> ComputePipelineDescriptor {
         kernel("a1_bool_from_float", "a1_bool_from_float")
     }
 
     /// The kernel of the engine fixture `compute_thread_limit.ll` that observes its threadgroups
-    /// and takes no threadgroup memory, required to run in threadgroups of `size`; None where
-    /// `llvm-as` is missing.
-    fn observing(size: [u32; 3]) -> Option<ComputePipelineDescriptor> {
-        let mut descriptor = kernel("compute_thread_limit", "compute_thread_limit_plain")?;
+    /// and takes no threadgroup memory, required to run in threadgroups of `size`.
+    fn observing(size: [u32; 3]) -> ComputePipelineDescriptor {
+        let mut descriptor = kernel("compute_thread_limit", "compute_thread_limit_plain");
         descriptor.required_threads_per_threadgroup = Some(size);
-        Some(descriptor)
+        descriptor
     }
 
-    /// The kernel `entry` of the engine fixture `name.ll`; None where `llvm-as` is missing.
-    fn kernel(name: &str, entry: &str) -> Option<ComputePipelineDescriptor> {
-        let bitcode = match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(error) => panic!("{name}: {error:?}"),
-        };
+    /// The kernel `entry` of the engine fixture `name.ll`.
+    fn kernel(name: &str, entry: &str) -> ComputePipelineDescriptor {
+        let bitcode = llvm_assemble(&engine_dir().join(format!("{name}.ll")));
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function(entry).expect("the kernel");
-        Some(ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        )))
+        ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)))
     }
 
     /// A device on `dir`, or with no cache directory, given the stage memory ceiling `ceiling`.
@@ -763,9 +754,7 @@ pub(crate) mod on_device {
     /// on a device given ceiling 1, which asks for the same fill, and one kept there refuses there.
     #[test]
     fn a_kernel_past_the_stage_bound_is_made_only_from_its_helpers_fill() {
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -919,14 +908,7 @@ pub(crate) mod on_device {
     #[test]
     fn a_variant_past_the_stage_bound_is_refused_at_its_first_need() {
         let name = "icb_replay_grid_template";
-        let bitcode = match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("{name}: {error:?}"),
-        };
+        let bitcode = llvm_assemble(&engine_dir().join(format!("{name}.ll")));
         let library = Library::from_air(&bitcode).expect("the library");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(library.function(name).expect("the kernel")),
@@ -1049,9 +1031,7 @@ pub(crate) mod on_device {
     #[test]
     fn a_state_past_the_stage_bound_asks_for_its_whole_grids_fill_alone() {
         let size = [64, 1, 1];
-        let Some(descriptor) = observing(size) else {
-            return;
-        };
+        let descriptor = observing(size);
         let (whole, ragged) = ([128, 1, 1], [131, 1, 1]);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1074,7 +1054,7 @@ pub(crate) mod on_device {
             let scratch = Scratch::new("stage-ragged");
             let device = on(name, physical, Some(&scratch.0), 0);
             if !crate::tests::keeps_a_blob(name, &device) || !keeps {
-                println!("{name}: SKIPPED: no entry of its driver's data makes a pipeline");
+                skipped(name, "no entry of its driver's data makes a pipeline");
                 continue;
             }
             let first = match make(&device) {
@@ -1134,9 +1114,7 @@ pub(crate) mod on_device {
     /// the bound is another.
     #[test]
     fn a_state_past_the_stage_bound_asks_for_no_fill_at_a_bound_of_threads() {
-        let Some(mut descriptor) = observing([1, 1, 1]) else {
-            return;
-        };
+        let mut descriptor = observing([1, 1, 1]);
         descriptor.required_threads_per_threadgroup = None;
         descriptor.max_total_threads_per_threadgroup = Some(512);
         let instance = crate::tests::validation::instance(&[]);
@@ -1172,9 +1150,7 @@ pub(crate) mod on_device {
     /// test is ever made at, so the driver's own cache on disk holds none either.
     #[test]
     fn an_entry_the_driver_would_compile_again_is_kept_and_tried_by_a_later_device() {
-        let Some(descriptor) = observing([37, 3, 1]) else {
-            return;
-        };
+        let descriptor = observing([37, 3, 1]);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1183,7 +1159,7 @@ pub(crate) mod on_device {
             let scratch = Scratch::new("stage-compile-required");
             let device = on(name, physical, Some(&scratch.0), 0);
             if !crate::tests::keeps_a_blob(name, &device) {
-                println!("{name}: SKIPPED: its device keeps no entry");
+                skipped(name, "its device keeps no entry");
                 continue;
             }
             let make = |device: &Device| {
@@ -1280,9 +1256,7 @@ pub(crate) mod on_device {
     fn a_kept_stage_serves_a_device_with_the_presenting_extensions() {
         use crate::DeviceExtension;
         use ash::{khr, vk};
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1378,9 +1352,7 @@ pub(crate) mod on_device {
     /// fill asked.
     #[test]
     fn a_time_breach_is_asked_once_more_by_a_later_device() {
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1483,9 +1455,7 @@ pub(crate) mod on_device {
     /// makes the pipeline with no helper asked.
     #[test]
     fn a_fill_the_cache_directory_does_not_take_is_made_from_memory() {
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1565,9 +1535,7 @@ pub(crate) mod on_device {
     /// every device after it, with no fill counted.
     #[test]
     fn a_helper_that_ends_before_its_reply_is_kept_as_an_ended_breach() {
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         crate::stage::TEST_BOUND.store(1, Relaxed);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1638,9 +1606,7 @@ pub(crate) mod on_device {
     #[test]
     fn a_compile_the_host_failed_is_asked_again_and_one_the_driver_failed_is_kept() {
         use ash::vk;
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         crate::stage::TEST_BOUND.store(1, Relaxed);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1716,9 +1682,7 @@ pub(crate) mod on_device {
         use crate::tests::command::on_device::PATIENCE;
         use std::io::{Read, Write};
         use std::sync::{mpsc, Arc};
-        let Some(descriptor) = tiled() else {
-            return;
-        };
+        let descriptor = tiled();
         crate::stage::TEST_BOUND.store(1, Relaxed);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1825,9 +1789,7 @@ pub(crate) mod on_device {
     #[test]
     fn a_render_state_past_the_kernel_bound_is_made_in_process_and_counted() {
         use crate::tests::draw::on_device::{descriptor, examples, state};
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         crate::stage::TEST_BOUND.store(1, Relaxed);
         let d = descriptor(&library, "colored_fragment", crate::PixelFormat::RGBA8Unorm);
         let instance = crate::tests::validation::instance(&[]);

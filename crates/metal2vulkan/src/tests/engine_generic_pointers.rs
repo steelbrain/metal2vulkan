@@ -15,20 +15,11 @@ use crate::budget::Budget;
 use crate::device::Device;
 use crate::error::{Error, Feature, GenericPointer};
 use crate::library::{FunctionConstantValues, Library};
-use crate::pipeline::testing::{
-    description, engine_dir, llvm_assemble, meter, specialized_entry, AssembleError,
-};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble, meter, specialized_entry};
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("generic_pointers.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected generic_pointers.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("generic_pointers.ll"))
 }
 
 const PROFILES: [&str; 3] = ["lavapipe", "amd-780m-radv", "moltenvk-m3"];
@@ -57,7 +48,7 @@ fn specialized(bc: &[u8], entry: &str) -> String {
 /// Generic pointers each of one space, the null pointer among them, compile on every profile.
 #[test]
 fn generic_pointers_of_one_space_compile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     for stem in PROFILES {
         for entry in [
@@ -80,7 +71,7 @@ fn generic_pointers_of_one_space_compile() {
 /// generic pointer of two spaces.
 #[test]
 fn a_generic_pointer_of_two_spaces_is_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     for stem in PROFILES {
         match compiled(&library, stem, "generic_mixed") {

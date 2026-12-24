@@ -18,7 +18,7 @@
 //! - the resource facts of the two stage interfaces agree: texture writes, the resources reached
 //!   through no bound slot, the numbered samplers and the float images.
 //!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -29,7 +29,7 @@ use crate::error::Error;
 use crate::library::FunctionArtifact;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::testing::{
-    compile_with, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
+    compile_with, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Decoration, Op};
@@ -40,15 +40,8 @@ const PAIRS: [(&str, &str); 2] = [
     ("ubh_storage", "ubh_typed_storage"),
 ];
 
-fn assembled(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{stem}: {e:?}"),
-    }
+fn assembled(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// The image instructions of `words` in module order, each with the set-1 bindings its operands
@@ -169,12 +162,10 @@ fn runs() -> Vec<(String, DeviceProfile, LowerInputs)> {
 
 #[test]
 fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
-    let (Some(untyped), Some(typed)) = (
+    let (untyped, typed) = (
         assembled("ubh_untyped_buffer_handles"),
         assembled("ubh_typed_handles"),
-    ) else {
-        return;
-    };
+    );
     let mut compared = 0;
     let mut refused = 0;
     for (run, p, inputs) in runs() {
@@ -241,19 +232,11 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 ///   (`lower::arith::aggregate`);
 /// - the handle in one of two packs whose other texture is made from an integer, merged by a
 ///   `select` or by a helper's two returns: `Lowering(Access)`, `HandleUse`.
-///
-/// `llvm-as` assembles the modules; without it the test skips visibly.
 #[test]
 fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
-    let Some(direct) = assembled("ubh_untyped_buffer_handles") else {
-        return;
-    };
-    let Some(metal) = assembled("ubh_returned_pack") else {
-        return;
-    };
-    let Some(typed) = assembled("ubh_typed_returned_pack") else {
-        return;
-    };
+    let direct = assembled("ubh_untyped_buffer_handles");
+    let metal = assembled("ubh_returned_pack");
+    let typed = assembled("ubh_typed_returned_pack");
     let module = std::fs::read_to_string(engine_dir().join("ubh_untyped_buffer_handles.ll"))
         .expect("fixture");
     const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
@@ -341,14 +324,7 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
     ];
     let mut bitcode = Vec::new();
     for (name, text, _) in &forms {
-        match llvm_assemble_text(text) {
-            Ok(b) => bitcode.push(b),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(e) => panic!("{name}: {e:?}"),
-        }
+        bitcode.push(llvm_assemble_text(text))
     }
     let mut seen = Vec::new();
     let mut want = Vec::new();

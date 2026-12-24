@@ -101,17 +101,28 @@ pub fn engine_dir() -> PathBuf {
 /// Why an external tool could not assemble a fixture or compile a module.
 #[derive(Debug)]
 pub enum AssembleError {
-    /// The tool is not installed (a test skips visibly). Never `llvm-as` where the run requires it
-    /// ([`REQUIRE_LLVM_AS`]): assembling then panics, so the test fails.
+    /// The tool is not installed: a test skips visibly where it is one Linux hosts lack, and a
+    /// test whose `llvm-as` it is fails ([`llvm_assemble`], [`AssembleError::rejection`]).
     Missing(String),
     /// The tool ran and rejected the input (a test fails).
     Rejected(String),
 }
 
-/// Under this variable at `1` a run requires `llvm-as`: assembling without it panics rather than
-/// return [`AssembleError::Missing`], on which a test skips and passes having tested nothing. CI's
-/// Linux job, `scripts/linux-gate-ci` and `scripts/device-lane/device-lane` set it.
-pub const REQUIRE_LLVM_AS: &str = "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM";
+impl AssembleError {
+    /// Why the tool rejected its input, for a test that takes texts its assembler may reject.
+    ///
+    /// # Panics
+    ///
+    /// Where the tool is missing, naming it: a test that counted every text as rejected would pass
+    /// having tested nothing.
+    #[track_caller]
+    pub fn rejection(self) -> String {
+        match self {
+            AssembleError::Missing(why) => panic!("{why}"),
+            AssembleError::Rejected(why) => why,
+        }
+    }
+}
 
 /// The bitcode `cmd` (after `pre`) assembles from the text on `input`: a function of the text and
 /// the tool alone, wherever the text lies.
@@ -130,10 +141,6 @@ fn assemble(cmd: &str, pre: &[&OsStr], input: Stdio) -> Result<Vec<u8>, Assemble
         Ok((bitcode, _)) => Ok(bitcode),
         Err(tools::ToolError::Launch { executable, .. }) => {
             let why = format!("{cmd} not found ({})", executable.display());
-            assert!(
-                cmd != "llvm-as" || std::env::var_os(REQUIRE_LLVM_AS).is_none_or(|v| v != "1"),
-                "{REQUIRE_LLVM_AS}=1: {why}"
-            );
             Err(AssembleError::Missing(why))
         }
         Err(e) => Err(AssembleError::Rejected(e.to_string())),
@@ -148,13 +155,42 @@ fn assemble_file(cmd: &str, pre: &[&OsStr], input: &Path) -> Result<Vec<u8>, Ass
 }
 
 /// Opaque-pointer bitcode of an `.ll` fixture (`llvm-as`).
-pub fn llvm_assemble(ll: &Path) -> Result<Vec<u8>, AssembleError> {
+///
+/// # Panics
+///
+/// Where `llvm-as` is missing or rejects the text, naming the tool or the fixture: every host that
+/// runs these tests has it.
+#[track_caller]
+pub fn llvm_assemble(ll: &Path) -> Vec<u8> {
+    match try_llvm_assemble(ll) {
+        Ok(bitcode) => bitcode,
+        Err(error) => panic!("{}: {}", ll.display(), error.rejection()),
+    }
+}
+
+/// [`llvm_assemble`] for a fixture `llvm-as` may reject, and for a tool that reports a missing
+/// assembler itself.
+pub fn try_llvm_assemble(ll: &Path) -> Result<Vec<u8>, AssembleError> {
     assemble_file("llvm-as", &[], ll)
 }
 
 /// Opaque-pointer bitcode of the LLVM text `text` (`llvm-as`), which a test generates rather than
 /// reads from a fixture: the same bitcode [`llvm_assemble`] makes of that text in a file.
-pub fn llvm_assemble_text(text: &str) -> Result<Vec<u8>, AssembleError> {
+///
+/// # Panics
+///
+/// As [`llvm_assemble`].
+#[track_caller]
+pub fn llvm_assemble_text(text: &str) -> Vec<u8> {
+    match try_llvm_assemble_text(text) {
+        Ok(bitcode) => bitcode,
+        Err(error) => panic!("{}", error.rejection()),
+    }
+}
+
+/// [`llvm_assemble_text`] for a text `llvm-as` may reject, and for a tool that reports a missing
+/// assembler itself.
+pub fn try_llvm_assemble_text(text: &str) -> Result<Vec<u8>, AssembleError> {
     let (input, mut feed) =
         std::io::pipe().map_err(|e| AssembleError::Rejected(format!("pipe: {e}")))?;
     std::thread::scope(|scope| {

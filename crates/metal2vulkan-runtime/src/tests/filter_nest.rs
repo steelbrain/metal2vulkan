@@ -9,8 +9,6 @@
 //! sums, the nearest filter's, and the cache directory keeps the operand's and the switch's
 //! lowerings apart. Through a nearest pixel sampler that clamps to zero the run-time offsets move
 //! each sample's texel centre. Outside the texture each sample contributes zero.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -27,7 +25,7 @@ mod on_device {
     };
     use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::collections::BTreeMap;
 
     /// SPIR-V's `OpSwitch`.
@@ -119,16 +117,9 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
         )
     }
 
-    /// The kernel's library, or None where `llvm-as` is missing.
-    fn library(x_end: &str, pixel: bool) -> Option<Library> {
-        match llvm_assemble_text(&kernel(x_end, pixel)) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("filter_nest: {error:?}"),
-        }
+    /// The kernel's library.
+    fn library(x_end: &str, pixel: bool) -> Library {
+        Library::from_air(&llvm_assemble_text(&kernel(x_end, pixel))).expect("the library")
     }
 
     /// The 64 sums `library`'s kernel writes on `device`, sampling the test's texture at `index`.
@@ -226,9 +217,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     /// kernel takes the switch, and writes the same sums as the operand.
     #[test]
     fn every_device_samples_a_filter_nest_alike_unrolled_by_operand_and_switched() {
-        let (Some(decided), Some(loaded)) = (library("2", false), library("%end", false)) else {
-            return;
-        };
+        let (decided, loaded) = (library("2", false), library("%end", false));
         let mut dynamic = BTreeMap::new();
         each_device(Label::FilterNest, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
@@ -299,9 +288,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     /// adding nothing.
     #[test]
     fn every_device_moves_a_pixel_sampler_s_texel_by_a_run_time_offset() {
-        let Some(loaded) = library("%end", true) else {
-            return;
-        };
+        let loaded = library("%end", true);
         for (label, described) in [
             (Label::FilterNestPixel, None),
             (
@@ -348,9 +335,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     /// default one loads the switch's.
     #[test]
     fn every_device_keeps_the_operand_s_and_the_switch_s_lowerings_apart() {
-        let Some(loaded) = library("%end", false) else {
-            return;
-        };
+        let loaded = library("%end", false);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");

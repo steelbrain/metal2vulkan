@@ -46,8 +46,7 @@
 //! Metal's clear, then each output's word, and colour 1 keeps its clear. Each device prints the
 //! form and the copies counted.
 //!
-//! The 8-bit codes of a clear's sRGB transfer are checked on the host against codes computed
-//! apart. `llvm-as` assembles the fixtures; without it the device tests skip visibly.
+//! The 8-bit codes of a clear's sRGB transfer are checked on the host against codes computed apart.
 
 use crate::pass::{srgb_code, word_clear};
 use crate::ClearColor;
@@ -432,12 +431,8 @@ mod on_device {
     /// the texture answers (the module docs).
     #[test]
     fn every_device_renders_word_targets_as_metal_stores_them() {
-        let Some(fills) = library(&engine_dir().join("rt6_samples.ll")) else {
-            return;
-        };
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
+        let fills = library(&engine_dir().join("rt6_samples.ll"));
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 fills.function(name).expect("the function"),
@@ -543,9 +538,7 @@ mod on_device {
     /// plus blue (the module docs).
     #[test]
     fn a_draw_reads_its_word_target_through_the_loop_or_its_shadow() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.125, 0.5];
         each_device(Label::WordTargetReads, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
@@ -617,9 +610,7 @@ mod on_device {
     /// format is its gap.
     #[test]
     fn word_targets_refuse_blends_partial_masks_and_samples() {
-        let Some(fills) = library(&engine_dir().join("rt6_samples.ll")) else {
-            return;
-        };
+        let fills = library(&engine_dir().join("rt6_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 fills.function(name).expect("the function"),
@@ -868,9 +859,7 @@ mod on_device {
         // The buffer's offset in its block, a multiple of every linear image's memory alignment,
         // and the room past its rows for a linear image's own padding.
         const AT: u64 = 65_536;
-        let Some(fills) = library(&engine_dir().join("rt6_samples.ll")) else {
-            return;
-        };
+        let fills = library(&engine_dir().join("rt6_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 fills.function(name).expect("the function"),

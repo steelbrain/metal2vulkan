@@ -32,8 +32,6 @@
 //! layout and back: each level's planes 0 and 1 as colours 0 and 1, planes 2 and 3 of level 0
 //! cleared before and kept. Each pass moves its level once out and once home, whichever number of
 //! its planes it renders, and every texel is the pass's own answer.
-//!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 use crate::tests::command::on_device::{each_device, each_device_with, finished};
 use crate::tests::draw::on_device::{
@@ -207,8 +205,8 @@ fn exact<T: PartialEq + std::fmt::Debug>(name: &str, what: &str, got: &[T], want
 }
 
 /// `msf_slot3d_linear_zero`'s state, its constexpr sampler numbered `constexpr`.
-fn sampling(name: &str, device: &Device, constexpr: u32) -> Option<ComputePipelineState> {
-    let library = library(&engine_dir().join("msf_runtime_samplers.ll"))?;
+fn sampling(name: &str, device: &Device, constexpr: u32) -> ComputePipelineState {
+    let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
     let function = (library.function("msf_slot3d_linear_zero")).expect("the kernel");
     let descriptor =
         ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
@@ -219,7 +217,7 @@ fn sampling(name: &str, device: &Device, constexpr: u32) -> Option<ComputePipeli
         );
         Ok(vec![constexpr])
     });
-    Some(state.unwrap_or_else(|error| panic!("{name}: msf_slot3d_linear_zero: {error}")))
+    state.unwrap_or_else(|error| panic!("{name}: msf_slot3d_linear_zero: {error}"))
 }
 
 /// What one device needs for every format: the draw's vertices, the sampling kernel and its
@@ -550,17 +548,13 @@ fn cell(
 
 #[test]
 fn every_device_renders_into_one_depth_plane_of_a_3d_texture_and_keeps_the_others() {
-    let Some(examples) = examples() else {
-        return;
-    };
+    let examples = examples();
     let _recording = Recording::start();
     each_device(Label::DepthPlanes, |name, _, device| {
         let at = IndexClass::Sampler.range().start;
         let _samplers = (device.grant_indices(IndexClass::Sampler, at, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let Some(kernel) = sampling(name, &device, at) else {
-            return;
-        };
+        let kernel = sampling(name, &device, at);
         let first = IndexClass::Texture.range().start;
         let _textures = (device.grant_indices(IndexClass::Texture, first, 2 * TEXTURES))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -595,9 +589,7 @@ fn every_device_renders_into_one_depth_plane_of_a_3d_texture_and_keeps_the_other
 /// on a 3D image names every plane of its level, so a pass moves its level out and home once.
 #[test]
 fn every_device_moves_a_level_once_for_a_pass_over_two_of_its_depth_planes() {
-    let Some(examples) = examples() else {
-        return;
-    };
+    let examples = examples();
     let _recording = Recording::start();
     let options = || DeviceOptions {
         without: crate::floor::UNIFIED_LAYOUT_EXTENSIONS,

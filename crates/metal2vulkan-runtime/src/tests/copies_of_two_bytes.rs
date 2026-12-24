@@ -5,8 +5,6 @@
 //! and 30 of them back, fills 10 bytes, moves 14 bytes up by 2 and 14 down by 6 within the buffer,
 //! and 1030 bytes, a loop, up by 6 and down by 2. Every byte of the buffer is compared: each length
 //! and offset is an odd multiple of 2 or leaves one beside it.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -16,7 +14,7 @@ mod on_device {
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     const HALVES: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
@@ -67,14 +65,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 
     #[test]
     fn every_device_copies_fills_and_moves_at_odd_multiples_of_two() {
-        let library = match llvm_assemble_text(HALVES) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("halves: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(HALVES)).expect("the library");
         let function = library.function("halves").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),

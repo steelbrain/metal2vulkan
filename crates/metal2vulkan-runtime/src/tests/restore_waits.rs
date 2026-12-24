@@ -16,6 +16,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, Device, ExportHandle, IndexClass, MemoryClass, Metrics, PixelFormat,
@@ -67,13 +68,13 @@ mod on_device {
     impl Over {
         /// The import and its buffer, with `makes` texture indices granted, where the device
         /// imports host memory and takes a texture over it in place; `None`, said, elsewhere.
-        fn new(test: &str, name: &str, device: &Device, makes: u32) -> Option<Over> {
+        fn new(name: &str, device: &Device, makes: u32) -> Option<Over> {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("{test}: {name}: imports no host memory; skipped");
+                skipped(name, "imports no host memory");
                 return None;
             };
             if !device.has_unified_memory() {
-                println!("{test}: {name}: not unified memory, so no restore; skipped");
+                skipped(name, "not unified memory, so no restore");
                 return None;
             }
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
@@ -102,7 +103,7 @@ mod on_device {
                 mapping,
             };
             if over.make(0).copied_over().is_some() {
-                println!("{test}: {name}: the texture is the counted copy; skipped");
+                skipped(name, "the texture is the counted copy");
                 over.end(device);
                 return None;
             }
@@ -150,7 +151,7 @@ mod on_device {
     #[test]
     fn each_device_counts_a_restoring_makes_waits() {
         each_device(Label::RestoreWaits, |name, _, device| {
-            let Some(over) = Over::new("restore_waits", name, &device, 3) else {
+            let Some(over) = Over::new(name, &device, 3) else {
                 return;
             };
             let start = device.counters().metrics();
@@ -195,13 +196,13 @@ mod on_device {
     #[test]
     fn each_device_counts_a_restoring_make_behind_shared_memory() {
         each_device(Label::RestoreWaitsShared, |name, _, device| {
-            let Some(over) = Over::new("restore_waits_shared", name, &device, 2) else {
+            let Some(over) = Over::new(name, &device, 2) else {
                 return;
             };
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {
-                println!("restore_waits_shared: {name}: exports no handle; skipped");
+                skipped(name, "exports no handle");
                 over.end(&device);
                 return;
             };

@@ -9,8 +9,6 @@
 //! nearest, repeating or clamped to the edge, so each answer names the texture, the texel and the
 //! sampler that gave it. A chosen write with a texture bound that only its slot can write, through
 //! its storage alias, is refused at the dispatch.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

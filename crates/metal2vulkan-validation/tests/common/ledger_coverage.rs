@@ -13,7 +13,7 @@
 
 use metal2vulkan::Budget;
 use metal2vulkan_air::budget::Meter;
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, try_llvm_assemble, AssembleError};
 use metal2vulkan_validation::budgets::ledger_covers;
 use metal2vulkan_validation::engine::{committed_profiles, load_profile, translate_new};
 
@@ -53,15 +53,11 @@ pub fn ledger_covers_the_allocator_peak_of_every_owned_fixture_compile(shard: us
         .collect::<Vec<_>>();
     let (mut measured, mut shortfalls) = (0usize, Vec::new());
     for path in fixtures.iter().skip(shard).step_by(SHARDS) {
-        let bitcode = match llvm_assemble(path) {
+        let bitcode = match try_llvm_assemble(path).map_err(AssembleError::rejection) {
             Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
             // Owned fixtures llvm-as rejects are the inventory test's to report.
-            Err(AssembleError::Rejected(why)) => {
-                eprintln!("SKIPPED {}: {why}", path.display());
+            Err(why) => {
+                eprintln!("{}: not measured: {why}", path.display());
                 continue;
             }
         };

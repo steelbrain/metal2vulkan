@@ -34,9 +34,8 @@
 //! Metal (and the gather kernels whose destinations Metal starts from zero in every round).
 //!
 //! The extents give whole tiles, partial tiles, and tiles that pass the tensors; the values are
-//! seeded pseudo-random, the floats over a wide exponent range so that a sum in any other order
-//! or with any other rounding differs. `llvm-as` assembles the fixtures; without it the tests skip
-//! visibly.
+//! seeded pseudo-random, the floats over a wide exponent range so that a sum in any other order or
+//! with any other rounding differs.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -52,8 +51,8 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile_kept_specialized, engine_dir, link_and_validate, llvm_assemble, meter, profile,
-    AssembleError, Scratch,
+    compile_kept_specialized, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    meter, profile,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -222,15 +221,8 @@ fn fp8_products_are_metals_sequential_fused_sums_on_rtx50() {
     fp8_fused_sums(RTX50);
 }
 
-fn bitcode(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+fn bitcode(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 fn variant(v: u32) -> FunctionConstantValues {
@@ -411,9 +403,7 @@ fn int_reference(
 /// `int8_t` products into `int32_t` are Metal's on `profile` for every form the fixture has, over
 /// whole tiles, partial tiles, tiles that pass the tensors, and an inner extent other than `k`.
 fn integer_products_are_metals((stem, widths): (&str, &[SubgroupSize])) {
-    let Some(bc) = bitcode("tns_mm_int") else {
-        return;
-    };
+    let bc = bitcode("tns_mm_int");
     let mut rng = Rng(0x7a5_1e5);
     for (v, &(d, simdgroups)) in INT_VARIANTS.iter().enumerate() {
         let kernels = [(kernel(&bc, "tns_mm_int", v as u32, stem), widths)];
@@ -697,9 +687,7 @@ fn left_variant(v: u32) -> (Format, usize, bool) {
 /// twelve variants of one input format (`left_variant`: float, half, bfloat); every part draws
 /// the inputs of every variant, so each variant's are the same in whichever part runs it.
 fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize]), part: u32) {
-    let Some(bc) = bitcode("tns_mm_left") else {
-        return;
-    };
+    let bc = bitcode("tns_mm_left");
     let mut rng = Rng(0x1ef7);
     for v in 0..36 {
         let (format, m, tr) = left_variant(v);
@@ -807,9 +795,7 @@ fn fp8_variant(v: u32) -> (Fp8, bool, bool) {
 /// (`tns_mm_fp8`, one 32 x 32 x 32 tile), by the integer decode on every profile: no module
 /// declares `Float8EXT`, and no sum is a NaN.
 fn fp8_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
-    let Some(bc) = bitcode("tns_mm_fp8") else {
-        return;
-    };
+    let bc = bitcode("tns_mm_fp8");
     let float8 = SpirvCapability::of(crate::spv::Capability::Float8EXT);
     let mut rng = Rng(0xf8e4);
     let mut nans = 0;
@@ -879,33 +865,15 @@ fn fp8_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
 }
 
 /// `fixture` with every spelling of a descriptor's fields `from` respelled `to`, for each pair (in
-/// the descriptor constants and in the helpers' by-value arguments alike), assembled; `None`
-/// without `llvm-as`.
-fn respelled(fixture: &str, pairs: &[(&str, &str)]) -> Option<Vec<u8>> {
+/// the descriptor constants and in the helpers' by-value arguments alike), assembled.
+fn respelled(fixture: &str, pairs: &[(&str, &str)]) -> Vec<u8> {
     let mut text =
         std::fs::read_to_string(engine_dir().join(format!("{fixture}.ll"))).expect("fixture");
     for (from, to) in pairs {
         assert!(text.contains(from), "{from}");
         text = text.replace(from, to);
     }
-    let what = pairs
-        .iter()
-        .map(|(_, to)| *to)
-        .collect::<Vec<_>>()
-        .join(" | ");
-    let scratch = Scratch::new(&format!("m2v-matmul2d-{}", what.len()));
-    let dir = scratch.path();
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// What no probe measured is refused as `Unsupported{Tensors, NotImplemented}`, naming it: a tile
@@ -919,9 +887,7 @@ fn unmeasured_forms_are_refused_naming_them() {
     )];
     let p = profile("moltenvk-m3").expect("profile");
     for (from, to, why) in cases {
-        let Some(bc) = respelled("tns_mm_float", &[(from, to)]) else {
-            return;
-        };
+        let bc = respelled("tns_mm_float", &[(from, to)]);
         let e = compile_bitcode(
             &bc,
             EntryRef::Name("tns_mm_float"),
@@ -965,18 +931,14 @@ const INIT_VARIANTS: [(u32, u32); 8] = [
 /// body reads zero in every round, the second after the first set each element `i` to `i + 1`, and
 /// reads back what the round set.
 fn construction_zeroes_cooperative_tensors((stem, widths): (&str, &[SubgroupSize])) {
-    let Some(bc) = bitcode("tns_init") else {
-        return;
-    };
+    let bc = bitcode("tns_init");
     constructions_zero(&bc, "tns_init", &INIT_VARIANTS, (stem, widths));
 }
 
 /// The same of a cooperative left input, 16 x 32 x 32 and 32 x 32 x 32 in float, half, and bfloat,
 /// as Metal does (`tns_init_left`, the M3 Max).
 fn construction_zeroes_cooperative_left_inputs((stem, widths): (&str, &[SubgroupSize])) {
-    let Some(bc) = bitcode("tns_mm_left") else {
-        return;
-    };
+    let bc = bitcode("tns_mm_left");
     let variants: Vec<(u32, u32)> = (0..6).map(|v| (v, 1)).collect();
     constructions_zero(&bc, "tns_init_left", &variants, (stem, widths));
 }

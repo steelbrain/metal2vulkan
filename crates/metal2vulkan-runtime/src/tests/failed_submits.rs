@@ -40,6 +40,7 @@ use crate::tests::command::on_device::{
     shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::labels::Label;
+use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
     AllocationId, AllocationInfo, BlockMappings, Buffer, BufferLayout, ClearColor, CommandBuffer,
@@ -672,7 +673,7 @@ fn a_texture_over_a_private_buffer_a_withdrawn_clear_was_to_write_reads_its_byte
 fn a_texture_over_a_managed_buffer_a_withdrawn_clear_was_to_write_reads_its_bytes() {
     each_device_in_both_forms(Label::FailedSubmitManagedOver, |name, _, device| {
         if device.has_unified_memory() {
-            println!("{name}: one copy of a Managed buffer: its textures take the Shared rules");
+            other_form(name, "unified memory: no copy of a Managed buffer");
             return;
         }
         let take =

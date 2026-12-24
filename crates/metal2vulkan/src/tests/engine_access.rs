@@ -18,12 +18,9 @@
 //!   of 16, and an 8-byte leaf one element of its `uvec2` view only at an offset proven a multiple
 //!   of 8; a `float4` whose offset is a multiple of 4 and not of 16 is read and written at that
 //!   offset, as Metal does, whatever the `align 16` its AIR states.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
@@ -36,8 +33,8 @@ use crate::pipeline::compile::{compile_bitcode, plan_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage, Symbol};
 use crate::pipeline::testing::{
-    compile, device_nan_bits, engine_dir, link_and_validate, llvm_assemble, meter, typed_module,
-    AssembleError,
+    compile, device_nan_bits, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    meter, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Resources};
 use crate::spirv::ir::{GlobalKind, TypedModule};
@@ -50,37 +47,12 @@ fn profile_with(stem: &str) -> DeviceProfile {
     profile_without(stem, &[])
 }
 
-pub(super) fn assemble_file(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+pub(super) fn assemble_file(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-access-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 pub(super) fn kslot(index: u32) -> ResourceSlot {
@@ -138,9 +110,7 @@ pub(super) fn profiles() -> Vec<(String, DeviceProfile)> {
 /// The last byte of a 6-byte `device` buffer through the word view, with residuals 0 and 8.
 #[test]
 fn the_last_byte_of_a_six_byte_buffer_loads_exactly() {
-    let Some(bc) = assemble_file("buffer_end_byte_load") else {
-        return;
-    };
+    let bc = assemble_file("buffer_end_byte_load");
     let data = [1u8, 2, 3, 4, 5, 0x9C];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_load", &p, &what);
@@ -163,9 +133,7 @@ fn the_last_byte_of_a_six_byte_buffer_loads_exactly() {
 /// The last half (bytes 8..9) of a 10-byte buffer.
 #[test]
 fn the_last_half_of_a_ten_byte_buffer_loads_exactly() {
-    let Some(bc) = assemble_file("buffer_end_half_load") else {
-        return;
-    };
+    let bc = assemble_file("buffer_end_half_load");
     let data = [0u8, 1, 2, 3, 4, 5, 6, 7, 0x34, 0x92];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_half_load", &p, &what);
@@ -189,9 +157,7 @@ fn the_last_half_of_a_ten_byte_buffer_loads_exactly() {
 /// padding are preserved.
 #[test]
 fn a_byte_store_at_the_end_preserves_its_neighbours() {
-    let Some(bc) = assemble_file("buffer_end_byte_store") else {
-        return;
-    };
+    let bc = assemble_file("buffer_end_byte_store");
     let data = [0x10u8, 0x11, 0x12, 0x13, 0x14, 0x15];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_store", &p, &what);
@@ -218,9 +184,7 @@ fn a_byte_store_at_the_end_preserves_its_neighbours() {
 /// byte exactly at bind offsets 256 and 4096 as at 0.
 #[test]
 fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
-    let Some(bc) = assemble_file("buffer_end_byte_load_constant") else {
-        return;
-    };
+    let bc = assemble_file("buffer_end_byte_load_constant");
     let data = [1u8, 2, 3, 4, 5, 0x9C];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_load_constant", &p, &what);
@@ -569,9 +533,7 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
         let p = profile_with(stem);
         for k in leaf_kernels() {
             let what = format!("{stem} {}", k.name);
-            let Some(bc) = assemble_text(k.name, &leaf_kernel(&k)) else {
-                return;
-            };
+            let bc = assemble_text(&leaf_kernel(&k));
             check_l3(&bc, k.name, &p, &what);
             let native_halves = k.ty.contains("half")
                 && device_nan_bits(
@@ -682,9 +644,7 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
         "!\"air.read\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4",
         "!\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4",
     );
-    let Some(bc) = assemble_text("select_two", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     for (what, p) in profiles() {
         let a = compile(&bc, "select_two", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
@@ -762,9 +722,7 @@ entry:\n\
 }}\n\n{}",
         meta("wide_window")
     );
-    let Some(bc) = assemble_text("wide_window", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     let p = profile_with("moltenvk-m3");
     let inputs = LowerInputs::new();
     let r = plan_bitcode(
@@ -803,9 +761,7 @@ entry:\n\
 }}\n\n{}",
         meta("huge_gep")
     );
-    let Some(bc) = assemble_text("huge_gep", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     for (what, p) in profiles() {
         let (plan, m) = match typed_module(&bc, "huge_gep", &p) {
             Ok(x) => x,
@@ -861,9 +817,7 @@ fn a_block_loads_each_push_field_once() {
         let mut loads = Vec::new();
         for n in [1u32, 3] {
             let name = if n == 1 { "sum_one" } else { "sum_three" };
-            let Some(bc) = assemble_text(name, &summing_kernel(name, n)) else {
-                return;
-            };
+            let bc = assemble_text(&summing_kernel(name, n));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let words = &a.module.words;
@@ -916,9 +870,7 @@ fn a_constant_crossing_value_is_used_as_the_constant() {
     for (what, p) in profiles() {
         let mut bodies = Vec::new();
         for (name, crossing) in [("store_late", false), ("store_crossing", true)] {
-            let Some(bc) = assemble_text(name, &guarded_store(name, crossing)) else {
-                return;
-            };
+            let bc = assemble_text(&guarded_store(name, crossing));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let ops = opcodes(&a.module.words);
@@ -951,9 +903,7 @@ fn a_push_field_the_entry_block_loaded_is_not_reloaded() {
     for (what, p) in profiles() {
         let mut loads = Vec::new();
         for (name, second) in [("entry_only", false), ("entry_and_later", true)] {
-            let Some(bc) = assemble_text(name, &two_block_kernel(name, second)) else {
-                return;
-            };
+            let bc = assemble_text(&two_block_kernel(name, second));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             loads.push(
@@ -971,9 +921,7 @@ fn a_push_field_the_entry_block_loaded_is_not_reloaded() {
 /// a cap equal to its emitted words and is refused with `SpirvWords` one word below.
 #[test]
 fn the_word_cap_holds_on_the_emitted_words() {
-    let Some(bc) = assemble_file("storage_texture_write") else {
-        return;
-    };
+    let bc = assemble_file("storage_texture_write");
     let p = profile_with("moltenvk-m3");
     let entry = EntryRef::Name("storage_texture_write");
     let consts = FunctionConstantValues::defaults();
@@ -1028,9 +976,7 @@ fn narrow_units_are_exact_at_every_bind_residual() {
         let p = profile_without(stem, removed);
         for k in leaf_kernels() {
             let what = format!("{stem} -{removed:?} {}", k.name);
-            let Some(bc) = assemble_text(k.name, &leaf_kernel(&k)) else {
-                return;
-            };
+            let bc = assemble_text(&leaf_kernel(&k));
             check_l3(&bc, k.name, &p, &what);
             let native_halves = k.ty.contains("half")
                 && device_nan_bits(
@@ -1186,9 +1132,7 @@ fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
         let what = format!("{stem} -{removed:?} {name}");
         let k = kernels.iter().find(|k| k.name == name).expect("kernel");
         let p = profile_without(stem, removed);
-        let Some(bc) = assemble_text(name, &leaf_kernel(k)) else {
-            return;
-        };
+        let bc = assemble_text(&leaf_kernel(k));
         check_l3(&bc, name, &p, &what);
         let (_, m) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         // A slot reached at its device address has no view; its units are the address's own.
@@ -1300,9 +1244,7 @@ fn an_unaliased_unwritten_buffer_is_non_writable() {
             *case == "unaliased" || *text != base,
             "{case}: the case changes the kernel"
         );
-        let Some(bc) = assemble_text(case, text) else {
-            return;
-        };
+        let bc = assemble_text(text);
         for (what, p) in profiles() {
             let what = format!("{what} {case}");
             let a = compile(&bc, "unwritten", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1337,9 +1279,7 @@ fn an_unaliased_buffer_with_one_view_is_not_aliased() {
         ("bytes", &bytes),
         ("undeclared", &declared),
     ] {
-        let Some(bc) = assemble_text(case, text) else {
-            return;
-        };
+        let bc = assemble_text(text);
         let bound: Vec<_> = (super::engine_word_phases::bound_identity_profiles().into_iter())
             .filter(|(_, p)| p.binds_kernel_buffers())
             .collect();
@@ -1533,9 +1473,7 @@ fn no_wide_integer_lane_crosses_a_bitcast_into_32_bit_lanes() {
     }
     for (what, p) in profiles() {
         for (name, text) in &texts {
-            let Some(bc) = assemble_text(name, text) else {
-                return;
-            };
+            let bc = assemble_text(text);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what} {name}: {e}"));
             assert_eq!(
                 wide_lane_bitcasts(&a.module.words),
@@ -1561,9 +1499,7 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                 } else {
                     leaf_kernel(k)
                 };
-                let Some(bc) = assemble_text(k.name, &text) else {
-                    return;
-                };
+                let bc = assemble_text(&text);
                 check_l3(&bc, k.name, &p, &what);
                 let (plan, m) =
                     typed_module(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1770,12 +1706,10 @@ pub(super) fn eight_threads() -> BTreeMap<SpecKey, u64> {
 /// `float4` buffer at its own indices) the vector is one element of the slot's `uvec4` view.
 #[test]
 fn a_float4_aligned_only_to_its_lanes_is_placed_at_its_address() {
-    let (Some(rows), Some(grid)) = (
-        assemble_text("float4_rows", &format!("{HEADER}{FLOAT4_ROWS}")),
-        assemble_text("float4_grid", &format!("{HEADER}{FLOAT4_GRID}")),
-    ) else {
-        return;
-    };
+    let (rows, grid) = (
+        assemble_text(&format!("{HEADER}{FLOAT4_ROWS}")),
+        assemble_text(&format!("{HEADER}{FLOAT4_GRID}")),
+    );
     let metal: Vec<f32> = (0..8u32)
         .flat_map(|p| {
             let p = p as f32;

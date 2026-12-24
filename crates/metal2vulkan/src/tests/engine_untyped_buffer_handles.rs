@@ -8,7 +8,7 @@
 //! committed profile each entry compiles, passes L3 and samples an image of the set-1 heap
 //! through a sampler of the set-1 heap.
 //!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::collections::BTreeSet;
 
@@ -17,32 +17,21 @@ use crate::budget::SPIRV_WORDS;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
-use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, AssembleError,
-};
+use crate::pipeline::testing::{engine_dir, link_and_validate, llvm_assemble, meter};
 use crate::spirv::testing::committed_profiles;
 use crate::spv::Op;
 
-fn assemble(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+fn assemble(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// Each entry, alone and calling the linked `ubt_shade`, compiles and samples through the heap.
 #[test]
 fn an_untyped_buffer_read_as_handles_samples_through_the_heap() {
-    let (Some(caller), Some(visible)) = (
+    let (caller, visible) = (
         assemble("ubt_untyped_buffer_texture"),
         assemble("ubt_visible_material"),
-    ) else {
-        return;
-    };
+    );
     let none = FunctionConstantValues::defaults();
     let linked = [LinkedSource::new("ubt_shade", &visible, &none)];
     for (stem, p) in committed_profiles().expect("profiles") {

@@ -15,11 +15,8 @@
 //! `f32` against the reference's exact arithmetic, so a lane may differ by the `f32` rounding of
 //! sixteen products (and one `half` ulp where a sum rounds to `half` near a tie); everything the
 //! filter selects (taps, fractions, borders, clamps) is exact.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, Needs, Unsupported};
@@ -29,8 +26,8 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble, profile,
-    typed_module, AssembleError,
+    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
@@ -39,32 +36,14 @@ use crate::tests::identity_harness;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    assemble_module(name, &format!("{HEADER}{body}"))
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    assemble_module(&format!("{HEADER}{body}"))
 }
 
-/// Bitcode of the whole module `text`, or `None` without `llvm-as`.
-fn assemble_module(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-bicubic-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+/// Bitcode of the whole module `text`.
+fn assemble_module(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn m3() -> DeviceProfile {
@@ -717,9 +696,7 @@ fn bicubic_samples_match_the_reference_filter() {
     let points = coordinates(w, h);
     let p = m3();
     for (name, words, address) in samplers {
-        let Some(bc) = assemble(name, &kernel(words, Form::Plain { offset: (0, 0) })) else {
-            return;
-        };
+        let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
         let a = compile(&bc, "k", &p).expect("compile");
         assert_eq!(
             a.strategies.entries.get("sampler.bicubic").map(|u| u.uses),
@@ -819,9 +796,7 @@ fn mirrored_axes() {
     ];
     let p = m3();
     for (name, words, pinned) in mirrors {
-        let Some(bc) = assemble(name, &kernel(words, Form::Plain { offset: (0, 0) })) else {
-            return;
-        };
+        let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
         let a = compile(&bc, "k", &p).expect("compile");
         link_and_validate(&a, &p).expect("L3");
         let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
@@ -1001,9 +976,7 @@ fn bicubic_forms_without_a_metal_reference_are_refused() {
     // Every committed profile: a capability one device lacks must not be what refuses the form.
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (name, text) in &cases {
-        let Some(bc) = assemble(name, text) else {
-            return;
-        };
+        let bc = assemble(text);
         for (stem, p) in &profiles {
             match compile(&bc, "k", p) {
                 Err(e) if refused(&e) => {}
@@ -1065,12 +1038,7 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
         ("sample", &text, &bicubic_sample),
         ("gather", &gather, &bicubic_gather),
     ] {
-        let (Some(plain), Some(bc)) = (
-            assemble_module(&format!("heap {name} plain"), plain),
-            assemble_module(&format!("heap {name} bicubic"), bicubic),
-        ) else {
-            return;
-        };
+        let (plain, bc) = (assemble_module(plain), assemble_module(bicubic));
         let mut refused_on = 0;
         for (stem, p) in &profiles {
             if compile(&plain, "argument_buffer_sample", p).is_err() {
@@ -1096,9 +1064,7 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
 #[test]
 fn the_emulation_validates_on_every_committed_profile() {
     let edge = bicubic_words(0, false, 2);
-    let Some(bc) = assemble("2d", &kernel(edge, Form::Plain { offset: (1, -1) })) else {
-        return;
-    };
+    let bc = assemble(&kernel(edge, Form::Plain { offset: (1, -1) }));
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
         let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
@@ -1112,9 +1078,7 @@ fn the_emulation_validates_on_every_committed_profile() {
 #[test]
 fn a_bicubic_sample_of_a_two_plane_texture_is_refused() {
     let edge = bicubic_words(0, false, 2);
-    let Some(bc) = assemble("two plane", &kernel(edge, Form::Plain { offset: (0, 0) })) else {
-        return;
-    };
+    let bc = assemble(&kernel(edge, Form::Plain { offset: (0, 0) }));
     let mut named = LowerInputs::new();
     named.two_plane_slots.insert(TEXTURE);
     let mut elsewhere = LowerInputs::new();
@@ -1238,9 +1202,7 @@ fn the_footprint_arithmetic_is_no_contraction() {
         ("pixel", bicubic_words(1, true, 0), 0),
     ];
     for (name, words, products) in samplers {
-        let Some(bc) = assemble(name, &kernel(words, Form::Plain { offset: (0, 0) })) else {
-            return;
-        };
+        let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
         for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
             let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
             let (_, spv) =
@@ -1268,9 +1230,7 @@ fn the_footprint_arithmetic_is_no_contraction() {
 #[test]
 fn a_bicubic_sample_is_one_call_of_the_planes_sum() {
     let edge = bicubic_words(0, false, 2);
-    let Some(bc) = assemble("2d", &kernel(edge, Form::Plain { offset: (1, -1) })) else {
-        return;
-    };
+    let bc = assemble(&kernel(edge, Form::Plain { offset: (1, -1) }));
     let p = profile("intel-irisxe-rplp-anv").expect("profile");
     let (_, m) = typed_module(&bc, "k", &p).expect("typed module");
     let functions = m.functions();

@@ -11,8 +11,6 @@
 //! around a back edge, the module passes `spirv-val`, and it runs on the CPU interpreter giving the
 //! words the source computes at every bound of `loop_kernels::BOUNDS`, which reach every exit. No
 //! GPU is used.
-//!
-//! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
 use std::collections::BTreeSet;
 
@@ -59,9 +57,7 @@ fn a_value_no_later_trip_reads_is_ended_at_each_trips_top() {
         }),
     ];
     for (name, body, answer) in kernels {
-        let Some(bc) = kernel(name, body) else {
-            return;
-        };
+        let bc = kernel(name, body);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));

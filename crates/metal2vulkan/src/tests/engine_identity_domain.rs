@@ -13,15 +13,13 @@
 //!   offset 16 reads word 3;
 //! - on lavapipe, whose kernels bind their buffers as storage views of the whole buffer at a
 //!   pushed bind offset, the same kernels at bind offset 16 read word 3.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
 use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile_kept, profile, AssembleError};
+use crate::pipeline::testing::{compile_kept, profile};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// Where the interpreter holds `data`, `out`, `k` and the zero range.
@@ -75,15 +73,8 @@ fn kernels() -> String {
     text
 }
 
-fn assemble() -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(&kernels()) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernels: {why}"),
-    }
+fn assemble() -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(&kernels())
 }
 
 /// `data`'s 32 bytes.
@@ -189,9 +180,7 @@ fn bound_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
 
 #[test]
 fn an_access_before_the_bind_offset_reads_the_buffer_under_the_identity_domains() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     // Each form's run-time kernel and the `k` that reads 4 bytes before the bind offset.
     for (run, constant, k) in [
         ("run_words", "const_words", -1),
@@ -213,9 +202,7 @@ fn an_access_before_the_bind_offset_reads_the_buffer_under_the_identity_domains(
 
 #[test]
 fn an_access_before_the_bind_offset_reads_the_buffer_through_a_bound_view() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     for (entry, k) in [
         ("run_words", -1),
         ("const_words", 0),

@@ -39,9 +39,7 @@ fn only_linear_padded_planes_have_a_sampled_extended_range_slot() {
         for linear in [false, true] {
             for half in [false, true] {
                 let through = Through::Constexpr(constexpr_words(linear, mip));
-                let Some(bc) = assemble("mip", &sample_kernel(through, half, (0, 0), false)) else {
-                    return;
-                };
+                let bc = assemble(&sample_kernel(through, half, (0, 0), false));
                 for (stem, p) in profiles() {
                     for form in forms {
                         let what =
@@ -114,9 +112,7 @@ fn an_extended_range_volumes_mip_filters_are_refused_with_its_slot() {
     let mut refused = 0;
     for mip in [SamplerMipFilter::Nearest, SamplerMipFilter::Linear] {
         let through = Through::Constexpr(constexpr_words(false, mip));
-        let Some(bc) = assemble("volume mip", &volume_kernel(through)) else {
-            return;
-        };
+        let bc = assemble(&volume_kernel(through));
         for (stem, p) in profiles() {
             for form in forms {
                 let what = format!("{mip:?} {form:?} 3D on {stem}");

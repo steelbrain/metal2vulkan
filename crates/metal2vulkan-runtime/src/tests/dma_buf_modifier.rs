@@ -19,6 +19,7 @@ mod on_device {
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
+    use crate::tests::skips::skipped;
     use crate::texture::{misread_pitch, TextureObject};
     use crate::{
         Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, ExportHandle,
@@ -262,19 +263,18 @@ mod on_device {
     /// block, the memfd and the release's flag. `None`, printed, where the host has no
     /// `/dev/udmabuf`, the device imports no dma-buf, or its rule takes no type for it.
     fn imported(
-        test: &str,
         name: &str,
         device: &Device,
         bytes: &[u8],
     ) -> Option<(Block, File, Arc<AtomicBool>)> {
         let len = bytes.len() as u64;
         if device.core().imports.dma_buf.is_none() {
-            println!("{test}: {name}: imports no dma-buf; not run");
+            skipped(name, "imports no dma-buf");
             return None;
         }
         let memfd = memfd(len);
         let Some(fd) = udmabuf(&memfd, 0, len) else {
-            println!("{test}: {name}: no /dev/udmabuf here; not run");
+            skipped(name, "no /dev/udmabuf here");
             return None;
         };
         let file = File::from(memfd);
@@ -283,7 +283,7 @@ mod on_device {
         match device.import_dma_buf((fd, len), len, release) {
             Ok((block, _)) => Some((block, file, released)),
             Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                println!("{test}: {name}: no type taken for the dma-buf; not run");
+                skipped(name, "no type taken for the dma-buf");
                 None
             }
             Err(error) => panic!("{name}: the import: {error}"),
@@ -412,8 +412,7 @@ mod on_device {
                 .max()
                 .unwrap_or(0);
             let len = (BUFFER_AT + span).next_multiple_of(4096);
-            let test = "dma_buf_modifier forms";
-            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
             else {
                 return;
             };
@@ -674,7 +673,7 @@ mod on_device {
                 .max()
                 .unwrap_or(0);
             let len = (FAR + span).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
             else {
                 return;
             };
@@ -1013,14 +1012,14 @@ mod on_device {
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
                 if routed != Route::Explicit {
-                    println!(
-                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    skipped(
+                        name,
+                        format_args!("{arm}: route {routed:?}, not the explicit image"),
                     );
                     continue;
                 }
                 refusing(&device, refused);
-                let Some((block, file, released)) =
-                    imported(test, name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
                 else {
                     refusing(&device, false);
                     return;
@@ -1195,8 +1194,7 @@ mod on_device {
                 .has_bug(crate::floor::DriverBug::LinearPlanePitch);
             for (refused, arm) in ARMS {
                 refusing(&device, refused);
-                let Some((block, file, released)) =
-                    imported(test, name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
                 else {
                     refusing(&device, false);
                     return;
@@ -1207,10 +1205,12 @@ mod on_device {
                 for (shape, pitches) in MISREAD {
                     let routed = route(&device, shape, refused);
                     if routed != Route::Explicit {
-                        println!(
-                            "{test}: {name}: {arm}: {:?}: route {routed:?}, not the explicit \
-                             image; not run",
-                            shape.pixel_format
+                        skipped(
+                            name,
+                            format_args!(
+                                "{arm}: {:?}: route {routed:?}, not the explicit image",
+                                shape.pixel_format
+                            ),
                         );
                         continue;
                     }
@@ -1321,20 +1321,23 @@ mod on_device {
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
                 if routed == Route::Copy {
-                    println!("{test}: {name}: {arm}: route {routed:?}, no image in place; not run");
+                    skipped(
+                        name,
+                        format_args!("{arm}: route {routed:?}, no image in place"),
+                    );
                     continue;
                 }
                 refusing(&device, refused);
                 // A block whose import found no fd to spare, and one that found one.
                 sparing_no_fd(&device, true);
-                let spent = imported(test, name, &device, &round_bytes(len, 0));
+                let spent = imported(name, &device, &round_bytes(len, 0));
                 sparing_no_fd(&device, false);
                 let Some((spent, spent_file, spent_released)) = spent else {
                     refusing(&device, false);
                     return;
                 };
                 let Some((spare, spare_file, spare_released)) =
-                    imported(test, name, &device, &round_bytes(len, 0))
+                    imported(name, &device, &round_bytes(len, 0))
                 else {
                     refusing(&device, false);
                     return;
@@ -1429,14 +1432,14 @@ mod on_device {
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
                 if routed != Route::Explicit {
-                    println!(
-                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    skipped(
+                        name,
+                        format_args!("{arm}: route {routed:?}, not the explicit image"),
                     );
                     continue;
                 }
                 refusing(&device, refused);
-                let Some((block, file, released)) =
-                    imported(test, name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
                 else {
                     refusing(&device, false);
                     return;
@@ -1583,17 +1586,17 @@ mod on_device {
     }
 
     /// A dma-buf of `len` bytes, the CPU's bytes of round 0 written, imported
-    /// ([`Device::import_dma_buf`]); `None` where the device or the host takes none, said on
-    /// `test`'s line.
-    fn import_counted(test: &str, name: &str, device: &Device, len: u64) -> Option<Counted> {
+    /// ([`Device::import_dma_buf`]); `None`, said, where the device or the host
+    /// takes none.
+    fn import_counted(name: &str, device: &Device, len: u64) -> Option<Counted> {
         use std::os::unix::fs::MetadataExt;
         if device.core().imports.dma_buf.is_none() {
-            println!("{test}: {name}: imports no dma-buf; not run");
+            skipped(name, "imports no dma-buf");
             return None;
         }
         let memfd = memfd(len);
         let Some(fd) = udmabuf(&memfd, 0, len) else {
-            println!("{test}: {name}: no /dev/udmabuf here; not run");
+            skipped(name, "no /dev/udmabuf here");
             return None;
         };
         let meta = File::from(fd.try_clone().expect("a duplicate"))
@@ -1613,7 +1616,7 @@ mod on_device {
                 before,
             }),
             Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                println!("{test}: {name}: no type taken for the dma-buf; not run");
+                skipped(name, "no type taken for the dma-buf");
                 None
             }
             Err(error) => panic!("{name}: the import: {error}"),
@@ -1651,8 +1654,9 @@ mod on_device {
             for (refused, arm) in ARMS {
                 let routed = route(&device, shape, refused);
                 if routed != Route::Explicit {
-                    println!(
-                        "{test}: {name}: {arm}: route {routed:?}, not the explicit image; not run"
+                    skipped(
+                        name,
+                        format_args!("{arm}: route {routed:?}, not the explicit image"),
                     );
                     continue;
                 }
@@ -1663,7 +1667,7 @@ mod on_device {
                     released,
                     of,
                     ..
-                }) = import_counted(test, name, &device, len)
+                }) = import_counted(name, &device, len)
                 else {
                     refusing(&device, false);
                     return;
@@ -1790,7 +1794,10 @@ mod on_device {
             };
             let first = form();
             if first != Some(SurfaceForm::InPlace) {
-                println!("{test}: {name}: SKIPPED: no dma-buf surface in place ({first:?})");
+                skipped(
+                    name,
+                    format_args!("no dma-buf surface in place ({first:?})"),
+                );
                 return;
             }
             let core = device.core();
@@ -1879,7 +1886,7 @@ mod on_device {
             let test = "dma_buf_modifier fds";
             let core = device.core();
             if !(core.exports.foreign && core.exports.modifiers) {
-                println!("{test}: {name}: no foreign queue family or modifier extension; not run");
+                skipped(name, "no foreign queue family or modifier extension");
                 return;
             }
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
@@ -1894,7 +1901,7 @@ mod on_device {
                 refusing(&device, refused);
                 // The control: the fds the driver keeps of an import, with no duplicate of ours.
                 sparing_no_fd(&device, true);
-                let control = import_counted(test, name, &device, len);
+                let control = import_counted(name, &device, len);
                 sparing_no_fd(&device, false);
                 let Some(control) = control else {
                     refusing(&device, false);
@@ -1930,7 +1937,7 @@ mod on_device {
                         released,
                         of,
                         before,
-                    }) = import_counted(test, name, &device, len)
+                    }) = import_counted(name, &device, len)
                     else {
                         refusing(&device, false);
                         return;

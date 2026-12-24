@@ -3,29 +3,21 @@
 //! multiplies one loaded `float4` by the function constants `+0.0` and `-0.0`. On every profile the
 //! product by `-0.0` is the product by `+0.0` negated, so no product has a `-0.0` factor beside a
 //! `+0.0` one, which a driver may compile as one multiply (ANV's `brw` backend, Mesa 26.2.6).
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 use crate::library::{FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
-use crate::pipeline::testing::{llvm_assemble, typed_module_specialized, AssembleError};
+use crate::pipeline::testing::{llvm_assemble, typed_module_specialized};
 use crate::spirv::ir::{BinOp, ConstKind, Constant, Inst, TypedModule, UnOp, ValueOrigin};
 use crate::spirv::testing::committed_profiles;
 
 /// The `f32` `-0.0`.
 const NEGATIVE_ZERO: u64 = 0x8000_0000;
 
-/// The fixture assembled, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
+/// The fixture assembled.
+fn assemble() -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine/sfold_precise.ll");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected sfold_precise: {e}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// The authored case's function constants: `+0.0`, `-0.0`, two NaNs, and the `half` zeros and NaN.
@@ -77,7 +69,7 @@ fn negative_zero_factors(m: &TypedModule) -> usize {
 
 #[test]
 fn a_negative_zero_factor_is_a_negated_positive_one_on_every_profile() {
-    let Some(bc) = assemble() else { return };
+    let bc = assemble();
     let values = constants();
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let (_, m) = typed_module_specialized(&bc, "sfold", &p, &values)

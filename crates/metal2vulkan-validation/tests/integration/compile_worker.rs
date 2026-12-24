@@ -3,7 +3,7 @@
 //! pipeline's cache artifact bytes is the pipeline the public API compiles in process. A pipeline
 //! holding a constant blob crosses it without the worker copying the blob.
 use metal2vulkan::library::FunctionConstantValues;
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 use metal2vulkan_validation::acceptance::{
     compile_draw_in_worker, compile_pipeline, compile_row_in_worker, retained, row,
     AcceptancePipeline, PipelineRequest, RequestFunction, RowCompile, RowPipeline, RowStage,
@@ -15,15 +15,8 @@ use metal2vulkan_validation::worker::compile::{
 use metal2vulkan_validation::worker::{WorkerFailure, DEADLINE};
 use std::path::{Path, PathBuf};
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(name)) {
-        Ok(bytes) => Some(bytes),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(name))
 }
 
 /// `program`, executed once before any compile: the OS may scan a freshly linked binary on its
@@ -50,9 +43,7 @@ fn serving() -> [PathBuf; 2] {
 
 #[test]
 fn every_device_tool_serves_the_compile_worker_with_the_public_apis_pipeline() {
-    let Some(bitcode) = fixture("store_const.ll") else {
-        return;
-    };
+    let bitcode = fixture("store_const.ll");
     let device = device("moltenvk-m3");
     let request = PipelineRequest::Compute {
         entry: "store_const".into(),
@@ -100,9 +91,7 @@ fn every_device_tool_serves_the_compile_worker_with_the_public_apis_pipeline() {
 /// render pipeline the in-process compile builds, a fragment row's.
 #[test]
 fn a_logged_draw_compiles_in_the_worker_as_in_process() {
-    let Some(bitcode) = fixture("stage_io.ll") else {
-        return;
-    };
+    let bitcode = fixture("stage_io.ll");
     let worker = worker(&bin_exe!("corpus-pipeline"));
     let device = device("moltenvk-m3");
     let undefined = FunctionConstantValues::defaults();
@@ -149,9 +138,7 @@ fn a_logged_draw_compiles_in_the_worker_as_in_process() {
 
 #[test]
 fn a_vertex_function_and_a_refusal_cross_the_worker_boundary() {
-    let Some(bitcode) = fixture("stage_io.ll") else {
-        return;
-    };
+    let bitcode = fixture("stage_io.ll");
     let worker = worker(&bin_exe!("corpus-pipeline"));
     let device = device("moltenvk-m3");
     // A vertex function that reads attributes and a fragment function, as L4 rows: the

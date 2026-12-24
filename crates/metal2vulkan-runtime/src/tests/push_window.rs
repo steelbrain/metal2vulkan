@@ -24,8 +24,6 @@
 //! contains it. Each kernel pushes once for its three dispatches, which write one set and hold it
 //! twice; one whose fields fit the window writes no block, and one with bind offsets past it one
 //! block for the three.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -38,7 +36,7 @@ mod on_device {
         ComputeCommandEncoder, ComputePipelineDescriptor, DeviceOptions, DispatchType, Error,
         FunctionDescriptor, Library, MemoryClass, Refusal, Resource, ResourceUsage, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The threads of a dispatch, and the words of each buffer.
     const THREADS: u32 = 64;
@@ -121,10 +119,6 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// inputs.
     #[test]
     fn every_device_pushes_the_buffers_its_window_holds_and_rings_the_rest() {
-        if let Err(AssembleError::Missing(why)) = llvm_assemble_text(&kernel(2)) {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
         let arms: [(Label, Options); 2] = [
             (Label::PushWindow, DeviceOptions::default),
             (Label::PushWindow128, push_window_128),
@@ -147,10 +141,6 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// `setBuffer:offset:atIndex:` of what the slot holds).
     #[test]
     fn every_device_pushes_nothing_more_for_a_slot_set_again_to_what_it_holds() {
-        if let Err(AssembleError::Missing(why)) = llvm_assemble_text(&kernel(2)) {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
         let arms: [(Label, Options); 2] = [
             (Label::PushWindowRebound, DeviceOptions::default),
             (Label::PushWindow128Rebound, push_window_128),
@@ -177,14 +167,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// bound so with the buffer is, and the offset moved back runs.
     #[test]
     fn every_device_keeps_its_last_dispatch_s_work_past_a_setter_of_what_it_holds() {
-        let bitcode = match llvm_assemble_text(&kernel(3)) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("wide: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&kernel(3));
         let library = Library::from_air(&bitcode).expect("the library");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(library.function("wide").expect("the kernel")),
@@ -357,7 +340,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     fn wide(name: &str, device: &crate::Device, window: u32, case: Case, rebound: bool) {
         let (buffers, (addresses, checks), blocks) = case;
         let binds = device.translator().profile().binds_kernel_buffers();
-        let bitcode = llvm_assemble_text(&kernel(buffers)).expect("wide");
+        let bitcode = llvm_assemble_text(&kernel(buffers));
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("wide").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

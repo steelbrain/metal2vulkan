@@ -24,6 +24,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::kernels;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandBuffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType,
         Error, Gap, HeapRange, Limit, LoadAction, MemoryClass, PixelFormat, Refusal, RefusalBasis,
@@ -409,17 +410,10 @@ entry:
         }
     }
 
-    /// The assembled [`COPY_WORDS`], or None where `llvm-as` is missing.
-    fn copy_library() -> Option<crate::Library> {
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
-        match llvm_assemble_text(COPY_WORDS) {
-            Ok(bitcode) => Some(crate::Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("copy_words: {error:?}"),
-        }
+    /// The assembled [`COPY_WORDS`].
+    fn copy_library() -> crate::Library {
+        use metal2vulkan_devtools::llvm_assemble_text;
+        crate::Library::from_air(&llvm_assemble_text(COPY_WORDS)).expect("the library")
     }
 
     /// Each of `reads` on `device`, in one command buffer, after a command buffer that retired
@@ -573,14 +567,13 @@ entry:
     /// [`every_device_reads_zero_past_a_set_bytes_copy_at_its_address`] holds.
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_in_a_reused_ring_chunk() {
-        let Some(library) = copy_library() else {
-            return;
-        };
+        let library = copy_library();
         let test = Label::ComputeBytesTail;
         each_device_with(test, storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
-                println!(
-                    "SKIPPED: {name}: binds no kernel's buffer arguments through storage views"
+                skipped(
+                    name,
+                    "binds no kernel's buffer arguments through storage views",
                 );
                 return;
             }
@@ -602,14 +595,13 @@ entry:
     /// where it is larger. A device that reads no constant-space argument so is skipped, visibly.
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_through_a_uniform_view() {
-        let Some(library) = copy_library() else {
-            return;
-        };
+        let library = copy_library();
         let test = Label::ComputeBytesTailUniform;
         each_device_with(test, storage_range_raised, |name, _, device| {
             if !device.core().constant_views {
-                println!(
-                    "SKIPPED: {name}: reads no constant-space argument through a uniform view"
+                skipped(
+                    name,
+                    "reads no constant-space argument through a uniform view",
                 );
                 return;
             }
@@ -632,9 +624,7 @@ entry:
     /// not run.
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_at_its_address() {
-        let Some(library) = copy_library() else {
-            return;
-        };
+        let library = copy_library();
         let test = Label::ComputeBytesTailAddresses;
         each_device_with(test, addresses, |name, _, device| {
             let address = "its address";
@@ -924,23 +914,17 @@ entry:
             ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Library, StageSource,
             Texture,
         };
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         const DISPATCHES: u32 = 512;
         // Four textures and eight buffers, then one buffer.
         let mut libraries = Vec::new();
         for (textures, buffers) in [(4, 8), (0, 1)] {
-            match llvm_assemble_text(&slots_kernel(textures, buffers)) {
-                Ok(bitcode) => libraries.push((
-                    textures,
-                    buffers,
-                    Library::from_air(&bitcode).expect("the library"),
-                )),
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("{textures} textures and {buffers} buffers: {error:?}"),
-            }
+            libraries.push((
+                textures,
+                buffers,
+                Library::from_air(&llvm_assemble_text(&slots_kernel(textures, buffers)))
+                    .expect("the library"),
+            ))
         }
         let test = Label::ComputeTwelveSlotsInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
@@ -1108,18 +1092,11 @@ entry:
     #[test]
     fn every_device_dispatches_after_its_own_set_bytes_within_the_instruction_budget() {
         use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         const DISPATCHES: u32 = 512;
         const ENCODERS: u32 = 4;
         let increment = |step: u32| 1_013_904_223u32.wrapping_add(step);
-        let library = match llvm_assemble_text(LCG_STEP) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("lcg_step: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(LCG_STEP)).expect("the library");
         let test = Label::ComputeSetBytesInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
@@ -1262,21 +1239,16 @@ entry:
     #[test]
     fn every_device_dispatches_a_network_s_layers_within_the_instruction_budget() {
         use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         const LAYERS: u32 = 512;
         const BUFFERS: usize = 8;
         const ENCODERS: u32 = 4;
         const FACTORS: [u32; 2] = [1_664_525, 22_695_477];
         let mut libraries = Vec::new();
         for factor in FACTORS {
-            libraries.push(match llvm_assemble_text(&layer_kernel(factor)) {
-                Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("layer: {error:?}"),
-            });
+            libraries.push(
+                Library::from_air(&llvm_assemble_text(&layer_kernel(factor))).expect("the library"),
+            );
         }
         let test = Label::ComputeLayerInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
@@ -1398,16 +1370,10 @@ entry:
     #[test]
     fn every_device_encodes_an_encoder_of_one_dispatch_within_the_instruction_budget() {
         use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         const ENCODERS: u32 = 128;
-        let library = match llvm_assemble_text(&slots_kernel(0, 1)) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("one buffer: {error:?}"),
-        };
+        let library =
+            Library::from_air(&llvm_assemble_text(&slots_kernel(0, 1))).expect("the library");
         let test = Label::ComputeEncoderInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
@@ -1480,15 +1446,9 @@ entry:
     #[test]
     fn every_device_orders_a_command_buffer_s_first_dispatch_at_no_cost() {
         use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
-        let library = match llvm_assemble_text(&slots_kernel(0, 8)) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("eight buffers: {error:?}"),
-        };
+        use metal2vulkan_devtools::llvm_assemble_text;
+        let library =
+            Library::from_air(&llvm_assemble_text(&slots_kernel(0, 8))).expect("the library");
         let test = Label::ComputeFirstDispatchInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {

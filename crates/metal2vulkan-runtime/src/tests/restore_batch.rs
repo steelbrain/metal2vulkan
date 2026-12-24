@@ -20,6 +20,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         CommandBufferStatus, Device, ExportHandle, IndexClass, MemoryClass, PixelFormat,
@@ -88,11 +89,11 @@ mod on_device {
     /// handle.
     fn beside_a_held_group(test: &str, name: &str, device: &Device, shared: bool) {
         let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-            println!("{test}: {name}: imports no host memory; skipped");
+            skipped(name, "imports no host memory");
             return;
         };
         if !device.has_unified_memory() {
-            println!("{test}: {name}: not unified memory, so no restore; skipped");
+            skipped(name, "not unified memory, so no restore");
             return;
         }
         // Made, and its making gone, before the test holds the thread.
@@ -102,7 +103,7 @@ mod on_device {
                 let Some(handle) = (ExportHandle::ALL.into_iter())
                     .find(|&handle| device.new_exported_block(handle, EXPORT).is_ok())
                 else {
-                    println!("{test}: {name}: exports no handle; skipped");
+                    skipped(name, "exports no handle");
                     return;
                 };
                 let (export, _handle) = (device.new_exported_block(handle, EXPORT))
@@ -131,7 +132,7 @@ mod on_device {
         let probe = (buffer.new_texture(&d, Some(first), 0, pitch))
             .unwrap_or_else(|error| panic!("{name}: a make: {error}"));
         if probe.copied_over().is_some() {
-            println!("{test}: {name}: the texture is the counted copy; skipped");
+            skipped(name, "the texture is the counted copy");
             drop((probe, buffer, import, export));
             wait_until(device, "the release", || released.load(Ordering::SeqCst));
             free(mapping);

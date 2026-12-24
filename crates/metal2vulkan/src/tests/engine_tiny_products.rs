@@ -10,14 +10,11 @@
 //! `float-tininess-after-rounding`).
 //!
 //! The CPU SPIR-V interpreter rounds first and keeps denormals, as a device may, so on each
-//! committed profile (one per fused multiply-add route) it shows what the device answers. `llvm-as` assembles the fixtures; without
-//! it the tests skip visibly.
+//! committed profile (one per fused multiply-add route) it shows what the device answers.
 
 use crate::device::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 
@@ -70,19 +67,12 @@ fn threads() -> Vec<Thread> {
     threads
 }
 
-/// Fixture `entry` assembled, or `None` (skipped visibly) without `llvm-as`.
-fn assemble(entry: &str) -> Option<Vec<u8>> {
+/// Fixture `entry` assembled.
+fn assemble(entry: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine")
         .join(format!("{entry}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected {entry}: {e}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// The words `entry` stores for `threads` on `p`, run on the interpreter, a thread a workgroup.
@@ -158,9 +148,7 @@ fn denormal(x: u32) -> bool {
 fn a_tiny_product_is_the_device_s() {
     let threads = threads();
     for (i, entry) in ENTRIES.into_iter().enumerate() {
-        let Some(bc) = assemble(entry) else {
-            return;
-        };
+        let bc = assemble(entry);
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{entry} on {stem}");
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -207,9 +195,7 @@ fn a_tiny_product_is_the_device_s() {
 fn the_fast_entry_keeps_no_zero_signs() {
     use super::engine_arith::declares_signed_zero_inf_nan;
     let entry = ENTRIES[1];
-    let Some(bc) = assemble(entry) else {
-        return;
-    };
+    let bc = assemble(entry);
     for (stem, p) in committed_profiles().expect("profiles") {
         let what = format!("{entry} on {stem}");
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));

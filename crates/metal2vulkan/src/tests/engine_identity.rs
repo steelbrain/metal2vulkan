@@ -126,11 +126,8 @@
 //!   as 2-byte units at offsets only the run knows) holds the constant blob as the module's own
 //!   `Private` words: no descriptor, no blob in the artifact, the words counted in its private
 //!   bytes, and on the CPU interpreter each value read, and zero for a read past the words.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
 use crate::budget::Budget;
@@ -153,8 +150,8 @@ use crate::pipeline::sym::{
     SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass,
 };
 use crate::pipeline::testing::{
-    compile, compile_kept, compile_with, engine_dir, link_and_validate, llvm_assemble, profile,
-    typed_module_with, AssembleError,
+    compile, compile_kept, compile_with, engine_dir, link_and_validate, llvm_assemble,
+    llvm_assemble_text, profile, typed_module_with,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::ids::ConstId;
@@ -168,38 +165,13 @@ use crate::vk;
 /// Profiles with `bufferDeviceAddress` and `shaderInt64`.
 const PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
-fn assemble(name: &str) -> Option<Vec<u8>> {
-    assembled(
-        name,
-        llvm_assemble(&engine_dir().join(format!("{name}.ll"))),
-    )
+fn assemble(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
-fn assembled(name: &str, r: Result<Vec<u8>, AssembleError>) -> Option<Vec<u8>> {
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{name}: {e:?}"),
-    }
-}
-
-/// `text` assembled in a scratch directory of its own, removed once `llvm-as` is done.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-identity-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    assembled(name, r)
+/// `text` assembled.
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The spec map of a dispatch of `group` threads a threadgroup, in one dimension.
@@ -251,9 +223,7 @@ fn want(i: usize) -> u32 {
 /// answer there.
 #[test]
 fn a_buffer_kernel_reads_each_slot_at_its_pushed_device_address() {
-    let Some(bc) = assemble("a1_bool_from_float") else {
-        return;
-    };
+    let bc = assemble("a1_bool_from_float");
     const GROUP: u32 = 8;
     const GROUPS: u32 = 4;
     let threads = (GROUP * GROUPS) as usize;
@@ -410,9 +380,7 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
   store i32 %v, ptr addrspace(1) %o3, align 4
 ";
     let name = "slot_values";
-    let Some(bc) = assemble(name, &kernel(name, 3, body, "")) else {
-        return;
-    };
+    let bc = assemble(name, &kernel(name, 3, body, ""));
     // (the buffer's device address, the bind offset): slot 0 just below 2^31 and slot 1 just
     // above it, the output above 4 GiB, so a dropped high word shows.
     let at = [
@@ -523,9 +491,7 @@ fn neighbouring_loads_of_a_block_are_read_from_one_pointer() {
             "  store i32 %a{}, ptr addrspace(1) %b1, align 4\n",
             loads.len()
         );
-        let Some(bc) = assemble(name, &kernel(name, 2, &body, "")) else {
-            return;
-        };
+        let bc = assemble(name, &kernel(name, 2, &body, ""));
         let end = loads.iter().map(|(o, half)| o + if *half { 2 } else { 4 });
         let end = end.max().expect("loads");
         let mut memory: Vec<u8> = (0..0xF0 + end).map(|i| (i * 37 + 11) as u8).collect();
@@ -581,9 +547,7 @@ fn a_load_through_a_selected_pointer_joins_at_its_one_offset() {
   %a = add i32 %m, %y
   store i32 %a, ptr addrspace(1) %b1, align 4
 ";
-    let Some(bc) = assemble(name, &kernel(name, 2, body, "")) else {
-        return;
-    };
+    let bc = assemble(name, &kernel(name, 2, body, ""));
     let at = [(0x1_0000_1000u64, 0), (0x3_0000_2000, 0)];
     let words = [5u32, 7, 11];
     let bytes = [
@@ -602,10 +566,10 @@ fn a_load_through_a_selected_pointer_joins_at_its_one_offset() {
 }
 
 /// The harness's sampling kernels (`fixtures/public/harness/workloads.ll`, our own), assembled.
-fn workloads() -> Option<Vec<u8>> {
+fn workloads() -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/harness/workloads.ll");
-    assembled("workloads", llvm_assemble(&path))
+    llvm_assemble(&path)
 }
 
 /// Whether `key` is one of a dispatch's own specialization constants: its local size, its
@@ -628,9 +592,7 @@ fn dispatch_key(key: SpecKey) -> bool {
 /// profile.
 #[test]
 fn a_runtime_sampler_is_the_set_1_element_its_resource_id_names() {
-    let Some(bc) = workloads() else {
-        return;
-    };
+    let bc = workloads();
     let mut profiles: Vec<(String, DeviceProfile)> = PROFILES
         .iter()
         .map(|stem| {
@@ -702,9 +664,7 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
         ("rlm_runtime_limits", "rlm_member_texture_buffer", vec![5]),
     ];
     for (fixture, entry, bindings) in kernels {
-        let Some(bc) = assemble(fixture) else {
-            return;
-        };
+        let bc = assemble(fixture);
         for stem in PROFILES {
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
             let (a, _, _) =
@@ -731,9 +691,7 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
 /// profiles holds some so.
 #[test]
 fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
-    let Some(bc) = assemble("kernel_read_through") else {
-        return;
-    };
+    let bc = assemble("kernel_read_through");
     let mut holding = 0;
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -776,9 +734,7 @@ declare void @air.write_texture_buffer_1d.v2f32(ptr addrspace(1), i32, <2 x floa
 /// unknown intrinsic (`Feature::UnknownIntrinsic`), and the words never meet one.
 #[test]
 fn a_texture_buffer_write_of_two_lanes_is_refused_on_every_profile() {
-    let Some(bc) = assemble_text("tb_write_two", &two_lane_write()) else {
-        return;
-    };
+    let bc = assemble_text(&two_lane_write());
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         match compile(&bc, "tb_write_two", &p) {
@@ -823,12 +779,7 @@ fn a_constexpr_sampler_is_the_set_1_element_its_pushed_index_names() {
         ..s
     });
     let pixel_text = text.replace(&state(SAMPLE_UP_WORDS), &state(pixel));
-    let (Some(normalized), Some(pixel_bc)) = (
-        assemble_text("sample_up", &text),
-        assemble_text("sample_up_pixel", &pixel_text),
-    ) else {
-        return;
-    };
+    let (normalized, pixel_bc) = (assemble_text(&text), assemble_text(&pixel_text));
     let mut profiles: Vec<(String, DeviceProfile)> = PROFILES
         .iter()
         .map(|stem| {
@@ -917,9 +868,7 @@ declare void @air.write_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
 /// and its 5 stays, and a word of 0 (32-bit channels) stores every lane as written.
 #[test]
 fn an_integer_write_saturates_to_the_pushed_channel_widths() {
-    let Some(bc) = assemble_text("ic", &channels_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&channels_kernel());
     const L: [u32; 3] = [2, 1, 1];
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -1011,9 +960,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))\n\n\
 /// layers, and the width and the cube count are the view's.
 #[test]
 fn a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces() {
-    let Some(bc) = assemble_text("cf", CUBE_FACES_KERNEL) else {
-        return;
-    };
+    let bc = assemble_text(CUBE_FACES_KERNEL);
     const L: [u32; 3] = [2, 2, 6];
     // `c` at index 2 and `a` at index 3 of the storage array; the elements below are others.
     const C: u32 = 2;
@@ -1120,9 +1067,7 @@ declare void @air.write_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
 /// nil (element 0, count 0) drops every level.
 #[test]
 fn a_storage_slot_written_at_a_run_time_level_is_an_element_of_its_run() {
-    let Some(bc) = assemble_text("lw", LEVEL_WRITE_KERNEL) else {
-        return;
-    };
+    let bc = assemble_text(LEVEL_WRITE_KERNEL);
     const LOD: u64 = 0x10_0000;
     // The texture's resource ID holds index 3, its run is elements 8 to 10, and element 11 is
     // past it; the others are other textures'.
@@ -1273,14 +1218,12 @@ fn bicubic_texture_slots(count: u32) -> BTreeSet<SlotRef> {
 #[test]
 fn a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field() {
     use crate::pipeline::artifact::PrecisionNote;
-    let (Some(formats), Some(forms), Some(address), Some(rules)) = (
+    let (formats, forms, address, rules) = (
         assemble("bcu_formats"),
         assemble("bcu_forms"),
         assemble("bcu_address"),
         assemble("bcx_rules"),
-    ) else {
-        return;
-    };
+    );
     let slots = bicubic_slots();
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -1417,17 +1360,12 @@ declare {{ float, i8 }} @air.sample_compare_depth_2d.f32(ptr addrspace(1), ptr a
 /// element of the plain array has, and its image-view compatibility list does not name `Depth`.
 #[test]
 fn an_argument_buffer_textures_sample_takes_its_sampler_from_the_identity_arrays() {
-    let (Some(handles), Some(examples), Some(depth), Some(both)) = (
+    let (handles, examples, depth, both) = (
         assemble("handles"),
-        assembled(
-            "heap_samples",
-            llvm_assemble(&engine_dir().join("../examples/heap_samples.ll")),
-        ),
-        assemble_text("heap_depth", &heap_depth_kernel(false)),
-        assemble_text("heap_depth_both", &heap_depth_kernel(true)),
-    ) else {
-        return;
-    };
+        llvm_assemble(&engine_dir().join("../examples/heap_samples.ll")),
+        assemble_text(&heap_depth_kernel(false)),
+        assemble_text(&heap_depth_kernel(true)),
+    );
     // Each entry, the set-1 bindings it uses, how many sampler slots' resource IDs it pushes, and
     // each constexpr sampler's pushed use (comparison, integer texture).
     type Case<'a> = (&'a [u8], &'a str, &'a [u32], usize, &'a [(bool, bool)]);
@@ -1705,9 +1643,7 @@ fn chosen_constexpr_samplers_beside_an_argument_buffer_texture_are_one_sample_wh
     ];
     let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     for (name, chosen, words, one) in cases {
-        let Some(bc) = assemble_text(name, &chosen_heap(&words, chosen)) else {
-            return;
-        };
+        let bc = assemble_text(&chosen_heap(&words, chosen));
         let n = words.len();
         let sample = match chosen {
             Chosen::Compare => OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD,
@@ -1745,12 +1681,10 @@ fn chosen_constexpr_samplers_beside_an_argument_buffer_texture_are_one_sample_wh
 /// status address pushed. Each passes L3 on every profile.
 #[test]
 fn an_argument_buffers_sampler_samples_through_the_identity_arrays_by_its_resource_id() {
-    let (Some(samplers), Some(cube)) = (
+    let (samplers, cube) = (
         assemble("tail_argument_samplers"),
         assemble("tail_argument_cube_gradient"),
-    ) else {
-        return;
-    };
+    );
     // Each entry and the set-1 bindings it uses.
     let cases: [(&[u8], &str, &[u32]); 5] = [
         (&samplers, "argument_sampler_sample", &[0, 2]),
@@ -1801,9 +1735,7 @@ fn an_argument_buffers_sampler_samples_through_the_identity_arrays_by_its_resour
 /// `Unsupported{GpuEncodedIndirectCommands}`, not implemented, on every profile.
 #[test]
 fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_domains() {
-    let Some(bc) = assemble("icb_replay_encode") else {
-        return;
-    };
+    let bc = assemble("icb_replay_encode");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         match compile(&bc, "icb_replay_encode", &p) {
@@ -1825,9 +1757,7 @@ fn a_gpu_encoding_kernel_is_refused_as_gpu_encoded_commands_under_the_identity_d
 /// region, with no descriptor; every thread of the grid stores the region's origin and size.
 #[test]
 fn the_stage_in_region_is_read_from_its_pushed_field() {
-    let Some(bc) = assemble("kernel_stage_in") else {
-        return;
-    };
+    let bc = assemble("kernel_stage_in");
     const ENTRY: &str = "stage_in_region_short";
     const GROUP: u32 = 4;
     const GROUPS: u32 = 2;
@@ -2091,9 +2021,7 @@ const PAST: u32 = 0x1_0000;
 /// [`texture_kernel`]`(ab)` under the identity domains, on the CPU interpreter: its textures are
 /// the set-1 elements their resource IDs name, pushed or, with `ab`, in the argument buffer.
 fn textures_at_their_resource_ids(ab: bool) {
-    let Some(bc) = assemble_text("tex", &texture_kernel(ab)) else {
-        return;
-    };
+    let bc = assemble_text(&texture_kernel(ab));
     const L: [u32; 3] = [5, 2, 1];
     // `src` at index 3 of the sampled array, `dst` at index 2 of the storage array, `other` at
     // index 1 or nil; the elements below theirs are other textures.
@@ -2313,9 +2241,7 @@ declare <4 x i32> @air.atomic_fetch_add_explicit_texture_2d.u.v4i32(ptr addrspac
 /// where it does not (no `robustImageAccess`); no other element changes.
 #[test]
 fn a_texture_atomic_is_the_r32_storage_element_its_resource_id_names() {
-    let Some(bc) = assemble_text("ta", ATOMIC_KERNEL) else {
-        return;
-    };
+    let bc = assemble_text(ATOMIC_KERNEL);
     const L: [u32; 3] = [4, 2, 1];
     // The texture at index 2 of the storage array; the elements below it are other textures.
     const TEX: u32 = 2;
@@ -2467,9 +2393,7 @@ fn a_sparse_access_of_a_texture_slot_is_resident() {
         Op::ImageSparseRead,
     ];
     for fixture in ["a2_sparse_status", "a2_sparse_read_through"] {
-        let Some(bc) = assemble(fixture) else {
-            return;
-        };
+        let bc = assemble(fixture);
         for (stem, p) in &profiles {
             let what = format!("{stem}: {fixture}");
             let (a, _, _) = compile_kept(&bc, fixture, p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -2497,9 +2421,7 @@ fn a_sparse_access_of_a_texture_slot_is_resident() {
 /// sum's two words, inside the texture alone.
 #[test]
 fn ulong_texture_slots_are_rg32_elements_their_resource_ids_name() {
-    let Some(bc) = assemble("unk_ulong_rw") else {
-        return;
-    };
+    let bc = assemble("unk_ulong_rw");
     const LANES: u32 = 20;
     const L: [u32; 3] = [LANES, 1, 1];
     // The sample-access texture at index 1 and the read-access one at 2 of the sampled array,
@@ -2673,9 +2595,7 @@ const POSITIONS: u64 = 0x5_0000_0000;
 fn a_read_through_a_sampler_takes_its_border_texels_from_the_word() {
     use crate::metal::sampler::{border_texel, SamplerWord, BORDER_COLORS};
     use crate::metal::{SamplerAddressMode, SamplerBorderColor, TextureSwizzle};
-    let Some(bc) = assemble("kernel_read_through") else {
-        return;
-    };
+    let bc = assemble("kernel_read_through");
     // Thread `i` reads at `P[i] + (1, -1)`: inside at (1, 0) and (1, 1), and past the right, left
     // and top edges of the 2 × 2 texture.
     const P: [[i32; 4]; 5] = [
@@ -2831,9 +2751,7 @@ fn a_read_through_a_sampler_takes_its_border_texels_from_the_word() {
 fn an_argument_buffer_textures_read_through_a_sampler_takes_its_border_texels_from_its_word() {
     use crate::metal::sampler::{border_texel, SamplerWord, BORDER_COLORS};
     use crate::metal::{SamplerAddressMode, SamplerBorderColor, TextureSwizzle};
-    let Some(bc) = assemble("kernel_read_through") else {
-        return;
-    };
+    let bc = assemble("kernel_read_through");
     // Thread `i` reads at `P[i]` (no offset): inside at (1, 0) and (1, 1), and past the right,
     // left and top edges of the 2 × 2 texture.
     const P: [[i32; 4]; 5] = [
@@ -3134,9 +3052,7 @@ fn the_window_pushes_a_kernel_s_slot_addresses_below_its_tail_word() {
         [(&PROFILES, 256, &wide), (&["runtime-floor"], 128, &least)];
     for (stems, window, cases) in windows {
         for &(reads, in_window) in cases {
-            let Some(bc) = assemble_text("many", &many_of(reads)) else {
-                return;
-            };
+            let bc = assemble_text(&many_of(reads));
             for &stem in stems {
                 let desc =
                     crate::pipeline::testing::description(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -3170,9 +3086,7 @@ fn the_window_pushes_a_kernel_s_slot_addresses_below_its_tail_word() {
 fn the_floor_s_tail_folds_into_the_other_pushed_fields_with_no_branch() {
     use crate::spirv::ir::{BinOp, Inst, Terminator, Type};
     let reads = 3;
-    let Some(bc) = assemble_text("many", &many_of(reads)) else {
-        return;
-    };
+    let bc = assemble_text(&many_of(reads));
     for stem in PROFILES.iter().copied().chain(["runtime-floor"]) {
         let desc = crate::pipeline::testing::description(stem).unwrap_or_else(|e| panic!("{e}"));
         let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
@@ -3306,9 +3220,7 @@ const OUT: u64 = 0x6_0000_0000;
 /// of fewer threads at 1, stores Metal's answers for the ragged grid.
 #[test]
 fn from_queries_reads_every_regions_base_and_its_size_by_multi_region() {
-    let Some(bc) = assemble_text("grid", &grid_kernel("grid")) else {
-        return;
-    };
+    let bc = assemble_text(&grid_kernel("grid"));
     const L: [u32; 3] = [4, 2, 1];
     // Each form's grid and dispatches: (region base, region grid, local size, `MultiRegion`,
     // workgroups).
@@ -3490,9 +3402,7 @@ fn workgroup_of(module: &TypedModule, spec: &BTreeMap<SpecKey, u64>) -> [u32; 3]
 #[test]
 fn a_deep_threadgroup_runs_as_one_row_on_from_queries() {
     use crate::pipeline::DEEP_THREADGROUP;
-    let Some(bc) = assemble_text("deep", &deep_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&deep_kernel());
     for stem in PROFILES {
         let desc = crate::pipeline::testing::description(stem).unwrap_or_else(|e| panic!("{e}"));
         let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
@@ -3574,9 +3484,7 @@ fn a_deep_threadgroup_runs_as_one_row_on_from_queries() {
 /// each edge threadgroup's own size, and its invocations past the grid store nothing.
 #[test]
 fn a_partial_threadgroups_variant_answers_the_edge_threadgroups_of_a_ragged_grid() {
-    let Some(bc) = assemble_text("partial", &partial_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&partial_kernel());
     const L: [u32; 3] = [4, 2, 1];
     const GRID: [u32; 3] = [7, 5, 1];
     // 2 x 3 threadgroups of 8: 48 invocations over 35 threads, whose stores past the grid along
@@ -3629,12 +3537,7 @@ fn a_partial_threadgroups_variant_answers_the_edge_threadgroups_of_a_ragged_grid
 /// emulated variant's on `moltenvk-m3` (`LoweringInputs::emulated_simdgroups`).
 #[test]
 fn an_emulated_partial_threadgroup_exchanges_among_metal_s_threads() {
-    let Some(bc) = assemble_text(
-        "emulated_partial",
-        &super::engine_partial_threadgroups::neighbour(true),
-    ) else {
-        return;
-    };
+    let bc = assemble_text(&super::engine_partial_threadgroups::neighbour(true));
     const L: u32 = 48;
     const GRID: u32 = 100;
     const FILL: u32 = 0xdead_beef;
@@ -3708,12 +3611,10 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
     use crate::pipeline::{
         StageInputAttributeDescriptor, StageInputDescriptor, StageInputLayoutDescriptor,
     };
-    let (Some(fetch), Some(groups)) = (
+    let (fetch, groups) = (
         assemble("kernel_stage_in"),
         assemble("kernel_stage_in_groups"),
-    ) else {
-        return;
-    };
+    );
     const THREADS: u32 = 25;
     const ORIGIN: u32 = 7;
     const SRC: u64 = 0x2_0000_1000;
@@ -3944,9 +3845,7 @@ fn edge_words(grid: [u32; 3], len: usize) -> Vec<u8> {
 #[test]
 fn an_oblivious_kernels_partial_variant_runs_its_grid_in_tiles() {
     use crate::lower::dispatch::{grid_tile, GRID_TILE_THREADS};
-    let Some(bc) = assemble_text("edge", &edge_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&edge_kernel());
     let mut inputs = LowerInputs::new();
     inputs.partial_threadgroups = true;
     for stem in PROFILES {
@@ -4043,9 +3942,7 @@ fn the_partition_query_answers_what_the_compile_does() {
         ("grid", grid_kernel("grid"), true),
     ];
     for (name, text, observes) in kernels {
-        let Some(bc) = assemble_text(name, &text) else {
-            return;
-        };
+        let bc = assemble_text(&text);
         for stem in PROFILES {
             let desc =
                 crate::pipeline::testing::description(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -4085,9 +3982,7 @@ fn the_partition_query_answers_what_the_compile_does() {
 #[test]
 fn an_oblivious_kernel_runs_at_a_chosen_size() {
     use crate::lower::dispatch::grid_tile;
-    let Some(bc) = assemble_text("edge", &edge_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&edge_kernel());
     let mut inputs = LowerInputs::new();
     inputs.partial_threadgroups = true;
     for stem in PROFILES {
@@ -4148,9 +4043,7 @@ fn an_oblivious_kernel_runs_at_a_chosen_size() {
 /// texture from one (`texels_in`) are not.
 #[test]
 fn a_kernel_whose_memory_work_is_images_alone_is_image_only() {
-    let Some(bc) = workloads() else {
-        return;
-    };
+    let bc = workloads();
     let p = profile("lavapipe").unwrap_or_else(|e| panic!("{e}"));
     for (entry, want) in [
         ("sample_down", true),
@@ -4213,9 +4106,7 @@ fn simd_input(t: u32) -> f32 {
 /// 80 holding 16 threads.
 #[test]
 fn the_emulated_tiers_barriers_run_only_in_a_threadgroup_of_several_threads() {
-    let Some(bc) = assemble("gsm2_simd_products") else {
-        return;
-    };
+    let bc = assemble("gsm2_simd_products");
     const ENTRY: &str = "simd_float_products";
     const INPUT: u64 = 0x5_0000_0000;
     let mut inputs = LowerInputs::new();
@@ -4424,9 +4315,7 @@ fn unwritten_slots_are_loaded_through_non_writable_places() {
     data[8..12].copy_from_slice(&0x1234_5678u32.to_le_bytes());
     let want = 0x1234_5678u32 + N;
     for (case, unaliased, written, slots, loads) in cases {
-        let Some(bc) = assemble_text(case, &read_only_kernel(unaliased, written)) else {
-            return;
-        };
+        let bc = assemble_text(&read_only_kernel(unaliased, written));
         for stem in PROFILES {
             let what = format!("{stem} {case}");
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -4504,9 +4393,7 @@ fn a_storage_read_the_formats_bits_grant_is_formatless_under_the_identity_domain
     use crate::device::requirements::SpirvCapability;
     const IRIS: &str = "intel-irisxe-rplp-anv";
     const ENTRY: &str = "rrp_sw_rwread_f";
-    let Some(bc) = assemble("rrp_swizzled_storage") else {
-        return;
-    };
+    let bc = assemble("rrp_swizzled_storage");
     let compiled = |device: &Device| {
         let lib = Library::from_air(&bc).expect("library");
         let f = lib.function(ENTRY).expect("entry");
@@ -4564,9 +4451,7 @@ fn a_texture_buffer_read_and_written_at_a_slot_is_formatless_where_no_buffer_for
     use crate::pipeline::interface::SlotInterface;
     const IRIS: &str = "intel-irisxe-rplp-anv";
     const ENTRY: &str = "tb_word_formats";
-    let Some(bc) = assemble(ENTRY) else {
-        return;
-    };
+    let bc = assemble(ENTRY);
     let mut desc = crate::pipeline::testing::description(IRIS).unwrap_or_else(|e| panic!("{e}"));
     let without = vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT
         | vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT;
@@ -4650,9 +4535,7 @@ fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
   store i32 %vz, ptr addrspace(1) %q1, align 4
 ";
     let name = "blob_words";
-    let Some(bc) = assemble(name, &kernel(name, 1, body, decls)) else {
-        return;
-    };
+    let bc = assemble(name, &kernel(name, 1, body, decls));
     const THREADS: u32 = 9;
     let address = 0x3_0000_2000u64;
     let out = vec![0xEEu8; 8 * THREADS as usize];
@@ -4710,9 +4593,7 @@ fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
 /// the module passes the validator.
 #[test]
 fn a_seq_cst_fence_adds_to_the_device_s_fence_word_under_the_identity_domains() {
-    let Some(bc) = assemble("a4_device_fence") else {
-        return;
-    };
+    let bc = assemble("a4_device_fence");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         let (a, plan, _) =
@@ -4747,9 +4628,7 @@ fn a_seq_cst_fence_adds_to_the_device_s_fence_word_under_the_identity_domains() 
 #[test]
 fn a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_refused() {
     use crate::pipeline::StorageImageClass;
-    let Some(bc) = assemble("storage_texture_write") else {
-        return;
-    };
+    let bc = assemble("storage_texture_write");
     let (mut compiled, mut swizzled, mut declared) = (0, 0, 0);
     let profiles = crate::spirv::testing::committed_profiles().unwrap_or_else(|e| panic!("{e}"));
     for (stem, p) in &profiles {

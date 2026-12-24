@@ -44,8 +44,6 @@
 //! - A kernel's command that names a buffer the kernel itself reads, at constant offsets past its
 //!   first byte alone, writes the buffer's own address, whichever operand names it
 //!   (`engine/icb_encodes_read_buffers.ll`, run on the CPU interpreter).
-//!
-//! `llvm-as` assembles the fixtures; without it a test skips visibly.
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
@@ -65,7 +63,6 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, description, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
-    AssembleError,
 };
 use crate::pipeline::IndirectDrawLayout as Records;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -76,16 +73,9 @@ use super::engine_word_phases::{bounds_word, slot_word};
 /// Profiles with `bufferDeviceAddress` and `shaderInt64`.
 const PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
-/// The bitcode of the engine fixture `name`, or `None` (printed) where `llvm-as` is missing.
-fn assemble(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{name}: {e:?}"),
-    }
+/// The bitcode of the engine fixture `name`.
+fn assemble(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// Kernels that bind each command's buffers, draw indexed triangles of either index size, reset
@@ -105,9 +95,7 @@ fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains()
         ("icb_command_buffer_size", "icb_sizes"),
     ];
     for (fixture, entry) in kernels {
-        let Some(bc) = assemble(fixture) else {
-            return;
-        };
+        let bc = assemble(fixture);
         for stem in PROFILES {
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
@@ -120,9 +108,7 @@ fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains()
 /// vertex buffers, compile and validate under the identity domains on every profile.
 #[test]
 fn a_kernels_plain_triangle_draws_into_commands_compile_under_the_identity_domains() {
-    let Some(bc) = assemble("icb_merged_draws") else {
-        return;
-    };
+    let bc = assemble("icb_merged_draws");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         let entry = "icb_merged_triangles";
@@ -137,9 +123,7 @@ fn a_kernels_plain_triangle_draws_into_commands_compile_under_the_identity_domai
 #[test]
 fn a_kernels_patch_draws_into_commands_compile_under_the_identity_domains() {
     for entry in ["icb_merged_patches", "icb_merged_ipatches"] {
-        let Some(bc) = assemble(entry) else {
-            return;
-        };
+        let bc = assemble(entry);
         for stem in PROFILES {
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
@@ -152,9 +136,7 @@ fn a_kernels_patch_draws_into_commands_compile_under_the_identity_domains() {
 /// execution draws one topology, triangles.
 #[test]
 fn a_kernels_plain_draw_of_points_or_lines_into_commands_is_refused() {
-    let Some(bc) = assemble("icb_merged_draws") else {
-        return;
-    };
+    let bc = assemble("icb_merged_draws");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         for entry in ["icb_merged_points", "icb_merged_lines"] {
@@ -177,9 +159,7 @@ fn a_kernels_plain_draw_of_points_or_lines_into_commands_is_refused() {
 /// both compile and validate.
 #[test]
 fn an_access_past_an_encoder_is_a_plain_access_of_its_command_buffers_word() {
-    let Some(bc) = assemble("icb_encoder_tail") else {
-        return;
-    };
+    let bc = assemble("icb_encoder_tail");
     for entry in ["tail_bind", "tail_count"] {
         for stem in PROFILES {
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -193,9 +173,7 @@ fn an_access_past_an_encoder_is_a_plain_access_of_its_command_buffers_word() {
 /// address and its command; the same state without the flag pushes neither.
 #[test]
 fn a_state_for_indirect_command_buffers_pushes_its_execution_range() {
-    let Some(bc) = assemble("icb_merged_indexed") else {
-        return;
-    };
+    let bc = assemble("icb_merged_indexed");
     let library = Library::from_air(&bc).expect("the library");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
@@ -244,12 +222,10 @@ fn a_state_for_indirect_command_buffers_pushes_its_execution_range() {
 /// the triangles' variant.
 #[test]
 fn a_state_whose_functions_read_their_commands_record_validates() {
-    let (Some(indexed), Some(patches)) = (
+    let (indexed, patches) = (
         assemble("icb_merged_indexed"),
         assemble("icb_merged_ipatches"),
-    ) else {
-        return;
-    };
+    );
     let mut key = VariantKey::new();
     key.indirect_records = true;
     let state = |bc: &[u8], (vertex, fragment): (&str, &str)| {
@@ -427,9 +403,7 @@ fn thread_resources(plan: &Plan, slots: &[Option<Vec<u8>>], records: &[u8]) -> R
 /// ran.
 #[test]
 fn an_operation_on_a_command_buffer_word_of_0_reads_and_writes_nothing() {
-    let Some(bc) = assemble("icb_indexed_extras") else {
-        return;
-    };
+    let bc = assemble("icb_indexed_extras");
     let entry = "icb_extras_reset";
     // Two commands of no slots, 64 bytes each, past the header; their bytes 0xAA.
     let mut records = vec![0xAAu8; (Records::HEADER_BYTES + 2 * 64) as usize];
@@ -473,9 +447,7 @@ const NIL: u64 = 0x3_0000_0000;
 /// `icb_merged_ipatches` encodes command 0 with `frame`, `points` and `factors` nil.
 #[test]
 fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
-    let Some(bc) = assemble("icb_merged_ipatches") else {
-        return;
-    };
+    let bc = assemble("icb_merged_ipatches");
     let entry = "icb_merged_ipatches";
     let layout = Records::new(3, 0).expect("a layout");
     let mut records = vec![0u8; layout.bytes(1) as usize];
@@ -542,9 +514,7 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
 /// command 0.
 #[test]
 fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
-    let Some(bc) = assemble("icb_encodes_read_buffers") else {
-        return;
-    };
+    let bc = assemble("icb_encodes_read_buffers");
     let layout = Records::new(2, 1).expect("a layout");
     let mut records = vec![0u8; layout.bytes(1) as usize];
     let header = layout.header(1, ZERO, NIL);
@@ -601,9 +571,7 @@ fn a_kernels_command_names_a_buffer_the_kernel_reads_past_its_first_byte() {
 /// A kernel's copy of a compute command is refused: no indirect command buffer holds one.
 #[test]
 fn a_kernels_copy_of_a_compute_command_is_refused() {
-    let Some(bc) = assemble("icb_command_copies") else {
-        return;
-    };
+    let bc = assemble("icb_command_copies");
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         match compile(&bc, "icb_copies_compute", &p) {
@@ -623,9 +591,7 @@ fn a_kernels_copy_of_a_compute_command_is_refused() {
 /// nothing (the interpreter traps on an address no buffer holds, address 0 among them).
 #[test]
 fn a_kernels_copy_of_a_command_writes_the_whole_command_alone() {
-    let Some(bc) = assemble("icb_command_copies") else {
-        return;
-    };
+    let bc = assemble("icb_command_copies");
     let entry = "icb_copies_render";
     let layout = Records::new(3, 1).expect("a layout");
     let mut records: Vec<u8> = (0..layout.bytes(3)).map(|i| (i % 251) as u8).collect();
@@ -669,9 +635,7 @@ fn a_kernels_copy_of_a_command_writes_the_whole_command_alone() {
 /// an address no buffer holds, address 0 among them).
 #[test]
 fn a_command_buffers_size_is_the_commands_it_holds() {
-    let Some(bc) = assemble("icb_command_buffer_size") else {
-        return;
-    };
+    let bc = assemble("icb_command_buffer_size");
     let layout = Records::new(3, 1).expect("a layout");
     let mut records = vec![0xAAu8; layout.bytes(5) as usize];
     let header = layout.header(5, ZERO, NIL);

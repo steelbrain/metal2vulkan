@@ -15,11 +15,8 @@
 //! A slot one store writes, ahead of every read of it, is read as the value stored before the plan
 //! sees it (`canon::forward`), and leaves no cell. So each kernel here that reads back a slot it
 //! writes once writes it twice, the same value: no one store decides the read, and the cell stays.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, LowerFamily, Needs};
@@ -28,8 +25,8 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_given_storage_format, link_and_validate, llvm_assemble, profile, typed_module,
-    AssembleError,
+    compile, compile_given_storage_format, link_and_validate, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -46,26 +43,8 @@ fn p(stem: &str) -> DeviceProfile {
     profile(stem).expect("profile")
 }
 
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-pointer-cells-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{text}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}"))
 }
 
 /// Kernel metadata for `name`: `buffers` read-write `device` buffers of `uint`, then the thread's
@@ -236,9 +215,7 @@ fn buffer_pointers_parked_in_a_struct_read_back_statically() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("parked", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(3);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_add(1)).collect();
     for (stem, bufs) in run_everywhere(&bc, "parked", &[vec![0; THREADS as usize], inp], (4, 2)) {
@@ -281,9 +258,7 @@ c:
   ret void
 "#,
     );
-    let Some(bc) = assemble("nullable", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let zero = vec![0; THREADS as usize];
     let want0: Vec<u32> = (0..THREADS)
         .map(|t| if t % 2 == 1 { 7 } else { 0 })
@@ -322,9 +297,7 @@ fn a_dynamically_indexed_pointer_array_reads_either_buffer() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("table", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let (x, y) = (input(5), input(11));
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| if t % 2 == 1 { y[t] } else { x[t] })
@@ -376,9 +349,7 @@ fn a_private_pointer_parked_in_a_struct_reads_back_its_array() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("private", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS).map(|t| t * ((t & 3) + 1) + 1).collect();
     for (stem, bufs) in run_everywhere(&bc, "private", &[vec![0; THREADS as usize]], (2, 1)) {
         assert_eq!(bufs[0], want, "{stem}");
@@ -411,9 +382,7 @@ fn a_threadgroup_address_parked_in_a_cell_is_its_arena_offset() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("shared", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS).map(|t| t * 5).collect();
     for (stem, bufs) in run_everywhere(&bc, "shared", &[vec![0; THREADS as usize]], (2, 1)) {
         assert_eq!(bufs[0], want, "{stem}");
@@ -451,9 +420,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("tex", text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile_given_storage_format(&bc, "tex", &prof, PixelFormat::RGBA16Float)
@@ -497,9 +464,7 @@ fn a_pointer_slot_read_as_data_stays_an_open_cell() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("punned", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for stem in PROFILES {
         let prof = p(stem);
         match typed_module(&bc, "punned", &prof) {
@@ -546,9 +511,7 @@ fn a_copy_beside_a_pointer_slot_keeps_the_cell() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("copied", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(5);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_add(inp[2])).collect();
     for (stem, bufs) in run_everywhere(&bc, "copied", &[vec![0; THREADS as usize], inp], (2, 1)) {
@@ -590,9 +553,7 @@ fn a_copy_of_a_whole_struct_moves_its_pointer_slot() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("moved", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(7);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| inp[t].wrapping_add(t as u32))
@@ -628,9 +589,7 @@ fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("split", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for stem in PROFILES {
         let prof = p(stem);
         match typed_module(&bc, "split", &prof) {
@@ -669,12 +628,8 @@ const STORE_FLAG: &str = "  %z = zext i1 %n to i32
 /// profile, while the same kernel with `control` (the body without the refused construct)
 /// compiles and passes L3, so the refusal is that construct's.
 fn refused_unlike(name: &str, types: &str, body: &str, control: &str) {
-    let Some(bc) = assemble(name, &kernel(name, 1, types, body)) else {
-        return;
-    };
-    let Some(ok) = assemble(name, &kernel(name, 1, types, control)) else {
-        return;
-    };
+    let bc = assemble(&kernel(name, 1, types, body));
+    let ok = assemble(&kernel(name, 1, types, control));
     for stem in PROFILES {
         let prof = p(stem);
         match compile(&bc, name, &prof) {
@@ -720,9 +675,7 @@ fn a_possibly_null_arena_pointer_compares_by_offset() {
         ("nullable_vs_null", "null", 0),
     ] {
         let body = format!("{NULL_OR_ARRAY}  %n = icmp eq ptr %p, {rhs}\n{STORE_FLAG}");
-        let Some(bc) = assemble(name, &kernel(name, 1, "", &body)) else {
-            return;
-        };
+        let bc = assemble(&kernel(name, 1, "", &body));
         let want: Vec<u32> = (0..THREADS)
             .map(|t| if t % 2 == 1 { odd } else { 1 - odd })
             .collect();
@@ -745,9 +698,7 @@ fn a_signed_compare_with_null_is_refused() {
 
 /// The kernel `name` with `body` compiles and passes L3 on every profile.
 fn compiles(name: &str, types: &str, body: &str) {
-    let Some(bc) = assemble(name, &kernel(name, 1, types, body)) else {
-        return;
-    };
+    let bc = assemble(&kernel(name, 1, types, body));
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile(&bc, name, &prof).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
@@ -783,9 +734,7 @@ fn compared_objects_share_one_home() {
          store i32 %t, ptr %x, align 4\n  store i32 %t, ptr %y, align 4\n  \
          %n = icmp eq ptr %y, %x\n{STORE_FLAG}"
     );
-    let Some(bc) = assemble("two_objects", &kernel("two_objects", 1, "", &body)) else {
-        return;
-    };
+    let bc = assemble(&kernel("two_objects", 1, "", &body));
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile(&bc, "two_objects", &prof).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -833,9 +782,7 @@ fn volatile_cell_accesses_carry_volatile() {
         ),
     ] {
         let text = kernel(name, 1, "", &PARKED_B0.replace(from, to));
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for (stem, bufs) in run_everywhere(&bc, name, &[vec![0; THREADS as usize]], (1, 1)) {
             assert_eq!(bufs[0], vec![1; THREADS as usize], "{stem} {name}");
             let (_, m) = typed_module(&bc, name, &p(stem)).expect("module");
@@ -919,9 +866,7 @@ fn a_blob_pointer_parked_in_a_cell_is_its_offset() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("blob_cell", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| TABLE_WORDS[t & 3] + TABLE_WORDS[3])
         .collect();
@@ -960,9 +905,7 @@ m:
   ret void
 "#,
     );
-    let Some(bc) = assemble("blob_gep_cell", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| TABLE_WORDS[2 * (t % 2) + ((t >> 1) & 1)])
         .collect();
@@ -1004,9 +947,7 @@ m:
   ret void
 "#,
     );
-    let Some(bc) = assemble("blob_or_buffer", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(13);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| {
@@ -1051,18 +992,8 @@ fn a_blob_slot_read_in_two_encodings_is_refused() {
         .replace("  %z = load ptr addrspace(2), ptr %e0, align 8\n", "")
         .replace("  %w = load i32, ptr addrspace(2) %z, align 4\n", "")
         .replace("%x = add i32 %v, %w", "%x = add i32 %v, 0");
-    let Some(bc) = assemble(
-        "two_encodings",
-        &constant_b1_kernel("two_encodings", TABLE, both),
-    ) else {
-        return;
-    };
-    let Some(ok) = assemble(
-        "two_encodings",
-        &constant_b1_kernel("two_encodings", TABLE, &one),
-    ) else {
-        return;
-    };
+    let bc = assemble(&constant_b1_kernel("two_encodings", TABLE, both));
+    let ok = assemble(&constant_b1_kernel("two_encodings", TABLE, &one));
     let inp = input(17);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| if t % 2 == 1 { inp[0] } else { TABLE_WORDS[0] })
@@ -1150,18 +1081,8 @@ fn a_store_into_two_cells_joins_their_groups() {
   ret void
 "#;
     let control = body.replace("  store ptr addrspace(2) @k, ptr %s, align 8\n", "");
-    let Some(bc) = assemble(
-        "joined_groups",
-        &constant_b1_kernel("joined_groups", TABLE, body),
-    ) else {
-        return;
-    };
-    let Some(ok) = assemble(
-        "joined_groups",
-        &constant_b1_kernel("joined_groups", TABLE, &control),
-    ) else {
-        return;
-    };
+    let bc = assemble(&constant_b1_kernel("joined_groups", TABLE, body));
+    let ok = assemble(&constant_b1_kernel("joined_groups", TABLE, &control));
     let inp = input(19);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|_| TABLE_WORDS[0].wrapping_add(inp[0]))
@@ -1217,9 +1138,7 @@ m:
   ret void
 "#,
     );
-    let Some(bc) = assemble("computed_blob_or_buffer", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(23);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| {
@@ -1272,9 +1191,7 @@ z:
   ret void
 "#,
     );
-    let Some(bc) = assemble("blob_or_null", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS as usize)
         .map(|t| if t % 2 == 1 { TABLE_WORDS[t & 3] } else { 99 })
         .collect();
@@ -1307,9 +1224,7 @@ fn a_pointer_stored_as_its_bits_reads_back_as_the_pointer() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("bits", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(5);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_add(3)).collect();
     for (stem, bufs) in run_everywhere(&bc, "bits", &[vec![0; THREADS as usize], inp], (1, 1)) {
@@ -1354,9 +1269,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("texbits", text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile_given_storage_format(&bc, "texbits", &prof, PixelFormat::RGBA16Float)
@@ -1405,9 +1318,7 @@ fn pointer_bits_observed_as_an_integer_stay_an_integer() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("seen_bits", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for stem in PROFILES {
         let prof = p(stem);
         match typed_module(&bc, "seen_bits", &prof) {
@@ -1473,9 +1384,7 @@ z:
 "#
             ),
         );
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         let inp = input(9);
         let want: Vec<u32> = (0..THREADS as usize)
             .map(|t| if t % 2 == 1 { inp[t] } else { 77 })
@@ -1527,9 +1436,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("texarray", text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile_given_storage_format(&bc, "texarray", &prof, PixelFormat::RGBA16Float)
@@ -1583,9 +1490,7 @@ fn a_pointer_copied_through_its_bits_is_a_slot_copy() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("bitcopy", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let inp = input(11);
     let want: Vec<u32> = inp.iter().map(|v| v.wrapping_mul(3)).collect();
     for (stem, bufs) in run_everywhere(&bc, "bitcopy", &[vec![0; THREADS as usize], inp], (1, 1)) {
@@ -1614,9 +1519,7 @@ fn pointer_bits_copied_out_of_the_cells_are_data() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("bitleak", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for stem in PROFILES {
         let prof = p(stem);
         match typed_module(&bc, "bitleak", &prof) {
@@ -1669,9 +1572,7 @@ body:
   ret void
 "#,
     );
-    let Some(bc) = assemble("nullmember", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS)
         .map(|t| if t % 2 == 1 { 9 } else { 7 })
         .collect();
@@ -1714,9 +1615,7 @@ fn a_constant_base_s_member_is_its_constant() {
   ret void
 "#,
     );
-    let Some(bc) = assemble("constmember", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let want: Vec<u32> = (0..THREADS).flat_map(|_| [1.5f32.to_bits(), 7]).collect();
     let bufs = [vec![0; 2 * THREADS as usize]];
     for (stem, out) in run_everywhere(&bc, "constmember", &bufs, (0, 0)) {
@@ -1785,9 +1684,7 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("nulltex", text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let prof = p(stem);
         let a = compile_given_storage_format(&bc, "nulltex", &prof, PixelFormat::RGBA16Float)

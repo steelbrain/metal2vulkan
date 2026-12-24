@@ -33,8 +33,8 @@
 //! - The looping functions' sample-qualified varyings are read at every sample a pipeline of the
 //!   device may have, by constant, before the loop, where the whole quad runs, on every profile.
 //!
-//! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile).
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly. No GPU is used.
+//! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile). No GPU
+//! is used.
 
 use std::path::Path;
 
@@ -49,7 +49,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{CoverageLoop, CoverageLoopRefusal};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 
@@ -96,15 +96,8 @@ const FIND_ILSB: u32 = 73;
 const INTERPOLATE_AT_SAMPLE: u32 = 77;
 const OP_CONSTANT: u32 = 43;
 
-fn library(name: &str) -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(Library::from_air(&b).expect("library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+fn library(name: &str) -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll")))).expect("library")
 }
 
 fn description(stem: &str) -> DeviceDescription {
@@ -247,9 +240,7 @@ fn noted(p: &RenderPipeline, note: PrecisionNote) -> bool {
 /// never as not representable. At one sample it compiles the same, recording nothing of its runs.
 #[test]
 fn a_coverage_reading_memory_writer_runs_as_the_device_runs_it() {
-    let Some(lib) = library("rt6_attachmentless") else {
-        return;
-    };
+    let lib = library("rt6_attachmentless");
     let mut plain = 0;
     for stem in stems() {
         let dev = device(&stem);
@@ -302,9 +293,7 @@ fn a_coverage_reading_memory_writer_runs_as_the_device_runs_it() {
 /// anywhere.
 #[test]
 fn a_multisampled_coverage_reader_announces_the_split() {
-    let Some(lib) = library("rt6_attachmentless") else {
-        return;
-    };
+    let lib = library("rt6_attachmentless");
     let note = PrecisionNote::ClippedCoverageSplit;
     let notes = |p: &RenderPipeline| -> Vec<PrecisionNote> {
         p.stages
@@ -339,9 +328,7 @@ fn a_multisampled_coverage_reader_announces_the_split() {
 /// `multisample_centroid_at_sample`), which reads the varying at its own sample.
 #[test]
 fn a_multisampled_centroid_reader_at_the_pixel_announces_the_split() {
-    let (Some(a21), Some(ms)) = (library("air_2_1_front_end"), library("multisample")) else {
-        return;
-    };
+    let (a21, ms) = (library("air_2_1_front_end"), library("multisample"));
     let note = PrecisionNote::ClippedCoverageSplit;
     let mut noted = 0;
     for stem in stems() {
@@ -388,11 +375,7 @@ fn a_multisampled_centroid_reader_at_the_pixel_announces_the_split() {
 /// looping function with a color output records `PrecisionNote::LoopedSampleOutputs`.
 #[test]
 fn the_interface_states_the_coverage_loop() {
-    let (Some(attachmentless), Some(sample_rate)) =
-        (library("rt6_attachmentless"), library("sample_rate"))
-    else {
-        return;
-    };
+    let (attachmentless, sample_rate) = (library("rt6_attachmentless"), library("sample_rate"));
     let dev = device("amd-780m-radv");
     let mut multisampled = LoweringInputs::new();
     multisampled.multisampled = true;
@@ -513,9 +496,7 @@ fn l3(dev: &Device, p: &RenderPipeline, what: &str) {
 /// function by its reason.
 #[test]
 fn the_loop_refuses_each_function_it_does_not_fit_by_its_reason() {
-    let Some(lib) = library("coverage_loop") else {
-        return;
-    };
+    let lib = library("coverage_loop");
     let looped = Shape {
         sample_mask: true,
         loops: true,
@@ -602,11 +583,7 @@ fn the_loop_refuses_each_function_it_does_not_fit_by_its_reason() {
 /// interpolation functions among them), never for the loop.
 #[test]
 fn the_natural_functions_loop_where_they_read_a_sample() {
-    let (Some(natural_lib), Some(vertex_lib)) =
-        (library("coverage_natural"), library("coverage_loop"))
-    else {
-        return;
-    };
+    let (natural_lib, vertex_lib) = (library("coverage_natural"), library("coverage_loop"));
     let mut compiled = 0;
     for stem in stems() {
         let dev = device(&stem);
@@ -654,11 +631,7 @@ fn the_natural_functions_loop_where_they_read_a_sample() {
 /// `PrecisionNote::ExtrapolatedInterpolation`.
 #[test]
 fn a_looping_function_reads_its_sample_varying_at_every_sample_before_the_loop() {
-    let (Some(loop_lib), Some(natural_lib)) =
-        (library("coverage_loop"), library("coverage_natural"))
-    else {
-        return;
-    };
+    let (loop_lib, natural_lib) = (library("coverage_loop"), library("coverage_natural"));
     let mut before = 0;
     for stem in stems() {
         let dev = device(&stem);
@@ -725,9 +698,7 @@ fn sample_mask_decorations(words: &[u32]) -> usize {
 /// `SampleMask` output beside the input.
 #[test]
 fn coverage_reading_color_writers_run_as_the_device_runs_them() {
-    let Some(lib) = library("coverage_outputs") else {
-        return;
-    };
+    let lib = library("coverage_outputs");
     let mut plain = 0;
     for stem in stems() {
         let dev = device(&stem);
@@ -807,10 +778,8 @@ fn a_memory_writer_whose_blend_the_function_computes_records_the_devices_runs() 
     use crate::metal::BlendFactor;
     use crate::pipeline::StageEntries;
     use crate::vk::{Format, FormatFeatureFlags2};
-    let Some(cover) = library("rt6_attachmentless") else {
-        return;
-    };
-    let air = metal2vulkan_devtools::llvm_assemble_text(RUNS_F4).expect("runs_f4");
+    let cover = library("rt6_attachmentless");
+    let air = metal2vulkan_devtools::llvm_assemble_text(RUNS_F4);
     let lib = Library::from_air(&air).expect("library");
     let device = |in_function: bool| {
         let mut d = description("lavapipe");
@@ -924,14 +893,7 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
         ("constant", at_sample("1"), true),
         ("offset", at_offset.to_owned(), false),
     ] {
-        let bc = match llvm_assemble_text(&looping_interpolant(&read)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-        };
+        let bc = llvm_assemble_text(&looping_interpolant(&read));
         let mut checked = 0;
         for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
             let what = format!("{what} on {stem}");

@@ -10,33 +10,20 @@
 //! switch over the candidates of every branch, as for the same merge of the handles themselves.
 //! `sampler_pointer_join` is that merge of the handles: the form today's frontend writes for
 //! `sampler_word_join`, a `phi` of the element's sampler and the constexpr sampler's state.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::DeviceProfile;
 use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, specialized_entry,
-    AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    specialized_entry,
 };
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_handles::uses;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join("kernel_handle_word_joins.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected kernel_handle_word_joins: {why}")
-        }
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join("kernel_handle_word_joins.ll"))
 }
 
 /// The fixture's entries.
@@ -50,7 +37,7 @@ const JOINS: [&str; 4] = [
 /// Every entry compiles, links, and validates on every committed profile.
 #[test]
 fn handles_merged_at_a_join_compile_on_every_profile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in JOINS {
@@ -66,8 +53,8 @@ fn handles_merged_at_a_join_compile_on_every_profile() {
 }
 
 /// The fixture's text with entry `entry`'s body edited (each `(from, to)` must occur once in it),
-/// assembled; `None` (skipped visibly) without `llvm-as`.
-fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
+/// assembled.
+fn variant(entry: &str, edits: &[(&str, &str)]) -> Vec<u8> {
     let text = fixture_text();
     let start = text.find(&format!("define void @{entry}(")).expect("entry");
     let end = text[start..]
@@ -79,7 +66,7 @@ fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
         assert_eq!(body.matches(from).count(), 1, "{entry}: {from}");
         body = body.replacen(from, to, 1);
     }
-    assemble_text(entry, &format!("{}{body}{}", &text[..start], &text[end..]))
+    assemble_text(&format!("{}{body}{}", &text[..start], &text[end..]))
 }
 
 /// The fixture's text.
@@ -87,27 +74,9 @@ fn fixture_text() -> String {
     std::fs::read_to_string(fixtures_dir().join("kernel_handle_word_joins.ll")).expect("fixture")
 }
 
-/// `text` assembled in a scratch directory of its own; `None` (skipped visibly) without `llvm-as`.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-handle-words-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+/// `text` assembled.
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The sampler entries over an `array<sampler, 8>` (the fixture's is of one, the most the authored
@@ -136,9 +105,7 @@ fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
         assert_eq!(text.matches(from).count(), n, "{from}");
         text = text.replace(from, to);
     }
-    let Some(bc) = assemble_text("eight_samplers", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in [
@@ -178,7 +145,7 @@ fn refusal(bc: &[u8], entry: &str) -> Unsupported {
 /// or a copy into the phi, and each `inttoptr` a copy of it.
 #[test]
 fn merged_handle_words_are_handle_indices() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     for entry in JOINS {
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
@@ -213,9 +180,7 @@ fn an_observed_handle_word_is_refused() {
     );
     let store = format!("{phi}\n  store i64 %bits, ptr addrspace(1) %out, align 8");
     for (what, edit) in [("arithmetic", arith), ("store", store)] {
-        let Some(bc) = variant("sampler_word_join", &[(phi, &edit)]) else {
-            return;
-        };
+        let bc = variant("sampler_word_join", &[(phi, &edit)]);
         let u = refusal(&bc, "sampler_word_join");
         assert_eq!(u.feature, Feature::Lowering(LowerFamily::Access), "{what}");
         assert_eq!(
@@ -272,12 +237,10 @@ fn every_handle_web_an_instruction_observes_is_refused() {
     // Every form is compiled and every wrong answer named, so one run says which forms the
     // translator took.
     let mut wrong = Vec::new();
-    let Some(bc) = variant(
+    let bc = variant(
         "sampler_word_select",
         &[(at, &second), (first_sample, &second_sample)],
-    ) else {
-        return;
-    };
+    );
     if let Err(error) = compile(&bc, "sampler_word_select", &p) {
         wrong.push(format!(
             "two webs no instruction observes: refused: {error}"
@@ -309,9 +272,7 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         ("one web compared with a raw resource ID", vec![(at, raw)]),
     ] {
         let edits: Vec<(&str, &str)> = edits.iter().map(|(a, e)| (*a, e.as_str())).collect();
-        let Some(bc) = variant("sampler_word_select", &edits) else {
-            return;
-        };
+        let bc = variant("sampler_word_select", &edits);
         let found = webs(&bc, "sampler_word_select", &p);
         if found != 0 {
             wrong.push(format!("{what}: {found} webs left"));
@@ -362,9 +323,7 @@ fn a_handle_word_of_another_class_is_refused() {
         ("sampler_word_join", &mixed[..]),
         ("sampler_word_select", &texture[..]),
     ] {
-        let Some(bc) = variant(entry, edits) else {
-            return;
-        };
+        let bc = variant(entry, edits);
         let u = refusal(&bc, entry);
         assert_eq!(u.feature, Feature::HandleAsPointer, "{entry}: {u}");
     }
@@ -374,15 +333,13 @@ fn a_handle_word_of_another_class_is_refused() {
 /// sampler phi of a constant that is no sampler is refused.
 #[test]
 fn a_handle_phi_of_a_constant_that_is_no_handle_of_its_class_is_refused() {
-    let Some(bc) = variant(
+    let bc = variant(
         "sampler_pointer_join",
         &[(
             "[ @__air_sampler_state, %entry ]",
             "[ getelementptr (i8, ptr addrspace(2) @__air_sampler_state, i64 8), %entry ]",
         )],
-    ) else {
-        return;
-    };
+    );
     let u = refusal(&bc, "sampler_pointer_join");
     assert_eq!(u.feature, Feature::HandleAsPointer, "{u}");
 }
@@ -390,12 +347,10 @@ fn a_handle_phi_of_a_constant_that_is_no_handle_of_its_class_is_refused() {
 /// A handle phi of a null constant takes in the null handle, its one candidate.
 #[test]
 fn a_handle_phi_of_null_is_the_null_handle() {
-    let Some(bc) = variant(
+    let bc = variant(
         "sampler_pointer_join",
         &[("[ @__air_sampler_state, %entry ]", "[ null, %entry ]")],
-    ) else {
-        return;
-    };
+    );
     let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bc, "sampler_pointer_join", &p).unwrap_or_else(|e| panic!("{e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));

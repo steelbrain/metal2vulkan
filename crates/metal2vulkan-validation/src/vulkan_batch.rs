@@ -509,16 +509,17 @@ pub fn qualified_cases(
 }
 
 /// The cases of `qualified` (what [`qualified_cases`] selected in `metal_environment_id`) that
-/// `case_ids` requests, in their order; all of them when none is requested. A requested case that
-/// `qualified` lacks (it has no current Metal row there, or no case) is an error naming it, so
-/// neither a batch nor its report silently narrows to fewer cases than were asked for.
+/// `case_ids` requests, in their order; all of them when none is requested. Beside them the
+/// requested cases that `qualified` lacks (they have no current Metal row there, or no case), in
+/// order: a batch runs the others and its report counts them, each names these
+/// ([`needs_metal`]) and ends as a failure, so neither narrows silently to fewer cases than were
+/// asked for.
 pub fn requested_cases(
     mut qualified: Vec<AuthoredCase>,
     case_ids: &[String],
-    metal_environment_id: &str,
-) -> Result<Vec<AuthoredCase>, String> {
+) -> (Vec<AuthoredCase>, Vec<String>) {
     if case_ids.is_empty() {
-        return Ok(qualified);
+        return (qualified, Vec::new());
     }
     let requested = case_ids.iter().map(String::as_str).collect::<BTreeSet<_>>();
     qualified.retain(|case| requested.contains(case.case_id.as_str()));
@@ -526,14 +527,30 @@ pub fn requested_cases(
         .iter()
         .map(|case| case.case_id.as_str())
         .collect::<BTreeSet<_>>();
-    let missing = requested.difference(&found).copied().collect::<Vec<_>>();
-    if !missing.is_empty() {
-        return Err(format!(
-            "no current Metal row in {metal_environment_id} (or no case) for: {}",
-            missing.join(", ")
-        ));
+    let missing = requested.difference(&found);
+    let missing = missing.map(|&case_id| case_id.to_owned()).collect();
+    (qualified, missing)
+}
+
+/// The end of a batch, or of its report, that was asked for the cases `missing`
+/// ([`requested_cases`]): a line `batch-needs-metal case=ID` for each through `line`, then a
+/// failure that counts them; success where it lacks none.
+pub fn needs_metal(
+    missing: &[String],
+    metal_environment_id: &str,
+    line: impl FnMut(String),
+) -> Result<(), String> {
+    let lines = missing
+        .iter()
+        .map(|id| format!("batch-needs-metal case={id}"));
+    lines.for_each(line);
+    match missing.len() {
+        0 => Ok(()),
+        count => Err(format!(
+            "{count} requested cases have no current Metal row in {metal_environment_id} (or no \
+             case), and did not run"
+        )),
     }
-    Ok(qualified)
 }
 
 /// One (case, pass) to run.
@@ -1496,7 +1513,8 @@ pub fn family(case: &AuthoredCase) -> String {
 /// [`requested_cases`]: a run of any other case is not counted), for the operator's
 /// `environment_id` (restricted to the profile `restricted_to`, if any: its rows and refusals are
 /// in that profile's slots), and, with `base`, an earlier batch's output of the same venue
-/// (`--base-out`), against which its noted differences are set. Lines:
+/// (`--base-out`), against which its noted differences are set. A requested case that was not
+/// selected is not in it ([`needs_metal`] names it). Lines:
 ///
 /// - `batch-report selected=N ran=N pending=N match=N mismatch=N noted_difference=N refusal=N
 ///   failure=N`, then the count of each refusal and failure [`Outcome`] (`not_supported=N ...

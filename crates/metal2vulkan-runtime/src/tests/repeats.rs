@@ -13,7 +13,7 @@
 //! words. In an unoptimised build each kept state is also checked where it is used, against the
 //! walk or the fill it stands for, in every test that dispatches or draws.
 //!
-//! `llvm-as` assembles two of the kernels; without it the test skips visibly.
+//! `llvm-as` assembles two of the kernels.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -30,7 +30,7 @@ mod on_device {
         Resource, ResourceUsage, SamplerDescriptor, SamplerState, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The calls of a sequence.
     const CALLS: usize = 400;
@@ -233,15 +233,9 @@ mod on_device {
     fn every_device_dispatches_alike_with_what_the_last_dispatch_left_and_without() {
         let mut libraries = Vec::new();
         for (textures, buffers) in [(2, 4), (0, 2)] {
-            match llvm_assemble_text(&slots_kernel(textures, buffers)) {
-                Ok(bitcode) => {
-                    libraries.push(Library::from_air(&bitcode).expect("the library"));
-                }
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("{textures} textures and {buffers} buffers: {error:?}"),
+            {
+                let bitcode = llvm_assemble_text(&slots_kernel(textures, buffers));
+                libraries.push(Library::from_air(&bitcode).expect("the library"));
             }
         }
         each_device(Label::ComputeRepeats, |name, _, device| {

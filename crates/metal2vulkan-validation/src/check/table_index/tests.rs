@@ -1,36 +1,28 @@
-//! Synthetic `.ll` modules, assembled with `llvm-as`; each test skips visibly without it.
+//! Synthetic `.ll` modules, assembled with `llvm-as`.
 
 use super::*;
 use crate::check::loop_free::assemble;
 
-/// The decoded modules of `sources`, the entry's first; `None` (a visible skip) without
-/// `llvm-as`.
-fn decoded(test: &str, sources: &[(ModuleRole, &str)]) -> Option<Vec<(ModuleRole, DecodedModule)>> {
+/// The decoded modules of `sources`, the entry's first.
+fn decoded(sources: &[(ModuleRole, &str)]) -> Vec<(ModuleRole, DecodedModule)> {
     let mut out = Vec::new();
     for (role, ll) in sources {
-        match assemble(ll) {
-            Ok(bitcode) => out.push((
-                *role,
-                DecodedModule::from_bitcode("synthetic", &bitcode).unwrap(),
-            )),
-            Err(why) if why.contains("unavailable") => {
-                eprintln!("SKIP {test}: {why}");
-                return None;
-            }
-            Err(why) => panic!("{test}: {why}"),
-        }
+        out.push((
+            *role,
+            DecodedModule::from_bitcode("synthetic", &assemble(ll).unwrap()).unwrap(),
+        ))
     }
-    Some(out)
+    out
 }
 
 /// The table accesses of entry `k`, whose parameter 0 is the table.
-fn accesses(test: &str, sources: &[(ModuleRole, &str)]) -> Option<BTreeSet<(u32, u64)>> {
-    let modules = decoded(test, sources)?;
+fn accesses(sources: &[(ModuleRole, &str)]) -> BTreeSet<(u32, u64)> {
+    let modules = decoded(sources);
     let borrowed = modules
         .iter()
         .map(|(role, module)| (*role, module))
         .collect::<Vec<_>>();
-    Some(table_accesses("k", &borrowed, &BTreeSet::from([0])))
+    table_accesses("k", &borrowed, &BTreeSet::from([0]))
 }
 
 /// The entry builds an `array_ref`-like state holding the table, copies it (field by field, or
@@ -79,17 +71,11 @@ fn postfix(index: &str) -> String {
 /// copies of its state and a visible-function stub, and the callback reads element 1.
 #[test]
 fn a_constant_index_reaches_the_table_through_private_copies_and_a_stub() {
-    let test = "a_constant_index_reaches_the_table_through_private_copies_and_a_stub";
     for copy in [FIELD_COPY, MEMCPY] {
-        let Some(found) = accesses(
-            test,
-            &[
-                (ModuleRole::Entry, &entry(copy)),
-                (ModuleRole::Linked, &postfix("1")),
-            ],
-        ) else {
-            return;
-        };
+        let found = accesses(&[
+            (ModuleRole::Entry, &entry(copy)),
+            (ModuleRole::Linked, &postfix("1")),
+        ]);
         assert_eq!(found, BTreeSet::from([(0, 8)]), "{copy}");
         assert_eq!(
             judge(&[(0, 4, 1)], &found),
@@ -107,33 +93,20 @@ fn a_constant_index_reaches_the_table_through_private_copies_and_a_stub() {
 /// not scanned, and without the linked module there is nothing to follow.
 #[test]
 fn only_reached_constant_indices_count() {
-    let test = "only_reached_constant_indices_count";
     let dynamic = postfix("%i").replace("%slot =", "%i = fptoui float %value to i64\n%slot =");
-    let Some(found) = accesses(
-        test,
-        &[
-            (ModuleRole::Entry, &entry(FIELD_COPY)),
-            (ModuleRole::Linked, &dynamic),
-        ],
-    ) else {
-        return;
-    };
+    let found = accesses(&[
+        (ModuleRole::Entry, &entry(FIELD_COPY)),
+        (ModuleRole::Linked, &dynamic),
+    ]);
     assert_eq!(found, BTreeSet::new());
     let unreached = postfix("1").replace("@postfix(", "@other(");
     let both = format!("{}{unreached}", postfix("0"));
-    let Some(found) = accesses(
-        test,
-        &[
-            (ModuleRole::Entry, &entry(FIELD_COPY)),
-            (ModuleRole::Linked, &both),
-        ],
-    ) else {
-        return;
-    };
+    let found = accesses(&[
+        (ModuleRole::Entry, &entry(FIELD_COPY)),
+        (ModuleRole::Linked, &both),
+    ]);
     assert_eq!(found, BTreeSet::from([(0, 0)]));
-    let Some(found) = accesses(test, &[(ModuleRole::Entry, &entry(FIELD_COPY))]) else {
-        return;
-    };
+    let found = accesses(&[(ModuleRole::Entry, &entry(FIELD_COPY))]);
     assert_eq!(found, BTreeSet::new());
 }
 
@@ -141,7 +114,6 @@ fn only_reached_constant_indices_count() {
 /// helper returns.
 #[test]
 fn direct_and_returned_table_pointers_are_followed() {
-    let test = "direct_and_returned_table_pointers_are_followed";
     let ll = "define ptr @second(ptr %t) {\n\
               entry:\n\
               %p = getelementptr inbounds ptr addrspace(1), ptr %t, i64 1\n\
@@ -157,9 +129,7 @@ fn direct_and_returned_table_pointers_are_followed() {
               store float %v, ptr addrspace(1) %b, align 4\n\
               ret void\n\
               }\n";
-    let Some(found) = accesses(test, &[(ModuleRole::Entry, ll)]) else {
-        return;
-    };
+    let found = accesses(&[(ModuleRole::Entry, ll)]);
     assert_eq!(found, BTreeSet::from([(0, 8), (0, 16)]));
     assert_eq!(
         judge(&[(0, 0, 1)], &found),

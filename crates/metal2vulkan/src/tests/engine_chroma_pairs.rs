@@ -3,8 +3,6 @@
 //! a runtime sampler and gathers of texture slot 0; through a handle
 //! (`LoweringInputs::chroma_handles`), `a4_heap_sample`'s samples of an argument buffer's texture.
 //! A function lowered without them holds none of the decode.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
@@ -31,9 +29,7 @@ const KERNELS: [&str; 3] = ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"
 /// kernel does not declare leaves its module as it was, word for word.
 #[test]
 fn a_slot_bound_to_a_four_two_two_texture_decodes_its_bytes() {
-    let Some(bc) = fixture("fpv_swizzled_reads") else {
-        return;
-    };
+    let bc = fixture("fpv_swizzled_reads");
     let mut chroma = LowerInputs::new();
     chroma.chroma_pairs.insert(SLOT);
     let mut elsewhere = LowerInputs::new();
@@ -72,10 +68,7 @@ fn a_slot_bound_to_a_four_two_two_texture_decodes_its_bytes() {
 /// it to the module it lowers to without it, word for word.
 #[test]
 fn chroma_handles_decode_only_a_function_that_reaches_textures_through_handles() {
-    let (Some(heap), Some(slots)) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"))
-    else {
-        return;
-    };
+    let (heap, slots) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"));
     let mut handles = LowerInputs::new();
     handles.chroma_handles = true;
     let mut ran = 0;
@@ -147,14 +140,12 @@ fn sizes(words: &[u32]) -> Sizes {
 /// printed.
 #[test]
 fn a_four_two_two_decode_fetches_each_footprint_row_once() {
-    let (Some(slots), Some(levels), Some(mips), Some(many)) = (
+    let (slots, levels, mips, many) = (
         fixture("fpv_swizzled_reads"),
         fixture("device_level"),
         fixture("msf_mip_levels"),
         fixture("grd_half_many_samples"),
-    ) else {
-        return;
-    };
+    );
     let slot = |stage, index| {
         let mut inputs = LowerInputs::new();
         inputs.chroma_pairs.insert(SlotRef {

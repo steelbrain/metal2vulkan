@@ -17,7 +17,6 @@ use crate::library::Library;
 use crate::lower::select::LowerInputs;
 use crate::metal::{BindingAccess, BindingType, DataType};
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::testing::AssembleError;
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 
 use crate::pipeline::testing::device;
@@ -256,23 +255,16 @@ attributes #2 = { nounwind readonly willreturn }\n\
 !7 = !{i32 2, i32 9, i32 0}\n\
 !8 = !{!\"Metal\", i32 1, i32 1, i32 0}\n";
 
-/// The kernel's function, or `None` (a skip) without `llvm-as`.
-fn kernel() -> Option<FunctionDescriptor> {
+/// The kernel's function.
+fn kernel() -> FunctionDescriptor {
     function(MODULE, "__entry_k")
 }
 
-/// Function `entry` of the module `text`, or `None` (a skip) without `llvm-as`.
-fn function(text: &str, entry: &str) -> Option<FunctionDescriptor> {
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(text) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+/// Function `entry` of the module `text`.
+fn function(text: &str, entry: &str) -> FunctionDescriptor {
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(text);
     let lib = Library::from_air(&bitcode).expect("library");
-    Some(FunctionDescriptor::new(lib.function(entry).expect(entry)))
+    FunctionDescriptor::new(lib.function(entry))
 }
 
 /// The compute descriptor of `kernel`, in OpenCL mode where `open_cl_mode`.
@@ -318,9 +310,7 @@ fn rows(d: &ComputePipelineDescriptor) -> Vec<Row> {
 
 #[test]
 fn an_opencl_mode_pipeline_reflects_its_arguments_past_the_hidden_buffers() {
-    let Some(k) = kernel() else {
-        return;
-    };
+    let k = kernel();
     let buffer = |name: &str, index, access, size, align, ty| {
         (
             name.to_owned(),
@@ -392,9 +382,7 @@ fn an_opencl_mode_pipeline_reflects_its_arguments_past_the_hidden_buffers() {
 /// kernel.
 #[test]
 fn an_opencl_mode_kernel_compiles_in_its_mode_alone() {
-    let Some(k) = kernel() else {
-        return;
-    };
+    let k = kernel();
     let dev = device("moltenvk-m3");
     let b = Budget::standard();
     let cl = dev
@@ -436,9 +424,7 @@ fn an_opencl_mode_kernel_compiles_in_its_mode_alone() {
 /// (size 8, alignment 4 for `struct { float; int; }`). The kernel compiles.
 #[test]
 fn an_opencl_mode_argument_by_value_reflects_as_a_constant_buffer_of_its_type() {
-    let Some(v) = function(BY_VALUE, "__entry_v") else {
-        return;
-    };
+    let v = function(BY_VALUE, "__entry_v");
     let rows = rows(&descriptor(StageSource::Function(v.clone()), true));
     let own: Vec<_> = rows[..3]
         .iter()
@@ -562,9 +548,7 @@ attributes #3 = { nounwind willreturn }\n\
 #[test]
 fn an_opencl_mode_pipeline_reflects_its_images_as_the_textures_bound_of_no_data_type() {
     use crate::metal::TextureType;
-    let Some(f) = function(IMAGES, "__entry_images") else {
-        return;
-    };
+    let f = function(IMAGES, "__entry_images");
     let d = descriptor(StageSource::Function(f), true);
     let r = d.reflection(&Budget::standard()).expect("reflection");
     let textures: Vec<_> = (r.bindings().iter())
@@ -613,9 +597,7 @@ fn an_opencl_mode_pipeline_reflects_its_images_as_the_textures_bound_of_no_data_
 /// Max answers; a kernel without one answers the profile's 1024.
 #[test]
 fn a_required_work_group_size_caps_the_threadgroup() {
-    let (Some(wg), Some(k)) = (function(WG, "__entry_wg"), kernel()) else {
-        return;
-    };
+    let (wg, k) = (function(WG, "__entry_wg"), kernel());
     let dev = device("moltenvk-m3");
     let b = Budget::standard();
     let maxima = |f: FunctionDescriptor| {
@@ -640,9 +622,7 @@ fn a_required_work_group_size_caps_the_threadgroup() {
 fn an_opencl_mode_kernel_binds_its_1d_images_as_2d_textures() {
     use crate::metal::TextureType;
     use crate::pipeline::interface::SlotInterface;
-    let Some(k) = function(LINES, "__entry_lines") else {
-        return;
-    };
+    let k = function(LINES, "__entry_lines");
     let dev = device("moltenvk-m3");
     let b = Budget::standard();
     let p = dev
@@ -700,14 +680,7 @@ fn an_opencl_mode_kernels_1d_images_read_their_2d_textures_under_the_identity_do
     const B: u32 = 5;
     // The output buffer's index, past the three hidden buffers an OpenCL-mode kernel takes first.
     const HIDDEN: u32 = 3;
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(LINE_READS) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(LINE_READS);
     let mut inputs = LowerInputs::new();
     inputs.open_cl_mode = true;
     let profiles = identity_profiles();
@@ -879,9 +852,7 @@ fn an_opencl_mode_half_store_records_the_devices_nan_encoding() {
     let b = Budget::standard();
     let mut checked = 0;
     for entry in ["__entry_vsh", "__entry_trunc"] {
-        let Some(k) = function(HALF_STORES, entry) else {
-            return;
-        };
+        let k = function(HALF_STORES, entry);
         for (stem, dev) in crate::metal::format::tests::committed_devices() {
             let what = format!("{entry} on {stem}");
             let p = match dev
@@ -1091,9 +1062,7 @@ fn an_opencl_mode_barrier_orders_the_memory_its_opencl_flags_name() {
     ];
     let mut compiled = std::collections::BTreeSet::new();
     for (route, calls, defs) in barrier_routes() {
-        let Some(k) = function(&barrier_kernel(&calls, &defs), "__entry_b") else {
-            return;
-        };
+        let k = function(&barrier_kernel(&calls, &defs), "__entry_b");
         for (stem, dev) in &devices {
             for (open_cl_mode, want) in [(true, &opencl), (false, &metal)] {
                 let what = format!("{route}, OpenCL mode {open_cl_mode}, on {stem}");
@@ -1136,9 +1105,7 @@ fn an_opencl_mode_barrier_of_a_flag_opencl_does_not_name_is_refused() {
         ("wrapper", wrapper_calls(&[4]), BARRIER_TWO_OPERANDS),
     ];
     for (route, calls, defs) in routes {
-        let Some(k) = function(&barrier_kernel(&calls, defs), "__entry_b") else {
-            return;
-        };
+        let k = function(&barrier_kernel(&calls, defs), "__entry_b");
         let refused = dev
             .compile_compute_pipeline(&descriptor(StageSource::Function(k.clone()), true), &b)
             .map(|_| ());
@@ -1172,9 +1139,7 @@ fn an_opencl_mode_simdgroup_barrier_keeps_metals_flags() {
         .expect("the 780M's profile");
     let calls = "  tail call void @air.simdgroup.barrier(i32 2, i32 4) #5\n";
     let defs = "declare void @air.simdgroup.barrier(i32, i32) #5\n";
-    let Some(k) = function(&barrier_kernel(calls, defs), "__entry_b") else {
-        return;
-    };
+    let k = function(&barrier_kernel(calls, defs), "__entry_b");
     for open_cl_mode in [true, false] {
         let p = dev
             .compile_compute_pipeline(

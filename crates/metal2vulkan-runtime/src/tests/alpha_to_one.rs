@@ -53,9 +53,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_alpha_to_one_where_the_image_does_not_hold_metal_s_alpha() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let opaque = |[r, g, b, _]: [f32; 4]| [r, g, b, 1.0];
         let draws = [
             ("unblended", None, opaque(DRAWN)),

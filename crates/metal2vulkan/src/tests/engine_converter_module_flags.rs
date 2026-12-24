@@ -1,14 +1,14 @@
 //! A module with the `agx.*` and `irc.*` module flags decodes and compiles on one profile, and
 //! `agx.allow_mismatched_component_counts` reaches the link of a render pipeline.
 //!
-//! The owned fixture `kernel_converter_module_flags` carries `agx.allow_mismatched_component_counts`
-//! and `irc.version_major`, `_minor` and `_patch` in `llvm.module.flags`, the flags seen in modules
-//! Apple's Metal shader converter wrote. This test compiles, links and validates it on
-//! `nvidia-rtx50-linux` alone; `public_fixtures_engine` validates it, and its row in
-//! `tests/golden_hashes.tsv` holds its module, on every committed profile. The render pipelines are written
-//! here as text: a vertex function writing `user(locn1)` and then `user(locn0)` at some component
-//! count of a class, with or without the agx flag, and a fragment function reading `user(locn0)`
-//! at some count under an interpolation. `llvm-as` assembles each; a missing tool skips visibly.
+//! The owned fixture `kernel_converter_module_flags` carries
+//! `agx.allow_mismatched_component_counts` and `irc.version_major`, `_minor` and `_patch` in
+//! `llvm.module.flags`, the flags seen in modules Apple's Metal shader converter wrote. This test
+//! compiles, links and validates it on `nvidia-rtx50-linux` alone; `public_fixtures_engine`
+//! validates it, and its row in `tests/golden_hashes.tsv` holds its module, on every committed
+//! profile. The render pipelines are written here as text: a vertex function writing `user(locn1)`
+//! and then `user(locn0)` at some component count of a class, with or without the agx flag, and a
+//! fragment function reading `user(locn0)` at some count under an interpolation.
 
 use crate::budget::Budget;
 use crate::device::Device;
@@ -23,7 +23,7 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::testing::{
     compile, compile_with, description, fixtures_dir, fragment_inputs, link_and_validate,
-    llvm_assemble, llvm_assemble_text, profile, AssembleError,
+    llvm_assemble, llvm_assemble_text, profile,
 };
 use crate::spirv::testing::check_words_valid;
 use crate::spirv_binary::{parse_bytes, Operand};
@@ -33,14 +33,7 @@ use crate::spv::{Decoration, Op, StorageClass};
 #[test]
 fn a_module_with_the_converter_s_flags_compiles() {
     let path = fixtures_dir().join("kernel_converter_module_flags.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let a = compile(&bc, "converter_flags_store", &p).unwrap_or_else(|e| panic!("{e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
@@ -198,15 +191,8 @@ fn unmatched(needs: Needs) -> Error {
     .into()
 }
 
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    match llvm_assemble_text(text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected:\n{text}\n{why}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The render pipeline the tests link: one `RGBA8Unorm` attachment, and the lowering inputs its
@@ -243,15 +229,11 @@ fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
     let gap = unmatched(Needs::NotImplemented);
     let link_error = unmatched(Needs::NotRepresentable);
     for (written, read) in [(4, 2), (2, 4)] {
-        let Some(fs) = assemble(&fragment_text(Class::Float, read, PERSPECTIVE)) else {
-            return;
-        };
+        let fs = assemble(&fragment_text(Class::Float, read, PERSPECTIVE));
         let fs = compile_with(&fs, "fs", &p, &fs_inputs).unwrap_or_else(|e| panic!("fs: {e}"));
         assert!(!fs.interface.io.mismatched_component_counts);
         for flag in [Some(1), Some(0), None] {
-            let Some(vs) = assemble(&vertex_text(Class::Float, written, flag)) else {
-                return;
-            };
+            let vs = assemble(&vertex_text(Class::Float, written, flag));
             let vs = compile(&vs, "vs", &p).unwrap_or_else(|e| panic!("vs {flag:?}: {e}"));
             let flagged = flag == Some(1);
             assert_eq!(
@@ -267,9 +249,7 @@ fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
                 (true, false) => assert_eq!(r.err().as_ref(), Some(&gap), "{case}"),
                 (false, _) => assert_eq!(r.err().as_ref(), Some(&link_error), "{case}"),
             }
-            let Some(same) = assemble(&vertex_text(Class::Float, read, flag)) else {
-                return;
-            };
+            let same = assemble(&vertex_text(Class::Float, read, flag));
             let same = compile(&same, "vs", &p).unwrap_or_else(|e| panic!("vs: {e}"));
             link(&[&same, &fs], &render, &p)
                 .unwrap_or_else(|e| panic!("float{read} both sides, flag {flag:?}: {e}"));
@@ -299,12 +279,10 @@ fn behind_the_agx_flag_a_narrower_input_links_at_its_output() {
     for (c, interpolation) in cases {
         for (written, read) in [(4, 2), (4, 1), (3, 2)] {
             let case = format!("{c:?} {interpolation}: {written} written, {read} read");
-            let (Some(vs), Some(fs)) = (
+            let (vs, fs) = (
                 assemble(&vertex_text(c, written, Some(1))),
                 assemble(&fragment_text(c, read, interpolation)),
-            ) else {
-                return;
-            };
+            );
             let vs = compile(&vs, "vs", &p).unwrap_or_else(|e| panic!("{case}: vs: {e}"));
             let fs = compile_with(&fs, "fs", &p, &fs_inputs)
                 .unwrap_or_else(|e| panic!("{case}: fs: {e}"));
@@ -397,13 +375,11 @@ fn behind_the_agx_flag_a_render_pipeline_widens_its_vertex_output() {
     for (c, interpolation) in cases {
         for (written, read) in [(1, 2), (1, 4), (2, 3), (2, 4), (3, 4)] {
             let case = format!("{c:?} {interpolation}: {written} written, {read} read");
-            let (Some(vs), Some(unflagged), Some(fs)) = (
+            let (vs, unflagged, fs) = (
                 assemble(&vertex_text(c, written, Some(1))),
                 assemble(&vertex_text(c, written, Some(0))),
                 assemble(&fragment_text(c, read, interpolation)),
-            ) else {
-                return;
-            };
+            );
             let mut d = RenderPipelineDescriptor::new(function(&vs, "vs"));
             d.fragment = Some(function(&fs, "fs"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));

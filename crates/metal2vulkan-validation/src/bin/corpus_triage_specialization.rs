@@ -998,10 +998,6 @@ mod tests {
                     .iter()
                     .any(|set| set.kinds.contains(&SpecKind::One)));
             }
-            Planned::Stopped { outcome, detail } if outcome.is_transient() => {
-                eprintln!("SKIPPED: {detail}");
-                return;
-            }
             other => panic!("{other:?}"),
         }
         match plan(row("this is not LLVM assembly".into(), None)) {
@@ -1032,8 +1028,7 @@ mod tests {
         )
         .planned
         else {
-            eprintln!("SKIPPED: the row could not be assembled");
-            return;
+            panic!("the row is planned");
         };
         let one = plan
             .specializations

@@ -34,8 +34,6 @@
 //! the signs of the exact sum.
 //!
 //! Lanes that do not run the multiply-add write nothing. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,7 +47,6 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, typed_module_with,
-    AssembleError,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -64,19 +61,12 @@ const POISON: u32 = 0xABAB_ABAB;
 
 const WIDTHS: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, SubgroupSize::W32];
 
-fn assemble_path(path: &std::path::Path, what: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-    }
+fn assemble_path(path: &std::path::Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    assemble_path(&engine_dir().join(format!("{stem}.ll")), stem)
+fn fixture(stem: &str) -> Vec<u8> {
+    assemble_path(&engine_dir().join(format!("{stem}.ll")))
 }
 
 fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
@@ -89,7 +79,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
     std::fs::create_dir_all(&dir).expect("scratch");
     let ll = dir.join("k.ll");
     std::fs::write(&ll, text).expect("write");
-    let r = assemble_path(&ll, name);
+    let r = assemble_path(&ll);
     let _ = std::fs::remove_dir_all(&dir);
     r
 }
@@ -466,7 +456,7 @@ fn check_on(
     compiled: Compiled<'_>,
 ) {
     for &(entry, n, which, sel, runs) in dispatches {
-        let Some(bc) = fixture(entry) else { return };
+        let bc = fixture(entry);
         let Some((plan, m)) = compiled(&bc, entry) else {
             return;
         };
@@ -709,11 +699,7 @@ fn opcodes(words: &[u32], op: crate::spv::Op) -> usize {
 /// shuffles.
 #[test]
 fn only_divergent_multiply_adds_ballot_their_lanes() {
-    let (Some(divergent), Some(uniform)) =
-        (fixture("dsm_half_live_loaded"), fixture("dsm_uniform"))
-    else {
-        return;
-    };
+    let (divergent, uniform) = (fixture("dsm_half_live_loaded"), fixture("dsm_uniform"));
     let ballot = |c: &SimdClass| matches!(c, SimdClass::CrossLane(o) if o.contains(OpBits::BALLOT));
     for (stem, p, tier, _) in subgroup_tiers() {
         let (plan, _, words) = on_tier(&divergent, "dsm_half_live_loaded", &p, tier);
@@ -970,9 +956,7 @@ fn multiply_adds_without_fast_flags_keep_their_signed_zeros() {
         ("dsm_uniform", false),
         ("dsm_half_live_loaded", false),
     ] {
-        let Some(bc) = fixture(stem) else {
-            return;
-        };
+        let bc = fixture(stem);
         kernels.push((stem.to_string(), bc, needs));
     }
     for dim in [8, 4] {

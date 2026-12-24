@@ -32,6 +32,7 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing};
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandBuffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, FunctionDescriptor, Library, MemoryClass, StageSource,
@@ -237,8 +238,9 @@ entry:
         };
         each_device_with(Label::SetReuse, storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
-                println!(
-                    "SKIPPED: {name}: binds no kernel's buffer arguments through storage views"
+                skipped(
+                    name,
+                    "binds no kernel's buffer arguments through storage views",
                 );
                 return;
             }
@@ -262,8 +264,9 @@ entry:
             storage_range_raised,
             |name, _, device| {
                 if !device.core().constant_views {
-                    println!(
-                        "SKIPPED: {name}: reads no constant-space argument through a uniform view"
+                    skipped(
+                        name,
+                        "reads no constant-space argument through a uniform view",
                     );
                     return;
                 }
@@ -288,14 +291,15 @@ entry:
             storage_views_alone,
             |name, _, device| {
                 if !device.translator().profile().binds_kernel_buffers() {
-                    println!(
-                        "SKIPPED: {name}: binds no kernel's buffer arguments through storage views"
+                    skipped(
+                        name,
+                        "binds no kernel's buffer arguments through storage views",
                     );
                     return;
                 }
                 let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at)
                 else {
-                    println!("SKIPPED: {name}: imports no host memory");
+                    skipped(name, "imports no host memory");
                     return;
                 };
                 let wide = state(name, &device, &library, "reuse_wide");

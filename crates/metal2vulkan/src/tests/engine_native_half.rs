@@ -7,11 +7,10 @@
 //! on every profile: its conversion where the module holds 16-bit floats, `UnpackHalf2x16`
 //! elsewhere.
 //!
-//! The kernels read two `float`s from buffer 0 and store one result after them: a `half` sum of
-//! the two narrowed, and the first narrowed alone; and, under the float controls, a `float` sum,
+//! The kernels read two `float`s from buffer 0 and store one result after them: a `half` sum of the
+//! two narrowed, and the first narrowed alone; and, under the float controls, a `float` sum,
 //! product and fused multiply-add of the two rounded to `half`, which a driver may fuse into the
-//! narrowing (RADV's does). `llvm-as` assembles the
-//! module; without it the compiling tests skip visibly.
+//! narrowing (RADV's does).
 
 use std::collections::BTreeSet;
 
@@ -27,8 +26,8 @@ use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, device_nan_bits, link_and_validate, llvm_assemble, meter, profile,
-    typed_module, AssembleError, Scratch,
+    compile, compile_kept, device_nan_bits, link_and_validate, llvm_assemble_text, meter, profile,
+    typed_module,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::QuantizeForm;
@@ -80,27 +79,14 @@ fn module_of(kernels: &[(&str, &str)]) -> String {
     s
 }
 
-/// The module's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn bitcode() -> Option<Vec<u8>> {
-    assemble("native-half", &module())
+/// The module's bitcode.
+fn bitcode() -> Vec<u8> {
+    assemble(&module())
 }
 
-/// `text` assembled by `llvm-as` (in a directory of its own named after `stem`), or `None`
-/// (skipped visibly) without it.
-fn assemble(stem: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-{stem}"));
-    let dir = scratch.path();
-    let ll = dir.join(format!("{stem}.ll"));
-    std::fs::write(&ll, text).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// `text` assembled by `llvm-as` (in a directory of its own named after `stem`).
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// `entry` on `p` on the interpreter (whose conversion and quantize round to nearest even) with
@@ -210,9 +196,7 @@ fn half_rounding_is_the_devices_on_every_profile() {
 /// `half(float)`, but for the quantize's zero below the smallest normal half.
 #[test]
 fn native_half_rounding_records_its_kind() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let natives = [
         PrecisionNote::NativeHalfConversion,
         PrecisionNote::NativeHalfQuantize,
@@ -263,9 +247,7 @@ fn native_half_rounding_records_its_kind() {
 /// denormal. A result from the smallest normal half up is the exactly rounded half.
 #[test]
 fn a_half_below_the_smallest_normal_takes_the_devices_quantize() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let denormal = 3.0 * 2f32.powi(-24);
     let mut devices = 0;
     for (stem, p) in &committed_profiles().expect("profiles") {
@@ -399,9 +381,7 @@ fn decodes(m: &TypedModule) -> (usize, usize) {
 /// `half`s' values on the interpreter (whose widening is exact).
 #[test]
 fn a_half_decode_is_the_devices_widening_inside_loops_and_out() {
-    let Some(bc) = assemble("native-half-decode", &decode_module()) else {
-        return;
-    };
+    let bc = assemble(&decode_module());
     // Word 0: 1.5 (0x3E00) and -2.5 (0xC100); the loop sums both; word 3 takes 1.5.
     // Words 4 and 5: 2.0 (0x4000), 1.0 (0x3C00), 0.5 (0x3800) and 0.25 (0x3400); their sum goes
     // to word 6.
@@ -551,9 +531,7 @@ fn barred(m: &TypedModule) -> (usize, usize) {
 #[test]
 fn a_native_conversion_converts_the_value_itself() {
     use crate::device::Device;
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let mut lavapipe = crate::pipeline::testing::description("lavapipe").expect("profile");
     lavapipe.float_controls.f16.rounding_rte = false;
     let lavapipe = Device::from_queries(lavapipe)
@@ -734,9 +712,7 @@ fn rounding(words: &[u32]) -> Rounding {
 fn a_controlled_conversion_rounds_half_where_the_float_controls_allow() {
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::spv::ExecutionMode as M;
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let mut controlled = Vec::new();
     for (stem, p) in &committed_profiles().expect("profiles") {
         if quantize_form(p) != QuantizeForm::Controlled {
@@ -908,9 +884,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let Some(bc) = assemble("native-half-nvidia", &module_of(&NATIVE)) else {
-        return;
-    };
+    let bc = assemble(&module_of(&NATIVE));
     let of = |desc: DeviceDescription| {
         Device::from_queries(desc)
             .expect("device")
@@ -1016,9 +990,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
 fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let Some(bc) = assemble("native-half-any-controls", &module_of(&NATIVE)) else {
-        return;
-    };
+    let bc = assemble(&module_of(&NATIVE));
     let described = |stem: &str| crate::pipeline::testing::description(stem).expect("profile");
     let with = |stem: &str, edit: fn(&mut DeviceDescription)| {
         let mut desc = described(stem);
@@ -1149,9 +1121,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let Some(bc) = assemble("native-half-no-denorm", &module_of(&NATIVE)) else {
-        return;
-    };
+    let bc = assemble(&module_of(&NATIVE));
     let of = |desc: DeviceDescription| {
         Device::from_queries(desc)
             .expect("device")
@@ -1297,9 +1267,7 @@ fn half_load_module() -> String {
 #[test]
 fn a_half_read_from_memory_is_the_devices_widening_on_every_profile() {
     use crate::spv::ExecutionMode as M;
-    let Some(bc) = assemble("native-half-load", &half_load_module()) else {
-        return;
-    };
+    let bc = assemble(&half_load_module());
     let mut forms = std::collections::BTreeMap::new();
     for (stem, p) in &committed_profiles().expect("profiles") {
         let form = quantize_form(p);
@@ -1458,9 +1426,7 @@ fn f16_arithmetic(words: &[u32]) -> Vec<(crate::spv::Op, bool)> {
 #[test]
 fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
     use crate::spv::{ExecutionMode as M, Op};
-    let Some(bc) = assemble("half-contraction", &module_of(&CONTRACTION)) else {
-        return;
-    };
+    let bc = assemble(&module_of(&CONTRACTION));
     let (mut seen, mut fast_without) = (0, 0);
     for (stem, p) in &committed_profiles().expect("profiles") {
         if !half_in_16_bits(p) {
@@ -1534,9 +1500,7 @@ fn a_half_division_in_float_scales_no_operand() {
         "half_quotient",
         "  %ha = fptrunc float %a to half\n  %hb = fptrunc float %b to half\n  %hq = fdiv half %ha, %hb\n  %r = fpext half %hq to float\n",
     )];
-    let Some(bc) = assemble("half-division", &module_of(&DIVISION)) else {
-        return;
-    };
+    let bc = assemble(&module_of(&DIVISION));
     let mut seen = 0;
     for (stem, p) in &committed_profiles().expect("profiles") {
         if p.fields().leaf.float16 {

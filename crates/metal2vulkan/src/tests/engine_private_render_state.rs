@@ -26,7 +26,7 @@
 //!   it (the coverage at 8 samples, where Metal was not measured). A compute pipeline's `needs_custom_border_color_samplers`, which changes nothing, keeps
 //!   its key.
 //!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly. No GPU is used.
+//! No GPU is used.
 
 use std::path::Path;
 
@@ -39,21 +39,14 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PrivateRenderState,
     RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 
 const STEMS: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
-fn fixture(stem: &str) -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(Library::from_air(&b).expect("library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+fn fixture(stem: &str) -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(format!("{stem}.ll")))).expect("library")
 }
 
 fn device(stem: &str) -> Device {
@@ -137,9 +130,7 @@ fn defaults_and_properties_that_change_nothing_keep_the_pipeline() {
         (0, u32::MAX)
     );
     assert_eq!(PrivateRenderState::default(), s);
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     for stem in STEMS {
         let dev = device(stem);
         for samples in [1, 4] {
@@ -173,9 +164,7 @@ fn defaults_and_properties_that_change_nothing_keep_the_pipeline() {
 
 #[test]
 fn the_sample_mask_is_its_bits_within_the_sample_count() {
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let cases: [(u32, u64, Option<u32>); 6] = [
         (4, 0x5, Some(0x5)),
         (4, 0, Some(0)),
@@ -240,14 +229,12 @@ fn sample_mask_variables(words: &[u32]) -> Vec<u32> {
 
 #[test]
 fn a_function_that_could_tell_applies_the_mask_itself() {
-    let (Some(lib), Some(rate), Some(multi), Some(early)) = (
+    let (lib, rate, multi, early) = (
         fixture("rt6_render_state"),
         fixture("sample_rate"),
         fixture("multisample"),
         fixture("cfb_depth_never"),
-    ) else {
-        return;
-    };
+    );
     let stage = |lib: &Library, name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             lib.function(name).expect("function"),
@@ -374,9 +361,7 @@ fn the_sample_coverage_is_applied_by_the_pixels_place_in_its_quad() {
     assert_eq!(coverage_masks(0.0295, 4), Some([0x1, 0, 0, 0]));
     assert_eq!(coverage_masks(0.029, 4), Some([0; 4]));
     assert_eq!(coverage_masks(0.5, 8), None);
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     for stem in STEMS {
         let dev = device(stem);
         for samples in [1, 4] {
@@ -466,9 +451,7 @@ fn the_sample_coverage_is_applied_by_the_pixels_place_in_its_quad() {
 #[test]
 fn each_property_not_built_refuses_a_value_other_than_metals_default() {
     use PrivateRenderField as F;
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let cases: [(fn(&mut PrivateRenderState), PrivateRenderField); 2] = [
         (
             |p| {
@@ -525,9 +508,7 @@ fn each_property_not_built_refuses_a_value_other_than_metals_default() {
 fn a_snorm_attachment_notes_the_minimum_code_metal_s_pass_rewrites() {
     use crate::pipeline::artifact::PrecisionNote;
     use crate::vk::ShaderStage;
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let with = |pf: PixelFormat, samples: u32| {
         let mut d = render(&lib, samples);
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
@@ -572,9 +553,7 @@ fn a_snorm_attachment_notes_the_minimum_code_metal_s_pass_rewrites() {
 fn a_shared_exponent_attachment_notes_the_words_metal_s_pass_normalizes() {
     use crate::pipeline::artifact::PrecisionNote;
     use crate::vk::ShaderStage;
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let with = |pf: PixelFormat, samples: u32| {
         let mut d = render(&lib, samples);
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
@@ -638,9 +617,7 @@ fn the_logic_operation_draws_as_metal_s_or_is_refused() {
     use crate::error::{Attachment, Capability};
     use crate::metal::BlendFactor;
     use crate::vk;
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let with = |pf: PixelFormat, blended: bool, op: Option<u64>| {
         let mut d = render(&lib, 1);
         let mut a = ColorAttachmentDescriptor::new(pf);
@@ -842,9 +819,7 @@ fn notes_own_nan_test(p: &RenderPipeline) -> bool {
 fn the_alpha_test_runs_in_the_fragment_function() {
     use crate::metal::CompareFunction;
     use crate::pipeline::sym::{PushField, Stage};
-    let Some(lib) = fixture("rt6_render_state") else {
-        return;
-    };
+    let lib = fixture("rt6_render_state");
     let reads_reference = |p: &RenderPipeline| {
         p.interface.push.iter().any(|pl| {
             pl.stage == Stage::Fragment
@@ -934,9 +909,7 @@ fn the_alpha_test_runs_in_the_fragment_function() {
 #[test]
 fn the_depth_compare_clamp_mask_clamps_its_samplers_references() {
     use crate::pipeline::stage_io::DepthCompares;
-    let Some(lib) = fixture("pdc_compare_clamp") else {
-        return;
-    };
+    let lib = fixture("pdc_compare_clamp");
     let pipeline = |fragment: &str, mask: u32| {
         let stage = |name: &str| {
             StageSource::Function(FunctionDescriptor::new(
@@ -1045,9 +1018,7 @@ fn the_depth_compare_clamp_mask_clamps_its_samplers_references() {
 
 #[test]
 fn the_compute_custom_border_color_flag_keeps_the_pipeline() {
-    let Some(kernels) = fixture("a27_a4_atomic_load_only") else {
-        return;
-    };
+    let kernels = fixture("a27_a4_atomic_load_only");
     let f = kernels.function("a4_atomic_load_only").expect("kernel");
     let mut d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
     for stem in STEMS {
@@ -1076,17 +1047,7 @@ fn the_alpha_test_of_an_ordered_function_records_and_of_a_looping_one_is_refused
     use crate::pipeline::testing::{compile_with, link_and_validate, llvm_assemble_text};
     use crate::pipeline::LoweringInputs;
     use crate::spirv::testing::committed_profiles;
-    let assembled = |r: Result<Vec<u8>, AssembleError>| match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected: {why}"),
-    };
-    let Some(ordered) = assembled(llvm_assemble(&engine_dir().join("fragment_rog.ll"))) else {
-        return;
-    };
+    let ordered = llvm_assemble(&engine_dir().join("fragment_rog.ll"));
     let looping = r#"target triple = "air64-apple-macosx14.0.0"
 
 define <4 x float> @looped(i32 %mask, i32 %sample) {
@@ -1106,9 +1067,7 @@ define <4 x float> @looped(i32 %mask, i32 %sample) {
 !5 = !{!"Metal", i32 4, i32 0, i32 0}
 !6 = !{i32 1, !"air.sample_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"sample"}
 "#;
-    let Some(looping) = assembled(llvm_assemble_text(looping)) else {
-        return;
-    };
+    let looping = llvm_assemble_text(looping);
     let (mut made, mut refusals) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         for function in [CompareFunction::GreaterEqual, CompareFunction::Never] {

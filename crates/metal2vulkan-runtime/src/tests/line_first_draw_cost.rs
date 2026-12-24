@@ -9,8 +9,6 @@
 //! shaders: the wall time of its `finish_pipeline` call, then of its line class's `VkPipeline` as
 //! the content's first draw of lines makes it, with that draw's first-use wait
 //! (`Metrics::first_use_line_wait_nanos`) and the pipelines and libraries it made.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -32,9 +30,7 @@ mod on_device {
     #[test]
     #[ignore]
     fn line_first_draw_prints_per_card() {
-        let Some(many) = library(&engine_dir().join("grd_half_many_samples.ll")) else {
-            return;
-        };
+        let many = library(&engine_dir().join("grd_half_many_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 many.function(name).expect("the function"),

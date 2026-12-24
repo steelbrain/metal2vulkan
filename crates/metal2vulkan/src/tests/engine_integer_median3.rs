@@ -1,13 +1,13 @@
 //! MSL's integer `median3`, which Metal's compiler spells `air.median3.<s|u>.<type>`.
 //!
 //! The owned fixture `engine/kernel_integer_median3` calls it on every integer width, signed and
-//! unsigned (`i8`, `i16`, `i32`, `i64`), and on `<4 x i8>`, `<2 x i16>`, `<4 x i32>` and
-//! `<2 x i64>`: it translates on every committed profile with no precision note, and runs on the
-//! CPU interpreter against the middle one of the three operands over 64 threads of edge words
-//! (every order of a width's `INT_MIN`, `INT_MAX` and all ones, ties, all three alike) and mixed
-//! ones, on `moltenvk-m3` (64-bit containers). The authored cases `integer-median3-*` run
-//! the same kernel on Metal and on Vulkan devices over the same words. `llvm-as` and `xcrun
-//! metal-as` assemble; a missing tool skips visibly. No GPU is used.
+//! unsigned (`i8`, `i16`, `i32`, `i64`), and on `<4 x i8>`, `<2 x i16>`, `<4 x i32>` and `<2 x
+//! i64>`: it translates on every committed profile with no precision note, and runs on the CPU
+//! interpreter against the middle one of the three operands over 64 threads of edge words (every
+//! order of a width's `INT_MIN`, `INT_MAX` and all ones, ties, all three alike) and mixed ones, on
+//! `moltenvk-m3` (64-bit containers). The authored cases `integer-median3-*` run the same kernel on
+//! Metal and on Vulkan devices over the same words. `llvm-as` and `xcrun metal-as` assemble. No GPU
+//! is used.
 
 use std::collections::BTreeMap;
 

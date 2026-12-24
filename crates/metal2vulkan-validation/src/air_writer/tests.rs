@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use metal2vulkan::Budget;
 use metal2vulkan_air::bitcode::{Decoded, EnumAttrs, SiteEnums};
@@ -875,22 +874,6 @@ fn msl_fixtures_round_trip() {
     round_trip_all("msl_fixtures_round_trip", &inputs, compile, None);
 }
 
-/// `llvm-as`: the `METAL2VULKAN_LLVM_AS` override, else `PATH`, else the Homebrew LLVM prefixes.
-fn llvm_as() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("METAL2VULKAN_LLVM_AS") {
-        return Some(PathBuf::from(p));
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("llvm-as"))
-        .find(|p| p.is_file())
-}
-
 /// Opaque-pointer inputs are outside the writer's contract (they carry no pointees, and one
 /// pointer may serve several pointee types), but the writer still infers what it can. This
 /// surveys every public opaque `.ll` fixture (`llvm-as`) and prints the outcomes. It asserts
@@ -899,31 +882,20 @@ fn llvm_as() -> Option<PathBuf> {
 /// reads differently (it remangles opaque `llvm.memcpy.p0.p1` names, for one).
 #[test]
 fn opaque_fixtures_survey() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP opaque_fixtures_survey: llvm-as not found");
-        return;
-    };
     if !have_xcrun_metal() {
         eprintln!("SKIP opaque_fixtures_survey: xcrun metal-as not found");
         return;
     }
-    let scratch = ScratchDir::new("air-writer-opaque").unwrap();
     let mut outcomes: std::collections::BTreeMap<String, usize> = Default::default();
     for path in files(&fixtures(), ".ll") {
         if path.to_str().is_some_and(|s| s.ends_with(".air.ll")) {
             continue;
         }
-        let out = scratch.path().join("opaque.bc");
-        let ok = Command::new(&tool)
-            .arg(&path)
-            .arg("-o")
-            .arg(&out)
-            .output()
-            .is_ok_and(|o| o.status.success());
-        let outcome = if !ok {
-            "llvm-as rejects".to_owned()
-        } else {
-            match decode_bytes(&std::fs::read(&out).unwrap()) {
+        let outcome = match metal2vulkan_devtools::try_llvm_assemble(&path)
+            .map_err(metal2vulkan_devtools::AssembleError::rejection)
+        {
+            Err(_) => "llvm-as rejects".to_owned(),
+            Ok(bytes) => match decode_bytes(&bytes) {
                 Err(_) => "decoder refuses".to_owned(),
                 Ok(d) => match write_decoded(&d) {
                     Err(super::WriteError::PointeeConflict { .. }) => {
@@ -954,7 +926,7 @@ fn opaque_fixtures_survey() {
                         }
                     },
                 },
-            }
+            },
         };
         *outcomes.entry(outcome).or_default() += 1;
     }
@@ -1066,34 +1038,14 @@ fn synthetic_typed_module_round_trips() {
     );
 }
 
-/// Assemble opaque-pointer `text` with `llvm-as` and decode it; `None` without `llvm-as`.
-fn decode_opaque(text: &str) -> Option<Decoded> {
-    let tool = llvm_as()?;
-    let scratch = ScratchDir::new("air-writer-opaque-unit").unwrap();
-    let (ll, bc) = (scratch.path().join("m.ll"), scratch.path().join("m.bc"));
-    std::fs::write(&ll, text).unwrap();
-    let out = Command::new(tool)
-        .arg(&ll)
-        .arg("-o")
-        .arg(&bc)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    Some(decode_bytes(&std::fs::read(&bc).unwrap()).unwrap())
+/// Assemble opaque-pointer `text` with `llvm-as` and decode it.
+fn decode_opaque(text: &str) -> Decoded {
+    decode_bytes(&metal2vulkan_devtools::llvm_assemble_text(text)).unwrap()
 }
 
 #[test]
 fn one_pointer_at_two_pointee_types_is_a_conflict() {
-    let Some(d) = decode_opaque(
-        "define float @f(ptr addrspace(1) %p) {\n  %a = load i32, ptr addrspace(1) %p\n  %b = load float, ptr addrspace(1) %p\n  ret float %b\n}\n",
-    ) else {
-        eprintln!("SKIP one_pointer_at_two_pointee_types_is_a_conflict: llvm-as not found");
-        return;
-    };
+    let d = decode_opaque("define float @f(ptr addrspace(1) %p) {\n  %a = load i32, ptr addrspace(1) %p\n  %b = load float, ptr addrspace(1) %p\n  ret float %b\n}\n");
     assert!(matches!(
         write_decoded(&d),
         Err(super::WriteError::PointeeConflict { .. })
@@ -1102,12 +1054,9 @@ fn one_pointer_at_two_pointee_types_is_a_conflict() {
 
 #[test]
 fn memory_effects_without_an_old_spelling_are_refused() {
-    let Some(d) = decode_opaque(
+    let d = decode_opaque(
         "define void @f() memory(argmem: read, inaccessiblemem: write) {\n  ret void\n}\n",
-    ) else {
-        eprintln!("SKIP memory_effects_without_an_old_spelling_are_refused: llvm-as not found");
-        return;
-    };
+    );
     assert_eq!(
         write_decoded(&d),
         Err(super::WriteError::Unsupported(
@@ -1132,13 +1081,10 @@ fn metal_as_never_accepts_garbage() {
 /// populated one alike.
 #[test]
 fn constructor_lists_keep_the_element_type_llvm_requires() {
-    let Some(empty) = decode_opaque(
+    let empty = decode_opaque(
         "@llvm.global_ctors = appending global [0 x { i32, ptr, ptr }] zeroinitializer\n\
          define void @f() {\n  ret void\n}\n",
-    ) else {
-        eprintln!("SKIP constructor_lists_keep_the_element_type_llvm_requires: llvm-as not found");
-        return;
-    };
+    );
     let text = write_decoded(&empty).unwrap();
     assert!(
         text.contains(
@@ -1147,11 +1093,9 @@ fn constructor_lists_keep_the_element_type_llvm_requires() {
         "{text}"
     );
     // The module interns no `void ()` of its own: the contract's function type is built.
-    let Some(bare) = decode_opaque(
+    let bare = decode_opaque(
         "@llvm.global_dtors = appending global [0 x { i32, ptr, ptr }] zeroinitializer\n",
-    ) else {
-        return;
-    };
+    );
     let text = write_decoded(&bare).unwrap();
     assert!(
         text.contains("[0 x { i32, void ()*, i8* }] zeroinitializer"),

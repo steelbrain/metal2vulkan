@@ -9,15 +9,12 @@
 //! Each public `.ll` fixture with a vertex input is respelled here in AIR 2.2's form, the key
 //! inserted after every vertex input's location. Both spellings compile, entry by entry, on every
 //! committed profile to the same SPIR-V words (or the same refusal).
-//!
-//! `llvm-as` assembles the text; without it the test skips visibly.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::DeviceProfile;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, meter, AssembleError,
+    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, llvm_assemble_text, meter,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -59,20 +56,6 @@ fn respell(text: &str) -> (String, usize) {
         out.push('\n');
     }
     (out, n)
-}
-
-/// Bitcode of `text` through `llvm-as`.
-fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v_air_2_2_{}_{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).expect("write the respelled text");
-    let out = llvm_assemble(&path);
-    let _ = std::fs::remove_file(&path);
-    out
 }
 
 /// Every public `.ll` fixture (not the typed `.air.ll` companions).
@@ -141,15 +124,8 @@ fn air_2_2_vertex_inputs_compile_to_the_same_words() {
         if n == 0 {
             continue;
         }
-        let old = match llvm_assemble(Path::new(&path)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED air_2_2_vertex_inputs_compile_to_the_same_words: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{name}: llvm-as: {why}"),
-        };
-        let new = assemble(&respelled).unwrap_or_else(|e| panic!("{name} respelled: {e:?}"));
+        let old = llvm_assemble(Path::new(&path));
+        let new = llvm_assemble_text(&respelled);
         let entries: Vec<String> = crate::air::decode(&old, &mut meter())
             .unwrap_or_else(|e| panic!("{name}: decode: {e}"))
             .abi

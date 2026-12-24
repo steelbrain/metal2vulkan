@@ -8,8 +8,6 @@
 //!   a pass into two planes, which it loads and stores through its own; and a transient resolve,
 //!   whose encoder records into a secondary command buffer: each leaves none held, and the next
 //!   encoder's draw records all of them again.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::draw::on_device::{
@@ -17,6 +15,7 @@ use crate::tests::draw::on_device::{
     SIDE,
 };
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::tests::{transient_resolve, ycbcr_render};
 use crate::{
     BlitOption, Buffer, BufferLayout, CommandBuffer, CompareFunction, CullMode,
@@ -31,8 +30,8 @@ const EVERY: usize = 10;
 
 /// The state every encoder draws through: white vertices in the encoder's blend colour, over a
 /// depth and a stencil.
-fn blended() -> Option<RenderPipelineDescriptor> {
-    let mut d = descriptor(&examples()?, "colored_fragment", PixelFormat::RGBA8Unorm);
+fn blended() -> RenderPipelineDescriptor {
+    let mut d = descriptor(&examples(), "colored_fragment", PixelFormat::RGBA8Unorm);
     let blend = d.color_attachments[0].as_mut().expect("a colour");
     blend.blending_enabled = true;
     blend.source_rgb_blend_factor = BlendFactor::BlendColor;
@@ -41,7 +40,7 @@ fn blended() -> Option<RenderPipelineDescriptor> {
     blend.destination_alpha_blend_factor = BlendFactor::Zero;
     d.depth_format = Some(PixelFormat::Depth32FloatStencil8);
     d.stencil_format = Some(PixelFormat::Depth32FloatStencil8);
-    Some(d)
+    d
 }
 
 /// Two counterclockwise triangles over every column but the last, then two clockwise ones over
@@ -178,7 +177,7 @@ impl Rig {
 
 #[test]
 fn every_device_draws_each_encoder_s_own_states_after_another_encoder_s() {
-    let Some(d) = blended() else { return };
+    let d = blended();
     each_device(Label::DynamicStates, |name, _, device| {
         let mut buffers = Buffers::sized(&device, 1 << 20);
         let rig = Rig::new(name, &device, &d, &mut buffers);
@@ -227,7 +226,7 @@ fn every_device_draws_each_encoder_s_own_states_after_another_encoder_s() {
                 blit.end_encoding();
             });
         } else {
-            println!("{name}: not run: no texture of 4 samples to copy into");
+            skipped(name, "makes no texture of 4 samples to copy into");
         }
         if device.core().translator.profile().second_planes() {
             let surface = ycbcr_render::on_device::surface(name, &device);
@@ -242,16 +241,14 @@ fn every_device_draws_each_encoder_s_own_states_after_another_encoder_s() {
                     .end_encoding();
             });
         } else {
-            println!("{name}: not run: no texture held as two planes");
+            skipped(name, "holds no texture as two planes");
         }
     });
 }
 
 #[test]
 fn a_transient_resolve_leaves_the_next_encoder_its_own_states() {
-    let (Some(d), Some(library)) = (blended(), examples()) else {
-        return;
-    };
+    let (d, library) = (blended(), examples());
     let mut plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
     plain.raster_sample_count = 4;
     transient_resolve::each(Label::DynamicStatesSecondary, |name, device| {

@@ -16,12 +16,9 @@
 //! vertex and a fragment function link into one render pipeline, and a kernel compiles alone. In
 //! each stage the interface lists slots 0 and 6 and neither 4 nor 5: slot 0 read, slot 6 with no
 //! access at all, as a size query reads no texel.
-//!
-//! `llvm-as` assembles the template; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
@@ -29,7 +26,7 @@ use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::interface::{SlotInterface, TextureAccess};
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{llvm_assemble, AssembleError};
+use crate::pipeline::testing::llvm_assemble_text;
 use crate::pipeline::{FunctionDescriptor, LoweringInputs, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
 
@@ -121,26 +118,9 @@ entry:
 !27 = !{i32 4, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
 "#;
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-unreached-texture-slots-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects an input:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device(stem: &str) -> Device {
@@ -180,9 +160,7 @@ fn listed() -> Vec<(u32, TextureAccess)> {
 
 #[test]
 fn a_vertex_and_a_fragment_function_list_only_the_texture_slots_their_code_reaches() {
-    let Some(bitcode) = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}")) else {
-        return;
-    };
+    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     let library = Library::from_air(&bitcode).expect("the shaders decode");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
@@ -208,9 +186,7 @@ fn a_vertex_and_a_fragment_function_list_only_the_texture_slots_their_code_reach
 
 #[test]
 fn a_kernel_lists_only_the_texture_slots_its_code_reaches() {
-    let Some(bitcode) = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}")) else {
-        return;
-    };
+    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     let library = Library::from_air(&bitcode).expect("the shaders decode");
     let descriptor = FunctionDescriptor::new(library.function("kern").expect("the kernel"));
     for stem in PROFILES {

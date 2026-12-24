@@ -462,6 +462,7 @@ mod on_device {
     use super::{instance, unvalidated, validation_tool, UNVALIDATED};
     use crate::device::lock;
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::skips::skipped;
     #[cfg(debug_assertions)]
     use crate::{buffer::BufferObject, MemoryClass};
     use crate::{Device, DeviceOptions};
@@ -483,7 +484,7 @@ mod on_device {
     #[test]
     fn every_device_logs_a_deliberately_invalid_call_once() {
         if unvalidated() {
-            println!("SKIPPED: {UNVALIDATED}=1: no layer logs the invalid call");
+            skipped(UNVALIDATED, "no layer logs the invalid call");
             return;
         }
         let instance = instance(&[]).expecting(&["VUID-VkSamplerCreateInfo-maxLod-01973"]);
@@ -517,7 +518,7 @@ mod on_device {
     #[test]
     fn the_layer_reports_a_deliberate_hazard_once() {
         if unvalidated() {
-            println!("SKIPPED: {UNVALIDATED}=1: no layer logs the hazard");
+            skipped(UNVALIDATED, "no layer logs the hazard");
             return;
         }
         let instance = instance(&[]).expecting(&["SYNC-HAZARD-WRITE-AFTER-WRITE"]);

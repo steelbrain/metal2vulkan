@@ -8,7 +8,7 @@
 //! opaque-pointer `.ll` (`llvm-as`) and the typed-pointer `.air.ll` (`xcrun metal-as`, which writes
 //! the record as Apple's compiler does). `asm_in_loop` runs on the CPU interpreter: every iteration
 //! stores. Any other inline assembly a reached call names is refused as `InlineAsm`, by name. A
-//! missing tool skips visibly. No GPU is used.
+//! missing `metal-as` skips visibly. No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -26,22 +26,12 @@ const STEM: &str = "kernel_inline_asm";
 
 /// The fixture under each available assembler: `(spelling, bitcode)`.
 fn spellings() -> Vec<(&'static str, Vec<u8>)> {
-    let mut out = Vec::new();
-    for (what, assembled) in [
-        (
-            "llvm-as",
-            llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))),
-        ),
-        (
-            "metal-as",
-            metal_assemble(&engine_dir().join(format!("{STEM}.air.ll"))),
-        ),
-    ] {
-        match assembled {
-            Ok(bc) => out.push((what, bc)),
-            Err(AssembleError::Missing(why)) => eprintln!("SKIPPED {what}: {why}"),
-            Err(AssembleError::Rejected(why)) => panic!("{what} rejected {STEM}: {why}"),
-        }
+    let opaque = llvm_assemble(&engine_dir().join(format!("{STEM}.ll")));
+    let mut out = vec![("llvm-as", opaque)];
+    match metal_assemble(&engine_dir().join(format!("{STEM}.air.ll"))) {
+        Ok(bc) => out.push(("metal-as", bc)),
+        Err(AssembleError::Missing(why)) => eprintln!("SKIPPED metal-as: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("metal-as rejected {STEM}: {why}"),
     }
     out
 }
@@ -172,14 +162,7 @@ fn any_other_inline_asm_is_refused_by_name() {
         ("void", r#"asm "", """#),
         ("void", r#"asm sideeffect alignstack "", """#),
     ] {
-        let bc = match llvm_assemble_text(&asm_module(ret, asm)) {
-            Ok(bc) => bc,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {asm}: {why}"),
-        };
+        let bc = llvm_assemble_text(&asm_module(ret, asm));
         match compile(&bc, "k", &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, Feature::InlineAsm, "{asm}: {u:?}");
@@ -189,8 +172,7 @@ fn any_other_inline_asm_is_refused_by_name() {
             other => panic!("{asm}: {other:?}"),
         }
     }
-    if let Ok(bc) = llvm_assemble_text(&asm_module("void", r#"asm sideeffect "", """#)) {
-        let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{e:?}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
-    }
+    let bc = llvm_assemble_text(&asm_module("void", r#"asm sideeffect "", """#));
+    let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{e:?}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
 }

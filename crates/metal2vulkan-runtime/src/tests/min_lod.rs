@@ -8,8 +8,6 @@
 //! side the position's derivatives make the level of detail 0, so the clamp alone moves it: under a
 //! linear mip filter, every pixel reads level 1 and level 2 half and half, where an unclamped
 //! sample reads level 0.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -43,11 +41,7 @@ mod on_device {
     /// detail as Metal's does; elsewhere the state is refused naming the clamp.
     #[test]
     fn every_device_clamps_a_sample_s_level_where_it_offers_min_lod() {
-        let (Some(examples), Some(sampling)) =
-            (examples(), library(&engine_dir().join("sampling.ll")))
-        else {
-            return;
-        };
+        let (examples, sampling) = (examples(), library(&engine_dir().join("sampling.ll")));
         let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             sampling.function("sample_min_lod").expect("the function"),

@@ -19,8 +19,7 @@
 //!   samplers clamp to a transparent-black border, does not. `border_black` sampled past the left
 //!   edge through the same view reads Metal's texel where the device reports it from the image.
 //!
-//! The work runs on every device. `llvm-as` assembles the fixtures; without it the test skips
-//! visibly.
+//! The work runs on every device.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -33,7 +32,7 @@ mod on_device {
         TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The texture's every texel, in bytes.
     const TEXEL: [u8; 4] = [0x40, 0x80, 0xc0, 0x20];
@@ -47,16 +46,10 @@ mod on_device {
     /// `a2_border_color`'s `uint4` of its float texture through `border_black`.
     const BORDER_BLACK: usize = 1;
 
-    /// The owned fixture `name`'s library, or None where `llvm-as` is missing.
-    fn library(name: &str) -> Option<Library> {
-        match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{name}.ll: {error:?}"),
-        }
+    /// The owned fixture `name`'s library.
+    fn library(name: &str) -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll"))))
+            .expect("the library")
     }
 
     /// A compute pipeline state of `library`'s kernel `name`, its numbered samplers at
@@ -104,11 +97,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_an_opaque_black_border_through_a_swizzled_view() {
-        let (Some(library), Some(constexprs)) =
-            (library("a2_clamp_to_zero"), library("a2_border_color"))
-        else {
-            return;
-        };
+        let (library, constexprs) = (library("a2_clamp_to_zero"), library("a2_border_color"));
         each_device(Label::BorderSwizzle, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

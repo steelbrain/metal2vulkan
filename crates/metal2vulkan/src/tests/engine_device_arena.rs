@@ -24,8 +24,6 @@
 //! run-time index, and a word load at a constant index. Each word is an access chain from the
 //! slot's words, placed once (`EmitCx::arena_slot`), and a load or store, so each shape stays
 //! within its bound on every identity profile. The table of the first profile is printed.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::fmt::Write as _;
 
@@ -33,7 +31,7 @@ use super::engine_dispatch::field_loads;
 use super::engine_word_phases::identity_profiles;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::testing::{
-    compile_kept, compile_with, link_and_validate, meter, typed_module_with, AssembleError,
+    compile_kept, compile_with, link_and_validate, meter, typed_module_with,
 };
 use crate::spirv::ir::{BinOp, Inst, TypedModule, ValueOrigin};
 use crate::spirv::roll::entry_weight;
@@ -42,7 +40,7 @@ use crate::spirv::roll::entry_weight;
 const WORDS: u32 = 7176;
 
 /// The module holding `branches`.
-fn module() -> Option<Vec<u8>> {
+fn module() -> Vec<u8> {
     let n = WORDS;
     let text = format!(
         r#"; Owned synthetic kernel: a private array of {n} words reached in several blocks.
@@ -95,16 +93,9 @@ done:
     assemble(&text)
 }
 
-/// `text` assembled, or `None` where `llvm-as` is missing.
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    match metal2vulkan_devtools::llvm_assemble_text(text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernels: {why}"),
-    }
+/// `text` assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    metal2vulkan_devtools::llvm_assemble_text(text)
 }
 
 /// How many times `m` derives the invocation's slot of an arena of `slot_bytes` a slot: the
@@ -134,9 +125,7 @@ fn slot_derivations(m: &TypedModule, slot_bytes: u32) -> usize {
 /// branch: each recalls the slot the function's first block made.
 #[test]
 fn the_arena_slot_is_made_once_and_its_push_field_read_once() {
-    let Some(bc) = module() else {
-        return;
-    };
+    let bc = module();
     let partial = LowerInputs {
         partial_threadgroups: true,
         ..LowerInputs::new()
@@ -326,9 +315,7 @@ fn measure(
 #[test]
 fn an_arena_word_is_one_access_chain_and_one_load_or_store() {
     let (text, names) = shapes_module();
-    let Some(bc) = assemble(&text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let mut printed = false;
     for (stem, p) in identity_profiles() {
         let Some(costs) = measure(&bc, &names, &stem, &p) else {

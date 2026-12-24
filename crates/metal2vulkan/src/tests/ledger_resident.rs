@@ -21,8 +21,6 @@
 //! (`structurize::emit::Poll`); charged only after each block, a long block's whole code was built
 //! past the cap before the refusal, and the doublings of its instruction storage and of the
 //! module's value table were reserved before they were charged.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::DeviceProfile;
@@ -30,7 +28,7 @@ use crate::error::{Error, Limit};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::testing::{compile_kept, llvm_assemble, profile, AssembleError, Scratch};
+use crate::pipeline::testing::{compile_kept, llvm_assemble_text, profile};
 use crate::tests::constant_blob_footprint::held_during;
 
 /// The `float` operations of the body.
@@ -125,19 +123,9 @@ fn halves(i: usize) -> bool {
     ((i as u64).wrapping_mul(2_654_435_761) >> 16) & 1 == 1
 }
 
-/// `text` assembled by `llvm-as`, or `None` (the test skips visibly) without it.
-fn assembled(text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-ledger-resident");
-    let ll = scratch.path().join("kernel.ll");
-    std::fs::write(&ll, text).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// `text` assembled by `llvm-as`.
+fn assembled(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Kernel `entry` compiled for `p` under a ledger cap of `cap` bytes: the result, the ledger
@@ -166,9 +154,7 @@ fn within(ledger: u64) -> u64 {
 
 #[test]
 fn what_a_translation_holds_stays_within_its_ledger() {
-    let Some(bc) = assembled(&module()) else {
-        return;
-    };
+    let bc = assembled(&module());
     let p = profile("runtime-floor").expect("profile");
     // The shape: the applications are rolled into a loop (the body holds none).
     let (_, _, kept) = compile_kept(&bc, "chain", &p).expect("chain");
@@ -178,9 +164,7 @@ fn what_a_translation_holds_stays_within_its_ledger() {
 
 #[test]
 fn a_long_block_s_code_is_charged_while_it_grows() {
-    let Some(bc) = assembled(&long_block()) else {
-        return;
-    };
+    let bc = assembled(&long_block());
     let p = profile("runtime-floor").expect("profile");
     holds_within_its_ledger(&bc, "long", &p);
 }

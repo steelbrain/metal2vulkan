@@ -10,7 +10,7 @@ use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError, Scratch,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
@@ -203,28 +203,16 @@ fn kernel(reads: &[Read], global: bool) -> String {
     )
 }
 
-/// `text` assembled from a scratch file, or `None` (a skip) without `llvm-as`.
-fn assemble(tag: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-engine-global-builtins-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    let bc = llvm_assemble(&path);
-    match bc {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}\n{text}"),
-    }
+/// `text` assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The global form and the parameter form of a kernel reading `reads`.
-fn both(tag: &str, reads: &[Read]) -> Option<(Vec<u8>, Vec<u8>)> {
-    let g = assemble(&format!("{tag}-global"), &kernel(reads, true))?;
-    let p = assemble(&format!("{tag}-param"), &kernel(reads, false))?;
-    Some((g, p))
+fn both(reads: &[Read]) -> (Vec<u8>, Vec<u8>) {
+    let g = assemble(&kernel(reads, true));
+    let p = assemble(&kernel(reads, false));
+    (g, p)
 }
 
 fn every_read() -> Vec<Read> {
@@ -248,9 +236,7 @@ fn every_read() -> Vec<Read> {
 /// kernel reading built-in parameters, or is refused as it is.
 #[test]
 fn global_builtins_compile_to_their_parameter_forms_words() {
-    let Some((global, param)) = both("every", &every_read()) else {
-        return;
-    };
+    let (global, param) = both(&every_read());
     let mut compiled = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         let g = compile(&global, "k", &p).and_then(|a| {
@@ -355,9 +341,7 @@ fn global_builtins_run_as_their_parameters() {
         .iter()
         .map(|r| if r.var.is_vector() { 3 } else { 1 })
         .sum();
-    let Some((global, param)) = both("run", &reads) else {
-        return;
-    };
+    let (global, param) = both(&reads);
     for local in [[8, 4, 1], [32, 1, 1], [16, 2, 2], [5, 3, 1]] {
         let n = local.iter().product::<u32>() as usize;
         let g = run_kernel(&global, local, n * per_thread);
@@ -387,9 +371,7 @@ fn a_global_builtin_read_at_an_unknown_lane_is_refused() {
          !12 = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"out\"}}\n\
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     );
-    let Some(bc) = assemble("dynamic", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let p = crate::pipeline::testing::profile("moltenvk-m3").expect("profile");
     match compile(&bc, "k", &p) {
         Err(Error::Unsupported(u)) => {
@@ -406,20 +388,11 @@ fn a_global_builtin_read_at_an_unknown_lane_is_refused() {
 /// compiles on each.
 #[test]
 fn a_fragment_s_global_quad_lane_is_refused_as_its_own_feature() {
-    let fixture = |stem: &str| match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    };
-    let (Some(quad), Some(width)) = (
+    let fixture = |stem: &str| Some(llvm_assemble(&engine_dir().join(format!("{stem}.ll"))));
+    let (quad, width) = (
         fixture("gsm_global_builtins_fragment_quad"),
         fixture("gsm_global_builtins_fragment"),
-    ) else {
-        return;
-    };
+    );
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&quad, "global_quad_lane_in_a_fragment", &p) {
             Err(Error::Unsupported(u)) => {

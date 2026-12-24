@@ -8,37 +8,26 @@
 //! pointer whose static candidates are the two slots (`memory::handles::within`). Both kernels
 //! compile and validate on every committed profile.
 //!
-//! `llvm-as` assembles the fixture; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::budget::SPIRV_WORDS;
 use crate::library::FunctionConstantValues;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, AssembleError,
-};
+use crate::pipeline::testing::{engine_dir, link_and_validate, llvm_assemble, meter};
 use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "pab_present_buffers_merged";
 
-fn assemble() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {STEM}.ll: {why}"),
-    }
+fn assemble() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{STEM}.ll")))
 }
 
 /// Both kernels compile and validate on every committed profile. Each outcome is printed before
 /// any is judged, so one run names every refusal.
 #[test]
 fn present_argument_buffers_members_merged_compile_on_every_profile() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for kernel in ["pab_textures", "pab_samplers"] {

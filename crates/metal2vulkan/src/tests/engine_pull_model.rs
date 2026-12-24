@@ -22,8 +22,8 @@
 //! - An interpolant chosen at run time (a `select` of two) is not lowered,
 //!   `NotImplemented(PullModelInterpolation)`.
 //!
-//! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for each
-//! stage module. `llvm-as` assembles the fixture; a missing tool skips visibly. No GPU is used.
+//! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for
+//! each stage module. No GPU is used.
 
 use super::engine_multisample::{description, library, stems};
 use crate::budget::Budget;
@@ -61,9 +61,7 @@ fn render(
 /// not lowered on any profile: `NotImplemented(PullModelInterpolation)`.
 #[test]
 fn an_interpolant_chosen_at_run_time_is_not_lowered() {
-    let Some(lib) = library("pull_model_interpolants") else {
-        return;
-    };
+    let lib = library("pull_model_interpolants");
     let mut checked = 0;
     for stem in stems() {
         let dev = Device::from_queries(description(&stem)).expect("device");
@@ -97,9 +95,7 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 /// profile that compiles it or refuses it otherwise fails the count.
 #[test]
 fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
-    let Some(lib) = library("pull_model_interpolants") else {
-        return;
-    };
+    let lib = library("pull_model_interpolants");
     let stems = stems();
     let mut refused = [0; 2];
     for stem in &stems {
@@ -140,9 +136,7 @@ fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
 /// it before it does.
 #[test]
 fn the_graphics_state_states_whether_the_fragment_module_interpolates_at_a_sample() {
-    let Some(lib) = library("pull_model_interpolants") else {
-        return;
-    };
+    let lib = library("pull_model_interpolants");
     let mut checked = [0; 2];
     for stem in stems() {
         let dev = Device::from_queries(description(&stem)).expect("device");

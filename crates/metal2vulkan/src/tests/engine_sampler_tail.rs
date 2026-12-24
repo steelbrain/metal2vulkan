@@ -13,11 +13,9 @@
 //! - A bicubic constexpr sampler's sample is Metal's measured filter emulated by fetches on every
 //!   profile (the filter itself is checked in `src/tests/engine_bicubic.rs`).
 //!
-//! `llvm-as`, `spirv-cross`, and the Metal compiler are external; without them the tests skip
-//! visibly.
+//! `llvm-as`, `spirv-cross`, and the Metal compiler are external.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::device::profile::DeviceProfile;
@@ -28,8 +26,8 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, metal_assemble, moltenvk_msl_compile,
-    profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble_text, metal_assemble,
+    moltenvk_msl_compile, profile, try_llvm_assemble, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -56,25 +54,14 @@ fn fixture(name: &str) -> Option<Vec<u8>> {
     let r = if name.ends_with(".air.ll") {
         metal_assemble(&path)
     } else {
-        llvm_assemble(&path)
+        try_llvm_assemble(&path)
     };
     skip_missing(r, name)
 }
 
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-sampler-tail-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    skip_missing(r, name)
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 fn m3() -> DeviceProfile {
@@ -165,9 +152,7 @@ const READ_THEN_STORE: &str = "%r = call { <4 x float>, i8 } @air.read_texture_2
 #[test]
 fn other_uses_of_the_read_sampler_stay_refused_in_any_block() {
     let p = m3();
-    let Some(bc) = assemble("read", &other_block_kernel(READ_THEN_STORE, "")) else {
-        return;
-    };
+    let bc = assemble(&other_block_kernel(READ_THEN_STORE, ""));
     let (_, a) = final_words(&bc, "k", &p);
     assert_eq!(
         uses(&a, "texture.read") + uses(&a, "texture.read_clamped"),
@@ -190,9 +175,7 @@ fn other_uses_of_the_read_sampler_stay_refused_in_any_block() {
         ("select", select, ""),
         ("phi", "", phi),
     ] {
-        let Some(bc) = assemble(name, &other_block_kernel(use_, merge)) else {
-            return;
-        };
+        let bc = assemble(&other_block_kernel(use_, merge));
         match compile(&bc, "k", &p) {
             Err(Error::Unsupported(u)) => assert_eq!(
                 (u.feature, u.needs),
@@ -442,9 +425,7 @@ declare { <4 x float>, i8 } @air.sample_texture_cube.v4f32(ptr addrspace(1), ptr
 !4 = !{i32 1, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
 !5 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
 "#;
-    let Some(bc) = assemble("cube_offset", body) else {
-        return;
-    };
+    let bc = assemble(body);
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "k", &p) {
             Err(Error::InvalidInput(_)) => {}

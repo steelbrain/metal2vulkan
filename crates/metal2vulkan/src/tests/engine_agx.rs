@@ -1,8 +1,8 @@
 //! The AGX lane intrinsics end to end.
 //!
-//! MSL has no spelling for `llvm.agx*`, so the kernels are hand-written AIR (`llvm-as`
-//! assembles them; a missing tool skips visibly). Each runs on the CPU interpreter against
-//! expectations computed here from the contracts measured on Apple GPUs:
+//! MSL has no spelling for `llvm.agx*`, so the kernels are hand-written AIR (`llvm-as` assembles
+//! them). Each runs on the CPU interpreter against expectations computed here from the contracts
+//! measured on Apple GPUs:
 //!
 //! - `llvm.agx3.edgecheck` over signed and unsigned edge triples (negative lanes, `INT_MAX`
 //!   overflow, a nonzero `low`, count 0 and `u32::MAX`);
@@ -20,7 +20,6 @@
 //! data effect, compiles to the kernel without it. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
 use crate::device::{Device, DeviceDescription, DeviceProfile};
@@ -30,7 +29,8 @@ use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -39,26 +39,8 @@ use crate::spirv::testing::threadgroup_profiles;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-agx-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over device buffers `%b0..` (`[[buffer(i)]]`) and `%t`, the thread index in
@@ -236,9 +218,7 @@ fn edge_triples() -> Vec<(i32, i32, u32)> {
 /// rule and a lane index that overflows `i32`.
 #[test]
 fn edgecheck_matches_the_measured_contract() {
-    let Some(bc) = assemble_text("edge", &edge_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&edge_kernel());
     let p = moltenvk();
     let triples = edge_triples();
     let n = triples.len() as u32;
@@ -357,10 +337,7 @@ fn global_emasks(loaded: bool) {
     let p = moltenvk();
     for (lanes, bits) in [(4u32, 32u32), (2, 32), (4, 16), (2, 16), (4, 8), (2, 8)] {
         let name = format!("emask_v{lanes}i{bits}");
-        let Some(bc) = assemble_text(&name, &emask_global_kernel(&name, lanes, bits, loaded))
-        else {
-            return;
-        };
+        let bc = assemble_text(&emask_global_kernel(&name, lanes, bits, loaded));
         let (plan, m) = typed_module(&bc, &name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         // Named by the slot's reach: bound, or at its device address (`.psb`).
         let reach = match p.binds_kernel_buffers() && !loaded {
@@ -410,9 +387,7 @@ fn global_emasks(loaded: bool) {
 /// words.
 #[test]
 fn local_emask_accesses_touch_exactly_their_active_lanes() {
-    let Some(bc) = assemble_text("emask_local", &emask_local_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&emask_local_kernel());
     let p = moltenvk();
     let (plan, m) = typed_module(&bc, "emask_local", &p).expect("compile");
     // Threadgroup memory is an arena, checked in the shader whatever the buffer encoding: named
@@ -466,9 +441,7 @@ fn a_divergent_emask_load_merges_through_a_phi() {
         body,
         "declare <4 x i32> @llvm.agx3.load.with.emask.global.v4i32(ptr addrspace(1), i16, i16, i16)\n",
     );
-    let Some(bc) = assemble_text("emask_branch", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     let p = moltenvk();
     let a = compile(&bc, "emask_branch", &p).expect("compile");
     link_and_validate(&a, &p).expect("valid");
@@ -503,14 +476,7 @@ fn a_divergent_emask_load_merges_through_a_phi() {
 #[test]
 fn the_public_edge_lanes_fixture_runs() {
     let path = fixtures_dir().join("kernel_agx_emask_edge_lanes.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let p = moltenvk();
     let (plan, m) = typed_module(&bc, "agx_emask_edge_lanes", &p).expect("compile");
     let input: Vec<u32> = (0..64).map(|i| 1000 + i).collect();
@@ -558,9 +524,7 @@ fn cluster_number_is_zero_everywhere() {
         body,
         "declare i32 @llvm.agx2.cluster.num()\n",
     );
-    let Some(bc) = assemble_text("cluster", &text) else {
-        return;
-    };
+    let bc = assemble_text(&text);
     let p = moltenvk();
     let (plan, m) = typed_module(&bc, "cluster", &p).expect("compile");
     assert_eq!(plan.simd.1, Tier::NoSubgroup, "no subgroup operation");
@@ -597,9 +561,7 @@ fn interleave(a: u16, b: u16) -> u32 {
 /// subgroup operation.
 #[test]
 fn shfl_interleaves_the_bits_of_its_operands() {
-    let Some(bc) = assemble_text("shfl", &shfl_kernel()) else {
-        return;
-    };
+    let bc = assemble_text(&shfl_kernel());
     let mut pairs = vec![
         (0u16, 0u16),
         (0xFFFF, 0xFFFF),
@@ -749,9 +711,7 @@ fn decode(b: &[u8], half: bool) -> Vec<f32> {
 
 fn run_matmads(p: &DeviceProfile, tier: Tier, lanes: SubgroupSize, locals: &[u32]) {
     for (op, half, dim) in MATMADS {
-        let Some(bc) = assemble_text(op, &matmad_kernel(op, half)) else {
-            return;
-        };
+        let bc = assemble_text(&matmad_kernel(op, half));
         let (plan, m) = typed_module(&bc, op, p).unwrap_or_else(|e| panic!("{op}: {e}"));
         assert_eq!(plan.simd.1, tier, "{op}");
         assert_eq!(
@@ -809,9 +769,7 @@ fn matmads_run_emulated_at_8_and_16_lanes() {
 fn matmads_record_their_precision() {
     let p = moltenvk();
     for (op, half, _) in MATMADS {
-        let Some(bc) = assemble_text(op, &matmad_kernel(op, half)) else {
-            return;
-        };
+        let bc = assemble_text(&matmad_kernel(op, half));
         let a = compile(&bc, op, &p).expect("compile");
         assert!(a.precision.contains(&PrecisionNote::ReductionOrder), "{op}");
         assert!(
@@ -848,9 +806,7 @@ fn agx_kernels_compile_or_refuse_with_the_tier() {
     }
     let mut assembled = Vec::new();
     for (name, text, shuffles) in kernels {
-        let Some(bc) = assemble_text(&name, &text) else {
-            return;
-        };
+        let bc = assemble_text(&text);
         assembled.push((name, bc, shuffles));
     }
     let (mut ok, mut refused, mut emulated) = (0, 0, 0);
@@ -924,9 +880,7 @@ fn unmodeled_agx_operations_are_refused() {
         ("shape", shape, Feature::AgxUnmodeled),
         ("wide", wide, Feature::AgxUnmodeled),
     ] {
-        let Some(bc) = assemble_text(name, &text) else {
-            return;
-        };
+        let bc = assemble_text(&text);
         match compile(&bc, name, &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, feature, "{name}");
@@ -970,12 +924,10 @@ fn a_yield_compiles_to_the_same_kernel_without_it() {
     };
     let decl = "declare void @llvm.agx3.yield(i16 noundef zeroext) #0\n\
                 attributes #0 = { convergent nobuiltin nounwind \"no-builtins\" }\n";
-    let (Some(yields), Some(plain)) = (
-        assemble_text("yields", &kernel("k", 2, "", &body(true), decl)),
-        assemble_text("plain", &kernel("k", 2, "", &body(false), "")),
-    ) else {
-        return;
-    };
+    let (yields, plain) = (
+        assemble_text(&kernel("k", 2, "", &body(true), decl)),
+        assemble_text(&kernel("k", 2, "", &body(false), "")),
+    );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let with = compile(&yields, "k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));

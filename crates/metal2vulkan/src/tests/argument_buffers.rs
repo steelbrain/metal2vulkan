@@ -9,7 +9,6 @@ use crate::bind::{
 use crate::budget::Budget;
 use crate::library::{FunctionConstantValues, Library};
 use crate::metal::DataType as D;
-use crate::pipeline::testing::AssembleError;
 
 fn one(data_type: D, index: u32) -> ArgumentDescriptor {
     ArgumentDescriptor::new(data_type, index)
@@ -464,34 +463,21 @@ define void @kP(ptr addrspace(1) %p) {
   !"air.arg_type_name", !"float", !"air.arg_name", !"p"}
 "#;
 
-/// The layout of the argument buffer `kernel` of [`MODULE`] takes at `index`; `None` where
-/// `llvm-as` is missing.
-fn function_layout(
-    kernel: &str,
-    index: u32,
-) -> Option<Result<ArgumentBufferLayout, ArgumentLayoutError>> {
-    let bitcode = match metal2vulkan_devtools::llvm_assemble_text(MODULE) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return None;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    };
+/// The layout of the argument buffer `kernel` of [`MODULE`] takes at `index`.
+fn function_layout(kernel: &str, index: u32) -> Result<ArgumentBufferLayout, ArgumentLayoutError> {
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(MODULE);
     let library = Library::from_air(&bitcode).expect("the module decodes");
     let function = library.function(kernel).expect("the kernel");
-    Some(function.argument_buffer_layout(
+    function.argument_buffer_layout(
         index,
         &FunctionConstantValues::defaults(),
         &Budget::default(),
-    ))
+    )
 }
 
 #[test]
 fn a_functions_argument_buffer_is_laid_out_as_its_air_states() {
-    let Some(a) = function_layout("kA", 0) else {
-        return;
-    };
+    let a = function_layout("kA", 0);
     let a = a.expect("kA's argument buffer");
     // Metal's encoder: encodedLength 256, alignment 16, and each setter's bytes.
     assert_eq!(sized(&a), (256, 16));
@@ -554,9 +540,7 @@ fn a_functions_argument_buffer_is_laid_out_as_its_air_states() {
 
 #[test]
 fn struct_arrays_take_their_span_of_indices_per_element() {
-    let Some(h) = function_layout("kH", 2) else {
-        return;
-    };
+    let h = function_layout("kH", 2);
     let h = h.expect("kH's argument buffer");
     assert_eq!(sized(&h), (80, 8));
     // `Gap garr[2]` from 70, `Gap` holding ids 0 and 5: element 1 starts at 76.
@@ -595,13 +579,11 @@ fn struct_arrays_take_their_span_of_indices_per_element() {
 
 #[test]
 fn what_metal_makes_no_function_encoder_for_is_refused() {
-    let Some(aa) = function_layout("kAA", 0) else {
-        return;
-    };
+    let aa = function_layout("kAA", 0);
     assert_eq!(aa, Err(ArgumentLayoutError::ArrayOfArrays { id: 0 }));
     for (kernel, index) in [("kP", 0), ("kA", 1), ("kA", 2), ("kH", 0)] {
         assert_eq!(
-            function_layout(kernel, index).expect("assembled"),
+            function_layout(kernel, index),
             Err(ArgumentLayoutError::NoArgumentBuffer { index }),
             "{kernel} {index}"
         );

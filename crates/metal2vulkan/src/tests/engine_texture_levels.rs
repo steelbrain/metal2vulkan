@@ -14,12 +14,9 @@
 //! The fixtures (`validation/fixtures/public/engine/txt_level_*.metal`) run on the CPU
 //! interpreter's image model with the views bound as the consumer binds them, in both scheduling
 //! orders; every compiled module passes `spirv-val` under its profile .
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air::intrinsics::ImageDim;
 use crate::device::profile::DeviceProfile;
@@ -40,7 +37,8 @@ use crate::pipeline::sym::{
     PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -50,43 +48,18 @@ use crate::tests::identity_harness;
 
 // ---- Harness ----
 
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 /// A synthetic kernel's bitcode.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-texture-levels-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// The refusal of a dynamic level on a device that cannot index storage-image arrays by a
@@ -347,9 +320,7 @@ fn uses(a: &FunctionArtifact, name: &str) -> u32 {
 /// (3, and 0 of the unbound slot whose count is 0) writes nothing.
 #[test]
 fn a_write_lands_on_its_level_alone() {
-    let Some(bc) = fixture("txt_level_write") else {
-        return;
-    };
+    let bc = fixture("txt_level_write");
     let (mut ran, mut refused) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "txt_level_write", &stem, &p) else {
@@ -398,9 +369,7 @@ fn a_write_lands_on_its_level_alone() {
 /// too; a slot bound to nothing answers its neutral's.
 #[test]
 fn storage_level_queries_read_the_bound_levels() {
-    let Some(bc) = fixture("txt_level_queries") else {
-        return;
-    };
+    let bc = fixture("txt_level_queries");
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "txt_level_queries", &stem, &p) else {
@@ -442,9 +411,7 @@ fn storage_level_queries_read_the_bound_levels() {
 /// on that face of that level's view.
 #[test]
 fn a_cube_write_lands_on_the_face_of_its_level() {
-    let Some(bc) = fixture("txt_level_cube_write") else {
-        return;
-    };
+    let bc = fixture("txt_level_cube_write");
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "txt_level_cube_write", &stem, &p) else {
@@ -481,9 +448,7 @@ fn a_cube_write_lands_on_the_face_of_its_level() {
 /// `a_read_at_a_missing_level_is_metals_out_of_bounds_texel`'s).
 #[test]
 fn a_read_write_texture_reads_and_writes_its_level() {
-    let Some(bc) = fixture("txt_level_read_write") else {
-        return;
-    };
+    let bc = fixture("txt_level_read_write");
     let mut ran = 0;
     let seed = |e: u32, x: u32, y: u32| [fl((10 * e + x) as f32), fl(y as f32), fl(0.0), fl(1.0)];
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -529,9 +494,7 @@ fn a_read_write_texture_reads_and_writes_its_level() {
 /// lands on that level alone; past the count it is dropped.
 #[test]
 fn a_slice_lands_on_its_level() {
-    let Some(bc) = fixture("txt_level_slice") else {
-        return;
-    };
+    let bc = fixture("txt_level_slice");
     let mut ran = 0;
     for (stem, p) in threadgroup_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "txt_level_slice", &stem, &p) else {
@@ -1052,9 +1015,7 @@ const LEVEL_READ_KERNELS: [LevelRead; 7] = [
 /// an existing level stay as before.
 #[test]
 fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
-    let Some(bc) = assemble("level_reads", LEVEL_READS) else {
-        return;
-    };
+    let bc = assemble(LEVEL_READS);
     let mut ran: BTreeMap<&str, Vec<Class>> = BTreeMap::new();
     for (stem, p, class) in classed_profiles() {
         for k in &LEVEL_READ_KERNELS {
@@ -1141,10 +1102,7 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
 /// the query answers from the first level.
 #[test]
 fn level_views_declare_every_level_of_the_largest_texture() {
-    let (Some(write), Some(queries)) = (fixture("txt_level_write"), fixture("txt_level_queries"))
-    else {
-        return;
-    };
+    let (write, queries) = (fixture("txt_level_write"), fixture("txt_level_queries"));
     let (mut ok, mut refused) = (0, 0);
     let mut profiles = committed_profiles().expect("profiles");
     let uniform_only = crate::pipeline::testing::profile_without(
@@ -1218,9 +1176,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 /// 2-level texture is written, of a 1-level texture nothing is.
 #[test]
 fn a_constant_level_indexes_its_view_directly() {
-    let Some(bc) = assemble("constant_level", CONSTANT_LEVEL) else {
-        return;
-    };
+    let bc = assemble(CONSTANT_LEVEL);
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let (plan, m) = match typed_module(&bc, "k", &p) {
@@ -1286,9 +1242,7 @@ declare void @air.write_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
 /// atomically and accessed at a level stays the typed refusal.
 #[test]
 fn an_atomic_slot_with_level_views_is_refused() {
-    let Some(bc) = assemble("atomic_and_level", ATOMIC_AND_LEVEL) else {
-        return;
-    };
+    let bc = assemble(ATOMIC_AND_LEVEL);
     let p = profile("moltenvk-m3").expect("profile");
     let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture));
     match compile(&bc, "k", &p) {
@@ -1320,9 +1274,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 /// on every other profile a write that is dropped.
 #[test]
 fn a_constant_level_past_every_texture_is_indexed_as_a_dynamic_one() {
-    let Some(bc) = assemble("past_every_level", PAST_EVERY_LEVEL) else {
-        return;
-    };
+    let bc = assemble(PAST_EVERY_LEVEL);
     let (mut ran, mut refused) = (0, 0);
     let mut profiles = committed_profiles().expect("profiles");
     profiles.push((
@@ -1386,9 +1338,7 @@ declare i32 @air.get_num_mip_levels_texture_1d_array(ptr addrspace(1))
 /// always returns 0 (MSL 4.1), sampled or storage, whatever the bound image's level count.
 #[test]
 fn one_d_textures_have_no_levels() {
-    let Some(bc) = assemble("one_d_levels", ONE_D_LEVELS) else {
-        return;
-    };
+    let bc = assemble(ONE_D_LEVELS);
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "k", &stem, &p) else {
@@ -1415,9 +1365,7 @@ fn one_d_textures_have_no_levels() {
 /// and passes L3.
 #[test]
 fn under_the_identity_domains_a_write_at_a_run_time_level_is_lowered() {
-    let Some(bc) = fixture("txt_level_write") else {
-        return;
-    };
+    let bc = fixture("txt_level_write");
     for stem in ["lavapipe", "runtime-floor"] {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         let a = compile(&bc, "txt_level_write", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));

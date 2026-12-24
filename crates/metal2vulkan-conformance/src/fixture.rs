@@ -25,7 +25,7 @@
 //! holds, and a copied fixture would be a second set of bytes to keep in step with the first.
 
 use crate::case::ShaderSource;
-use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, fixtures_dir, try_llvm_assemble, AssembleError};
 use std::path::PathBuf;
 
 /// The extension of the text the runtime's side assembles.
@@ -68,7 +68,7 @@ impl Fixture {
 
     /// The AIR bitcode the runtime parses, as `llvm-as` assembles the fixture's `.ll`.
     pub fn bitcode(&self) -> Result<Vec<u8>, String> {
-        llvm_assemble(&self.path(RUNTIME_TEXT)).map_err(|error| match error {
+        try_llvm_assemble(&self.path(RUNTIME_TEXT)).map_err(|error| match error {
             AssembleError::Missing(why) => format!("no llvm-as: {why}"),
             AssembleError::Rejected(why) => format!("llvm-as rejected {}: {why}", self.name),
         })

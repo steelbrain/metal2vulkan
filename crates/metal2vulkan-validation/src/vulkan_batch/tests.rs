@@ -988,7 +988,8 @@ fn the_report_counts_by_family_and_class_and_names_each_non_match() {
 
 /// A report narrowed by `--case-id` counts only the requested cases: its `selected=` is the
 /// requested count, and a run of another case in the same output is neither counted nor named. A
-/// requested case without a current Metal row is an error naming it, as it is for a batch.
+/// requested case without a current Metal row leaves the others selected, is named on a line of its
+/// own and ends the report as a failure, as it does a batch.
 #[test]
 fn a_report_narrowed_to_requested_cases_counts_only_them() {
     let (wanted, other, unqualified) = (case(1, "a"), case(2, "b"), case(3, "c"));
@@ -1003,27 +1004,23 @@ fn a_report_narrowed_to_requested_cases_counts_only_them() {
             METAL_ENV,
         )
     };
-    assert_eq!(
-        requested_cases(qualified(), &[], METAL_ENV).unwrap().len(),
-        2
-    );
-    let selected = requested_cases(
-        qualified(),
-        std::slice::from_ref(&wanted.case_id),
-        METAL_ENV,
-    )
-    .unwrap();
+    let (all, missing) = requested_cases(qualified(), &[]);
+    assert_eq!((all.len(), missing.len()), (2, 0));
+    let asked = [wanted.case_id.clone(), unqualified.case_id.clone()];
+    let (selected, missing) = requested_cases(qualified(), &asked);
     assert_eq!(selected, std::slice::from_ref(&wanted));
-    let error = requested_cases(
-        qualified(),
-        &[wanted.case_id.clone(), unqualified.case_id.clone()],
-        METAL_ENV,
-    )
-    .unwrap_err();
-    assert!(
-        error.contains(&unqualified.case_id) && !error.contains(&wanted.case_id),
-        "{error}"
+    assert_eq!(missing, std::slice::from_ref(&unqualified.case_id));
+    let mut lines = Vec::new();
+    let end = needs_metal(&missing, METAL_ENV, |line| lines.push(line));
+    assert_eq!(
+        lines,
+        [format!("batch-needs-metal case={}", unqualified.case_id)]
     );
+    assert!(
+        end.is_err_and(|error| error.starts_with("1 requested cases ")),
+        "a missing Metal row ends as a failure"
+    );
+    assert_eq!(needs_metal(&[], METAL_ENV, |_| unreachable!()), Ok(()));
     let runs = [
         done(&wanted, Pass::Engine, Outcome::Match, 1.0, ""),
         done(&other, Pass::Engine, Outcome::Failed, 2.0, "other failed"),

@@ -8,27 +8,20 @@ use super::*;
 use crate::case::{attachmentless_fragment_test_case, RenderTargetResource, VaryingValue};
 use crate::check::loop_free::DecodedModule;
 use metal2vulkan_air::abi::{Interpolation, Sampling};
-use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// `text` assembled with `llvm-as`, or `None` (a visible skip) without it.
-fn assembled(test: &str, text: &str) -> Option<Vec<u8>> {
+/// `text` assembled with `llvm-as`.
+fn assembled(text: &str) -> Vec<u8> {
     let scratch = crate::ScratchDir::new("companion-test").unwrap();
     let path = scratch.path().join("module.ll");
     std::fs::write(&path, text).unwrap();
-    bitcode_of(test, &path)
+    bitcode_of(&path)
 }
 
-fn bitcode_of(test: &str, path: &Path) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED {test}: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {}: {why}", path.display()),
-    }
+fn bitcode_of(path: &Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
 /// A case of `stage` for `entry` with a 1x1 `format` render target 0.
@@ -53,10 +46,10 @@ pub(crate) fn derived(case: &AuthoredCase, bitcode: &[u8]) -> Result<Option<Comp
     derive(case, decoded.module(), abi, &interface)
 }
 
-/// The decoded module of a companion's opaque spelling, or `None` without `llvm-as`.
-fn companion_module(test: &str, companion: &Companion) -> Option<DecodedModule> {
-    let bitcode = assembled(test, &companion.air_text(Spelling::Opaque))?;
-    Some(DecodedModule::from_bitcode("companion", &bitcode).unwrap())
+/// The decoded module of a companion's opaque spelling.
+fn companion_module(companion: &Companion) -> DecodedModule {
+    let bitcode = assembled(&companion.air_text(Spelling::Opaque));
+    DecodedModule::from_bitcode("companion", &bitcode).unwrap()
 }
 
 /// The single entry point of `decoded`, which is `entry`.
@@ -93,10 +86,7 @@ fn same_type(m: &Module, a: TypeId, n: &Module, b: TypeId) -> bool {
 
 #[test]
 fn a_fragment_case_draws_through_a_passthrough_of_every_varying_it_reads() {
-    let test = "a_fragment_case_draws_through_a_passthrough_of_every_varying_it_reads";
-    let Some(bitcode) = bitcode_of(test, &engine_dir().join("stage_io.ll")) else {
-        return;
-    };
+    let bitcode = bitcode_of(&engine_dir().join("stage_io.ll"));
     let case = case(
         Stage::Fragment,
         "stage_io_fragment",
@@ -146,9 +136,7 @@ fn a_fragment_case_draws_through_a_passthrough_of_every_varying_it_reads() {
     // The generated vertex function writes the position and exactly the fragment's varyings,
     // under their keys and at their IR types.
     let companion = Companion::PassthroughVertex(vertex);
-    let Some(generated) = companion_module(test, &companion) else {
-        return;
-    };
+    let generated = companion_module(&companion);
     let fragment = DecodedModule::from_bitcode("stage_io", &bitcode).unwrap();
     let ep = only_entry(&generated, PASSTHROUGH_VERTEX_ENTRY);
     assert!(matches!(
@@ -208,10 +196,7 @@ declare float @air.fast_rsqrt.f32(float)
 
 #[test]
 fn passthrough_values_follow_the_oracles_rules_and_keys_survive_the_text() {
-    let test = "passthrough_values_follow_the_oracles_rules_and_keys_survive_the_text";
-    let Some(bitcode) = assembled(test, FRAGMENT) else {
-        return;
-    };
+    let bitcode = assembled(FRAGMENT);
     let case = case(Stage::Fragment, "normals", TextureFormat::Rgba32Float);
     let Some(Companion::PassthroughVertex(vertex)) = derived(&case, &bitcode).unwrap() else {
         panic!("a fragment case has a passthrough vertex");
@@ -243,7 +228,7 @@ fn passthrough_values_follow_the_oracles_rules_and_keys_survive_the_text() {
             "fmul fast float %x, %x",
         )
         .replace("declare float @air.fast_rsqrt.f32(float)", "");
-    let bitcode_plain = assembled(test, &plain).unwrap();
+    let bitcode_plain = assembled(&plain);
     let Some(Companion::PassthroughVertex(alike)) = derived(&case, &bitcode_plain).unwrap() else {
         panic!("a fragment case has a passthrough vertex");
     };
@@ -256,9 +241,7 @@ fn passthrough_values_follow_the_oracles_rules_and_keys_survive_the_text() {
     );
 
     let companion = Companion::PassthroughVertex(vertex);
-    let Some(generated) = companion_module(test, &companion) else {
-        return;
-    };
+    let generated = companion_module(&companion);
     let fragment = DecodedModule::from_bitcode("fragment", &bitcode).unwrap();
     let ep = only_entry(&generated, PASSTHROUGH_VERTEX_ENTRY);
     let roles = ep
@@ -300,10 +283,7 @@ fn authored_normals() -> AuthoredCase {
 
 #[test]
 fn authored_varying_values_replace_the_defaults_of_their_keys_only() {
-    let test = "authored_varying_values_replace_the_defaults_of_their_keys_only";
-    let Some(bitcode) = assembled(test, FRAGMENT) else {
-        return;
-    };
+    let bitcode = assembled(FRAGMENT);
     let Some(Companion::PassthroughVertex(vertex)) =
         derived(&authored_normals(), &bitcode).unwrap()
     else {
@@ -344,19 +324,14 @@ fn authored_varying_values_replace_the_defaults_of_their_keys_only() {
     ] {
         assert!(text.contains(constant), "{constant} in\n{text}");
     }
-    let Some(generated) = companion_module(test, &companion) else {
-        return;
-    };
+    let generated = companion_module(&companion);
     let ep = only_entry(&generated, PASSTHROUGH_VERTEX_ENTRY);
     assert_eq!(ep.outputs.len(), 8);
 }
 
 #[test]
 fn an_authored_varying_value_must_fit_a_varying_the_fragment_reads() {
-    let test = "an_authored_varying_value_must_fit_a_varying_the_fragment_reads";
-    let Some(bitcode) = assembled(test, FRAGMENT) else {
-        return;
-    };
+    let bitcode = assembled(FRAGMENT);
     for (key, lanes, refusal) in [
         (
             "generated(9missingf)",
@@ -424,11 +399,7 @@ fn the_two_spellings_differ_only_in_how_metadata_names_the_entry() {
 
 #[test]
 fn an_observed_vertex_case_draws_into_an_observer_of_its_value() {
-    let test = "an_observed_vertex_case_draws_into_an_observer_of_its_value";
-    let Some(triangle) = bitcode_of(test, &fixtures_dir().join("vertex_varying_triangle.ll"))
-    else {
-        return;
-    };
+    let triangle = bitcode_of(&fixtures_dir().join("vertex_varying_triangle.ll"));
     let mut observed = case(
         Stage::Vertex,
         "vertex_varying_triangle",
@@ -457,9 +428,7 @@ fn an_observed_vertex_case_draws_into_an_observer_of_its_value() {
         )
     );
     let companion = Companion::ObserverFragment(observer.clone());
-    let Some(generated) = companion_module(test, &companion) else {
-        return;
-    };
+    let generated = companion_module(&companion);
     let ep = only_entry(&generated, OBSERVER_FRAGMENT_ENTRY);
     assert!(matches!(
         ep.stage,
@@ -510,10 +479,7 @@ fn an_observed_vertex_case_draws_into_an_observer_of_its_value() {
 /// (`mesh_draws_grid` writes two `uint4` primitive fields and a position).
 #[test]
 fn an_observed_mesh_case_draws_into_an_observer_of_its_output() {
-    let test = "an_observed_mesh_case_draws_into_an_observer_of_its_output";
-    let Some(bitcode) = bitcode_of(test, &engine_dir().join("mesh_draws.ll")) else {
-        return;
-    };
+    let bitcode = bitcode_of(&engine_dir().join("mesh_draws.ll"));
     let mut observed = case(Stage::Mesh, "mesh_draws_grid", TextureFormat::Rgba32Uint);
     let observe = |case: &mut AuthoredCase, observation| {
         case.mesh_draw = Some(crate::case::MeshDraw {
@@ -559,14 +525,13 @@ fn an_observed_mesh_case_draws_into_an_observer_of_its_output() {
         mesh: None,
         fragment: Some(observer),
     });
-    if let Some(generated) = companion_module(test, &companion) {
-        let ep = only_entry(&generated, OBSERVER_FRAGMENT_ENTRY);
-        assert!(matches!(
-            &ep.params[0].role,
-            ParamRole::FragmentInput(varying) if varying.key == key
-                && varying.interpolation == Interpolation::Flat
-        ));
-    }
+    let generated = companion_module(&companion);
+    let ep = only_entry(&generated, OBSERVER_FRAGMENT_ENTRY);
+    assert!(matches!(
+        &ep.params[0].role,
+        ParamRole::FragmentInput(varying) if varying.key == key
+            && varying.interpolation == Interpolation::Flat
+    ));
 
     // The position.
     observed.render_targets[0].format = TextureFormat::Rgba32Float;
@@ -610,10 +575,7 @@ fn an_observed_mesh_case_draws_into_an_observer_of_its_output() {
 /// same key; a payload needs whole words and a target wide enough for a row.
 #[test]
 fn an_object_case_s_launch_draws_through_a_generated_mesh_function() {
-    let test = "an_object_case_s_launch_draws_through_a_generated_mesh_function";
-    let Some(bitcode) = bitcode_of(test, &engine_dir().join("mesh_draws.ll")) else {
-        return;
-    };
+    let bitcode = bitcode_of(&engine_dir().join("mesh_draws.ll"));
     let mut launched = case(
         Stage::Object,
         "mesh_draws_object",
@@ -670,50 +632,49 @@ fn an_object_case_s_launch_draws_through_a_generated_mesh_function() {
             Some(OBSERVER_FRAGMENT_ENTRY)
         ]
     );
-    if let Some(generated) = companion_module(test, &companion) {
-        let abi = generated.abi().unwrap();
-        assert_eq!(abi.entries.len(), 2);
-        let mesh = entry_point(generated.module(), abi, OBSERVER_MESH_ENTRY).unwrap();
-        let outputs = mesh
-            .params
-            .iter()
-            .find_map(|binding| match &binding.role {
-                ParamRole::Mesh(outputs) => Some(outputs.as_ref()),
-                _ => None,
-            })
-            .unwrap();
-        // A triangle for the grid's pixel and each of the payload's two pixels.
-        assert_eq!(outputs.vertex.len(), 1);
-        assert!(matches!(
-            outputs.primitive.as_slice(),
-            [field] if matches!(&field.role, MeshFieldRole::PrimitiveData { slot: 0, key: k } if *k == key)
-        ));
-        let payload = mesh
-            .params
-            .iter()
-            .find(|binding| matches!(binding.role, ParamRole::Payload { .. }))
-            .unwrap();
-        assert_eq!((payload.ty.size, payload.ty.align), (Some(32), Some(16)));
-        let writes = MeshWrites::of(generated.module());
-        assert!(writes.position);
-        assert_eq!(
-            writes.data_type(0, true).map(mesh_data_type),
-            Ok(Some(VaryingType {
-                scalar: Scalar::I32,
-                lanes: 4
-            }))
-        );
-        let ep = entry_point(generated.module(), abi, OBSERVER_FRAGMENT_ENTRY).unwrap();
-        assert!(matches!(
-            &ep.params[0].role,
-            ParamRole::FragmentInput(varying) if varying.key == key
-                && varying.interpolation == Interpolation::Flat
-        ));
-        // The typed spelling differs only in its pointers.
-        let typed = companion.air_text(Spelling::Typed);
-        assert!(typed.contains("%struct._mesh_t addrspace(7)* %out"));
-        assert!(typed.contains("%struct.metal2vulkan_payload addrspace(6)* %payload"));
-    }
+    let generated = companion_module(&companion);
+    let abi = generated.abi().unwrap();
+    assert_eq!(abi.entries.len(), 2);
+    let mesh = entry_point(generated.module(), abi, OBSERVER_MESH_ENTRY).unwrap();
+    let outputs = mesh
+        .params
+        .iter()
+        .find_map(|binding| match &binding.role {
+            ParamRole::Mesh(outputs) => Some(outputs.as_ref()),
+            _ => None,
+        })
+        .unwrap();
+    // A triangle for the grid's pixel and each of the payload's two pixels.
+    assert_eq!(outputs.vertex.len(), 1);
+    assert!(matches!(
+        outputs.primitive.as_slice(),
+        [field] if matches!(&field.role, MeshFieldRole::PrimitiveData { slot: 0, key: k } if *k == key)
+    ));
+    let payload = mesh
+        .params
+        .iter()
+        .find(|binding| matches!(binding.role, ParamRole::Payload { .. }))
+        .unwrap();
+    assert_eq!((payload.ty.size, payload.ty.align), (Some(32), Some(16)));
+    let writes = MeshWrites::of(generated.module());
+    assert!(writes.position);
+    assert_eq!(
+        writes.data_type(0, true).map(mesh_data_type),
+        Ok(Some(VaryingType {
+            scalar: Scalar::I32,
+            lanes: 4
+        }))
+    );
+    let ep = entry_point(generated.module(), abi, OBSERVER_FRAGMENT_ENTRY).unwrap();
+    assert!(matches!(
+        &ep.params[0].role,
+        ParamRole::FragmentInput(varying) if varying.key == key
+            && varying.interpolation == Interpolation::Flat
+    ));
+    // The typed spelling differs only in its pointers.
+    let typed = companion.air_text(Spelling::Typed);
+    assert!(typed.contains("%struct._mesh_t addrspace(7)* %out"));
+    assert!(typed.contains("%struct.metal2vulkan_payload addrspace(6)* %payload"));
 
     // What the observer cannot draw.
     launched.render_targets[0].dimensions = [2, 8];
@@ -763,10 +724,7 @@ fn payload_draw() -> crate::case::MeshDraw {
 /// sets the authored grid; the launch holds at least what the mesh function reads.
 #[test]
 fn a_mesh_case_s_object_launch_draws_through_a_generated_object_function() {
-    let test = "a_mesh_case_s_object_launch_draws_through_a_generated_object_function";
-    let Some(bitcode) = bitcode_of(test, &engine_dir().join("mesh_draws.ll")) else {
-        return;
-    };
+    let bitcode = bitcode_of(&engine_dir().join("mesh_draws.ll"));
     let mut payload = case(Stage::Mesh, "mesh_draws_mesh", TextureFormat::Rgba32Uint);
     payload.mesh_draw = Some(payload_draw());
     let Some(Companion::MeshStages(stages)) = derived(&payload, &bitcode).unwrap() else {
@@ -791,22 +749,21 @@ fn a_mesh_case_s_object_launch_draws_through_a_generated_object_function() {
         [Stage::Object, Stage::Mesh, Stage::Fragment].map(|stage| companion.stage_entry(stage)),
         [Some(PAYLOAD_OBJECT_ENTRY), None, None]
     );
-    if let Some(generated) = companion_module(test, &companion) {
-        let ep = only_entry(&generated, PAYLOAD_OBJECT_ENTRY);
-        let payload = ep
-            .params
-            .iter()
-            .find(|binding| matches!(binding.role, ParamRole::Payload { .. }))
-            .unwrap();
-        assert_eq!((payload.ty.size, payload.ty.align), (Some(32), Some(16)));
-        assert!(ep
-            .params
-            .iter()
-            .any(|binding| matches!(binding.role, ParamRole::MeshGridProperties)));
-        let typed = companion.air_text(Spelling::Typed);
-        assert!(typed.contains("%struct._mesh_grid_properties_t addrspace(3)* %grid"));
-        assert!(typed.contains("%struct.metal2vulkan_payload addrspace(6)* %payload"));
-    }
+    let generated = companion_module(&companion);
+    let ep = only_entry(&generated, PAYLOAD_OBJECT_ENTRY);
+    let param = ep
+        .params
+        .iter()
+        .find(|binding| matches!(binding.role, ParamRole::Payload { .. }))
+        .unwrap();
+    assert_eq!((param.ty.size, param.ty.align), (Some(32), Some(16)));
+    assert!(ep
+        .params
+        .iter()
+        .any(|binding| matches!(binding.role, ParamRole::MeshGridProperties)));
+    let typed = companion.air_text(Spelling::Typed);
+    assert!(typed.contains("%struct._mesh_grid_properties_t addrspace(3)* %grid"));
+    assert!(typed.contains("%struct.metal2vulkan_payload addrspace(6)* %payload"));
 
     // With an observation in its fragment partner's place, the companion holds both.
     let draw = payload.mesh_draw.as_mut().unwrap();
@@ -830,10 +787,7 @@ fn a_mesh_case_s_object_launch_draws_through_a_generated_object_function() {
 /// The IR carries no integer sign: the observed target's format states it.
 #[test]
 fn an_integer_observation_takes_its_sign_from_the_target() {
-    let test = "an_integer_observation_takes_its_sign_from_the_target";
-    let Some(bitcode) = bitcode_of(test, &engine_dir().join("stage_io.ll")) else {
-        return;
-    };
+    let bitcode = bitcode_of(&engine_dir().join("stage_io.ll"));
     // `stage_io_vertex`'s varyings: `uv` (half2), `tint` (float4), `id` (uint).
     let mut observed = case(Stage::Vertex, "stage_io_vertex", TextureFormat::Rgba32Sint);
     observed.vertex_observation = Some(VertexObservation::Varying { location: 2 });
@@ -847,9 +801,7 @@ fn an_integer_observation_takes_its_sign_from_the_target() {
             panic!("an observed vertex case has an observer fragment");
         };
         assert_eq!(observer.output, output);
-        let Some(generated) = companion_module(test, &Companion::ObserverFragment(observer)) else {
-            return;
-        };
+        let generated = companion_module(&Companion::ObserverFragment(observer));
         let ep = only_entry(&generated, OBSERVER_FRAGMENT_ENTRY);
         assert!(matches!(
             &ep.params[0].role,
@@ -863,7 +815,7 @@ fn an_integer_observation_takes_its_sign_from_the_target() {
     let Some(Companion::ObserverFragment(observer)) = derived(&observed, &bitcode).unwrap() else {
         panic!("an observed vertex case has an observer fragment");
     };
-    assert!(companion_module(test, &Companion::ObserverFragment(observer)).is_some());
+    companion_module(&Companion::ObserverFragment(observer));
 }
 
 /// Every companion links with the stage it completes in one engine render pipeline: by user
@@ -877,13 +829,10 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
         FunctionDescriptor, RenderPipelineDescriptor, StageSource, VertexAttributeDescriptor,
         VertexBufferLayoutDescriptor, VertexDescriptor,
     };
-    let test = "generated_companions_link_with_their_cases_in_the_engine";
-    let (Some(fragment), Some(triangle)) = (
-        bitcode_of(test, &fixtures_dir().join("fragment_varying_color.ll")),
-        bitcode_of(test, &fixtures_dir().join("vertex_varying_triangle.ll")),
-    ) else {
-        return;
-    };
+    let (fragment, triangle) = (
+        bitcode_of(&fixtures_dir().join("fragment_varying_color.ll")),
+        bitcode_of(&fixtures_dir().join("vertex_varying_triangle.ll")),
+    );
     let device = metal2vulkan::device::Device::from_queries(
         crate::engine::load_description("lavapipe").unwrap(),
     )
@@ -957,9 +906,7 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
 
     // The launch observer's mesh function under the object function whose payload it reads, and
     // its observer fragment of the primitive data it writes.
-    let Some(draws) = bitcode_of(test, &engine_dir().join("mesh_draws.ll")) else {
-        return;
-    };
+    let draws = bitcode_of(&engine_dir().join("mesh_draws.ll"));
     let mut launched = case(
         Stage::Object,
         "mesh_draws_object",
@@ -1027,10 +974,7 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
 fn an_interpolant_draws_through_a_passthrough_of_its_value_type() {
     use metal2vulkan::library::Library;
     use metal2vulkan::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-    let test = "an_interpolant_draws_through_a_passthrough_of_its_value_type";
-    let Some(fragment) = bitcode_of(test, &engine_dir().join("pull_model_divergent.ll")) else {
-        return;
-    };
+    let fragment = bitcode_of(&engine_dir().join("pull_model_divergent.ll"));
     let case = case(
         Stage::Fragment,
         "pmd_branch_reads",
@@ -1186,13 +1130,11 @@ fn the_typed_spelling_passes_the_metal_toolchain_at_full_verification() {
         eprintln!("SKIPPED {test}: xcrun metal-opt not found");
         return;
     }
-    let (Some(stage_io), Some(normals), Some(triangle)) = (
-        bitcode_of(test, &engine_dir().join("stage_io.ll")),
-        assembled(test, FRAGMENT),
-        bitcode_of(test, &fixtures_dir().join("vertex_varying_triangle.ll")),
-    ) else {
-        return;
-    };
+    let (stage_io, normals, triangle) = (
+        bitcode_of(&engine_dir().join("stage_io.ll")),
+        assembled(FRAGMENT),
+        bitcode_of(&fixtures_dir().join("vertex_varying_triangle.ll")),
+    );
     let mut companions = vec![
         derived(
             &case(
@@ -1248,9 +1190,7 @@ fn the_typed_spelling_passes_the_metal_toolchain_at_full_verification() {
         companions.push(derived(&observed, bitcode));
     }
     // An object case's launch observer, of `mesh_draws_object`'s 32-byte payload.
-    let Some(draws) = bitcode_of(test, &engine_dir().join("mesh_draws.ll")) else {
-        return;
-    };
+    let draws = bitcode_of(&engine_dir().join("mesh_draws.ll"));
     let mut launched = case(
         Stage::Object,
         "mesh_draws_object",

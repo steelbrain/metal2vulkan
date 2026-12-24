@@ -4,12 +4,11 @@
 //!
 //! Each texture is `R32Uint`, made with `ShaderRead` and `ShaderWrite` usage, of a level count of
 //! its own: the 2D array 4 by 4 texels over 2 slices and 3 levels, the 2D one 8 by 8 texels and 4
-//! levels, the 3D one 16 texels on a side and 5 levels. A kernel stores the count it answers into
-//! 4 words, and on every device each is the texture's count. A view of levels 1 and 2 of the 2D
+//! levels, the 3D one 16 texels on a side and 5 levels. A kernel stores the count it answers into 4
+//! words, and on every device each is the texture's count. A view of levels 1 and 2 of the 2D
 //! texture answers its own 2 through the 2D kernel: the sampled view at its element is the view's
 //! own, over its levels. A `write` member's kernel is refused as `Unsupported`
-//! (`Lowering(Texture)`): its texture need not have a sampled view to count. `llvm-as` assembles
-//! the kernels; without it the test skips visibly.
+//! (`Lowering(Texture)`): its texture need not have a sampled view to count.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -21,7 +20,7 @@ mod on_device {
         IndexClass, Library, PixelFormat, Resource, ResourceUsage, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threads per dispatch.
     const THREADS: u32 = 4;
@@ -171,14 +170,7 @@ mod on_device {
 
     #[test]
     fn every_device_counts_the_levels_of_a_read_write_heap_texture() {
-        let library = match llvm_assemble_text(&module()) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the heap level kernels: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(&module())).expect("the library");
         let mut wrong = Vec::new();
         each_device(Label::HeapTextureLevels, |name, _, device| {
             let state = |kernel: &str| {

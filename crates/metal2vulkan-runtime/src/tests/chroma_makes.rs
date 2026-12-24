@@ -8,8 +8,6 @@
 //! time (`Metrics::pipeline_creation_nanos`), its translation's and its modules' SPIR-V bytes. The
 //! driver's own shader cache is the job's: a job that times a cold make gives the process an empty
 //! one.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -25,13 +23,11 @@ mod on_device {
 
     #[test]
     fn four_two_two_content_make_time() {
-        let (Some(examples), Some(levels), Some(many)) = (
+        let (examples, levels, many) = (
             examples(),
             library(&engine_dir().join("device_level.ll")),
             library(&engine_dir().join("grd_half_many_samples.ll")),
-        ) else {
-            return;
-        };
+        );
         let function = |library: &crate::Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),

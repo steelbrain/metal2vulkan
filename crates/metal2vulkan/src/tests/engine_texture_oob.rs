@@ -25,11 +25,8 @@
 //!
 //! Where the shader checks a read whose alpha it observes, the alpha comes from the texture's
 //! resource ID's word (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`), run with both values.
-//!
-//! `llvm-as` assembles the module; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
@@ -41,8 +38,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, typed_module_with,
-    AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble_text, typed_module, typed_module_with,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -380,30 +376,12 @@ attributes #9 = { nounwind willreturn memory(argmem: readwrite) }
 !63 = !{!"Metal", i32 4, i32 0, i32 0}
 "##;
 
-fn assemble() -> Option<Vec<u8>> {
-    assemble_text("texture_oob", MODULE)
+fn assemble() -> Vec<u8> {
+    assemble_text(MODULE)
 }
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-texture-oob-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join(format!("{name}.ll"));
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Three reads whose alpha reaches the output through a lane, compiled as [`MODULE`] is (`xcrun
@@ -1598,9 +1576,7 @@ const MAX: u32 = u32::MAX;
 /// at a negative (wrapped) coordinate; the texel's components and alpha follow the format class.
 #[test]
 fn texture_2d_reads_out_of_bounds_are_zero() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let rows = || {
         vec![
             ([1, 2, 0, 0], Some((0, 0, 0, [1, 2, 0]))),
@@ -1636,9 +1612,7 @@ fn texture_2d_reads_out_of_bounds_are_zero() {
 /// specialization (the insertion, extraction, and shuffle rules of `lower::texture::alpha`).
 #[test]
 fn an_alpha_reaching_the_output_through_a_lane_is_specialized() {
-    let Some(bc) = assemble_text("texture_oob_lanes", LANES) else {
-        return;
-    };
+    let bc = assemble_text(LANES);
     let rows = || {
         vec![
             ([1, 2, 0, 0], Some((0, 0, 0, [1, 2, 0]))),
@@ -1668,9 +1642,7 @@ fn an_alpha_reaching_the_output_through_a_lane_is_specialized() {
 /// A 2D-array read is out of bounds past the last slice; a 3D read past the level's depth.
 #[test]
 fn array_and_3d_reads_out_of_bounds_are_zero() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let array = ReadCase {
         entry: "oob_2d_array",
         texel: Texel::Int,
@@ -1708,9 +1680,7 @@ fn array_and_3d_reads_out_of_bounds_are_zero() {
 /// its extent; a depth read's depth is 0; a `half` read converts the zero texel.
 #[test]
 fn sample_storage_depth_and_half_reads_out_of_bounds_are_zero() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let cases = [
         ReadCase {
             entry: "oob_ms",
@@ -1777,9 +1747,7 @@ fn sample_storage_depth_and_half_reads_out_of_bounds_are_zero() {
 /// profile.
 #[test]
 fn texel_buffer_reads_out_of_bounds_are_zero() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let case = ReadCase {
         entry: "oob_buffer",
         texel: Texel::Float,
@@ -1837,9 +1805,7 @@ fn check_writes(
 /// nothing (never another cube's face).
 #[test]
 fn cube_array_writes_out_of_bounds_are_dropped() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     // 6 · 0x2AAA_AAAA + 4 wraps to 0.
     let rows = [
         [1, 1, 1, 0],
@@ -1862,9 +1828,7 @@ fn cube_array_writes_out_of_bounds_are_dropped() {
 /// A texel buffer write past its last texel writes nothing: the shader guards it on every profile.
 #[test]
 fn texel_buffer_writes_out_of_bounds_are_dropped() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let rows = [[4, 0, 0, 0], [5, 0, 0, 0], [MAX, 0, 0, 0]];
     let ran = check_writes(
         &bc,
@@ -1888,9 +1852,7 @@ fn texel_buffer_writes_out_of_bounds_are_dropped() {
 /// rows state Metal's value).
 #[test]
 fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
-    let Some(bc) = assemble_text("texture_forward", FORWARD) else {
-        return;
-    };
+    let bc = assemble_text(FORWARD);
     // (entry, texel buffer, extent, rows: x, y, the value written, and whether it is in bounds)
     type Rows = Vec<([u32; 4], bool)>;
     let kernels: [(&str, bool, [u32; 3], Rows); 2] = [
@@ -1974,9 +1936,7 @@ fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
 /// known gap of the runtime.
 #[test]
 fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
-    let Some(bc) = assemble_text("texture_forward", FORWARD) else {
-        return;
-    };
+    let bc = assemble_text(FORWARD);
     let mut atomic_inputs = LowerInputs::new();
     atomic_inputs.storage_images.insert(
         TEXTURE,
@@ -2036,9 +1996,7 @@ fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
 /// checks a read whose alpha it observes: `float4(t.read(c).xyz, 2)` and a depth read read none.
 #[test]
 fn only_an_observed_alpha_reads_the_word() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let p = without(
         "moltenvk-m3",
         &[VkFeature::RobustImageAccess2, VkFeature::RobustImageAccess],
@@ -2084,15 +2042,9 @@ fn edge_reads_short() -> String {
 /// overload takes.
 #[test]
 fn a_cube_s_or_a_narrow_read_through_a_sampler_is_refused() {
-    let Some(sampled) = assemble_text("sampled_reads", SAMPLED_READS) else {
-        return;
-    };
-    let Some(edge) = assemble_text("edge_reads", EDGE_READS) else {
-        return;
-    };
-    let Some(short) = assemble_text("edge_reads_short", &edge_reads_short()) else {
-        return;
-    };
+    let sampled = assemble_text(SAMPLED_READS);
+    let edge = assemble_text(EDGE_READS);
+    let short = assemble_text(&edge_reads_short());
     for (stem, p) in profiles() {
         for (bc, entry) in [(&edge, "edge_cube"), (&short, "edge_2d")] {
             match typed_module(bc, entry, &p) {
@@ -2122,10 +2074,10 @@ fn int(x: i32) -> u32 {
 }
 
 /// The owned fixture `engine/kernel_block_read`'s module (Metal 4.1's block reads), assembled.
-fn block_reads() -> Option<Vec<u8>> {
+fn block_reads() -> Vec<u8> {
     let path = engine_dir().join("kernel_block_read.ll");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    assemble_text("kernel_block_read", &text)
+    assemble_text(&text)
 }
 
 /// How a block reads: its offset, where its second texel is, and whether it goes through the
@@ -2188,9 +2140,7 @@ impl Block {
 /// profile without `shaderStorageImageReadWithoutFormat` (`IdentityCause::StorageTextureFormat`).
 #[test]
 fn block_reads_read_their_texels_as_reads_do() {
-    let Some(bc) = block_reads() else {
-        return;
-    };
+    let bc = block_reads();
     let points = [
         [1, 1, 0],
         [6, 1, 0],

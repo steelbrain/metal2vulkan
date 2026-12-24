@@ -13,8 +13,6 @@
 //! `engine/resident_draws`' `rd_entry_vertex` and `rd_entry_fragment` place one small triangle at
 //! the position the argument-table entry points to and sample, through the sampler the entry
 //! names, the texture the entry names: the attachment's resource ID.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -53,11 +51,7 @@ mod on_device {
     /// other does; it does not check a run-time-indexed element's layout.
     #[test]
     fn every_device_reads_its_attachment_through_an_argument_buffer_in_its_own_pass() {
-        let (Some(examples), Some(engine)) =
-            (examples(), library(&engine_dir().join("resident_draws.ll")))
-        else {
-            return;
-        };
+        let (examples, engine) = (examples(), library(&engine_dir().join("resident_draws.ll")));
         let own = descriptor(&examples, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -229,11 +223,7 @@ mod on_device {
     #[test]
     fn every_device_walks_no_attachment_at_a_draw_after_no_change() {
         const DRAWS: u64 = 64;
-        let (Some(examples), Some(engine)) =
-            (examples(), library(&engine_dir().join("resident_draws.ll")))
-        else {
-            return;
-        };
+        let (examples, engine) = (examples(), library(&engine_dir().join("resident_draws.ll")));
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(

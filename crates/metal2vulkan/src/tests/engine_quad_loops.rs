@@ -4,15 +4,11 @@
 //! them lies in a loop a back edge re-enters from inside a selection, where it takes the mode the
 //! profile gives a tangled entry and, without maximal reconvergence, the note. A fragment
 //! function with a quad or simdgroup operation keeps its mode.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 use crate::spirv::testing::{committed_profiles, spirv_dis};
 
@@ -21,37 +17,12 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 /// A constexpr sampler: magnify nearest, minify linear, repeat.
 const SAMPLER_WORDS: u64 = 34901797601020050;
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-quad-loops-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("f.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{body}"),
-    }
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// A fragment function `f` that, four trips, takes a value of its position and its trip number
@@ -157,15 +128,9 @@ fn reading(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> (&'static s
 /// `DeviceReconvergence`, on every committed profile, as no loop re-enters them.
 #[test]
 fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
-    let Some(tangle) = fixture("rch_helper_tangle") else {
-        return;
-    };
-    let Some(one_latch) = assemble("one_latch", &looped(false, false)) else {
-        return;
-    };
-    let Some(one_latch_dfdx) = assemble("one_latch_dfdx", &looped(false, true)) else {
-        return;
-    };
+    let tangle = fixture("rch_helper_tangle");
+    let one_latch = assemble(&looped(false, false));
+    let one_latch_dfdx = assemble(&looped(false, true));
     let cases: [(&[u8], &str); 9] = [
         (&tangle, "rch_tangle_sample_after"),
         (&tangle, "rch_tangle_dfdx_after"),
@@ -195,12 +160,8 @@ fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
 /// where offered, or no mode, with `DeviceReconvergence`.
 #[test]
 fn a_derivative_in_a_re_entered_loop_keeps_the_mode_and_the_note() {
-    let Some(sample) = assemble("two_latches", &looped(true, false)) else {
-        return;
-    };
-    let Some(dfdx) = assemble("two_latches_dfdx", &looped(true, true)) else {
-        return;
-    };
+    let sample = assemble(&looped(true, false));
+    let dfdx = assemble(&looped(true, true));
     for (stem, p) in committed_profiles().expect("profiles") {
         let sg = p.fields().subgroup;
         let expected = if sg.maximal_reconvergence {
@@ -220,9 +181,7 @@ fn a_derivative_in_a_re_entered_loop_keeps_the_mode_and_the_note() {
 /// reconverges, whatever its samples do.
 #[test]
 fn a_fragment_quad_operation_keeps_the_mode() {
-    let Some(tangle) = fixture("rch_helper_tangle") else {
-        return;
-    };
+    let tangle = fixture("rch_helper_tangle");
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if !p.fields().subgroup.maximal_reconvergence {
@@ -257,9 +216,7 @@ fn a_fragment_simdgroup_operation_keeps_the_mode() {
     ];
     let profiles = committed_profiles().expect("profiles");
     for (fixture_stem, entries) in cases {
-        let Some(bc) = fixture(fixture_stem) else {
-            return;
-        };
+        let bc = fixture(fixture_stem);
         for &entry in entries {
             let mut compiled = 0;
             for (stem, p) in &profiles {

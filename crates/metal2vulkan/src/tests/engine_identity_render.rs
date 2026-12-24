@@ -34,7 +34,7 @@
 //!   compiles in its one form: it pushes the draw's viewport count (`ViewportCount`) in its window,
 //!   and stores `ViewportIndex` under `shaderOutputViewportIndex`.
 //!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
@@ -49,7 +49,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
 use crate::pipeline::vertex::VertexStride;
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
@@ -57,17 +57,10 @@ use crate::vk;
 /// Profiles with `bufferDeviceAddress` and `shaderInt64`.
 const PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
-/// The fixture's library, or `None` (printed) where `llvm-as` is missing.
-fn library() -> Option<Library> {
+/// The fixture's library.
+fn library() -> Library {
     let ll = engine_dir().join("../examples/runtime_examples.ll");
-    match llvm_assemble(&ll) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{}: {e:?}", ll.display()),
-    }
+    Library::from_air(&llvm_assemble(&ll)).expect("the library")
 }
 
 /// `colored_vertex` and `colored_fragment` into one `BGRA8Unorm` attachment.
@@ -89,14 +82,7 @@ fn descriptor(library: &Library) -> RenderPipelineDescriptor {
 #[test]
 fn from_queries_pushes_the_pass_s_length_to_a_vertex_function_that_writes_its_slice() {
     let ll = engine_dir().join("rt6_layered.ll");
-    let library = match llvm_assemble(&ll) {
-        Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("{}: {e:?}", ll.display()),
-    };
+    let library = Library::from_air(&llvm_assemble(&ll)).expect("the library");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),
@@ -132,9 +118,7 @@ fn from_queries_pushes_the_pass_s_length_to_a_vertex_function_that_writes_its_sl
 
 #[test]
 fn from_queries_lowers_a_vertex_function_over_its_pushed_buffer_addresses() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let d = descriptor(&library);
     for stem in PROFILES {
         let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
@@ -184,9 +168,7 @@ fn from_queries_lowers_a_vertex_function_over_its_pushed_buffer_addresses() {
 
 #[test]
 fn from_queries_pushes_a_render_pipeline_dense_by_link() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let mut d = descriptor(&library);
     d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
         library.function("sampled_fragment").expect("the function"),
@@ -256,17 +238,10 @@ fn from_queries_pushes_a_render_pipeline_dense_by_link() {
     }
 }
 
-/// `icb_merged_attributes`' library, or `None` (printed) where `llvm-as` is missing.
-fn ima_library() -> Option<Library> {
+/// `icb_merged_attributes`' library.
+fn ima_library() -> Library {
     let ll = engine_dir().join("icb_merged_attributes.ll");
-    match llvm_assemble(&ll) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{}: {e:?}", ll.display()),
-    }
+    Library::from_air(&llvm_assemble(&ll)).expect("the library")
 }
 
 /// `ima_vertex` and `ima_fragment` into one `RGBA32Uint` attachment: attribute 0 a `float2` in
@@ -325,9 +300,7 @@ fn divisor_device(stem: &str, nonzero: bool) -> Device {
 /// instance at rate 2 is refused by the divisor feature it needs.
 #[test]
 fn from_queries_fetches_every_attribute_in_fixed_function() {
-    let Some(library) = ima_library() else {
-        return;
-    };
+    let library = ima_library();
     let d = ima_descriptor(&library);
     for stem in PROFILES {
         let device = fixed_function_device(stem);
@@ -377,9 +350,7 @@ fn from_queries_fetches_every_attribute_in_fixed_function() {
 /// is refused naming the limit.
 #[test]
 fn from_queries_divides_an_instance_step_where_the_divisor_feature_is_enabled() {
-    let Some(library) = ima_library() else {
-        return;
-    };
+    let library = ima_library();
     let stepped = |rate| {
         let mut d = ima_descriptor(&library);
         let layouts = &mut d.vertex_descriptor.as_mut().expect("the layouts").layouts;
@@ -434,9 +405,7 @@ fn from_queries_divides_an_instance_step_where_the_divisor_feature_is_enabled() 
 /// constant step's attribute in the shader.
 #[test]
 fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
-    let Some(library) = ima_library() else {
-        return;
-    };
+    let library = ima_library();
     let mut d = ima_descriptor(&library);
     let layouts = &mut d.vertex_descriptor.as_mut().expect("the layouts").layouts;
     let layout = layouts.get_mut(&1).expect("layout 1");
@@ -488,9 +457,7 @@ fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
 #[test]
 fn from_queries_pulls_the_pulled_variant_s_layouts_at_their_pushed_strides() {
     use crate::cache::VariantKey;
-    let Some(library) = ima_library() else {
-        return;
-    };
+    let library = ima_library();
     let d = ima_descriptor(&library);
     let mut key = VariantKey::new();
     key.pulled_attributes = true;
@@ -567,14 +534,7 @@ fn pulls_at_pushed_strides(
 #[test]
 fn from_queries_pushes_the_viewport_count_to_a_vertex_function_that_selects_its_viewport() {
     let ll = engine_dir().join("rt6_viewports.ll");
-    let library = match llvm_assemble(&ll) {
-        Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("{}: {e:?}", ll.display()),
-    };
+    let library = Library::from_air(&llvm_assemble(&ll)).expect("the library");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),

@@ -8,8 +8,6 @@
 //! - an `access::write` write through the view stores the value unswizzled at each texel;
 //! - an `access::read_write` slot bound to the view is `Gap::SwizzledReadWrite`, found at the
 //!   dispatch, with nothing recorded; the same kernel over the texture itself reads its texel.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -21,21 +19,17 @@ mod on_device {
         StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
         TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The texture's every texel, in bytes.
     const TEXEL: [u8; 4] = [10, 20, 30, 40];
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble(&engine_dir().join("rrp_swizzled_storage.ll")) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("rrp_swizzled_storage.ll: {error:?}"),
-        }
+    /// The fixture's library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble(
+            &engine_dir().join("rrp_swizzled_storage.ll"),
+        ))
+        .expect("the library")
     }
 
     /// The kernel `name`'s state, each sampler it numbers served by sampler 0.
@@ -87,9 +81,7 @@ mod on_device {
 
     #[test]
     fn every_device_reads_through_a_view_s_swizzle_and_writes_past_it() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SwizzledKernels, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -7,8 +7,8 @@
 //! pipeline-level properties the skeleton owns: determinism, the zeroed-relocation property, the typed/opaque identity, the size
 //! check before emission, and clean refusals for everything the families do not lower yet.
 //!
-//! `llvm-as` (and, `xcrun metal-as` on macOS) assemble the fixtures; a missing tool skips its test
-//! visibly, a tool that rejects an engine fixture fails it.
+//! `llvm-as` (and, `xcrun metal-as` on macOS) assemble the fixtures, a tool that rejects an engine
+//! fixture fails it.
 
 use crate::device::DeviceProfile;
 use crate::error::{Error, InternalKind, Limit};
@@ -24,8 +24,8 @@ use crate::pipeline::sym::{
     Axis, PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble, meter,
-    profile, zero_relocations, AssembleError, Scratch,
+    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    metal_assemble, meter, profile, try_llvm_assemble, zero_relocations, AssembleError,
 };
 use crate::vk;
 use std::collections::BTreeSet;
@@ -33,16 +33,9 @@ use std::collections::BTreeSet;
 /// The M1 profiles.
 const M1_PROFILES: [&str; 2] = ["moltenvk-m3", "runtime-floor"];
 
-/// `store_const` as opaque bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn store_const() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("store_const.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected store_const.ll: {why}"),
-    }
+/// `store_const` as opaque bitcode.
+fn store_const() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("store_const.ll"))
 }
 
 fn buffer0() -> SlotRef {
@@ -143,7 +136,7 @@ fn check_artifact(a: &FunctionArtifact, p: &DeviceProfile, what: &str) {
 /// M1: `store_const` passes the whole pipeline and L3 on the three M1 profiles.
 #[test]
 fn store_const_passes_the_pipeline_on_every_m1_profile() {
-    let Some(bitcode) = store_const() else { return };
+    let bitcode = store_const();
     for stem in M1_PROFILES {
         let p = profile(stem).expect("profile");
         let a =
@@ -172,7 +165,7 @@ fn store_const_passes_the_pipeline_on_every_m1_profile() {
 /// module validates.
 #[test]
 fn a_constant_offset_store_at_its_address_is_unchecked() {
-    let Some(bitcode) = store_const() else { return };
+    let bitcode = store_const();
     let p = profile("runtime-floor").expect("profile");
     assert!(!p.binds_kernel_buffers());
     let a = compile(&bitcode, "store_const", &p).expect("compile");
@@ -185,7 +178,7 @@ fn a_constant_offset_store_at_its_address_is_unchecked() {
 /// link tables.
 #[test]
 fn compilation_and_link_are_deterministic() {
-    let Some(bitcode) = store_const() else { return };
+    let bitcode = store_const();
     for stem in M1_PROFILES {
         let p = profile(stem).expect("profile");
         let a = compile(&bitcode, "store_const", &p).expect("compile");
@@ -201,7 +194,7 @@ fn compilation_and_link_are_deterministic() {
 /// zeroed are identical, and only relocation slots differ between links.
 #[test]
 fn zeroed_relocation_slots_are_link_independent() {
-    let Some(bitcode) = store_const() else { return };
+    let bitcode = store_const();
     let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "store_const", &p).expect("compile");
     let slots: BTreeSet<usize> = a.module.relocs.iter().map(|(_, at)| *at as usize).collect();
@@ -245,7 +238,7 @@ fn zeroed_relocation_slots_are_link_independent() {
 /// identical SPIR-V (macOS only; skipped visibly elsewhere).
 #[test]
 fn typed_and_opaque_bitcode_give_identical_spirv() {
-    let Some(opaque) = store_const() else { return };
+    let opaque = store_const();
     let typed = match metal_assemble(&engine_dir().join("store_const.air.ll")) {
         Ok(b) => b,
         Err(AssembleError::Missing(why)) => {
@@ -266,7 +259,7 @@ fn typed_and_opaque_bitcode_give_identical_spirv() {
 /// A module above the word cap is refused.
 #[test]
 fn a_module_above_the_word_cap_is_refused() {
-    let Some(bitcode) = store_const() else { return };
+    let bitcode = store_const();
     let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "store_const", &p).expect("compile");
     let words = a.module.words.len() as u64;
@@ -300,13 +293,7 @@ fn a_module_above_the_word_cap_is_refused() {
 #[test]
 fn a_loop_kernel_compiles() {
     let ll = fixtures_dir().join("kernel_bounded_loop_word.ll");
-    let bitcode = match llvm_assemble(&ll) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("SKIPPED: {e:?}");
-            return;
-        }
-    };
+    let bitcode = llvm_assemble(&ll);
     let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "bounded_loop_word", &p).unwrap_or_else(|e| panic!("{e}"));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
@@ -350,19 +337,7 @@ done:
 
 #[test]
 fn a_switch_on_a_dispatch_builtin_is_the_dispatch_familys() {
-    let scratch = Scratch::new("m2v-switch-gid");
-    let dir = scratch.path();
-    let ll = dir.join("switch_on_gid.ll");
-    std::fs::write(&ll, SWITCH_ON_GID).expect("write");
-    let assembled = llvm_assemble(&ll);
-    let bitcode = match assembled {
-        Ok(b) => b,
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            return;
-        }
-        Err(e) => panic!("llvm-as rejected the inline kernel: {e:?}"),
-    };
+    let bitcode = llvm_assemble_text(SWITCH_ON_GID);
     let p = profile("moltenvk-m3").expect("profile");
     // The dispatch family lowers the builtin: the selector is the dispatch family's value (a grid
     // builtin, so the kernel reads its region), and the module passes L3.
@@ -388,14 +363,10 @@ fn every_public_fixture_compiles_or_refuses_without_an_internal_error() {
     files.sort();
     let (mut ok, mut refused, mut skipped) = (0, 0, 0);
     for ll in files {
-        let bitcode = match llvm_assemble(&ll) {
+        let bitcode = match try_llvm_assemble(&ll).map_err(AssembleError::rejection) {
             Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
             // Legacy top-level fixtures this `llvm-as` rejects are not engine inputs.
-            Err(AssembleError::Rejected(why)) => {
+            Err(why) => {
                 assert!(!ll.starts_with(engine_dir()), "{ll:?}: {why}");
                 skipped += 1;
                 continue;

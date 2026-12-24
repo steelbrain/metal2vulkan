@@ -14,11 +14,8 @@
 //!   dynamic indices are bounded (a typed alloca's out-of-range load
 //!   is 0 and its out-of-range store is dropped; a constant global's out-of-range load reads the
 //!   level's last element) and unclamped without it.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::profile::DeviceProfile;
@@ -30,7 +27,8 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -44,29 +42,11 @@ fn p(stem: &str) -> DeviceProfile {
     profile(stem).expect("profile")
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-arena-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 fn out_slot(index: u32) -> ResourceSlot {
@@ -149,14 +129,7 @@ fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
 /// `out[t] = (8191 - t) * 3` with 1024 threads.
 #[test]
 fn a_32768_byte_threadgroup_array_compiles_for_moltenvk_and_lavapipe() {
-    let bc = match llvm_assemble(&engine_dir().join("threadgroup_32k.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("threadgroup_32k.ll"));
     for stem in ["moltenvk-m3", "lavapipe"] {
         let prof = p(stem);
         assert_eq!(prof.fields().limits.max_compute_shared_memory_size, 32768);
@@ -216,15 +189,9 @@ fn the_static_arena_is_checked_against_max_compute_shared_memory_size() {
         }
         other => other,
     };
-    let Some(over) = assemble("over", &big_array_kernel(8193)) else {
-        return;
-    };
-    let Some(full) = assemble("full", &big_array_kernel(8192)) else {
-        return;
-    };
-    let Some(half) = assemble("half", &big_array_kernel(4096)) else {
-        return;
-    };
+    let over = assemble(&big_array_kernel(8193));
+    let full = assemble(&big_array_kernel(8192));
+    let half = assemble(&big_array_kernel(4096));
     let e = compile(&over, "big", &p("moltenvk-m3")).expect_err("over the limit");
     assert_eq!(strip(e), refusal(32772, 32768));
     let e = compile(&full, "big", &p("runtime-floor")).expect_err("over 16 KiB");
@@ -285,9 +252,7 @@ declare void @air.wg.barrier(i32, i32)
 /// exact.
 #[test]
 fn threadgroup_regions_follow_their_specialized_lengths() {
-    let Some(bc) = assemble("regions", REGIONS) else {
-        return;
-    };
+    let bc = assemble(REGIONS);
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "regions", &prof, stem);
@@ -318,8 +283,7 @@ fn threadgroup_regions_follow_their_specialized_lengths() {
 /// value.
 #[test]
 fn neighbouring_threadgroup_byte_stores_preserve_each_other() {
-    let Some(bc) = assemble(
-        "bytes",
+    let bc = assemble(
         r#"@g = internal addrspace(3) global [64 x i8] undef, align 4
 
 define void @bytes(ptr addrspace(1) %out, i32 %t) {
@@ -346,9 +310,7 @@ declare void @air.wg.barrier(i32, i32)
 !3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#,
-    ) else {
-        return;
-    };
+    );
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "bytes", &prof, stem);
@@ -363,8 +325,7 @@ declare void @air.wg.barrier(i32, i32)
 /// word-composed: byte loads and a byte store are exact.
 #[test]
 fn a_punned_alloca_lives_in_the_private_arena() {
-    let Some(bc) = assemble(
-        "punned",
+    let bc = assemble(
         r#"define void @punned(ptr addrspace(1) %out, i32 %t) {
   %a = alloca [2 x i32], align 4
   %a0 = getelementptr inbounds [2 x i32], ptr %a, i32 0, i32 0
@@ -395,9 +356,7 @@ fn a_punned_alloca_lives_in_the_private_arena() {
 !3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#,
-    ) else {
-        return;
-    };
+    );
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "punned", &prof, stem);
@@ -427,8 +386,7 @@ fn a_punned_alloca_lives_in_the_private_arena() {
 /// store past it changes nothing; the dynamic accesses beside them stay checked.
 #[test]
 fn constant_private_offsets_decide_their_checks() {
-    let Some(bc) = assemble(
-        "konst",
+    let bc = assemble(
         r#"define void @konst(ptr addrspace(1) %out, i32 %t) {
   %a = alloca [2 x i32], align 4
   %a0 = getelementptr inbounds [2 x i32], ptr %a, i32 0, i32 0
@@ -464,9 +422,7 @@ fn constant_private_offsets_decide_their_checks() {
 !3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
 !4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#,
-    ) else {
-        return;
-    };
+    );
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "konst", &prof, stem);
@@ -564,9 +520,7 @@ fn typed_alloca_body() -> String {
 /// range, including a 12-byte (non-power-of-two) stride. Without isolation no check is emitted.
 #[test]
 fn typed_alloca_indices_are_clamped_under_isolation() {
-    let Some(bc) = assemble("typed", &two_word_kernel("typed", "", &typed_alloca_body())) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("typed", "", &typed_alloca_body()));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "typed", &prof, stem);
@@ -672,12 +626,7 @@ fn nested_levels_body() -> String {
 /// emitted.
 #[test]
 fn typed_allocas_index_nested_levels_dynamically() {
-    let Some(bc) = assemble(
-        "nested",
-        &two_word_kernel("nested", "", &nested_levels_body()),
-    ) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("nested", "", &nested_levels_body()));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "nested", &prof, stem);
@@ -730,9 +679,7 @@ fn an_alloca_of_chunked_vectors_lives_in_the_private_arena() {
   %e6 = extractelement <8 x float> %w, i32 6
   %v0 = bitcast float %e3 to i32
   %v1 = bitcast float %e6 to i32"#;
-    let Some(bc) = assemble("chunked", &two_word_kernel("chunked", "", body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("chunked", "", body));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "chunked", &prof, stem);
@@ -768,9 +715,7 @@ fn constant_private_arrays_are_clamped_under_isolation() {
   %v0 = load i32, ptr addrspace(2) %p, align 4
   %q = getelementptr inbounds [3 x { i32, i32 }], ptr addrspace(2) @pairs, i32 0, i32 %t, i32 1
   %v1 = load i32, ptr addrspace(2) %q, align 4"#;
-    let Some(bc) = assemble("tables", &two_word_kernel("tables", TABLES, body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("tables", TABLES, body));
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "tables", &prof, stem);
@@ -832,15 +777,12 @@ exit:
   %g5 = getelementptr inbounds [8 x i32], ptr addrspace(3) @g, i32 0, i32 5
   %c5 = icmp eq ptr addrspace(3) %gt, %g5
   %v1 = zext i1 %c5 to i32"#;
-    let Some(bc) = assemble(
-        "compares",
+    let bc = assemble(
         &two_word_kernel("compares", globals, &body.replace("%0", "%entry0")).replace(
             "define void @compares(ptr addrspace(1) %out, i32 %t) {\n",
             "define void @compares(ptr addrspace(1) %out, i32 %t) {\nentry0:\n",
         ),
-    ) else {
-        return;
-    };
+    );
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "compares", &prof, stem);
@@ -994,9 +936,7 @@ end:
         let open = format!("define void @{name}(ptr addrspace(1) %out, i32 %t) {{\n");
         let text = two_word_kernel(name, &globals, &body);
         let text = text.replace(&open, &format!("{open}entry0:\n"));
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for stem in PROFILES {
             let prof = p(stem);
             l3(&bc, name, &prof, stem);
@@ -1048,9 +988,7 @@ join:
   %r2 = getelementptr inbounds [16 x i32], ptr addrspace(3) @g2, i32 0, i32 %t
   %v1 = load i32, ptr addrspace(3) %r2, align 4"
         );
-        let Some(bc) = assemble(name, &two_word_kernel(name, globals, &body)) else {
-            return;
-        };
+        let bc = assemble(&two_word_kernel(name, globals, &body));
         for stem in PROFILES {
             let prof = p(stem);
             l3(&bc, name, &prof, stem);
@@ -1086,9 +1024,7 @@ join:
   %v0 = load i32, ptr addrspace(3) %p, align 4
   %v1 = add i32 %t, 1";
     let name = "tg_displaced";
-    let Some(bc) = assemble(name, &two_word_kernel(name, globals, body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel(name, globals, body));
     for stem in PROFILES {
         match compile(&bc, name, &p(stem)) {
             Err(Error::Unsupported(u)) => {
@@ -1121,9 +1057,7 @@ fn blob_b(i: u32) -> u32 {
 /// Runs a blob-select kernel on every committed profile: the census holds a `select` of blob
 /// pointers, and each thread `t` writes `want(t)`.
 fn run_blob_select(name: &str, body: &str, want: impl Fn(u32) -> [u32; 2]) {
-    let Some(bc) = assemble(name, &two_word_kernel(name, BLOB_PAIR, body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel(name, BLOB_PAIR, body));
     let want: Vec<u32> = (0..16u32).flat_map(&want).collect();
     for stem in PROFILES {
         let prof = p(stem);
@@ -1228,9 +1162,7 @@ wait:
   %gz = zext i8 %gb to i32
   %g0 = and i32 %gz, 0
   %v1 = or i32 %v1p, %g0"#;
-    let Some(bc) = assemble("const_geps", &two_word_kernel("const_geps", globals, body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("const_geps", globals, body));
     // `@g` is at arena offset 0 (Metal's layout places the last-declared global first; `@pad`
     // follows at 40): element 1 starts at byte 20 of it, member 1 at 24. `x` is g[1].1[2] = thread
     // 5 * 1 + 3 = 8's value 24; `y` is the word 2 below g[1].0 (thread 5's), which is g[0].1[2] =
@@ -1298,22 +1230,20 @@ fn levels_work(
     stores: u32,
     through_end: bool,
     cap: u64,
-) -> Option<Result<u64, Error>> {
-    let name = format!("levels_{levels:?}_{depth}_{stores}_{through_end}");
-    let bc = assemble(&name, &pointer_levels(levels, depth, stores, through_end))?;
+) -> Result<u64, Error> {
+    let bc = assemble(&pointer_levels(levels, depth, stores, through_end));
     let mut m = Meter::with_caps(&Budget::default(), cap, LEDGER_BYTES);
-    Some(
-        compile_bitcode(
-            &bc,
-            EntryRef::Name("levels"),
-            &FunctionConstantValues::defaults(),
-            &p("lavapipe"),
-            &LowerInputs::new(),
-            &mut m,
-            SPIRV_WORDS,
-        )
-        .map(|_| m.work()),
+
+    compile_bitcode(
+        &bc,
+        EntryRef::Name("levels"),
+        &FunctionConstantValues::defaults(),
+        &p("lavapipe"),
+        &LowerInputs::new(),
+        &mut m,
+        SPIRV_WORDS,
     )
+    .map(|_| m.work())
 }
 
 /// A typed access reads its pointer's shape from the memory plan. 32 more stores through the end of
@@ -1323,13 +1253,10 @@ fn levels_work(
 #[test]
 fn a_pointer_shape_is_read_once_per_function() {
     let work = |depth, stores| {
-        levels_work(Levels::Chain, depth, stores, true, WORK_UNITS).map(|w| w.expect("translates"))
+        levels_work(Levels::Chain, depth, stores, true, WORK_UNITS).expect("translates")
     };
-    let (Some(deep1), Some(deep33), Some(short1), Some(short33)) =
-        (work(100, 1), work(100, 33), work(1, 1), work(1, 33))
-    else {
-        return;
-    };
+    let (deep1, deep33) = (work(100, 1), work(100, 33));
+    let (short1, short33) = (work(1, 1), work(1, 33));
     let (deep, short) = (deep33 - deep1, short33 - short1);
     assert!(
         deep <= short + 32,
@@ -1344,11 +1271,9 @@ fn a_pointer_shape_is_read_once_per_function() {
 #[test]
 fn a_shared_pointer_dag_is_read_in_linear_work() {
     const DEPTH: u32 = 40;
-    let Some(chain) = levels_work(Levels::Chain, DEPTH, 1, true, WORK_UNITS) else {
-        return;
-    };
+    let chain = levels_work(Levels::Chain, DEPTH, 1, true, WORK_UNITS);
     let chain = chain.expect("the chain translates");
-    let shared = levels_work(Levels::Shared, DEPTH, 1, true, 2 * chain).expect("assembled");
+    let shared = levels_work(Levels::Shared, DEPTH, 1, true, 2 * chain);
     assert!(
         shared.is_ok(),
         "the {DEPTH}-level DAG under twice the chain's {chain} work units: {shared:?}"
@@ -1360,9 +1285,7 @@ fn a_shared_pointer_dag_is_read_in_linear_work() {
 #[test]
 fn a_typed_access_takes_a_pointer_of_any_depth() {
     for levels in [Levels::Shared, Levels::Chain] {
-        let Some(deep) = levels_work(levels, 200, 1, true, WORK_UNITS) else {
-            return;
-        };
+        let deep = levels_work(levels, 200, 1, true, WORK_UNITS);
         assert!(deep.is_ok(), "{levels:?}: {deep:?}");
     }
 }
@@ -1382,9 +1305,7 @@ fn an_alloca_of_a_shared_struct_dag_is_planned_in_linear_work() {
     let body = format!(
         "  %a = alloca %e{DEPTH}, align 4\n  %n = icmp eq ptr %a, null\n  %v0 = zext i1 %n to i32\n  %v1 = add i32 %t, 1"
     );
-    let Some(bc) = assemble("struct_dag", &two_word_kernel("struct_dag", &types, &body)) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("struct_dag", &types, &body));
     let mut m = Meter::with_caps(&Budget::default(), WORK_UNITS, LEDGER_BYTES);
     let compiled = compile_bitcode(
         &bc,
@@ -1432,11 +1353,8 @@ fn struct_dag_kernel(depth: u32, constant: bool) -> String {
 
 /// The work units and ledger peak of compiling `struct_dag_kernel(depth, false)` for `lavapipe`,
 /// and its outcome.
-fn struct_dag_cost(depth: u32) -> Option<(u64, u64, Result<(), Error>)> {
-    let bc = assemble(
-        &format!("struct_dag_{depth}"),
-        &struct_dag_kernel(depth, false),
-    )?;
+fn struct_dag_cost(depth: u32) -> (u64, u64, Result<(), Error>) {
+    let bc = assemble(&struct_dag_kernel(depth, false));
     let mut m = Meter::with_caps(&Budget::default(), WORK_UNITS, LEDGER_BYTES);
     let compiled = compile_bitcode(
         &bc,
@@ -1447,7 +1365,7 @@ fn struct_dag_cost(depth: u32) -> Option<(u64, u64, Result<(), Error>)> {
         &mut m,
         SPIRV_WORDS,
     );
-    Some((m.work(), m.ledger_peak(), compiled.map(|_| ())))
+    (m.work(), m.ledger_peak(), compiled.map(|_| ()))
 }
 
 /// A typed object's type is built once per distinct AIR type, so planning an alloca of a struct DAG
@@ -1460,13 +1378,11 @@ fn struct_dag_cost(depth: u32) -> Option<(u64, u64, Result<(), Error>)> {
 /// both. Metered without being built once per type, 30 levels pass the ledger cap.
 #[test]
 fn a_struct_dag_is_planned_in_linear_work() {
-    let (Some(c30), Some(c35), Some(c40)) = (
+    let (c30, c35, c40) = (
         struct_dag_cost(30),
         struct_dag_cost(35),
         struct_dag_cost(40),
-    ) else {
-        return;
-    };
+    );
     for (depth, (_, _, outcome)) in [(30, &c30), (35, &c35), (40, &c40)] {
         assert_eq!(
             outcome,
@@ -1507,12 +1423,7 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
         blob.map(|b| (b.bytes.len(), b.device))
     };
     for (depth, typed, private, blob, interpret) in cases {
-        let Some(bc) = assemble(
-            &format!("struct_dag_values_{depth}"),
-            &struct_dag_kernel(depth, true),
-        ) else {
-            return;
-        };
+        let bc = assemble(&struct_dag_kernel(depth, true));
         for stem in PROFILES {
             let prof = p(stem);
             let storage = prof.fields().function_storage;
@@ -1573,9 +1484,7 @@ fn room_kernel(extra: u32) -> String {
 fn the_typed_room_s_boundary_keeps_the_values() {
     for extra in [17, 18] {
         let name = format!("room_{extra}");
-        let Some(bc) = assemble(&name, &room_kernel(extra)) else {
-            return;
-        };
+        let bc = assemble(&room_kernel(extra));
         let prof = p("moltenvk-m3");
         l3(&bc, "room", &prof, &name);
         let (plan, m) = typed_module(&bc, "room", &prof).expect("module");
@@ -1626,9 +1535,7 @@ fn arena_bound_kernel(extra: u32) -> String {
 fn the_private_arena_s_bound_is_its_u32_offsets() {
     for extra in [1u32, 2] {
         let name = format!("arena_bound_{extra}");
-        let Some(bc) = assemble(&name, &arena_bound_kernel(extra)) else {
-            return;
-        };
+        let bc = assemble(&arena_bound_kernel(extra));
         for stem in PROFILES {
             assert_eq!(
                 compile(&bc, "arena_bound", &p(stem)).err(),
@@ -1664,12 +1571,7 @@ fn a_vector_constant_s_lanes_are_packed_in_the_blob() {
   %pw = getelementptr inbounds i8, ptr addrspace(2) @w, i32 %tw
   %bw = load i8, ptr addrspace(2) %pw, align 1
   %v1 = zext i8 %bw to i32"#;
-    let Some(bc) = assemble(
-        "packed_lanes",
-        &two_word_kernel("packed_lanes", globals, body),
-    ) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("packed_lanes", globals, body));
     let v: [u32; 15] = [1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0];
     let z: [u32; 8] = [0, 0, 0, 0, 9, 0, 9, 0];
     let mut blob = vec![1u8, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 0];
@@ -1725,12 +1627,7 @@ read:
   %v1 = load i32, ptr addrspace(3) %ry, align 4
   %rx = getelementptr inbounds [16 x i32], ptr addrspace(3) @x, i32 0, i32 %t
   %v0 = load i32, ptr addrspace(3) %rx, align 4"#;
-    let Some(bc) = assemble(
-        "tg_literal",
-        &two_word_kernel("tg_literal", LITERAL_GLOBALS, body),
-    ) else {
-        return;
-    };
+    let bc = assemble(&two_word_kernel("tg_literal", LITERAL_GLOBALS, body));
     let want: Vec<u32> = (0..16u32)
         .flat_map(|t| {
             let x = if t == 4 { 0xC0FFEE } else { t };
@@ -1791,9 +1688,7 @@ fn an_integer_threadgroup_address_outside_the_static_objects_is_refused() {
         } else {
             text
         };
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for stem in PROFILES {
             match compile(&bc, name, &p(stem)) {
                 Err(Error::Unsupported(u)) => {

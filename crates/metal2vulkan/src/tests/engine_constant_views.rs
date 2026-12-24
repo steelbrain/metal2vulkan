@@ -23,7 +23,7 @@
 //!   `engine/icb_encodes_read_buffers`, which its kernel also reads at a constant offset, and so are
 //!   `marks` and `frame` of `engine/icb_merged_draws`, which theirs does not read.
 //!
-//! Each module passes L3. `llvm-as` assembles the fixture; without it the tests skip visibly.
+//! Each module passes L3.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -33,9 +33,7 @@ use crate::device::profile::DeviceProfile;
 use crate::library::FunctionArtifact;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{
-    compile_with, fixtures_dir, link_and_validate, llvm_assemble, AssembleError,
-};
+use crate::pipeline::testing::{compile_with, fixtures_dir, link_and_validate, llvm_assemble};
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Op, StorageClass};
 use crate::vk;
@@ -43,19 +41,12 @@ use crate::vk;
 /// The fixture, under the fixtures directory.
 const FIXTURE: &str = "constant_views/constant_views.ll";
 
-fn bitcode() -> Option<Vec<u8>> {
+fn bitcode() -> Vec<u8> {
     assembled(FIXTURE)
 }
 
-fn assembled(fixture: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join(fixture)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{fixture}: {e:?}"),
-    }
+fn assembled(fixture: &str) -> Vec<u8> {
+    llvm_assemble(&fixtures_dir().join(fixture))
 }
 
 fn slot(index: u32) -> SlotRef {
@@ -158,9 +149,7 @@ fn uniform_loads(words: &[u32]) -> (usize, Vec<u32>) {
 
 #[test]
 fn a_constant_argument_read_at_constant_offsets_is_a_uniform_view_from_its_bind_address() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     for (stem, p) in &uniform_profiles() {
         let what = format!("cv_fields on {stem}");
         let (a, words) = compiled(&bc, "cv_fields", stem, p);
@@ -190,9 +179,7 @@ fn a_constant_argument_read_at_constant_offsets_is_a_uniform_view_from_its_bind_
 
 #[test]
 fn a_constant_argument_read_at_another_offset_keeps_its_storage_view() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     for (stem, p) in &uniform_profiles() {
         // The weights at the loop's index; the tap count at a constant offset.
         let what = format!("cv_taps on {stem}");
@@ -239,9 +226,7 @@ fn a_constant_argument_read_at_another_offset_keeps_its_storage_view() {
 
 #[test]
 fn a_constant_reference_read_behind_the_bounds_branch_is_a_uniform_view() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     for (stem, p) in &uniform_profiles() {
         let what = format!("cv_guarded on {stem}");
         let (a, words) = compiled(&bc, "cv_guarded", stem, p);
@@ -273,12 +258,10 @@ fn a_constant_reference_read_behind_the_bounds_branch_is_a_uniform_view() {
 
 #[test]
 fn a_constant_argument_a_command_names_is_a_uniform_view() {
-    let (Some(read), Some(named)) = (
+    let (read, named) = (
         assembled("engine/icb_encodes_read_buffers.ll"),
         assembled("engine/icb_merged_draws.ll"),
-    ) else {
-        return;
-    };
+    );
     let kernels: [(_, _, u32, &[u32]); 2] = [
         (&read, "icb_reads_drawn_buffers", 4, &[1]),
         (&named, "icb_merged_triangles", 5, &[2, 3]),

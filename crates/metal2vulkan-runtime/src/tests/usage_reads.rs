@@ -35,8 +35,7 @@
 //! - A pass into a depth texture, a multisample texture and a 3D texture made without
 //!   `RenderTarget` usage is refused, naming which.
 //!
-//! The validation layer's messages, where it runs, fail the tests. `llvm-as` assembles the
-//! functions; without it the tests skip visibly.
+//! The validation layer's messages, where it runs, fail the tests.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -89,14 +88,14 @@ mod on_device {
         next: Cell<u32>,
     }
 
-    /// The functions' libraries, `None` without `llvm-as`.
-    fn libraries() -> Option<[crate::Library; 4]> {
-        Some([
-            examples()?,
-            library(&engine_dir().join("resident_draws.ll"))?,
-            library(&engine_dir().join("a4_heap_textures.ll"))?,
-            library(&fixtures_dir().join("harness/workloads.ll"))?,
-        ])
+    /// The functions' libraries.
+    fn libraries() -> [crate::Library; 4] {
+        [
+            examples(),
+            library(&engine_dir().join("resident_draws.ll")),
+            library(&engine_dir().join("a4_heap_textures.ll")),
+            library(&fixtures_dir().join("harness/workloads.ll")),
+        ]
     }
 
     fn ok<T>(result: Result<T, Error>) -> T {
@@ -241,9 +240,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_render_target_made_without_shader_reads() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::UsageReads, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let source = tools.made(&device, FORMAT, TARGET, false);
@@ -443,9 +440,7 @@ mod on_device {
 
     #[test]
     fn every_device_saves_a_layers_picture_as_metals_gpu_capture_does() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::UsageReadsDrawable, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let under = tools.zeros(&device, 16384);
@@ -529,12 +524,8 @@ mod on_device {
 
     #[test]
     fn every_device_reads_an_extended_range_target_as_one_made_for_shader_reads() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
-        let Some(readers) = Readers::libraries() else {
-            return;
-        };
+        let libraries = libraries();
+        let readers = Readers::libraries();
         each_device(Label::UsageReadsExtended, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             ok(device.grant_indices(IndexClass::Sampler, 1, 2));
@@ -656,9 +647,7 @@ mod on_device {
 
     #[test]
     fn every_device_brings_a_heaps_target_home_as_another_is_placed_over_it() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::UsageReadsHeap, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let (_block, heap) = heap(&device);
@@ -706,9 +695,7 @@ mod on_device {
 
     #[test]
     fn every_device_samples_its_own_attachment_made_without_shader_reads_once_moved() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::UsageReadsOwn, |name, _, device| {
             let tools = Tools::new(name, &device, &libraries);
             let target = tools.made(&device, FORMAT, TARGET, true);
@@ -742,9 +729,7 @@ mod on_device {
 
     #[test]
     fn every_device_reads_a_target_as_its_command_buffers_commit() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::UsageReadsOrder, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let target = tools.made(&device, FORMAT, TARGET, false);

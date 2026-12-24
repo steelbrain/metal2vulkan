@@ -57,8 +57,7 @@ jobs:
           command -v spirv-val
           command -v spirv-as
           # Ubuntu's llvm is the oldest LLVM the committed `.ll` fixtures are written for:
-          # here the validation test that each assembles with it must run, not skip, and so must
-          # every test that assembles its input (metal2vulkan-devtools' REQUIRE_LLVM_AS).
+          # here the tests that take an assembler of that major alone must run, not skip.
           echo "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1" >> "$GITHUB_ENV"
 
       - name: Install LLVM + SPIR-V tools (macOS)
@@ -279,7 +278,9 @@ jobs:
       # runs no device tests. The archive is an unoptimised build, so each instruction-budget test
       # prints `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes: CI holds none of
       # the budgets. `scripts/instruction-budgets` holds them in the lab's checks of each commit on
-      # `development` (docs/VALIDATION.md, "The instruction budgets").
+      # `development` (docs/VALIDATION.md, "The instruction budgets"). A device test whose condition
+      # lavapipe does not meet passes with a SKIPPED line: the log keeps each and ends with their
+      # count (docs/VALIDATION.md, "Records and rules").
       - name: Test validation suite and the runtime on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -293,7 +294,9 @@ jobs:
           cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --archive-file "$out/cpu-icd.tar.zst"
           python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" "$out/plain-2.json" > "$out/device-tests"
           echo "$(wc -l < "$out/device-tests") device tests"
-          scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast
+          keep=$(python3 -c 'import sys; sys.path.insert(0, "scripts/matrix"); import results; print(results.KEEP)')
+          scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast --success-output final --failure-output final 2>&1 | awk "$keep" | tee "$out/kept"
+          echo "$(sed -n 's/^M2V-SKIPPED \([^ ]*\) .*/\1/p' "$out/kept" | sort -u | wc -l) device tests skipped"
 
       # The runtime's device tests again, the step above's archive, with llvmpipe at 128-bit vectors
       # (LP_NATIVE_VECTOR_WIDTH=128): the width arm64 lavapipe runs at, where a fragment or compute

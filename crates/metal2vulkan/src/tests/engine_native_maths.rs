@@ -3,12 +3,11 @@
 //! `NativeTranscendentals`) are the device's instructions, each recording its kinds, and so are the
 //! NaN and the minimum and maximum (`NativeNanEncoding`, `NativeMinMax`).
 //!
-//! The kernels read three `float`s from buffer 0 and store one result after them: a precise
-//! `sin`, `exp`, `atan2` and `pow`, a precise and an `arcp` division, a `half` `fma`, an addition,
-//! an `fmin`, a `saturate`, a `fast::sqrt`, a `dot` and a `float` and a `half` `mix`. On lavapipe
-//! each records its kind; the interpreter's answers stay within the bound the kind's docs state.
-//! `dot`, `mix` and `fast::sqrt` are the device's instructions on MoltenVK too, each noted.
-//! `llvm-as` assembles the module; without it the tests skip visibly.
+//! The kernels read three `float`s from buffer 0 and store one result after them: a precise `sin`,
+//! `exp`, `atan2` and `pow`, a precise and an `arcp` division, a `half` `fma`, an addition, an
+//! `fmin`, a `saturate`, a `fast::sqrt`, a `dot` and a `float` and a `half` `mix`. On lavapipe each
+//! records its kind; the interpreter's answers stay within the bound the kind's docs state. `dot`,
+//! `mix` and `fast::sqrt` are the device's instructions on MoltenVK too, each noted.
 
 use std::collections::BTreeSet;
 
@@ -19,9 +18,7 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, profile, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -132,21 +129,9 @@ fn module() -> String {
     s
 }
 
-/// The module's bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn bitcode() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-native-maths");
-    let dir = scratch.path();
-    let ll = dir.join("native.ll");
-    std::fs::write(&ll, module()).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// The module's bitcode.
+fn bitcode() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// `entry` on `p` on the interpreter with inputs `x`: the stored result.
@@ -215,9 +200,7 @@ fn ulps(got: f32, want: f64) -> f64 {
 /// On lavapipe each kernel records its kind, passes L3, and is its entry alone (no routine).
 #[test]
 fn each_kernel_records_its_kind() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let p = profile("lavapipe").expect("profile");
     for k in &KERNELS {
         let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{}: {e:?}", k.name));
@@ -237,9 +220,7 @@ fn each_kernel_records_its_kind() {
 /// instructions).
 #[test]
 fn the_maths_functions_are_within_their_bounds() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let p = profile("lavapipe").expect("lavapipe");
     for (a, b) in [(1.0f32, 3.0f32), (-3.0, 0.7), (0.75, -4.1), (1e-30, 3e7)] {
         for div in ["native_fdiv", "native_fdiv_arcp"] {
@@ -265,9 +246,7 @@ fn the_maths_functions_are_within_their_bounds() {
 /// `NClamp(x, 0, 1)`, answering the operand Metal does beside a NaN and between two numbers.
 #[test]
 fn the_nan_and_min_max_are_the_device_s() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let p = profile("lavapipe").expect("lavapipe");
     let nan = f32::from_bits(0x7fc0_1234);
     for name in ["native_fadd", "native_fdiv", "native_fdiv_arcp"] {
@@ -316,9 +295,7 @@ fn instructions(words: &[u32]) -> (Vec<u32>, Vec<u32>) {
 /// ulp, on lavapipe).
 #[test]
 fn dot_mix_and_fast_sqrt_are_the_device_s_on_every_profile() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let on = profile("lavapipe").expect("lavapipe");
     let metal = profile("moltenvk-m3").expect("moltenvk-m3");
     let (fma, fmix, sqrt) = (

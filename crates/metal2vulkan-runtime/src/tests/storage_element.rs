@@ -60,6 +60,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::{kept_features, TextureObject};
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
@@ -1112,11 +1113,11 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let len = len.next_multiple_of(4096);
             let memfd = memfd(len);
             let Some(fd) = udmabuf(&memfd, 0, len) else {
-                println!("view storage: {name}: no /dev/udmabuf here; no dma-buf arm");
+                skipped(name, "no /dev/udmabuf here, so no dma-buf arm");
                 return None;
             };
             if device.core().imports.dma_buf.is_none() {
-                println!("view storage: {name}: imports no dma-buf; no dma-buf arm");
+                skipped(name, "imports no dma-buf");
                 return None;
             }
             let (release, released) = releasing();
@@ -1125,7 +1126,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 Err(Error::Limit(
                     crate::Limit::ImportType { .. } | crate::Limit::ImportCoherence { .. },
                 )) => {
-                    println!("view storage: {name}: no type taken for the dma-buf; no dma-buf arm");
+                    skipped(name, "no type taken for the dma-buf");
                     return None;
                 }
                 Err(error) => panic!("{name}: the dma-buf's import: {error}"),
@@ -1381,9 +1382,9 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 let stores = (plain.object().image_usage()).contains(vk::ImageUsageFlags::STORAGE);
                 kept.push(plain);
                 if !stores {
-                    println!(
-                        "view storage in place: {name}: {usage}: the optimal image stores no \
-                         view; not run"
+                    skipped(
+                        name,
+                        format_args!("{usage}: the optimal image stores no view"),
                     );
                     continue;
                 }

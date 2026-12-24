@@ -14,8 +14,6 @@
 //! `rt6_per_primitive` (engine `rt6_per_primitive`) writes triangle `t`'s slice and viewport from
 //! `indices[t]` (`vertex_id / 3`); `rt6_per_primitive_read` writes
 //! `index << 16 | viewport << 8 | slice`.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -356,12 +354,8 @@ mod on_device {
     /// triangle from a device buffer.
     #[test]
     fn every_device_renders_metal_s_layers() {
-        let Some(layered) = library(&engine_dir().join("rt6_layered.ll")) else {
-            return;
-        };
-        let Some(per_primitive) = library(&engine_dir().join("rt6_per_primitive.ll")) else {
-            return;
-        };
+        let layered = library(&engine_dir().join("rt6_layered.ll"));
+        let per_primitive = library(&engine_dir().join("rt6_per_primitive.ll"));
         let function = |library: &crate::Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),

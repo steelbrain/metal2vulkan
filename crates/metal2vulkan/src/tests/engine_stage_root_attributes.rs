@@ -22,16 +22,13 @@
 //! as dropping it); `air.max_work_group_size` bounds the threadgroup size the compute pipeline
 //! reports. The old guard also refused a dispatch past the ceiling at translation; the engine
 //! has no dispatch at compile time, and reports the bound instead (`ComputePipelineMetalInfo`).
-//!
-//! `llvm-as` assembles the templates; without it the tests skip visibly.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::{AbiError, Error, InputErrorKind};
 use crate::library::Library;
-use crate::pipeline::testing::{link_standalone, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{link_standalone, llvm_assemble_text};
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource};
 use crate::Budget;
 
@@ -188,26 +185,9 @@ fn module(template: &str, attribute: &Attribute) -> String {
     format!("{HEADER}\n{spliced}{}{TRAILER}", attribute.node)
 }
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-stage-root-attributes-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects a template:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device() -> Device {
@@ -219,10 +199,10 @@ fn device() -> Device {
     Device::from_queries(description).expect("nvidia-rtx5080-laptop")
 }
 
-/// Load `bitcode` as a library and compile its one function: the first refusal on the way, from
-/// the library or the compile. `None` when `llvm-as` is missing.
+/// Load `bitcode` as a library and compile its one function: the first refusal on the way, from the
+/// library or the compile.
 fn compile(text: &str, device: &Device) -> Option<Result<(), Error>> {
-    let bitcode = assemble(text)?;
+    let bitcode = assemble(text);
     Some((|| {
         let library = Library::from_air(&bitcode)?;
         let function = FunctionDescriptor::new(library.function_at(0)?);
@@ -367,9 +347,7 @@ fn early_fragment_tests_reaches_the_execution_mode_only_when_declared() {
     const MODE_EARLY_FRAGMENT_TESTS: u32 = 9;
     let device = device();
     for (attribute, early) in [(&BARE, false), (&EARLY_FRAGMENT_TESTS, true)] {
-        let Some(bitcode) = assemble(&module(FRAGMENT, attribute)) else {
-            return;
-        };
+        let bitcode = assemble(&module(FRAGMENT, attribute));
         let library = Library::from_air(&bitcode).expect("the fragment template decodes");
         let function = FunctionDescriptor::new(library.function_at(0).expect("the fragment"));
         let compiled = device
@@ -404,8 +382,8 @@ fn the_declared_threadgroup_ceiling_bounds_the_reported_maximum() {
         key: "air.max_work_group_size",
     };
     let device = device();
-    let reported = |attribute: &Attribute| -> Option<u32> {
-        let bitcode = assemble(&module(KERNEL, attribute))?;
+    let reported = |attribute: &Attribute| -> u32 {
+        let bitcode = assemble(&module(KERNEL, attribute));
         let library = Library::from_air(&bitcode).expect("the kernel template decodes");
         let function = FunctionDescriptor::new(library.function_at(0).expect("the kernel"));
         let budget = Budget::default();
@@ -416,11 +394,9 @@ fn the_declared_threadgroup_ceiling_bounds_the_reported_maximum() {
         let pipeline = device
             .compile_compute_pipeline(&descriptor, &budget)
             .unwrap_or_else(|e| panic!("the kernel with {} links: {e:?}", attribute.label));
-        Some(pipeline.metal_info.max_total_threads_per_threadgroup)
+        pipeline.metal_info.max_total_threads_per_threadgroup
     };
-    let Some(bare) = reported(&BARE) else {
-        return;
-    };
+    let bare = reported(&BARE);
     assert!(bare > 64, "the device's own maximum is {bare}");
     assert_eq!(reported(&MAX_WORK_GROUP_SIZE), Some(64));
     assert_eq!(reported(&ZERO), Some(bare));

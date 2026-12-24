@@ -20,6 +20,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, Device, Error, Export, ExportHandle, Gap, HeapRange, IndexClass, Limit,
@@ -424,7 +425,7 @@ mod on_device {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {
-                println!("export: {name}: exports no handle");
+                skipped(name, "exports no handle");
                 return;
             };
             let (block, _export) = (device.new_exported_block(handle, LEN))
@@ -502,7 +503,7 @@ mod on_device {
                 device.core().exports.offers(handle)
                     && (!handle.foreign() || enabled(&device, ash::ext::queue_family_foreign::NAME))
             }) else {
-                println!("export: {name}: exports no handle");
+                skipped(name, "exports no handle");
                 return;
             };
             let raw = device.raw();

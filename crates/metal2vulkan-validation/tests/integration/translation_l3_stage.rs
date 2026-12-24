@@ -88,10 +88,6 @@ fn summary(stdout: &str) -> &str {
 
 #[test]
 fn spirv_val_runs_in_the_l3_stage_that_replaced_the_translation() {
-    if let Err(why) = metal2vulkan_devtools::tool_version("llvm-as") {
-        eprintln!("SKIPPED: {why:?}");
-        return;
-    }
     let sources = source::public_source_set().unwrap();
     let row = sources
         .rows

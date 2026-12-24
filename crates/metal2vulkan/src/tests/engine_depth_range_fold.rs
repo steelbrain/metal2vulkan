@@ -16,8 +16,7 @@
 //!   the identity domains push.
 //!
 //! What the fold stores is the Apple M3 Max's (the conformance crate's
-//! `probes/viewport_depth_past_unit.m`); the runtime's device test draws it. `llvm-as` assembles
-//! the fixtures; a missing tool skips visibly. No GPU is used.
+//! `probes/viewport_depth_past_unit.m`); the runtime's device test draws it. No GPU is used.
 
 use std::path::Path;
 
@@ -36,20 +35,12 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
 use crate::spirv::testing::check_words_valid;
 
-/// The bitcode of the owned fixture `stem` (`engine/<stem>.ll`), or `None` (printed) where
-/// `llvm-as` is missing.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
+/// The bitcode of the owned fixture `stem` (`engine/<stem>.ll`).
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// The committed profile `stem`'s description.
@@ -114,10 +105,7 @@ fn unlocated(e: Error) -> Error {
 /// the function's own, and none of it without; L3 both ways.
 #[test]
 fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_profile() {
-    let (Some(viewports), Some(fan)) = (fixture("rfb_viewports"), fixture("fan_clip_distances"))
-    else {
-        return;
-    };
+    let (viewports, fan) = (fixture("rfb_viewports"), fixture("fan_clip_distances"));
     for stem in [
         "amd-780m-radv",
         "lavapipe",
@@ -164,9 +152,7 @@ fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_pro
 /// function's own plus two, naming the limit, and compiles it without the fold.
 #[test]
 fn a_fold_past_the_clip_distance_limits_is_refused() {
-    let Some(fan) = fixture("fan_clip_distances") else {
-        return;
-    };
+    let fan = fixture("fan_clip_distances");
     for past in [
         VkLimit::MaxClipDistances,
         VkLimit::MaxCombinedClipAndCullDistances,
@@ -201,9 +187,7 @@ fn a_fold_past_the_clip_distance_limits_is_refused() {
 /// vertex function into a depth attachment is made, and states the fold.
 #[test]
 fn a_folded_render_pipeline_is_made_under_the_identity_domains() {
-    let Some(viewports) = fixture("rfb_viewports") else {
-        return;
-    };
+    let viewports = fixture("rfb_viewports");
     let vertex = (Library::from_air(&viewports).expect("library"))
         .function("rfb_full")
         .expect("vertex");

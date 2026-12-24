@@ -11,7 +11,7 @@
 //! word below the bytes the others touch, stores of one value every thread stores alike, and
 //! accesses one thread at most runs (`if (t == 0)`). So each reads the same under every schedule.
 //! Long barrier-free kernels bound the compile's ledger and work. No GPU is used; `llvm-as`
-//! assembles the kernels and a missing tool skips visibly.
+//! assembles the kernels.
 
 use std::collections::BTreeMap;
 
@@ -22,7 +22,7 @@ use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{llvm_assemble, profile, typed_module, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble, llvm_assemble_text, profile, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
@@ -65,25 +65,13 @@ attributes #1 = {{ convergent mustprogress nounwind willreturn }}
 }
 
 /// `body` (the definition of kernel `name`) assembled with the module's header and metadata.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    assemble_text(name, &format!("{HEADER}\n{body}\n{}", footer(name)))
+fn assemble(name: &str, body: &str) -> Vec<u8> {
+    assemble_text(&format!("{HEADER}\n{body}\n{}", footer(name)))
 }
 
 /// Module `text` (kernel `name`) assembled.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-order-{name}"));
-    let dir = scratch.path();
-    let path = dir.join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    };
-    bc
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Each thread reads and rewrites its own word between barriers, reads two constant words of a
@@ -529,8 +517,8 @@ fn check(
     threads: u32,
     lanes: &[SubgroupSize],
     expect: impl Fn(u32) -> u32,
-) -> Option<Plan> {
-    let bc = assemble(name, body)?;
+) -> Plan {
+    let bc = assemble(name, body);
     let p = profile(profile_name).expect("profile");
     let (plan, m) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
     let want: Vec<u32> = (0..threads).map(&expect).collect();
@@ -541,7 +529,7 @@ fn check(
             "{name} on {profile_name} at {w:?}"
         );
     }
-    Some(plan)
+    plan
 }
 
 const CHUNKED: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, SubgroupSize::W32];
@@ -555,9 +543,7 @@ fn disjoint_accesses_take_no_barrier() {
         ("offsets", OFFSETS, &offsets),
     ] {
         for profile_name in ["lavapipe", "moltenvk-m3"] {
-            if check(name, body, profile_name, 64, &CHUNKED, expect).is_none() {
-                return;
-            }
+            check(name, body, profile_name, 64, &CHUNKED, expect);
         }
     }
 }
@@ -576,9 +562,7 @@ fn bounded_rowed_strided_and_guarded_accesses_take_no_barrier() {
         ("signed_guard", SIGNED_GUARD, 32, &guard),
     ] {
         for profile_name in ["lavapipe", "moltenvk-m3"] {
-            if check(name, body, profile_name, threads, &CHUNKED, expect).is_none() {
-                return;
-            }
+            check(name, body, profile_name, threads, &CHUNKED, expect);
         }
     }
 }
@@ -590,16 +574,14 @@ fn bounded_rowed_strided_and_guarded_accesses_take_no_barrier() {
 fn a_guarded_access_apart_by_its_bytes_takes_no_barrier() {
     let expect = |t: u32| 100 + t / 8 + t;
     for profile_name in ["intel-irisxe-rplp-anv", "lavapipe"] {
-        let Some(plan) = check(
+        let plan = check(
             "guarded_tile",
             GUARDED_TILE,
             profile_name,
             32,
             &CHUNKED,
             expect,
-        ) else {
-            return;
-        };
+        );
         assert_eq!(
             plan.simd,
             (SimdClass::LaneArithmetic, Tier::Linear),
@@ -612,13 +594,9 @@ fn a_guarded_access_apart_by_its_bytes_takes_no_barrier() {
 #[test]
 fn a_threads_own_device_word_takes_no_barrier() {
     for profile_name in ["lavapipe", "moltenvk-m3", "runtime-floor"] {
-        if check("device_own", DEVICE_OWN, profile_name, 32, &CHUNKED, |t| {
+        check("device_own", DEVICE_OWN, profile_name, 32, &CHUNKED, |t| {
             t + 1
-        })
-        .is_none()
-        {
-            return;
-        }
+        });
     }
 }
 
@@ -646,16 +624,14 @@ fn lanes_of(profile_name: &str) -> &'static [SubgroupSize] {
 fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
     let chain = |t: u32| if t <= 4 { t } else { 0 };
     for profile_name in LONE_PROFILES {
-        let Some(plan) = check(
+        let plan = check(
             "device_lone",
             DEVICE_LONE,
             profile_name,
             32,
             lanes_of(profile_name),
             chain,
-        ) else {
-            return;
-        };
+        );
         assert_eq!(plan.simd.1, Tier::NoSubgroup, "{profile_name}");
     }
 }
@@ -668,14 +644,7 @@ fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
 fn the_busy_kernel_takes_no_subgroup() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine/rfs_agx_yield.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rfs_agx_yield: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     for profile_name in LONE_PROFILES {
         let p = profile(profile_name).expect("profile");
         let (plan, _) = typed_module(&bc, "agx_yield_lookback", &p)
@@ -691,18 +660,14 @@ fn the_busy_kernel_takes_no_subgroup() {
 fn a_store_loop_at_one_address_takes_no_barrier() {
     let last = |t: u32| if t < 16 { 4 * t + 3 } else { 0 };
     for profile_name in LONE_PROFILES {
-        if check(
+        check(
             "device_shared_slot",
             DEVICE_SHARED_SLOT,
             profile_name,
             32,
             lanes_of(profile_name),
             last,
-        )
-        .is_none()
-        {
-            return;
-        }
+        );
     }
 }
 
@@ -809,13 +774,13 @@ target triple = "air64_v28-apple-macosx26.0.0"
     )
 }
 
-/// What compiling `grow` of [`barrier_free_steps`] for the RTX 5080 laptop profile spent under
-/// the standard work and ledger caps: its work units and ledger peak, and whether it compiled.
-/// `None` where `llvm-as` is missing. The meter has no deadline: these tests judge the work and
-/// the ledger, which stand for the 20 s and 500 MiB ceilings, and the clock of a suite that runs
-/// beside other jobs says nothing of the first (a loaded debug run took more than 20 s).
-fn steps_cost(steps: usize, accs: usize, pointers: bool) -> Option<(u64, u64, Result<(), Error>)> {
-    let bc = assemble_text("grow", &barrier_free_steps(steps, accs, pointers))?;
+/// What compiling `grow` of [`barrier_free_steps`] for the RTX 5080 laptop profile spent under the
+/// standard work and ledger caps: its work units and ledger peak, and whether it compiled. The
+/// meter has no deadline: these tests judge the work and the ledger, which stand for the 20 s and
+/// 500 MiB ceilings, and the clock of a suite that runs beside other jobs says nothing of the first
+/// (a loaded debug run took more than 20 s).
+fn steps_cost(steps: usize, accs: usize, pointers: bool) -> (u64, u64, Result<(), Error>) {
+    let bc = assemble_text(&barrier_free_steps(steps, accs, pointers));
     let p = profile("nvidia-rtx5080-laptop").expect("profile");
     let mut m = Meter::new(&Budget::default());
     let compiled = compile_bitcode(
@@ -828,20 +793,16 @@ fn steps_cost(steps: usize, accs: usize, pointers: bool) -> Option<(u64, u64, Re
         SPIRV_WORDS,
     )
     .map(|_| ());
-    Some((m.work(), m.ledger_peak(), compiled))
+    (m.work(), m.ledger_peak(), compiled)
 }
 
 /// A long barrier-free kernel's tables grow with its blocks, not with their square: four times the
 /// steps (and blocks) takes at most five times the ledger peak.
 #[test]
 fn a_long_barrier_free_kernel_s_ledger_grows_with_its_blocks() {
-    let Some((_, short, compiled)) = steps_cost(256, 1, false) else {
-        return;
-    };
+    let (_, short, compiled) = steps_cost(256, 1, false);
     compiled.expect("256 steps");
-    let Some((_, long, compiled)) = steps_cost(1024, 1, false) else {
-        return;
-    };
+    let (_, long, compiled) = steps_cost(1024, 1, false);
     compiled.expect("1024 steps");
     eprintln!("BARRIER-FREE-STEPS: ledger peak {short} at 256 steps, {long} at 1024");
     assert!(
@@ -854,13 +815,9 @@ fn a_long_barrier_free_kernel_s_ledger_grows_with_its_blocks() {
 /// steps takes at most six times the work.
 #[test]
 fn a_long_barrier_free_kernel_s_work_grows_with_its_blocks() {
-    let Some((short, _, compiled)) = steps_cost(1024, 1, false) else {
-        return;
-    };
+    let (short, _, compiled) = steps_cost(1024, 1, false);
     compiled.expect("1024 steps");
-    let Some((long, _, compiled)) = steps_cost(4096, 1, false) else {
-        return;
-    };
+    let (long, _, compiled) = steps_cost(4096, 1, false);
     compiled.expect("4096 steps inside the standard caps");
     eprintln!("BARRIER-FREE-STEPS: work {short} at 1024 steps, {long} at 4096");
     assert!(
@@ -878,9 +835,7 @@ fn a_long_barrier_free_kernel_s_work_grows_with_its_blocks() {
 /// fifth of the cap. Counted a whole unit a tick in every stage, it took 28% of the cap.
 #[test]
 fn the_authored_4096_step_kernel_compiles_inside_the_budget() {
-    let Some((work, peak, compiled)) = steps_cost(4096, 16, true) else {
-        return;
-    };
+    let (work, peak, compiled) = steps_cost(4096, 16, true);
     eprintln!("BARRIER-FREE-STEPS: 4096 steps: {work} work units, ledger peak {peak}");
     compiled.expect("4096 steps inside the standard caps");
     assert!(

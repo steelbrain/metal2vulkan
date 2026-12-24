@@ -23,6 +23,7 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::failed_records::exported;
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::{
     Buffer, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
     Device, DeviceLoss, Error, IndexClass, Limit, LoadAction, PixelFormat, Region,
@@ -413,7 +414,7 @@ fn an_export_after_a_reported_loss_answers_the_loss() {
         let info = match texture.contents_info() {
             Ok(info) => info.unwrap_or_else(|| panic!("{name}: nothing to save")),
             Err(Error::Limit(Limit::TextureContentsSamples { .. })) => {
-                println!("SKIPPED: {name}: no contents of 4 samples");
+                skipped(name, "no contents of 4 samples");
                 return;
             }
             Err(error) => panic!("{name}: {error}"),

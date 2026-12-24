@@ -5,8 +5,6 @@
 //! which a driver may compile as one multiply (ANV's `brw` backend, Mesa 26.2.6, stored the first
 //! of two such products for both), and every product answers IEEE's bits: a zero of the sign of
 //! the factors' product.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -18,7 +16,7 @@ mod on_device {
         StageSource,
     };
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::collections::BTreeSet;
 
     /// The inputs, one a thread: no NaN, no infinity (whose product by a zero is a NaN, its sign
@@ -138,14 +136,7 @@ entry:
     /// IEEE's products bit for bit.
     #[test]
     fn every_device_answers_products_by_zeros_of_either_sign() {
-        let bitcode = match llvm_assemble_text(KERNEL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("signed_zeros: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNEL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("signed_zeros").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

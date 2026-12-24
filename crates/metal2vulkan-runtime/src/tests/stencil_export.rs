@@ -43,8 +43,7 @@
 //! without the extension.
 //!
 //! `colored_vertex` (the runtime's examples) draws the geometry; `overlap_stencil` and
-//! `blit_stencil` are owned AIR text ([`STENCIL_FRAGMENTS`]). `llvm-as` assembles the functions;
-//! without it the tests skip visibly.
+//! `blit_stencil` are owned AIR text ([`STENCIL_FRAGMENTS`]).
 
 use crate::depth_stencil::{BitDraw, BitDraws, Tests, EVERY_FRAGMENT};
 use ash::vk;
@@ -222,7 +221,7 @@ mod on_device {
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::metal::ColorWriteMask;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 
     /// The stencil the attachments clear to, and the depth.
     const CLEARED: u32 = 0x3c;
@@ -251,16 +250,9 @@ mod on_device {
         ((i + i / SIDE) % 8) as f32 / 8.0
     }
 
-    /// The library of [`STENCIL_FRAGMENTS`], or `None` where `llvm-as` is missing.
-    fn ours() -> Option<Library> {
-        match llvm_assemble_text(STENCIL_FRAGMENTS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the stencil fragments: {error:?}"),
-        }
+    /// The library of [`STENCIL_FRAGMENTS`].
+    fn ours() -> Library {
+        Library::from_air(&llvm_assemble_text(STENCIL_FRAGMENTS)).expect("the library")
     }
 
     fn stage(library: &Library, name: &str) -> StageSource {
@@ -520,11 +512,7 @@ mod on_device {
     /// texel exact, and the draws by bits counted where the device has no stencil export.
     #[test]
     fn every_device_stores_a_fragment_functions_stencil_output() {
-        let (Some(examples), Some(stencils)) =
-            (examples(), library(&engine_dir().join("stx_stencil.ll")))
-        else {
-            return;
-        };
+        let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
         let alone = descriptor(
             &examples,
             (&stencils, "stx_stencil_by_pixel"),
@@ -640,9 +628,7 @@ mod on_device {
     /// the later output with the extension and the OR of both without it, the row printed.
     #[test]
     fn every_device_stores_its_answer_where_two_fragments_of_one_draw_overlap() {
-        let (Some(examples), Some(ours)) = (examples(), ours()) else {
-            return;
-        };
+        let (examples, ours) = (examples(), ours());
         let d = descriptor(&examples, (&ours, "overlap_stencil"), PixelFormat::Stencil8);
         each_device(Label::StencilOverlap, |name, _, device| {
             let export = exports(name, &device);
@@ -776,11 +762,7 @@ mod on_device {
     /// segment's first to begin its query, which ends none. With the extension, none of either.
     #[test]
     fn every_device_counts_a_draw_by_bits_as_metal_counts_its_one_draw() {
-        let (Some(examples), Some(stencils)) =
-            (examples(), library(&engine_dir().join("stx_stencil.ll")))
-        else {
-            return;
-        };
+        let (examples, stencils) = (examples(), library(&engine_dir().join("stx_stencil.ll")));
         let alone = descriptor(
             &examples,
             (&stencils, "stx_stencil_by_pixel"),
@@ -874,13 +856,11 @@ mod on_device {
     /// each is made and drawn.
     #[test]
     fn without_stencil_export_what_draws_by_bits_cannot_answer_is_refused() {
-        let (Some(examples), Some(stencils), Some(colors)) = (
+        let (examples, stencils, colors) = (
             examples(),
             library(&engine_dir().join("stx_stencil.ll")),
             library(&engine_dir().join("stx_stencil_ms.ll")),
-        ) else {
-            return;
-        };
+        );
         let alone = descriptor(
             &examples,
             (&stencils, "stx_stencil_by_pixel"),
@@ -967,13 +947,11 @@ mod on_device {
     /// a single-sample target beside a colour attachment whose write mask is none.
     #[test]
     fn every_device_draws_a_multisampled_depth_and_stencil_into_a_single_sample_target() {
-        let (Some(examples), Some(ours), Some(fill)) = (
+        let (examples, ours, fill) = (
             examples(),
             ours(),
             library(&engine_dir().join("depth_fill.ll")),
-        ) else {
-            return;
-        };
+        );
         let format = PixelFormat::Depth32FloatStencil8;
         let mut filling = RenderPipelineDescriptor::new(stage(&fill, "depth_fill_vertex"));
         filling.fragment = Some(stage(&fill, "depth_fill_fragment"));

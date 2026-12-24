@@ -33,6 +33,7 @@ pub(crate) mod on_device {
         descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{bytes_of, fill, shared};
     use crate::{
         BufferLayout, CommandQueue, Device, Error, ExportHandle, Gap, HostBytes, IndexClass,
@@ -381,7 +382,7 @@ pub(crate) mod on_device {
     fn every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place() {
         each_device(Label::SurfaceModifierPlane, |name, instance, device| {
             if !offers(&device) {
-                println!("surface-modifier-plane: {name}: no dma-buf with the modifier extension");
+                skipped(name, "no dma-buf with the modifier extension");
                 return;
             }
             let listed = listed(&device, vk::Format::B8G8R8A8_UNORM);
@@ -408,7 +409,7 @@ pub(crate) mod on_device {
     fn every_device_hands_a_surface_over_by_the_time_its_writers_completed_handler_runs() {
         each_device(Label::SurfaceModifierHandOver, |name, instance, device| {
             if !offers(&device) {
-                println!("surface-modifier-hand-over: {name}: no dma-buf of a modifier");
+                skipped(name, "no dma-buf with the modifier extension");
                 return;
             }
             let format = vk::Format::B8G8R8A8_UNORM;
@@ -595,7 +596,7 @@ pub(crate) mod on_device {
     fn modifiers_the_device_does_not_list_leave_a_surface_the_form_it_takes_with_none() {
         each_device(Label::SurfaceModifierUnheld, |name, _, device| {
             if !offers(&device) {
-                println!("surface-modifier-unheld: {name}: no dma-buf with the modifier extension");
+                skipped(name, "no dma-buf with the modifier extension");
                 return;
             }
             let listed = listed(&device, vk::Format::B8G8R8A8_UNORM);
@@ -692,13 +693,11 @@ pub(crate) mod on_device {
     /// `SurfacePixelFormat`.
     #[test]
     fn every_device_views_a_modifier_plane_made_with_no_index() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let sd = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::SurfaceModifierViews, |name, _, device| {
             if !offers(&device) {
-                println!("surface-modifier-views: {name}: no dma-buf with the modifier extension");
+                skipped(name, "no dma-buf with the modifier extension");
                 return;
             }
             (device.grant_indices(IndexClass::Texture, FIRST, 8))

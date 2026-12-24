@@ -1,13 +1,13 @@
 //! Functions of Metal's library on the CPU SPIR-V interpreter, each owned fixture's entry against
 //! the answers the M3 Max gives, computed here: `ilogb` and `frexp` as Metal 4.1 compiles them
 //! (`ilogb_metal41`, `frexp_metal41`), `nextafter` of `half` and `float` (`nextafter_steps`),
-//! `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no ballot (`simd_votes`), and
-//! the weak compare-exchange of an `atomic<float>` in device, threadgroup and thread memory
-//! (`float_compare_exchange`). `llvm-as` assembles each fixture; without it the tests skip visibly.
+//! `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no ballot (`simd_votes`),
+//! and the weak compare-exchange of an `atomic<float>` in device, threadgroup and thread memory
+//! (`float_compare_exchange`).
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -25,14 +25,7 @@ struct Dispatch<'a> {
 impl Dispatch<'_> {
     /// Checks buffer `output`'s words against `want` on each profile, `row` words a thread.
     fn check(&self, output: usize, row: usize, want: &[u32]) {
-        let bc = match llvm_assemble(&engine_dir().join(format!("{}.ll", self.fixture))) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{}: {why}", self.fixture),
-        };
+        let bc = llvm_assemble(&engine_dir().join(format!("{}.ll", self.fixture)));
         for stem in ["moltenvk-m3", "runtime-floor", "amd-780m-radv"] {
             let what = format!("{} on {stem}", self.entry);
             let p = profile(stem).expect("profile");

@@ -19,12 +19,9 @@
 //!   tile pipeline whose staging stores the cells to the attachments (`src/tests/engine_tile.rs`'s
 //!   `every_tile_stages_its_pixels`), and a compute kernel's imageblock is threadgroup staging
 //!   whose only output is the slices it writes, as in Metal, so nothing is refused here.
-//!
-//! `llvm-as` assembles the inputs; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::{Device, DeviceDescription};
@@ -33,9 +30,7 @@ use crate::library::Library;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 
 const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
@@ -48,26 +43,9 @@ const TRAILER: &str = r#"!air.version = !{!93}
 !94 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-must-fallback-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects an input:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device(stem: &str) -> Device {
@@ -83,9 +61,7 @@ fn device(stem: &str) -> Device {
 /// a missing entry, by index and by name.
 #[test]
 fn a_module_with_no_function_definitions_is_an_empty_library() {
-    let Some(bitcode) = assemble(&format!("{HEADER}\n{TRAILER}")) else {
-        return;
-    };
+    let bitcode = assemble(&format!("{HEADER}\n{TRAILER}"));
     let library = Library::from_air(&bitcode).expect("a module without functions is a library");
     assert_eq!(library.functions().count(), 0);
     for refusal in [library.function_at(0).err(), library.function("k").err()] {
@@ -208,9 +184,7 @@ fn a_byte_view_vector_store_into_a_word_block_is_exact() {
         let text = BYTE_VIEW
             .replace("BASE", &base.to_string())
             .replace("ALIGN", &align.to_string());
-        let Some(bitcode) = assemble(&format!("{HEADER}\n{text}\n{TRAILER}")) else {
-            return;
-        };
+        let bitcode = assemble(&format!("{HEADER}\n{text}\n{TRAILER}"));
         let len = (base + 12 * THREADS + 15).next_multiple_of(16) as usize;
         let before: Vec<u8> = (0..len).map(|i| 0xA0 ^ (i as u8)).collect();
         let mut want = before.clone();

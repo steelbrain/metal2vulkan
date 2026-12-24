@@ -166,9 +166,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
         .profile()
         .clone();
     for (name, source, fetches) in &cases {
-        let Some(bc) = assemble("heap_half", source) else {
-            return;
-        };
+        let bc = assemble(source);
         for padded in [false, true] {
             let mut inputs = inputs.clone();
             inputs.padded_handles = padded;
@@ -218,14 +216,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
 fn padded_handles_change_only_the_functions_that_reach_textures_through_handles() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine/pph_accesses.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("pph_accesses: {e:?}"),
-    };
+    let bc = llvm_assemble(&path);
     let consts = FunctionConstantValues::defaults();
     let mut ran = 0;
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {

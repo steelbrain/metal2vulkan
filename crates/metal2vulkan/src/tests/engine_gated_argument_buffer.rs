@@ -11,7 +11,7 @@
 //! true, a `scene` whose nested address is null skips the nested read, as the gated-off one does.
 //! The null forms read no memory, which the lowering plan's census shows.
 //!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -23,22 +23,14 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
-    AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "gab_gated_argument_buffer";
 
-fn assemble() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {STEM}.ll: {why}"),
-    }
+fn assemble() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{STEM}.ll")))
 }
 
 /// `has_scene` (constant 0) set to `on`.
@@ -53,9 +45,7 @@ fn constants(on: bool) -> FunctionConstantValues {
 /// argument buffer is the null reference, and with it true.
 #[test]
 fn a_gated_off_argument_buffer_compiles_on_every_profile() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     for (stem, p) in committed_profiles().expect("profiles") {
         for on in [false, true] {
             let a = compile_bitcode(
@@ -77,7 +67,7 @@ fn a_gated_off_argument_buffer_compiles_on_every_profile() {
 /// and `mode`, on the CPU interpreter, in both scheduling orders. With `has_scene` true, `scene`
 /// holds the nil resource ID in each handle member and the null nested address.
 fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
-    let bc = assemble().expect("llvm-as");
+    let bc = assemble();
     let p = profile("gate-lavapipe").expect("profile");
     let (plan, m) = typed_module_specialized(&bc, STEM, &p, &constants(on))
         .unwrap_or_else(|e| panic!("has_scene {on}: {e}"));
@@ -143,9 +133,6 @@ fn run_gated(on: bool, mode: u32) -> Vec<[f32; 4]> {
 /// alone too). With `mode` 0 no read runs.
 #[test]
 fn a_gated_off_argument_buffer_holds_null_handles() {
-    if assemble().is_none() {
-        return;
-    }
     let seven = [7.0; 4];
     assert_eq!(run_gated(false, 0), vec![seven; 3]);
     assert_eq!(run_gated(false, 2), vec![seven; 3]);
@@ -161,9 +148,6 @@ fn a_gated_off_argument_buffer_holds_null_handles() {
 /// which the CPU interpreter does not model, and are not run here.
 #[test]
 fn a_present_argument_buffers_null_nested_address_skips_the_nested_read() {
-    if assemble().is_none() {
-        return;
-    }
     let seven = [7.0; 4];
     assert_eq!(run_gated(true, 0), vec![seven; 3]);
     assert_eq!(run_gated(true, 2), vec![seven; 3]);
@@ -184,9 +168,7 @@ fn census(bc: &[u8], on: bool) -> BTreeMap<String, (u32, u64)> {
 /// lookups, and no null form.
 #[test]
 fn a_gated_off_argument_buffers_loads_read_no_memory() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let lookup = |k: &String| {
         k.starts_with("access.handle.lookup") || k.starts_with("access.handle.sampler_lookup")
     };

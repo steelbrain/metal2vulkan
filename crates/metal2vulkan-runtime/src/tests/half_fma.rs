@@ -4,8 +4,6 @@
 //! `Fma` the precision of a multiply followed by an add, so each answer is the exact sum rounded
 //! once, Metal's, or the rounded product's sum (`PrecisionNote::NativeFma`); how many are Metal's
 //! is printed.
-//!
-//! `llvm-as` assembles the module; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -15,7 +13,7 @@ mod on_device {
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         PrecisionNote, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The triples.
     const N: u32 = 1 << 16;
@@ -92,14 +90,7 @@ declare half @air.fma.f16(half, half, half)
     /// Each fused multiply-add is Metal's, or the unfused one Vulkan's precision for `Fma` admits.
     #[test]
     fn every_device_fuses_halves_as_metal_or_within_the_note() {
-        let bitcode = match llvm_assemble_text(&module()) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("half_fma: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&module());
         let library = Library::from_air(&bitcode).expect("the library");
         each_device(Label::HalfFma, |name, _, device| {
             let function = library.function("fused").expect("the kernel");

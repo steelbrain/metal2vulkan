@@ -17,8 +17,6 @@
 //! is not there returns: "The behavior of calling any texture member function with a null
 //! texture is undefined." (Metal Shading Language Specification, section 6.13.18, Null Texture
 //! Functions). A device fault or a lost device fails a command buffer here.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -80,8 +78,8 @@ mod on_device {
     /// textures that are not there.
     const LIVE_PROBE: usize = 4 * PROBE;
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn fixture() -> Option<Library> {
+    /// The fixture's library.
+    fn fixture() -> Library {
         library(&engine_dir().join("nil_slots.ll"))
     }
 
@@ -196,9 +194,7 @@ mod on_device {
     /// answered its texel to a draw before it went.
     #[test]
     fn every_stage_runs_its_live_work_beside_texture_slots_that_hold_no_texture() {
-        let Some(library) = fixture() else {
-            return;
-        };
+        let library = fixture();
         let plain = descriptor(&library, "nil_vertex");
         let patch = descriptor(&library, "nil_post_tess");
         each_device(Label::NilSlots, |name, _, device| {

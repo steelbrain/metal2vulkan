@@ -15,11 +15,8 @@
 //!   dynamically is flat, its one level its leaves (`memory::plan::FlatShared`).
 //! - The tiled matrix product of a kernel's two `float[16][16]` threadgroup tiles, every access
 //!   lined up, answers the CPU's fused multiply-adds in the kernel's order bit for bit.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::lower::access::local::{LocalStrategy, TypedAccess};
@@ -29,7 +26,7 @@ use crate::lower::strategy::Strategy;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -42,29 +39,11 @@ fn p(stem: &str) -> DeviceProfile {
     profile(stem).expect("profile")
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-typed-clamp-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// The metadata of kernel `name(out, inp, t)`: two read-write `uint` buffers and the thread's
@@ -258,9 +237,7 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
     let inp: Vec<u32> = (0..64).map(word).collect();
     let want: Vec<u32> = (0..64u32).map(|t| word((t % 8) * 8 + t / 8)).collect();
     for (name, read) in reads {
-        let Some(bc) = assemble(name, &transposed(name, read)) else {
-            return;
-        };
+        let bc = assemble(&transposed(name, read));
         for stem in PROFILES {
             let prof = p(stem);
             let what = format!("{name} on {stem}");
@@ -299,9 +276,7 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
 /// out-of-range load, `out[64 + t]` element `t % 8` of the first object, `out[128 + t]` of the
 /// second (`inp[0]` the store's index, `inp[1]` the load's).
 fn contained_answers(stem: &str, name: &str, text: &str, objects: usize, writes: bool) -> Vec<u32> {
-    let Some(bc) = assemble(name, text) else {
-        return Vec::new();
-    };
+    let bc = assemble(text);
     let prof = p(stem);
     let what = format!("{name} on {stem}");
     l3(&bc, name, &prof, &what);
@@ -444,14 +419,7 @@ entry:
 fn a_store_past_a_thread_local_array_changes_none_of_its_words() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/fixtures/public/engine/ob2_sized_array.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected ob2_sized_array: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let loads: [i32; 8] = [0, 1, 2, 3, 4, 11, -1, -4];
     let stores: [i32; 8] = [2, 3, 4, 11, -1, -4, 7, 0];
     let idx: Vec<u32> = loads.iter().chain(&stores).map(|&i| i as u32).collect();
@@ -568,9 +536,7 @@ done:
 /// bit.
 #[test]
 fn a_tiled_matrix_product_through_typed_tiles_is_exact() {
-    let Some(bc) = assemble("mm", &matmul()) else {
-        return;
-    };
+    let bc = assemble(&matmul());
     let n = MATMUL_N;
     // Values whose products round: the low mantissa bits vary.
     let value = |i: usize, salt: u32| {

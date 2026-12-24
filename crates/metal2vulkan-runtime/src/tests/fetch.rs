@@ -20,6 +20,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::indirect::on_device::{commands, each_form, ok};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
@@ -475,10 +476,7 @@ pub(crate) mod on_device {
             #[cfg(m2v_cpu_icd)]
             assert!(offered, "{name}: lavapipe offers raster order");
             if !offered {
-                println!(
-                    "SKIPPED: {name}: offers no raster order \
-                     (VK_EXT_rasterization_order_attachment_access with its colour feature)"
-                );
+                skipped(name, "offers no raster order (VK_EXT_rasterization_order_attachment_access with its colour feature)");
                 return;
             }
             device
@@ -486,7 +484,7 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096);
             if !color.takes_input() {
-                println!("SKIPPED: {name}: an RGBA32Uint target takes no input attachment usage");
+                skipped(name, "an RGBA32Uint target takes no input attachment usage");
                 return;
             }
             let state = state(name, &device, &d);
@@ -618,7 +616,7 @@ pub(crate) mod on_device {
         ok(name, device.grant_indices(IndexClass::Texture, 4096, 1));
         match laid.new_texture_in_place(&t, Some(4096), 0, pitch) {
             Err(Error::Refused(Refusal::TextureNotInPlace { .. })) => {
-                println!("SKIPPED: {name}: renders no RGBA32Uint texture in a buffer");
+                skipped(name, "renders no RGBA32Uint texture in a buffer");
                 None
             }
             color => Some(ok(name, color)),
@@ -989,7 +987,7 @@ pub(crate) mod on_device {
             "{name}: lavapipe takes an R32Float input"
         );
         if ordered && !color.takes_input() {
-            println!("SKIPPED: {name}: R32Float takes no input attachment usage");
+            skipped(name, "R32Float takes no input attachment usage");
             return;
         }
         let state = state(name, device, &d);
@@ -1074,7 +1072,7 @@ pub(crate) mod on_device {
                 metal2vulkan::vk::Format::R32_SFLOAT,
                 metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
             ) {
-                println!("SKIPPED: {name}: no native R32Float blending");
+                skipped(name, "no native R32Float blending");
                 return;
             }
             check_r32_add(name, &device, &library, false);
@@ -1273,7 +1271,7 @@ pub(crate) mod on_device {
                 "{name}: lavapipe offers raster order"
             );
             if !device.core().capabilities.raster_order {
-                println!("SKIPPED: {name}: no rasterization-order colour attachment reads");
+                skipped(name, "no rasterization-order colour attachment reads");
                 return;
             }
             check_r32_add(name, &device, &library, true);
@@ -1327,7 +1325,7 @@ pub(crate) mod on_device {
                 );
                 println!("{name}: RG32Float shader blend exact, {counted:?}");
             } else {
-                println!("SKIPPED: {name}: RG32Float takes no input attachment usage");
+                skipped(name, "RG32Float takes no input attachment usage");
             }
 
             // RGBA32Float source-over (`SourceAlpha + OneMinusSourceAlpha` RGB, `One + OneMinusSourceAlpha` A)
@@ -1416,7 +1414,7 @@ pub(crate) mod on_device {
                 );
                 println!("{name}: RGBA32Float shader blend + Max exact, {counted:?}");
             } else {
-                println!("SKIPPED: {name}: RGBA32Float takes no input attachment usage");
+                skipped(name, "RGBA32Float takes no input attachment usage");
             }
         });
     }
@@ -1910,7 +1908,7 @@ pub(crate) mod on_device {
         };
         each_device(Label::FetchModifierPlane, |name, _, device| {
             if !offers(&device) {
-                println!("fetch-modifier-plane: {name}: no dma-buf of a modifier");
+                skipped(name, "no dma-buf of a modifier");
                 return;
             }
             let first = IndexClass::Texture.range().start;
@@ -1954,9 +1952,7 @@ pub(crate) mod on_device {
             );
             let chosen = export.modifier.expect("a dma-buf's modifier");
             if export.form != SurfaceForm::InPlace || !asked.contains(&chosen) {
-                println!(
-                    "fetch-modifier-plane: {name}: no plane of an asked modifier, so no fetch here"
-                );
+                skipped(name, "no plane of an asked modifier");
                 return;
             }
             if readable {

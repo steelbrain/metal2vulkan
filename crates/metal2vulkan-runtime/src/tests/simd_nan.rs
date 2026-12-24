@@ -37,8 +37,6 @@
 //! after the tier: how many of the pass's dispatches ran an emulated-SIMD-group module. A `half` is held in an `f32` across lanes on
 //! every device, so the `half` kernels need no 16-bit subgroup feature; a device that refuses
 //! them prints `skipped` with the refusal.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -48,7 +46,7 @@ mod on_device {
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
         FunctionDescriptor, Library, MemoryClass, PrecisionNote, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, loop_kernels, AssembleError};
+    use metal2vulkan_devtools::{bitcode_of, loop_kernels, try_llvm_assemble_text, AssembleError};
 
     /// The threads of the threadgroup: two simdgroups.
     const N: usize = 64;
@@ -269,7 +267,7 @@ done:
         );
         let text = loop_kernels::module(name, &body)
             .replace("declare i32 @air.simd_sum.u.i32(i32) #1", &ty.decl(call));
-        llvm_assemble_text(&text)
+        try_llvm_assemble_text(&text)
     }
 
     /// One kernel: its format, whether it is a quad's call, whether it takes the maximum, whether
@@ -283,9 +281,8 @@ done:
         library: Library,
     }
 
-    /// The sixteen kernels (`simd_min`, `simd_max`, `quad_min` and `quad_max`), or `None` where
-    /// `llvm-as` is missing.
-    fn kernels() -> Option<Vec<Kernel>> {
+    /// The sixteen kernels (`simd_min`, `simd_max`, `quad_min` and `quad_max`).
+    fn kernels() -> Vec<Kernel> {
         let mut out = Vec::new();
         for quad in [false, true] {
             for ty in [Ty::F32, Ty::F16] {
@@ -303,14 +300,7 @@ done:
                             if nnan { "_nnan" } else { "" }
                         );
                         let flags = if nnan { "nnan " } else { "" };
-                        let bitcode = match kernel(&name, ty, call, flags) {
-                            Ok(bitcode) => bitcode,
-                            Err(AssembleError::Missing(why)) => {
-                                eprintln!("SKIPPED: {why}");
-                                return None;
-                            }
-                            Err(error) => panic!("{name}: {error:?}"),
-                        };
+                        let bitcode = bitcode_of(kernel(&name, ty, call, flags));
                         let library = Library::from_air(&bitcode).expect("the library");
                         out.push(Kernel {
                             ty,
@@ -324,7 +314,7 @@ done:
                 }
             }
         }
-        Some(out)
+        out
     }
 
     /// One pass of a kernel over the cases.
@@ -534,9 +524,7 @@ done:
     /// emulated-SIMD-group module), and for a quad's.
     #[test]
     fn every_device_answers_metals_nan_or_number_for_a_float_simd_min_or_max() {
-        let Some(kernels) = kernels() else {
-            return;
-        };
+        let kernels = kernels();
         let cases = cases();
         each_device(Label::SimdNanMinMax, |name, _, device| {
             let mut found: [Found; 3] = Default::default();

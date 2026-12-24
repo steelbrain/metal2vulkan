@@ -39,7 +39,7 @@ use crate::pipeline::descriptor::{
     StageInputAttributeDescriptor, StageInputDescriptor, StageInputLayoutDescriptor,
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::FunctionDescriptor;
 
 /// The entry the sweep is over: a kernel whose first `[[stage_in]]` member is a `float4`, so every
@@ -97,15 +97,8 @@ fn device() -> Device {
     Device::from_queries(desc).expect("device")
 }
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("kernel_stage_in.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected kernel_stage_in.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("kernel_stage_in.ll"))
 }
 
 /// The sweep's one kernel.
@@ -177,7 +170,7 @@ fn alone(device: &Device, kernel: &FunctionDescriptor, format: AttributeFormat) 
 /// in the sweep, and these runs would read it.
 #[test]
 fn a_siblings_compile_costs_the_same_however_many_came_before() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     // Each format's work units, as the run of that length read them.
@@ -229,7 +222,7 @@ fn a_siblings_compile_costs_the_same_however_many_came_before() {
 /// compile's word for word in both, so the sharing changes no output.
 #[test]
 fn a_sweeps_siblings_share_one_decode() {
-    let Some(bitcode) = fixture() else { return };
+    let bitcode = fixture();
     let device = device();
     let kernel = kernel(&bitcode);
     // The module the creation path's own compile produces for each sibling, which the shared and

@@ -142,10 +142,10 @@ impl Case {
 }
 
 /// The owned fixture `engine/kernel_read_through`'s module, assembled.
-fn read_through() -> Option<Vec<u8>> {
+fn read_through() -> Vec<u8> {
     let path = engine_dir().join("kernel_read_through.ll");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    assemble_text("kernel_read_through", &text)
+    llvm_assemble_text(&text)
 }
 
 /// A 2D texture of two levels, 4 x 4 and 2 x 2.
@@ -179,9 +179,7 @@ fn plane(entry: &'static str, rows: Vec<([u32; 4], Want)>) -> Case {
 /// and an alpha read alone.
 #[test]
 fn reads_through_constexpr_samplers_address_by_their_state() {
-    let Some(bc) = read_through() else {
-        return;
-    };
+    let bc = read_through();
     let cases = [
         plane(
             "rt_repeat",
@@ -401,9 +399,7 @@ fn reads_through_constexpr_samplers_address_by_their_state() {
 /// `clamp_to_edge` and reads the first texel under the other edge modes.
 #[test]
 fn reads_through_runtime_samplers_address_by_their_word() {
-    let Some(bc) = read_through() else {
-        return;
-    };
+    let bc = read_through();
     let arg = |w: u32, rows| Case {
         entry: "rt_arg",
         texel: Texel::Float,
@@ -552,9 +548,7 @@ fn reads_through_runtime_samplers_address_by_their_word() {
 /// reads its first texel through the constexpr sampler, checked in the shader on every profile.
 #[test]
 fn a_clamp_to_edge_read_clamps_its_coordinate_into_the_texture() {
-    let Some(bc) = assemble_text("edge_reads", EDGE_READS) else {
-        return;
-    };
+    let bc = llvm_assemble_text(EDGE_READS);
     let case = |entry, texel, shape, rows| Case {
         entry,
         texel,
@@ -701,9 +695,7 @@ fn a_clamp_to_edge_read_clamps_its_coordinate_into_the_texture() {
 /// over a texture that is not sparse (the conformance case `sparse-read-through`).
 #[test]
 fn a_sparse_read_through_a_clamp_to_edge_sampler_reads_its_texel_resident() {
-    let Some(bc) = assemble_text("sparse_edge_reads", SPARSE_EDGE_READS) else {
-        return;
-    };
+    let bc = llvm_assemble_text(SPARSE_EDGE_READS);
     let rows = vec![
         ([1, 2, 0, 0], at(0, [1, 2, 0])),
         ([int(-1), 2, 0, 0], at(0, [0, 2, 0])),
@@ -747,9 +739,7 @@ fn a_sparse_read_through_a_clamp_to_edge_sampler_reads_its_texel_resident() {
 /// ID's word holds.
 #[test]
 fn every_read_through_a_sampler_validates_or_is_refused_typed() {
-    let Some(bc) = read_through() else {
-        return;
-    };
+    let bc = read_through();
     let entries = [
         "rt_repeat",
         "rt_mirrored_offset",

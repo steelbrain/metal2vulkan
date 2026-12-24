@@ -21,8 +21,6 @@
 //! completes, every word is written, and every word the model gives equals it. `moltenvk-m3`'s
 //! `Direct` tier runs the whole-simdgroup control, where every source is active and the model
 //! gives every word. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -33,7 +31,6 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, typed_module_with,
-    AssembleError,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -47,15 +44,8 @@ const WIDTHS: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, Subgroup
 /// The poison every output word starts as.
 const POISON: u32 = 0xABAB_ABAB;
 
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// The source lanes `src[0..32]`: `(L + 16) & 31` for even `L`, `L ^ 2` for odd `L`.
@@ -271,7 +261,7 @@ fn check_on(what: &str, sizes: &[u32], widths: &[SubgroupSize], compiled: Compil
         ("dsm2_shuffle_past_n", false),
         ("dsm2_shuffle_past_n_more", true),
     ] {
-        let Some(bc) = fixture(stem) else { return };
+        let bc = fixture(stem);
         let (plan, m) = compiled(&bc, stem);
         let per = if more { 10 } else { 3 };
         for &n in sizes {

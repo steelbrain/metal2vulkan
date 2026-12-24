@@ -21,26 +21,15 @@
 //! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
 //!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
 //!   unknown, the struct stays open, and the texture's store into it stays `Lowering(Access)`.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use crate::error::{Error, Feature, LowerFamily};
-use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, AssembleError,
-};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble};
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_handles::{has_sampled_heap, uses};
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("parked_heap_handles.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected parked_heap_handles: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("parked_heap_handles.ll"))
 }
 
 /// Heap handles stored into fields no load reads compile, write nothing there, and pass L3 where
@@ -48,7 +37,7 @@ fn fixture() -> Option<Vec<u8>> {
 /// access bounded to its array.
 #[test]
 fn heap_handles_parked_where_nothing_reads_them_compile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "parked_heap_handles", &p) {
@@ -76,7 +65,7 @@ fn heap_handles_parked_where_nothing_reads_them_compile() {
 /// reads and samples through them reach the heap arrays alone.
 #[test]
 fn heap_handles_parked_and_read_back_compile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for entry in ["parked_heap_handles_read", "parked_heap_handles_copied"] {
         for (stem, p) in committed_profiles().expect("profiles") {
             if !has_sampled_heap(&p) {
@@ -96,7 +85,7 @@ fn heap_handles_parked_and_read_back_compile() {
 /// handle no longer has the resource ID its bytes are.
 #[test]
 fn a_heap_texture_parked_among_data_stays_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let entry = "parked_heap_handles_stepped";
     for (stem, p) in committed_profiles().expect("profiles") {
         if !has_sampled_heap(&p) {

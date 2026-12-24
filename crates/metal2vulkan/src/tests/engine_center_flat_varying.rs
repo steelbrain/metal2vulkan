@@ -1,13 +1,11 @@
 //! A fragment input whose only interpolation keys are `air.center` and `air.flat`, in either
 //! order, reads as flat, as Metal reads it (the conformance probe `flat_center_keys.m`).
 //!
-//! The owned fixture `fragment_center_flat` states the pair on a `uint` and, in the other order,
-//! on a `float`: an integer input is flat whatever its keys say, so the float one is what tells
-//! flat from smooth. `llvm-as` assembles the fixture; a missing tool skips visibly.
+//! The owned fixture `fragment_center_flat` states the pair on a `uint` and, in the other order, on
+//! a `float`: an integer input is flat whatever its keys say, so the float one is what tells flat
+//! from smooth.
 
-use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
-};
+use crate::pipeline::testing::{compile, fixtures_dir, link_and_validate, llvm_assemble, profile};
 
 /// On `nvidia-rtx50-linux`, the fragment function compiles, links and validates, and its float
 /// input is `Flat`-decorated, as its integer input is. The expectations row holds the other
@@ -15,14 +13,7 @@ use crate::pipeline::testing::{
 #[test]
 fn a_centre_key_beside_flat_compiles() {
     let path = fixtures_dir().join("fragment_center_flat.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let a = compile(&bc, "center_flat", &p).unwrap_or_else(|e| panic!("{e}"));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
@@ -99,14 +90,7 @@ fn an_integer_input_reads_flat_under_every_key_set() {
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let mut flat_alone: Option<Vec<u32>> = None;
     for keys in KEY_SETS {
-        let bc = match metal2vulkan_devtools::llvm_assemble_text(&integer_input(keys)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {keys}: {why}"),
-        };
+        let bc = metal2vulkan_devtools::llvm_assemble_text(&integer_input(keys));
         let a = compile(&bc, "integer_input", &p).unwrap_or_else(|e| panic!("{keys}: {e}"));
         let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{keys}: L3: {e}"));
         // The ids of the 32-bit integer scalar types, of Input pointers to them, of Input

@@ -33,8 +33,6 @@
 //!
 //! `fragment_quad_bitwise` drawn over the whole of a 7 by 7 target reads the helpers of the quads
 //! the target cuts, past its last column and row.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -44,6 +42,7 @@ mod on_device {
         CONSTEXPR, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::tests::spirv_instructions;
     use crate::{
         Device, Error, FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat,
@@ -53,7 +52,7 @@ mod on_device {
     use metal2vulkan::device::VkFeature;
     use metal2vulkan::error::Feature;
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 
     /// SPIR-V's `OpEntryPoint`, `OpLoopMerge`, `OpImageSampleImplicitLod`, `OpReturn`,
     /// `OpReturnValue`, `OpGroupNonUniformBallot`, `OpGroupNonUniformQuadAllKHR` and
@@ -500,22 +499,13 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
         functions: &[(&str, &[&str])],
         stage: impl Fn(&str, &str, &[u32]),
     ) {
-        let readers = match llvm_assemble_text(QUAD_READERS) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("{test}: {error:?}"),
-        };
-        let Some(examples) = examples() else {
-            return;
-        };
+        let readers = Library::from_air(&llvm_assemble_text(QUAD_READERS)).expect("the library");
+        let examples = examples();
         each_device(test, |name, _, device| {
             if !(device.core().translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {
-                println!("{test}: {name}: no quad control; not made");
+                skipped(name, "no quad control");
                 return;
             }
             let mut wrong = Vec::new();
@@ -572,11 +562,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     /// quad's helpers, as Metal's do; elsewhere the state is refused naming the feature.
     #[test]
     fn every_device_runs_quads_whole_where_it_offers_quad_control() {
-        let (Some(examples), Some(quads)) =
-            (examples(), library(&engine_dir().join("gsm2_quad_ops.ll")))
-        else {
-            return;
-        };
+        let (examples, quads) = (examples(), library(&engine_dir().join("gsm2_quad_ops.ll")));
         let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA32Uint);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             quads
@@ -638,17 +624,8 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     /// answers.
     #[test]
     fn every_device_votes_over_its_quads_helpers() {
-        let fragment = match llvm_assemble_text(QUAD_VOTES) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("quad_votes: {error:?}"),
-        };
-        let Some(examples) = examples() else {
-            return;
-        };
+        let fragment = Library::from_air(&llvm_assemble_text(QUAD_VOTES)).expect("the library");
+        let examples = examples();
         let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA32Uint);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             fragment.function("quad_votes").expect("the function"),
@@ -657,7 +634,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
             if !(device.core().translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {
-                println!("quad_votes: {name}: no quad control; not made");
+                skipped(name, "no quad control");
                 return;
             }
             // The votes are the quad vote instructions, which Vulkan runs over the quad's helpers
@@ -703,14 +680,8 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     #[test]
     fn every_device_makes_a_quad_sum_after_a_return_before_a_sampling_loop() {
         let examples = examples();
-        let fragment = match llvm_assemble_text(QUAD_SUM_AFTER_A_RETURN) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("quad_sum_after_a_return: {error:?}"),
-        };
+        let fragment =
+            Library::from_air(&llvm_assemble_text(QUAD_SUM_AFTER_A_RETURN)).expect("the library");
         let Some(examples) = examples else {
             return;
         };
@@ -725,7 +696,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
             if !(core.translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {
-                println!("quad_sum_after_a_return: {name}: no quad control; not made");
+                skipped(name, "no quad control");
                 return;
             }
             let ops = fragment_ops(name, &device, &d);
@@ -883,11 +854,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     /// quad's AND, OR and XOR of the four pixels' words, those past the target included.
     #[test]
     fn every_device_reads_the_helpers_of_a_quad_its_target_cuts() {
-        let (Some(examples), Some(quads)) =
-            (examples(), library(&engine_dir().join("gsm2_quad_ops.ll")))
-        else {
-            return;
-        };
+        let (examples, quads) = (examples(), library(&engine_dir().join("gsm2_quad_ops.ll")));
         let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA32Uint);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             quads
@@ -898,7 +865,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
             if !(device.core().translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {
-                println!("quad_target_cut: {name}: no quad control; not made");
+                skipped(name, "no quad control");
                 return;
             }
             let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))

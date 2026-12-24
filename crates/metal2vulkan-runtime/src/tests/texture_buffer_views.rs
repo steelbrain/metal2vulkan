@@ -26,7 +26,7 @@
 //!   reads the bytes as the view's format does.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every view's
-//! buffer view freed with it. `llvm-as` assembles the fixture; without it the tests skip visibly.
+//! buffer view freed with it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -305,17 +305,15 @@ mod on_device {
         parent_held.words
     }
 
-    /// `tbv_read_int`'s state, or None where `llvm-as` is missing.
-    fn kernel_library() -> Option<crate::Library> {
+    /// `tbv_read_int`'s state.
+    fn kernel_library() -> crate::Library {
         let name = "tbv_read_int.ll";
-        library(name, llvm_assemble(&engine_dir().join(name)))
+        library(llvm_assemble(&engine_dir().join(name)))
     }
 
     #[test]
     fn every_device_reads_a_texture_buffer_through_its_views() {
-        let Some(library) = kernel_library() else {
-            return;
-        };
+        let library = kernel_library();
         each_device_in_both_forms(Label::TextureBufferViews, |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");
             run(name, &device, &kernel, (&r32(), 1));
@@ -327,9 +325,7 @@ mod on_device {
 
     #[test]
     fn views_of_a_texture_buffer_held_as_words_read_through_the_words() {
-        let Some(library) = kernel_library() else {
-            return;
-        };
+        let library = kernel_library();
         let edit = described(no_formatless_texel_buffers);
         each_device_with(Label::TextureBufferViewsAsWords, edit, |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");

@@ -9,11 +9,8 @@
 //!   null-initialized and its exchange scratch, which the emulation writes before it reads, is not.
 //! - A profile without `shaderZeroInitializeWorkgroupMemory` refuses such a function through
 //!   `Device::from_queries` (`Unsupported{ZeroedThreadgroupMemory}`).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
@@ -24,8 +21,8 @@ use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, description, link_and_validate, llvm_assemble, typed_module,
-    typed_module_with, AssembleError,
+    compile, compile_with, description, link_and_validate, llvm_assemble_text, typed_module,
+    typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::{ConstKind, Constant, GlobalKind, StorageClass, TypedModule};
@@ -43,26 +40,8 @@ const THREADS: u32 = 64;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-tg-zeroed-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{text}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}"))
 }
 
 /// `tg_unwritten`: thread `t` loads word `t` of the declared `[64 x i32]` array `@g` and of the
@@ -243,12 +222,8 @@ const REGION: [(SpecKey, u64); 1] = [(SpecKey::TgLength(0), 4 * THREADS as u64)]
 /// both scheduling orders; the modules pass `spirv-val`.
 #[test]
 fn threadgroup_memory_reads_zero_until_the_program_writes_it_through_from_queries() {
-    let Some(arena) = assemble("tg_unwritten", &unwritten(false)) else {
-        return;
-    };
-    let Some(typed) = assemble("tg_typed", TYPED) else {
-        return;
-    };
+    let arena = assemble(&unwritten(false));
+    let typed = assemble(TYPED);
     for stem in PROFILES {
         let prof = queried(stem);
         assert!(
@@ -297,9 +272,7 @@ fn threadgroup_memory_reads_zero_until_the_program_writes_it_through_from_querie
 /// uninitialized is the translator's choice (it writes every word it reads), not the builder's.
 #[test]
 fn the_emulated_variant_zeroes_its_arena_and_not_its_scratch() {
-    let Some(bc) = assemble("tg_unwritten_simd", &unwritten(true)) else {
-        return;
-    };
+    let bc = assemble(&unwritten(true));
     let mut inputs = LowerInputs::new();
     inputs.emulated_simdgroups = true;
     for stem in PROFILES {
@@ -326,9 +299,7 @@ fn the_emulated_variant_zeroes_its_arena_and_not_its_scratch() {
 /// `from_queries`, typed.
 #[test]
 fn a_profile_without_zeroed_workgroup_memory_refuses_threadgroup_memory_through_from_queries() {
-    let Some(bc) = assemble("tg_unwritten", &unwritten(false)) else {
-        return;
-    };
+    let bc = assemble(&unwritten(false));
     let mut desc = description("runtime-floor").expect("description");
     desc.features
         .remove(&VkFeature::ShaderZeroInitializeWorkgroupMemory);

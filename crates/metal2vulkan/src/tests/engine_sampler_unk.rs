@@ -20,10 +20,6 @@
 //! Previously each kernel was refused `UnknownIntrinsic`, so every test fails without it. A profile
 //! without cube arrays (`runtime-floor`) refuses the fixtures with the typed device gap, which the
 //! tests accept and count.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
@@ -31,7 +27,7 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
@@ -56,38 +52,13 @@ const GRAD: u32 = 0x4;
 const CONST_OFFSET: u32 = 0x8;
 const OFFSET: u32 = 0x10;
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// `text` (a whole module) assembled, through a scratch file removed afterwards.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-sampler-unk-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// `stem` with the robustness features removed.
@@ -165,7 +136,7 @@ fn count(a: &FunctionArtifact, op: u16) -> usize {
 /// Each profile's artifact of `entry`, checked by `check`; returns how many compiled and how many
 /// were refused for a device gap.
 fn each(name: &str, entry: &str, check: impl Fn(&str, &FunctionArtifact)) -> Option<(u32, u32)> {
-    let bc = fixture(name)?;
+    let bc = fixture(name);
     let (mut compiled, mut gaps) = (0, 0);
     for (stem, p) in profiles() {
         match artifact(&bc, entry, &stem, &p) {
@@ -330,12 +301,7 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
         &original,
         &format!("[2 x i64] [i64 {}, i64 0]", word | 1 << 20),
     );
-    let (Some(iso), Some(aniso)) = (
-        assemble_text("isotropic", &text),
-        assemble_text("anisotropic", &anisotropic),
-    ) else {
-        return;
-    };
+    let (iso, aniso) = (assemble_text(&text), assemble_text(&anisotropic));
     let mut compiled = 0;
     for (stem, p) in profiles() {
         let Some(i) = artifact(&iso, "unk_cube_grad_lod", &stem, &p) else {
@@ -385,12 +351,7 @@ fn a_cube_gradient_route_takes_the_devices_reading() {
         &format!("[2 x i64] [i64 {}, i64 0]", word | 1 << 20),
     );
     assert_ne!(anisotropic, text, "the fixture's sampler state");
-    let (Some(iso), Some(aniso)) = (
-        assemble_text("isotropic", &text),
-        assemble_text("anisotropic", &anisotropic),
-    ) else {
-        return;
-    };
+    let (iso, aniso) = (assemble_text(&text), assemble_text(&anisotropic));
     let profile_text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../metal2vulkan-validation/profiles/moltenvk-m3.json"),

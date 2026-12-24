@@ -49,7 +49,7 @@
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
 //! pixel, `first_texel_fragment` at its first texel, and `colored_fragment` writes the vertices'
-//! colour. `llvm-as` assembles them; without it the tests skip visibly.
+//! colour.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -254,9 +254,7 @@ mod on_device {
     /// every texel the first colour plus the second, its submission handing the plane over.
     #[test]
     fn every_device_reads_a_direct3d_11_plane_its_pass_renders_through_its_shadow() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::D3d11Reads, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             // An index for each case's view: a plane in each form.
@@ -423,9 +421,7 @@ mod on_device {
     /// waits for the next one). Three copies, 160 bytes.
     #[test]
     fn every_device_parts_the_bytes_it_copies_into_a_direct3d_11_planes_shadow() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::D3d11CopySplit, |name, _, device| {
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -535,9 +531,7 @@ mod on_device {
     /// and every other texel the clear's 0.
     #[test]
     fn after_a_barrier_a_planes_shadow_copies_what_was_rendered_after_its_copy_there() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::D3d11RenderedSince, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let plane = &PLANES[0];
@@ -703,9 +697,7 @@ mod on_device {
     /// nothing. Two copies, 48 bytes, all at the fragment's own pixel.
     #[test]
     fn every_device_copies_two_own_pixel_reads_of_one_area_after_a_whole_level_draw_once() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::D3d11PartialReads, |name, _, device| {
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -803,9 +795,7 @@ mod on_device {
     /// other, the copy is the whole level, 128 bytes.
     #[test]
     fn every_device_counts_a_tailed_fragments_read_of_its_own_pixel_as_its_own() {
-        let Some(tail) = library(&fixtures_dir().join("own_pixel_tail/own_pixel_tail.ll")) else {
-            return;
-        };
+        let tail = library(&fixtures_dir().join("own_pixel_tail/own_pixel_tail.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 tail.function(name).expect("the function"),

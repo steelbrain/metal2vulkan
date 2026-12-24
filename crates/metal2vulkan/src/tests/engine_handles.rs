@@ -23,10 +23,6 @@
 //! - A handle used as a byte pointer is `HandleAsPointer`. The pipeline state an encoded compute
 //!   command is set to is a pipeline-state handle, so such a command reaches its family's refusal
 //!   instead.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::Budget;
 use crate::device::profile::DeviceProfile;
@@ -45,7 +41,7 @@ use crate::pipeline::sym::{
 };
 use crate::pipeline::testing::{
     compile, compile_given_storage_format, engine_dir, fixtures_dir, link_and_validate,
-    llvm_assemble, profile, typed_module, AssembleError,
+    llvm_assemble, llvm_assemble_text, profile, typed_module,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::testing::threadgroup_profiles;
@@ -65,44 +61,19 @@ const OK: [&str; 7] = [
     "fragment_select_lod",
 ];
 
-fn fixture() -> Option<Vec<u8>> {
+fn fixture() -> Vec<u8> {
     engine_fixture("handles")
 }
 
-fn engine_fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn engine_fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-handles-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 fn m3() -> DeviceProfile {
@@ -177,7 +148,7 @@ const OP_IMAGE_QUERY_LOD: u16 = 105;
 /// Every handle entry compiles, links, and validates on every committed profile.
 #[test]
 fn handle_entries_compile_on_every_profile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in OK {
             let a = match compile(&bc, entry, &p) {
@@ -200,7 +171,7 @@ fn handle_entries_compile_on_every_profile() {
 /// A selected texture: every operation through it is a switch-at-use over its two slots.
 #[test]
 fn a_selected_texture_switches_at_each_use() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let a = ok(&bc, "select_read", &m3());
     assert_eq!(uses(&a, "access.handle.select"), 1);
     assert_eq!(uses(&a, "texture.read.switch"), 1);
@@ -225,7 +196,7 @@ fn a_selected_texture_switches_at_each_use() {
 /// binding, and a dynamic one a switch over the array's slots.
 #[test]
 fn texture_array_elements_are_static_slots() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let a = ok(&bc, "array_read", &m3());
     assert_eq!(uses(&a, "access.handle.array_load.clamped"), 1);
     assert_eq!(uses(&a, "access.handle.array_load"), 1);
@@ -238,7 +209,7 @@ fn texture_array_elements_are_static_slots() {
 /// Selected textures and samplers: one arm per candidate combination, nested switches.
 #[test]
 fn selected_samplers_switch_per_combination() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let a = ok(&bc, "sampler_select", &m3());
     // `ss[gid & 1]`: one switch over two samplers; `v.sample(s)`: two textures, then two
     // samplers in each arm.
@@ -294,7 +265,7 @@ fn assert_no_tangled_in_a_switch(a: &FunctionArtifact) {
 /// and its merge.
 #[test]
 fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let a = ok(&bc, "fragment_select_sample", &m3());
     assert_eq!(uses(&a, "sampler.sample_hoisted_grad.switch"), 2);
     assert!(a.precision.contains(&PrecisionNote::GradFromBias));
@@ -312,7 +283,7 @@ fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
 /// profile.
 #[test]
 fn a_selected_lod_query_queries_every_candidate_before_its_switch() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "fragment_select_lod", &p);
         assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
@@ -325,7 +296,7 @@ fn a_selected_lod_query_queries_every_candidate_before_its_switch() {
 /// A fragment sample of the texture chosen per fragment (`pos.x > 8 ? a : b`, `a4`'s shape)
 /// through `sampler` (`%s`, the runtime sampler argument, or `@__air_sampler_state`, a constexpr
 /// one), with the bias, offset and `min_lod_clamp` operands given as AIR text.
-fn chosen_sample(sampler: &str, bias: &str, offset: &str, clamp: &str) -> Option<Vec<u8>> {
+fn chosen_sample(sampler: &str, bias: &str, offset: &str, clamp: &str) -> Vec<u8> {
     chosen_sample_through(0x007b_ff00_0008_0892, sampler, bias, (offset, clamp))
 }
 
@@ -335,11 +306,9 @@ fn chosen_sample_through(
     sampler: &str,
     bias: &str,
     (offset, clamp): (&str, &str),
-) -> Option<Vec<u8>> {
-    assemble(
-        "chosen_sample",
-        &format!(
-            r#"@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {state}, i64 0], align 8
+) -> Vec<u8> {
+    assemble(&format!(
+        r#"@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {state}, i64 0], align 8
 
 define <4 x float> @chosen_sample(<4 x float> %pos, ptr addrspace(1) %a, ptr addrspace(1) %b, ptr addrspace(2) %s) {{
   %x = extractelement <4 x float> %pos, i64 0
@@ -368,8 +337,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 !8 = !{{!"Metal", i32 4, i32 0, i32 0}}
 !9 = !{{!"air.sampler_state", ptr addrspace(2) @__air_sampler_state}}
 "#
-        ),
-    )
+    ))
 }
 
 /// The hoisted derivatives of a texture chosen per fragment are the device's own sample for a 2D
@@ -388,9 +356,7 @@ fn an_unbiased_chosen_sample_is_the_device_s_own() {
         ("%s", zero, "zeroinitializer", "1.000000e+00", false),
     ];
     for (sampler, bias, offset, clamp, exact) in cases {
-        let Some(bc) = chosen_sample(sampler, bias, offset, clamp) else {
-            return;
-        };
+        let bc = chosen_sample(sampler, bias, offset, clamp);
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{stem}: {sampler} bias {bias} offset {offset} clamp {clamp}");
             let a = match compile(&bc, "chosen_sample", &p) {
@@ -424,11 +390,9 @@ fn an_unbiased_chosen_sample_is_the_device_s_own() {
 
 /// A fragment `calculate_clamped_lod` through element `pos.x` of an `n`-texture array, one
 /// runtime sampler: a switch-at-use over `n` candidates.
-fn lod_query_array(n: u32) -> Option<Vec<u8>> {
-    assemble(
-        &format!("lod_query_array_{n}"),
-        &format!(
-            r#"define <4 x float> @lod_query_array(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr addrspace(2) %s) {{
+fn lod_query_array(n: u32) -> Vec<u8> {
+    assemble(&format!(
+        r#"define <4 x float> @lod_query_array(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr addrspace(2) %s) {{
   %x = extractelement <4 x float> %pos, i64 0
   %i = fptoui float %x to i32
   %k = zext i32 %i to i64
@@ -453,8 +417,7 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
 !7 = !{{i32 2, i32 8, i32 0}}
 !8 = !{{!"Metal", i32 4, i32 0, i32 0}}
 "#
-        ),
-    )
+    ))
 }
 
 /// The bound: a fragment runs every candidate's LOD query, so up to `LOD_QUERY_CANDIDATES` (16)
@@ -462,9 +425,7 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
 /// not implemented, on every committed profile.
 #[test]
 fn lod_query_candidates_are_bounded() {
-    let (Some(at), Some(past)) = (lod_query_array(16), lod_query_array(17)) else {
-        return;
-    };
+    let (at, past) = (lod_query_array(16), lod_query_array(17));
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&at, "lod_query_array", &p);
         assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
@@ -625,9 +586,7 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
             "texture.query_level.switch",
         ),
     ] {
-        let Some(bc) = assemble("switched", &switched(op)) else {
-            return;
-        };
+        let bc = assemble(&switched(op));
         for (stem, p, want) in [
             ("runtime-floor without image robustness", &floor, on_floor),
             ("moltenvk-m3", &m3(), on_m3),
@@ -642,9 +601,7 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    let Some(bc) = assemble("switched", &switched(AtomicMax)) else {
-        return;
-    };
+    let bc = assemble(&switched(AtomicMax));
     for (stem, p, want) in [
         ("moltenvk-m3", m3(), "texture.atomic_max.switch"),
         (
@@ -679,8 +636,7 @@ fn without_robust_images(stem: &str) -> DeviceProfile {
 /// level the thread names answers from the first level on every profile.
 #[test]
 fn heap_operations_are_named_by_the_check_they_take() {
-    let Some(bc) = assemble(
-        "heap_ops",
+    let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T, %struct.T }
 define void @heap_ops(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
@@ -717,9 +673,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let heap = |a: &FunctionArtifact| {
         a.strategies
             .entries
@@ -833,9 +787,7 @@ fn volatile_profiles() -> [(&'static str, DeviceProfile, bool, BarrierModel); 4]
 #[test]
 fn a_heap_class_read_and_written_through_two_members_is_volatile() {
     use crate::spirv::ir::Inst;
-    let Some(bc) = assemble("heap_rw", HEAP_RW) else {
-        return;
-    };
+    let bc = assemble(HEAP_RW);
     for (stem, p, volatile, model) in volatile_profiles() {
         let (plan, m) = typed_module(&bc, "heap_rw", &p).expect("heap_rw");
         assert_eq!(plan.families.memory_model.model, model, "{stem}");
@@ -958,9 +910,7 @@ fn a_volatile_image_kernel_s_barrier_and_shared_accesses_follow_its_memory_model
     use crate::spirv_binary::{parse_bytes, Operand};
     use crate::spv::{MemoryModel, Op, StorageClass};
     use std::collections::BTreeMap;
-    let Some(bc) = assemble("volatile_arena", VOLATILE_ARENA) else {
-        return;
-    };
+    let bc = assemble(VOLATILE_ARENA);
     for (stem, p, volatile, model) in volatile_profiles() {
         let vulkan = model == BarrierModel::Vulkan;
         let a = ok(&bc, "volatile_arena", &p);
@@ -1115,17 +1065,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 #[test]
 fn render_functions_with_volatile_images_take_the_vulkan_model_outside_an_interlock() {
     use crate::spirv::ir::Inst;
-    let Some(bc) = assemble("render_rw", RENDER_RW) else {
-        return;
-    };
-    let rog = match llvm_assemble(&engine_dir().join("fragment_rog.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected fragment_rog: {why}"),
-    };
+    let bc = assemble(RENDER_RW);
+    let rog = llvm_assemble(&engine_dir().join("fragment_rog.ll"));
     for (stem, p, volatile, model) in volatile_profiles() {
         for (bc, entry, interlocked) in [
             (&bc, "rw_vertex", false),
@@ -1294,9 +1235,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 /// checked reads need neither. Each module passes L3.
 #[test]
 fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
-    let Some(bc) = assemble("atomic_beside_read", ATOMIC_BESIDE_READ) else {
-        return;
-    };
+    let bc = assemble(ATOMIC_BESIDE_READ);
     use crate::spirv::ir::Inst;
     for (stem, p, volatile, model) in volatile_profiles() {
         let vulkan = model == BarrierModel::Vulkan;
@@ -1450,9 +1389,7 @@ fn a_coherent_access_beside_a_heap_storage_image_compiles() {
         assert!(p.fields().vulkan_memory_model, "{stem}");
         for storage in [true, false] {
             for coherent in [false, true] {
-                let Some(bc) = assemble("heap_store", &heap_beside_store(storage, coherent)) else {
-                    return;
-                };
+                let bc = assemble(&heap_beside_store(storage, coherent));
                 let what = format!("{stem}: storage {storage}, coherent {coherent}");
                 let a = compile(&bc, "heap_store", p)
                     .unwrap_or_else(|e| panic!("{what}: compile: {e}"));
@@ -1468,8 +1405,7 @@ fn a_coherent_access_beside_a_heap_storage_image_compiles() {
 /// `access.handle.lookup`; a profile without the heap or the `u64` atomic refuses naming it.
 #[test]
 fn a_heap_lookup_through_device_addresses_is_named_by_its_reach() {
-    let Some(bc) = assemble(
-        "lookup_psb",
+    let bc = assemble(
         r#"%struct.R = type { ptr addrspace(1), i64 }
 define void @lookup_psb(ptr addrspace(1) %r, ptr addrspace(1) %out, i32 %gid) {
   %pt = getelementptr inbounds %struct.R, ptr addrspace(1) %r, i64 0, i32 0
@@ -1501,9 +1437,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "lookup_psb", &p) {
@@ -1616,9 +1550,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 #[test]
 fn nested_argument_buffer_handles_are_heap_lookups() {
     let text = NESTED_HANDLES.replace("@@LEAVES@@", "%el");
-    let Some(bc) = assemble("nested_handles", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let mut compiled = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "nested_handles", &p) {
@@ -1653,9 +1585,7 @@ fn nested_argument_buffer_handles_are_heap_lookups() {
         "  %odd = icmp ne i32 %k, 0\n  %sel = select i1 %odd, ptr addrspace(2) %el, ptr addrspace(2) %leaf\n  %pet = getelementptr",
     );
     assert!(merged.contains("%sel = select"), "{merged}");
-    let Some(bc) = assemble("nested_handles_merged", &merged) else {
-        return;
-    };
+    let bc = assemble(&merged);
     let u = unsupported(compile(&bc, "nested_handles", &m3()).expect_err("refused"));
     assert_eq!(
         (u.feature, u.needs),
@@ -1670,14 +1600,7 @@ fn nested_argument_buffer_handles_are_heap_lookups() {
 /// addresses every lookup. Every other profile refuses typed.
 #[test]
 fn the_reflection_fixture_samples_its_nested_argument_buffer_s_texture() {
-    let bc = match llvm_assemble(&fixtures_dir().join("reflection/argument_buffers.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected argument_buffers: {why}"),
-    };
+    let bc = llvm_assemble(&fixtures_dir().join("reflection/argument_buffers.ll"));
     let entry = "reflection_argument_buffers";
     let mut compiled = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -1768,8 +1691,7 @@ fn one_heap(a: &FunctionArtifact) -> Vec<(u32, u32)> {
 /// for null through the same element.
 #[test]
 fn merged_argument_buffer_textures_share_one_heap_class() {
-    let Some(bc) = assemble(
-        "heap_write",
+    let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T, %struct.T }
 define void @heap_write(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
@@ -1807,9 +1729,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let d = &p.fields().descriptors;
@@ -1894,9 +1814,7 @@ declare void @air.write_texture_2d.{elem}(ptr addrspace(1), <2 x i32>, {ty}, i32
 #[test]
 fn a_heap_texel_write_is_the_devices_write() {
     for float in [false, true] {
-        let Some(bc) = assemble("heap_texel_write", &heap_texel_write_kernel(float)) else {
-            return;
-        };
+        let bc = assemble(&heap_texel_write_kernel(float));
         let mut compiled = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{stem} float {float}");
@@ -1928,7 +1846,7 @@ fn a_heap_texel_write_is_the_devices_write() {
 /// members names (`cond ? r.a : r.b`), in the frontend's form: a `select` of the two members'
 /// addresses, a plain `i64` load of the resource id there, and its `inttoptr`. The second member's
 /// access is `second`; with `escapes` the integer is also stored, so observed.
-fn member_word_module(second: &str, escapes: bool) -> Option<Vec<u8>> {
+fn member_word_module(second: &str, escapes: bool) -> Vec<u8> {
     let access = second
         .split(", ")
         .nth(1)
@@ -1939,10 +1857,8 @@ fn member_word_module(second: &str, escapes: bool) -> Option<Vec<u8>> {
     } else {
         ""
     };
-    assemble(
-        "heap_word",
-        &format!(
-            r#"%struct.T = type {{ ptr addrspace(1) }}
+    assemble(&format!(
+        r#"%struct.T = type {{ ptr addrspace(1) }}
 %struct.R = type {{ float, %struct.T, %struct.T }}
 define void @heap_word(ptr addrspace(2) %r, ptr addrspace(1) %out, ptr addrspace(1) %ids, i32 %gid) {{
   %odd = and i32 %gid, 1
@@ -1986,8 +1902,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !11 = !{{i32 2, i32 8, i32 0}}
 !12 = !{{!"Metal", i32 4, i32 0, i32 0}}
 "#
-        ),
-    )
+    ))
 }
 
 /// The resource id of one of two adjacent `sample` members, loaded as an integer through a `select`
@@ -1999,9 +1914,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 /// refused.
 #[test]
 fn a_selected_member_resource_id_is_a_heap_lookup() {
-    let Some(bc) = member_word_module("texture2d<half, sample>", false) else {
-        return;
-    };
+    let bc = member_word_module("texture2d<half, sample>", false);
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "heap_word", &p) {
@@ -2023,15 +1936,11 @@ fn a_selected_member_resource_id_is_a_heap_lookup() {
         }
     }
     assert!(compiled > 0, "no committed profile has a sampled heap");
-    let Some(mixed) = member_word_module("texture2d<half, write>", false) else {
-        return;
-    };
+    let mixed = member_word_module("texture2d<half, write>", false);
     let u = unsupported(compile(&mixed, "heap_word", &m3()).expect_err("mixed accesses"));
     assert_eq!(u.feature, Feature::ArgumentBufferTextures);
     assert_eq!(u.needs, Needs::NotImplemented);
-    let Some(observed) = member_word_module("texture2d<half, sample>", true) else {
-        return;
-    };
+    let observed = member_word_module("texture2d<half, sample>", true);
     let e = compile(&observed, "heap_word", &m3()).expect_err("observed integer");
     assert!(matches!(&e, Error::Unsupported(_)), "observed integer: {e}");
 }
@@ -2071,7 +1980,7 @@ type HeapCase = (
 /// naming them.
 #[test]
 fn dynamic_argument_buffer_elements_are_heap_lookups() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let cases: [HeapCase; 2] = [
         (
             "argument_buffer_array_write",
@@ -2124,9 +2033,7 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
 /// heap to its number of texture lookups, a heap array for its textures and no texture slot; a
 /// profile without the heap's features refuses it naming the features.
 fn are_heap_lookups(fixture: &str, entries: &[(&str, u32)]) {
-    let Some(bc) = engine_fixture(fixture) else {
-        return;
-    };
+    let bc = engine_fixture(fixture);
     for &(entry, loads) in entries {
         let mut compiled = 0;
         let mut wrong = Vec::new();
@@ -2201,9 +2108,7 @@ fn a_texture_two_run_time_indices_pick_is_a_heap_lookup() {
 /// slot.
 #[test]
 fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
-    let Some(bc) = engine_fixture("argument_buffer_locals") else {
-        return;
-    };
+    let bc = engine_fixture("argument_buffer_locals");
     // Each kernel with its loads of textures and of samplers from its own memory, its stores of
     // bound handles there, and its texture slots.
     let cases: [(&str, u32, u32, u32, &[u32]); 6] = [
@@ -2251,9 +2156,7 @@ fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
 /// is into, and the slots between the arrays are no candidate.
 #[test]
 fn an_element_of_one_of_two_handle_arrays_is_a_slot_of_either() {
-    let Some(bc) = engine_fixture("handle_array_choices") else {
-        return;
-    };
+    let bc = engine_fixture("handle_array_choices");
     let cases: [(&str, &[u32], usize); 3] = [
         ("hac_textures", &[0, 1, 2, 3, 5, 6, 7], 0),
         ("hac_samplers", &[0], 8),
@@ -2300,7 +2203,7 @@ fn image_types(a: &FunctionArtifact) -> Vec<(u32, u32, u32)> {
 /// heap read, one heap write, two set-1 arrays.
 #[test]
 fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let heap = has_sampled_heap(&p) && has_storage_heap(&p);
@@ -2357,8 +2260,7 @@ fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
 /// features.
 #[test]
 fn an_argument_buffer_cube_is_queried_through_its_cube_view() {
-    let Some(bc) = assemble(
-        "heap_cube_queries",
+    let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T, %struct.T }
 @__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 34901797601020489, i64 0], align 8
@@ -2400,9 +2302,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
 !12 = !{i32 2, i32 8, i32 0}
 !13 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = match compile(&bc, "heap_cube_queries", &p) {
@@ -2460,8 +2360,7 @@ const OP_UDIV: u16 = 134;
 /// `ArgumentBufferTextures NotImplemented`, as a span over several members is.
 #[test]
 fn a_dynamic_index_over_several_members_is_not_implemented() {
-    let Some(bc) = assemble(
-        "heap_members",
+    let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T, %struct.T }
 define void @heap_members(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
@@ -2493,9 +2392,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let u = unsupported(compile(&bc, "heap_members", &m3()).expect_err("refused"));
     assert_eq!(u.feature, Feature::ArgumentBufferTextures);
     assert_eq!(u.needs, Needs::NotImplemented);
@@ -2507,8 +2404,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 /// Every profile with the sampled heap compiles it and passes L3.
 #[test]
 fn a_cube_gradient_through_an_argument_buffer_sampler_reads_its_own_sampler_array() {
-    let Some(bc) = assemble(
-        "argument_sampler_cube_grad",
+    let bc = assemble(
         r#"%struct.M = type { ptr addrspace(1), ptr addrspace(2) }
 define void @argument_sampler_cube_grad(ptr addrspace(2) %m, ptr addrspace(1) %out, i32 %gid) {
   %pt = getelementptr inbounds %struct.M, ptr addrspace(2) %m, i64 0, i32 0
@@ -2537,9 +2433,7 @@ declare { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1)
 !11 = !{i32 2, i32 8, i32 0}
 !12 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = match compile(&bc, "argument_sampler_cube_grad", &p) {
@@ -2587,8 +2481,7 @@ declare { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1)
 /// module compiles and passes L3.
 #[test]
 fn a_selected_sampler_beside_a_heap_texture_is_a_switch() {
-    let Some(bc) = assemble(
-        "heap_selected_sampler",
+    let bc = assemble(
         r#"%struct.T = type { ptr addrspace(1) }
 %struct.R = type { %struct.T }
 define void @heap_selected_sampler(ptr addrspace(2) %r, ptr addrspace(2) %s0, ptr addrspace(2) %s1, ptr addrspace(1) %out, i32 %gid) {
@@ -2620,9 +2513,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 !11 = !{i32 2, i32 8, i32 0}
 !12 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let p = m3();
     let a = compile(&bc, "heap_selected_sampler", &p).unwrap_or_else(|e| panic!("{e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
@@ -2647,17 +2538,15 @@ pub(super) const CHOSEN_SAMPLERS: [u64; 3] = [
 /// A kernel that writes a slice of its explicit imageblock (one `elem` field per cell, `lanes`
 /// lanes) to the texture of an argument buffer's one member (`texture2d<half, write>` or
 /// `texture2d<short, write>`).
-fn heap_slice_module(name: &str, elem: &str, ty: &str, lanes: u32, msl: &str) -> Option<Vec<u8>> {
+fn heap_slice_module(elem: &str, ty: &str, lanes: u32, msl: &str) -> Vec<u8> {
     let suffix = if lanes == 1 {
         elem.to_string()
     } else {
         format!("v{lanes}{elem}")
     };
     let size = 2 * lanes;
-    assemble(
-        name,
-        &format!(
-            r#"%struct.T = type {{ ptr addrspace(1) }}
+    assemble(&format!(
+        r#"%struct.T = type {{ ptr addrspace(1) }}
 %struct.R = type {{ %struct.T }}
 %"struct.metal::_imageblock_base" = type {{ ptr addrspace(4) }}
 define void @heap_slice(ptr addrspace(2) %r, %"struct.metal::_imageblock_base" %img, <2 x i16> %lid) {{
@@ -2684,8 +2573,7 @@ declare void @air.write_imageblock_slice_to_texture_2d.i16.{suffix}(ptr addrspac
 !9 = !{{i32 2, i32 8, i32 0}}
 !10 = !{{!"Metal", i32 4, i32 0, i32 0}}
 "#
-        ),
-    )
+    ))
 }
 
 /// An imageblock slice written to an argument buffer's texture writes the heap element as a heap
@@ -2702,9 +2590,7 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
         ("heap_slice_two_lanes", "half2", 2),
         ("heap_slice_one_lane", "half", 1),
     ] {
-        let Some(bc) = heap_slice_module(name, "f16", ty, lanes, "half") else {
-            return;
-        };
+        let bc = heap_slice_module("f16", ty, lanes, "half");
         for (stem, p) in threadgroup_profiles().expect("profiles") {
             let a = match compile(&bc, "heap_slice", &p) {
                 Ok(a) => a,
@@ -2747,9 +2633,7 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
         }
     }
     assert!(compiled > 0, "no committed profile has the storage heap");
-    let Some(bc) = heap_slice_module("heap_slice_integer", "i16", "short4", 4, "short") else {
-        return;
-    };
+    let bc = heap_slice_module("i16", "short4", 4, "short");
     let u = unsupported(compile(&bc, "heap_slice", &m3()).expect_err("heap_slice_integer"));
     assert_eq!(u.feature, Feature::Imageblocks);
     assert_eq!(u.needs, Needs::NotImplemented);
@@ -2867,9 +2751,7 @@ fn heap_depth_comparisons_are_the_device_s() {
     ];
     for (through, gather) in cases {
         let name = format!("{through:?} gather {gather}");
-        let Some(bc) = assemble("heap_compare", &heap_compare_kernel(through, gather)) else {
-            return;
-        };
+        let bc = assemble(&heap_compare_kernel(through, gather));
         let mut compiled = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
@@ -3008,9 +2890,7 @@ fn heap_linear_samples_are_the_device_s() {
     ];
     for (through, three) in cases {
         let name = format!("{through:?} 3D {three}");
-        let Some(bc) = assemble("heap_linear", &heap_linear_kernel(through, three)) else {
-            return;
-        };
+        let bc = assemble(&heap_linear_kernel(through, three));
         let mut compiled = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
@@ -3108,10 +2988,8 @@ fn heap_half_texels_round_the_device_s_texel() {
     ];
     for (through, gather) in cases {
         let name = format!("{through:?} gather {gather}");
-        let Some(bc) = assemble("heap_half", &heap_plain_half_kernel(through, gather)) else {
-            return;
-        };
-        let float = assemble("heap_float", &heap_plain_kernel(through, gather)).expect("float");
+        let bc = assemble(&heap_plain_half_kernel(through, gather));
+        let float = assemble(&heap_plain_kernel(through, gather));
         let mut compiled = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
@@ -3156,9 +3034,7 @@ fn heap_gathers_and_nearest_samples_are_the_device_s() {
     ];
     for (through, gather) in cases {
         let name = format!("{through:?} gather {gather}");
-        let Some(bc) = assemble("heap_plain", &heap_plain_kernel(through, gather)) else {
-            return;
-        };
+        let bc = assemble(&heap_plain_kernel(through, gather));
         let mut compiled = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
@@ -3204,8 +3080,7 @@ fn heap_image_classes(a: &FunctionArtifact) -> Vec<ImageHandleClass> {
 /// A texture handle used as a byte pointer (a GEP and a load through it) conflicts.
 #[test]
 fn a_handle_used_as_bytes_is_handle_as_pointer() {
-    let Some(bc) = assemble(
-        "handle_bytes",
+    let bc = assemble(
         r#"define void @handle_bytes(ptr addrspace(1) %t, ptr addrspace(1) %out) {
   %p = getelementptr i8, ptr addrspace(1) %t, i64 4
   %v = load i32, ptr addrspace(1) %p, align 4
@@ -3226,9 +3101,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !5 = !{i32 2, i32 8, i32 0}
 !6 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
-    ) else {
-        return;
-    };
+    );
     let u = unsupported(compile(&bc, "handle_bytes", &m3()).expect_err("refused"));
     assert_eq!(u.feature, Feature::HandleAsPointer);
     assert_eq!(u.needs, Needs::NotRepresentable);
@@ -3282,12 +3155,7 @@ declare void @air.concurrent_dispatch_threadgroups_compute_command(ptr addrspace
 /// conflicts: `HandleAsPointer`, not representable.
 #[test]
 fn a_command_set_to_an_argument_buffer_pipeline_state_is_its_family_refusal() {
-    let Some(bc) = assemble(
-        "icb_pipeline",
-        &icb_pipeline_kernel("set_pipeline", "  %v = add i32 %t, 1"),
-    ) else {
-        return;
-    };
+    let bc = assemble(&icb_pipeline_kernel("set_pipeline", "  %v = add i32 %t, 1"));
     for (stem, p) in committed_profiles().expect("profiles") {
         let u = unsupported(compile(&bc, "set_pipeline", &p).expect_err(&stem));
         assert_eq!(
@@ -3296,15 +3164,10 @@ fn a_command_set_to_an_argument_buffer_pipeline_state_is_its_family_refusal() {
             "{stem}"
         );
     }
-    let Some(bc) = assemble(
-        "icb_pipeline_bytes",
-        &icb_pipeline_kernel(
-            "pipeline_bytes",
-            "  %b = load i32, ptr addrspace(1) %pso, align 4\n  %v = add i32 %b, %t",
-        ),
-    ) else {
-        return;
-    };
+    let bc = assemble(&icb_pipeline_kernel(
+        "pipeline_bytes",
+        "  %b = load i32, ptr addrspace(1) %pso, align 4\n  %v = add i32 %b, %t",
+    ));
     let u = unsupported(compile(&bc, "pipeline_bytes", &m3()).expect_err("refused"));
     assert_eq!(
         (u.feature, u.needs),
@@ -3613,12 +3476,7 @@ fn an_indirect_command_object_members_bytes_are_never_data() {
             } else {
                 String::new()
             };
-            let Some(bc) = assemble(
-                &entry,
-                &pipeline_members_kernel(&entry, space, &body, &decl),
-            ) else {
-                return;
-            };
+            let bc = assemble(&pipeline_members_kernel(&entry, space, &body, &decl));
             expect_everywhere(&bc, &entry, want);
         }
     }
@@ -3651,9 +3509,7 @@ fn an_indirect_command_object_members_bytes_are_never_data() {
         ),
     ];
     for (entry, body, at) in nested {
-        let Some(bc) = assemble(entry, &nested_members_kernel(entry, &body)) else {
-            return;
-        };
+        let bc = assemble(&nested_members_kernel(entry, &body));
         expect_everywhere(&bc, entry, at.map(|at| (objects, at)));
     }
 }
@@ -3676,9 +3532,7 @@ fn an_object_buffers_address_as_data_refuses_every_run_time_dereference() {
         ("through_cell", format!("  %cell = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %ab, ptr %cell, align 8\n  store ptr addrspace(1) %ab, ptr %cell, align 8\n  %q = load ptr addrspace(1), ptr %cell, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(1) %q, i64 8\n  %w = load i64, ptr addrspace(1) %pp, align 8\n{word_out}"), 5),
     ];
     for (entry, body, at) in escaped {
-        let Some(bc) = assemble(entry, &pipeline_members_kernel(entry, 1, &body, "")) else {
-            return;
-        };
+        let bc = assemble(&pipeline_members_kernel(entry, 1, &body, ""));
         expect_everywhere(&bc, entry, Some((Refusal::Objects, at)));
     }
     let inner = "  %q = load ptr addrspace(2), ptr addrspace(2) %ab, align 8";
@@ -3688,9 +3542,7 @@ fn an_object_buffers_address_as_data_refuses_every_run_time_dereference() {
         ("inner_data", "  %q = load ptr addrspace(2), ptr addrspace(2) %ab, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(2) %q, i64 16\n  %v = load i32, ptr addrspace(2) %pp, align 4\n  %z = zext i32 %v to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".to_string()),
     ];
     for (entry, body) in behind {
-        let Some(bc) = assemble(entry, &pointer_member_kernel(entry, &body)) else {
-            return;
-        };
+        let bc = assemble(&pointer_member_kernel(entry, &body));
         expect_everywhere(&bc, entry, Some((Refusal::Objects, 2)));
     }
 }
@@ -3737,9 +3589,7 @@ fn the_bytes_an_object_buffer_holds_follow_its_stated_sizes() {
                 *buffer_size,
                 *arg_type_size,
             );
-            let Some(bc) = assemble(&entry, &text) else {
-                return;
-            };
+            let bc = assemble(&text);
             expect_everywhere(&bc, &entry, at.map(|at| (Refusal::Objects, at)));
         }
     }
@@ -3762,9 +3612,7 @@ fn an_access_as_wide_as_its_step_is_one_range() {
         ("far_object", between("i32 1"), Some(4)),
     ];
     for (entry, body, at) in cases {
-        let Some(bc) = assemble(entry, &big_array_kernel(entry, &body)) else {
-            return;
-        };
+        let bc = assemble(&big_array_kernel(entry, &body));
         expect_everywhere(&bc, entry, at.map(|at| (Refusal::Objects, at)));
     }
 }
@@ -3779,9 +3627,7 @@ fn an_access_as_wide_as_its_step_is_one_range() {
 fn a_plain_buffer_layout_with_argument_buffer_members_is_malformed() {
     let entry = "plain_inner_word";
     let body = "  %q = load ptr addrspace(2), ptr addrspace(2) %ab, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(2) %q, i64 8\n  %w = load i64, ptr addrspace(2) %pp, align 8\n  store i64 %w, ptr addrspace(1) %out, align 8";
-    let Some(bc) = assemble(entry, &pointer_member_kernel_as(entry, "air.buffer", body)) else {
-        return;
-    };
+    let bc = assemble(&pointer_member_kernel_as(entry, "air.buffer", body));
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, entry, &p).expect_err(entry) {
             Error::InvalidInput(i) => {
@@ -3858,9 +3704,7 @@ sample:
 {}"#,
         agg_meta("agg_sample")
     );
-    let Some(bc) = assemble("agg_sample", &body) else {
-        return;
-    };
+    let bc = assemble(&body);
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compile(&bc, "agg_sample", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
@@ -3916,9 +3760,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !8 = !{i32 2, i32 8, i32 0}
 !9 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble("agg_heap", body) else {
-        return;
-    };
+    let bc = assemble(body);
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "agg_heap", &p) {
@@ -3962,9 +3804,7 @@ y:
 {}"#,
         agg_meta("agg_merged")
     );
-    let Some(bc) = assemble("agg_merged", &merged) else {
-        return;
-    };
+    let bc = assemble(&merged);
     let a = ok(&bc, "agg_merged", &m3());
     assert_eq!(uses(&a, "arith.aggregate.handle"), 1);
     assert_eq!(uses(&a, "arith.aggregate.member"), 0);
@@ -3972,17 +3812,8 @@ y:
 }
 
 /// The owned `tail_argument_samplers` fixture.
-fn argument_samplers_fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("tail_argument_samplers.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => {
-            panic!("llvm-as rejected tail_argument_samplers: {why}")
-        }
-    }
+fn argument_samplers_fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("tail_argument_samplers.ll"))
 }
 
 /// The sampler uses `(compare, integer)` of the set-1 sampler arrays a module declares.
@@ -4009,9 +3840,7 @@ fn sampler_classes(a: &FunctionArtifact) -> Vec<(bool, bool)> {
 /// `shaderSampledImageArrayNonUniformIndexing` refuses it.
 #[test]
 fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
-    let Some(bc) = argument_samplers_fixture() else {
-        return;
-    };
+    let bc = argument_samplers_fixture();
     let library = Library::from_air(&bc).expect("library");
     // The kernel's set-1 sampler arrays on `desc`, as (binding, elements), or its refusal.
     let arrays = |desc: DeviceDescription| -> Result<Vec<(u32, u32)>, Error> {
@@ -4083,9 +3912,7 @@ fn a_chosen_sample_of_a_padded_plane_hoists_its_derivatives() {
     ] {
         let linear = 0x007b_ff00_0008_2a92;
         let offset = ("zeroinitializer", zero);
-        let Some(bc) = chosen_sample_through(linear, sampler, bias, offset) else {
-            return;
-        };
+        let bc = chosen_sample_through(linear, sampler, bias, offset);
         for (stem, p) in committed_profiles().expect("profiles") {
             for (index, form) in [(0, ExtendedRange::R10X6), (1, ExtendedRange::Rg10X12)] {
                 let what = format!("{stem}: {form:?} at slot {index}, {sampler} bias {bias}");

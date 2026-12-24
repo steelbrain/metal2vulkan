@@ -22,8 +22,7 @@
 //! feedback layout made without the sampled usage.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
-//! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
-//! the test skips visibly.
+//! pixel and `colored_fragment` writes the vertices' colour.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -55,9 +54,7 @@ mod on_device {
     /// Every texel is then blue plus green. Each device prints which.
     #[test]
     fn every_device_reads_its_attachment_through_a_view_of_another_format() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let format = PixelFormat::RGBA8UnormSRGB;
         let plain = descriptor(&library, "colored_fragment", format);
         let own = descriptor(&library, "own_pixel_fragment", format);

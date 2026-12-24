@@ -1,19 +1,7 @@
 //! Synthetic `.ll` modules, assembled with `llvm-as` and classified through the typed decoder.
-//! Each test skips visibly when `llvm-as` is not installed.
 
 use super::*;
 use ModuleRole::{Entry, Intersection, Linked};
-
-/// Whether `llvm-as` is available; prints a visible skip line when it is not.
-fn assembler(test: &str) -> bool {
-    match assemble("define void @probe() {\n ret void\n}\n") {
-        Ok(_) => true,
-        Err(why) => {
-            eprintln!("SKIP {test}: {why}");
-            false
-        }
-    }
-}
 
 fn source(ll: &str) -> ModuleSource<'_> {
     ModuleSource {
@@ -49,9 +37,6 @@ fn call_cycle(function: &str) -> LoopClass {
 
 #[test]
 fn back_edges_are_cfg_cycles() {
-    if !assembler("back_edges_are_cfg_cycles") {
-        return;
-    }
     let acyclic = "define void @k() {\nentry:\n br label %done\ndone:\n ret void\n}";
     assert_eq!(class(acyclic), LoopClass::LoopFree);
     let cyclic = "define void @k(i1 %c) {\nentry:\n br label %loop\nloop:\n br i1 %c, label %loop, label %done\ndone:\n ret void\n}";
@@ -64,9 +49,6 @@ fn back_edges_are_cfg_cycles() {
 
 #[test]
 fn cycles_among_unreachable_blocks_do_not_execute() {
-    if !assembler("cycles_among_unreachable_blocks_do_not_execute") {
-        return;
-    }
     // The line scanner refused this; the typed CFG proves the loop dead.
     let dead = "define void @k() {\nentry:\n ret void\ndead:\n br label %dead\n}";
     assert_eq!(class(dead), LoopClass::LoopFree);
@@ -74,9 +56,6 @@ fn cycles_among_unreachable_blocks_do_not_execute() {
 
 #[test]
 fn rows_without_decodable_bitcode_are_refused() {
-    if !assembler("rows_without_decodable_bitcode_are_refused") {
-        return;
-    }
     assert_eq!(kind("define void @k() {"), Some("undecoded"));
     let bad_blob = classify_sources(
         "k",
@@ -115,9 +94,6 @@ fn rows_without_decodable_bitcode_are_refused() {
 
 #[test]
 fn the_entry_must_exist_and_only_reachable_functions_count() {
-    if !assembler("the_entry_must_exist_and_only_reachable_functions_count") {
-        return;
-    }
     let ll = "define void @k() {\nentry:\n ret void\n}\ndefine void @other(i1 %c) {\nentry:\n br label %loop\nloop:\n br i1 %c, label %loop, label %done\ndone:\n call void @missing()\n call void @other(i1 %c)\n ret void\n}\ndeclare void @missing()";
     assert_eq!(class(ll), LoopClass::LoopFree);
     assert_eq!(modules("other", &[(Entry, ll)]), cfg_cycle("other"));
@@ -133,9 +109,6 @@ const HELPERS: &str = "define internal float @square(float %x) {\nentry:\n %y = 
 
 #[test]
 fn loop_free_calls_to_defined_functions_and_intrinsics_are_loop_free() {
-    if !assembler("loop_free_calls_to_defined_functions_and_intrinsics_are_loop_free") {
-        return;
-    }
     let module = format!(
         "{HELPERS}define void @k(ptr addrspace(1) %out) {{\nentry:\n %a = tail call float @square(float 2.0)\n %b = call fast float @llvm.fabs.f32(float %a)\n store float %b, ptr addrspace(1) %out\n call void @\"quoted helper\"()\n ret void\n}}\n\ndefine internal void @\"quoted helper\"() {{\n ret void\n}}\n\ndeclare float @llvm.fabs.f32(float)\n"
     );
@@ -144,9 +117,6 @@ fn loop_free_calls_to_defined_functions_and_intrinsics_are_loop_free() {
 
 #[test]
 fn self_and_mutual_recursion_are_call_cycles() {
-    if !assembler("self_and_mutual_recursion_are_call_cycles") {
-        return;
-    }
     let direct = "define void @k() {\nentry:\n call void @k()\n ret void\n}";
     assert_eq!(class(direct), call_cycle("k"));
     let mutual = "define void @k() {\nentry:\n call void @even(i32 3)\n ret void\n}\ndefine internal void @even(i32 %n) {\nentry:\n call void @odd(i32 %n)\n ret void\n}\ndefine internal void @odd(i32 %n) {\nentry:\n tail call void @even(i32 %n)\n ret void\n}";
@@ -158,9 +128,6 @@ fn self_and_mutual_recursion_are_call_cycles() {
 
 #[test]
 fn call_graph_spans_linked_modules() {
-    if !assembler("call_graph_spans_linked_modules") {
-        return;
-    }
     let entry =
         "define void @k() {\nentry:\n call void @visible()\n ret void\n}\ndeclare void @visible()";
     let linked =
@@ -193,9 +160,6 @@ fn call_graph_spans_linked_modules() {
 
 #[test]
 fn visible_function_reference_stubs_resolve_through_their_abi() {
-    if !assembler("visible_function_reference_stubs_resolve_through_their_abi") {
-        return;
-    }
     let entry = "define void @k() {\nentry:\n %v = call i32 @linked.MTL_VISIBLE_FN_REF()\n ret void\n}\ndeclare i32 @linked.MTL_VISIBLE_FN_REF() section \"air.externally_defined\"\n!air.visible_function_references = !{!4}\n!4 = !{!\"air.visible_function_reference\", ptr @linked.MTL_VISIBLE_FN_REF, !\"linked\"}";
     assert_eq!(
         class(entry),
@@ -218,9 +182,6 @@ fn visible_function_reference_stubs_resolve_through_their_abi() {
 
 #[test]
 fn indirect_calls_reach_every_linked_function_and_address_taken_entry_function() {
-    if !assembler("indirect_calls_reach_every_linked_function_and_address_taken_entry_function") {
-        return;
-    }
     let entry = "define void @k(ptr %table) {\nentry:\n %fn = load ptr, ptr %table\n %r = call float %fn(float 1.0)\n ret void\n}";
     // No possible target: an indirect call cannot reach any code, so it adds no edge.
     assert_eq!(class(entry), LoopClass::LoopFree);
@@ -252,9 +213,6 @@ fn indirect_calls_reach_every_linked_function_and_address_taken_entry_function()
 
 #[test]
 fn intersection_intrinsics_reach_linked_intersection_functions() {
-    if !assembler("intersection_intrinsics_reach_linked_intersection_functions") {
-        return;
-    }
     let entry = "define void @k() {\nentry:\n call void @air.intersect.test()\n ret void\n}\ndeclare void @air.intersect.test()";
     let leaf = "define i1 @hit() {\nentry:\n ret i1 true\n}";
     assert_eq!(
@@ -275,9 +233,6 @@ fn intersection_intrinsics_reach_linked_intersection_functions() {
 
 #[test]
 fn runtime_started_functions_are_roots() {
-    if !assembler("runtime_started_functions_are_roots") {
-        return;
-    }
     let init = "define void @k() {\n ret void\n}\ndefine internal void @init(i1 %c) section \"air.static_init\" {\nentry:\n br label %spin\nspin:\n br i1 %c, label %spin, label %done\ndone:\n ret void\n}";
     assert_eq!(class(init), cfg_cycle("init"));
     let ctor = "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @ctor, ptr null }]\ndefine void @k() {\n ret void\n}\ndefine internal void @ctor() {\n call void @ctor()\n ret void\n}";
@@ -286,9 +241,6 @@ fn runtime_started_functions_are_roots() {
 
 #[test]
 fn only_the_abi_named_control_point_fetch_is_a_runtime_leaf() {
-    if !assembler("only_the_abi_named_control_point_fetch_is_a_runtime_leaf") {
-        return;
-    }
     let entry = "define void @k(ptr %patch) {\nentry:\n %p = tail call { <3 x float> } @fetch.MTL_CONTROL_POINT_FN(i32 0, ptr %patch)\n ret void\n}\ndeclare { <3 x float> } @fetch.MTL_CONTROL_POINT_FN(i32, ptr) section \"air.externally_defined\"\n";
     let named = format!(
         "{entry}!air.vertex = !{{!20}}\n!20 = !{{ptr @k, !{{}}, !{{!21}}, !23}}\n!21 = !{{i32 0, !\"air.patch_control_point_input\", !22, !24}}\n!22 = !{{!\"air.patch_control_point_function\", ptr @fetch.MTL_CONTROL_POINT_FN}}\n!24 = !{{!\"air.location_index\", i32 0, i32 1, !\"air.arg_type_name\", !\"float3\", !\"air.arg_name\", !\"p\"}}\n!23 = !{{!\"air.patch\", !\"triangle\", !\"air.patch_control_point\", i32 3}}\n"
@@ -304,9 +256,6 @@ fn only_the_abi_named_control_point_fetch_is_a_runtime_leaf() {
 
 #[test]
 fn linked_modules_with_visible_declarations_resolve_stubs() {
-    if !assembler("linked_modules_with_visible_declarations_resolve_stubs") {
-        return;
-    }
     let entry = "define void @k() {\nentry:\n %v = call i32 @linked.MTL_VISIBLE_FN_REF(i32 1)\n ret void\n}\ndeclare i32 @linked.MTL_VISIBLE_FN_REF(i32) section \"air.externally_defined\"\n!air.visible_function_references = !{!4}\n!4 = !{!\"air.visible_function_reference\", ptr @linked.MTL_VISIBLE_FN_REF, !\"linked\"}";
     // A linked `[[stitchable]]` module as the Metal compiler lists it: its `!air.visible`
     // declaration with stitching info decodes, and it names its own helpers.
@@ -348,9 +297,6 @@ const SPIN: &str = "br label %spin\nspin:\n %i = phi i32 [ 0, %entry ], [ %i1, %
 
 #[test]
 fn oracle_fuel_covers_cycles_only_direct_calls_from_the_entry_reach() {
-    if !assembler("oracle_fuel_covers_cycles_only_direct_calls_from_the_entry_reach") {
-        return;
-    }
     // A loop in the entry, and one in a helper only the entry calls directly: covered.
     let entry_loop = format!("define void @k(i32 %n) {{\nentry:\n {SPIN} ret void\n}}");
     let own = fuel("k", &[(Entry, &entry_loop)]);
@@ -418,9 +364,6 @@ call:\n call void %s1(i32 %n)\n br label %done\ndone:\n ret void\n}}"
 
 #[test]
 fn a_closed_indirect_call_threads_fuel_to_each_of_its_targets() {
-    if !assembler("a_closed_indirect_call_threads_fuel_to_each_of_its_targets") {
-        return;
-    }
     // Its targets are reached by a local call only: the loop is covered.
     let closed = fuel("k", &[(Entry, &chooser(""))]);
     assert_eq!(closed.class, cfg_cycle("spin"));
@@ -489,9 +432,6 @@ fn unresolved(callee: &str) -> LoopClass {
 
 #[test]
 fn matmul2d_calls_with_a_constant_descriptor_are_leaves() {
-    if !assembler("matmul2d_calls_with_a_constant_descriptor_are_leaves") {
-        return;
-    }
     let ll = matmul2d_kernel(STATIC_FIELDS, STATIC_DESC, "");
     assert_eq!(class(&ll), LoopClass::LoopFree);
     let classification = classify_sources_with_fuel("k", [(Entry, source(&ll))]);
@@ -509,9 +449,6 @@ fn matmul2d_calls_with_a_constant_descriptor_are_leaves() {
 
 #[test]
 fn matmul2d_calls_whose_work_no_constant_fixes_stay_unresolved() {
-    if !assembler("matmul2d_calls_whose_work_no_constant_fixes_stay_unresolved") {
-        return;
-    }
     // A dynamic inner dimension (`dynamic_extent`) in the helpers' fields.
     let dynamic = "i32 16, i32 16, i32 -1, i8 0, i8 1, i8 0, i32 1";
     assert_eq!(
@@ -580,9 +517,6 @@ fn matmul2d_calls_whose_work_no_constant_fixes_stay_unresolved() {
 
 #[test]
 fn matmul2d_names_are_the_abi_only_as_declared_and_modeled() {
-    if !assembler("matmul2d_names_are_the_abi_only_as_declared_and_modeled") {
-        return;
-    }
     let base = matmul2d_kernel(STATIC_FIELDS, STATIC_DESC, "");
     // Outside `air.externally_defined`.
     let unsectioned = base.replace(

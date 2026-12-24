@@ -7,7 +7,7 @@
 //!
 //! The samples go in and come out through the runtime's own save and restore of a texture's
 //! contents (`Texture::import_contents`, `Texture::export_contents`), bit for bit, each sample's
-//! bytes its own. `llvm-as` assembles the kernel; without it the view's test skips visibly.
+//! bytes its own.
 
 use crate::floor::DriverBug;
 use crate::tests::command::on_device::{each_device, finished};
@@ -19,7 +19,7 @@ use crate::{
     Gap, IndexClass, Library, PixelFormat, StageSource, StorageMode, Texture, TextureDescriptor,
     TexturePlace, TextureType, TextureUsage,
 };
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 12;
@@ -228,14 +228,7 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
 #[test]
 fn every_device_views_some_slices_of_a_multisample_array() {
     let fixture = engine_dir().join("unk_read_depth_ms_array.ll");
-    let library = match llvm_assemble(&fixture) {
-        Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-        Err(AssembleError::Missing(why)) => {
-            println!("SKIPPED: {why}");
-            return;
-        }
-        Err(error) => panic!("{}: {error:?}", fixture.display()),
-    };
+    let library = Library::from_air(&llvm_assemble(&fixture)).expect("the library");
     each_device(Label::MultisampleArrayView, |name, _, device| {
         let format = PixelFormat::Depth32Float;
         let array = target(name, &device, format, 4);

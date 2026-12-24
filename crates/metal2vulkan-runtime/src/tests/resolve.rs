@@ -115,6 +115,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::tests::layouts::{global_barriers, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
@@ -247,9 +248,7 @@ pub(crate) mod on_device {
     /// and at its draws.
     #[test]
     fn every_device_walks_no_resolve_for_a_pass_that_resolves_nothing() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::ResolveWalks, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
@@ -318,9 +317,7 @@ pub(crate) mod on_device {
     /// The module's color resolve and its refusals.
     #[test]
     fn every_device_resolves_four_samples_into_a_level_and_slice() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
         each_device(Label::ResolveColor, |name, _, device| {
@@ -490,9 +487,7 @@ pub(crate) mod on_device {
     /// The module's multisampled texture made for shader writes.
     #[test]
     fn every_device_makes_a_written_multisample_target_with_no_storage_usage() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
         each_device(Label::ResolveWritten, |name, _, device| {
@@ -543,9 +538,7 @@ pub(crate) mod on_device {
     /// The module's depth resolves, and the stencil filter no Vulkan mode is.
     #[test]
     fn every_device_resolves_four_depth_samples_by_its_filters() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
         d.depth_format = Some(PixelFormat::Depth32Float);
@@ -681,6 +674,7 @@ pub(crate) mod on_device {
         let test = Label::ResolveOneAspect;
         each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             let Ok(samples) = four(name, &device, FORMAT) else {
+                skipped(name, "makes no 4-sample depth and stencil texture");
                 return;
             };
             let objects = !device.core().capabilities.feedback_loop;
@@ -1181,9 +1175,7 @@ pub(crate) mod on_device {
         const ROW: u64 = WALK as u64 * 4;
         const TEXELS: u64 = WALK as u64 * WALK as u64 * 4;
         const AREA: u32 = 300;
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let _recording = Recording::start();
         let body = |name: &str, _: &Instance, device: Device| {
             let handle = device.core().device.handle();
@@ -1859,7 +1851,7 @@ pub(crate) mod on_device {
         use crate::render_pass::log_begins;
         use crate::tests::draw::on_device::{read, texels, vertices, BLACK, GREEN};
         use std::sync::atomic::Ordering;
-        let Some(lib) = examples() else { return };
+        let lib = examples();
         let format = PixelFormat::RGBA8Unorm;
         let mut pipeline = descriptor(&lib, "colored_fragment", format);
         pipeline.raster_sample_count = 4;
@@ -1946,13 +1938,8 @@ pub(crate) mod on_device {
             ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, ScissorRect,
             StageSource,
         };
-        let Some(examples) = examples() else {
-            return;
-        };
-        let Some(engine) = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))
-        else {
-            return;
-        };
+        let examples = examples();
+        let engine = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"));
         let mut plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         plain.raster_sample_count = 4;
         let mut storing =

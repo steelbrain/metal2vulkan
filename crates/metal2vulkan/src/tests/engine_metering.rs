@@ -11,8 +11,8 @@
 //! Every entry of every public fixture is compiled twice on two committed profiles (the floor and
 //! the most capable), and both compiles must charge the same work units and ledger peak and give
 //! the same artifact or the same refusal. `llvm-as` assembles the fixtures (a typed-pointer
-//! `.air.ll` goes through `xcrun metal-as`); a fixture whose assembler is missing or rejects it is
-//! skipped visibly.
+//! `.air.ll` goes through `xcrun metal-as`); a typed one without the tool, and one its assembler
+//! rejects, is skipped visibly.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,7 @@ use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, llvm_assemble, metal_assemble, meter, profile,
+    engine_dir, fixtures_dir, metal_assemble, meter, profile, try_llvm_assemble, AssembleError,
 };
 
 /// `.ll` files directly in `dir`, sorted by name.
@@ -47,7 +47,7 @@ fn a_second_compile_of_every_public_fixture_is_charged_the_same() {
         let assembled = if path.to_str().is_some_and(|p| p.ends_with(".air.ll")) {
             metal_assemble(&path)
         } else {
-            llvm_assemble(&path)
+            try_llvm_assemble(&path).map_err(|error| AssembleError::Rejected(error.rejection()))
         };
         let Ok(bitcode) = assembled else {
             eprintln!("SKIPPED {name}: {assembled:?}");

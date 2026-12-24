@@ -54,8 +54,6 @@
 //! Each row's two copies count 2 in `Metrics::sample_copies`, and a stencil row's copy in counts
 //! 8 in `Metrics::stencil_bit_draws` on a device without `VK_EXT_shader_stencil_export` (the
 //! stencil drawn by bits) and none on one with it; the test prints the form each device took.
-//!
-//! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::draw::on_device::{
@@ -63,6 +61,7 @@ use crate::tests::draw::on_device::{
     BLACK, GREEN,
 };
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::tests::texture_contents::refused_by_the_row;
 use crate::{
     BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -70,7 +69,7 @@ use crate::{
     RenderPassDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
     TextureType, TextureUsage,
 };
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
 /// The texture's side, but the all-codes row's.
 const SIDE: u32 = 8;
@@ -244,16 +243,9 @@ impl Read {
     }
 }
 
-/// The owned fixture `rt6_samples`' library, or `None` where `llvm-as` is missing.
-fn library() -> Option<Library> {
-    match llvm_assemble(&engine_dir().join("rt6_samples.ll")) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            println!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("rt6_samples.ll: {error:?}"),
-    }
+/// The owned fixture `rt6_samples`' library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join("rt6_samples.ll"))).expect("the library")
 }
 
 fn kernel(name: &str, device: &Device, library: &Library, kernel: &str) -> ComputePipelineState {
@@ -465,19 +457,17 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
 /// Runs `rows` on each device, each texture at an index of its own: every row the device makes a
 /// texture of, each printing what it read, and then checks each.
 fn each_device_runs(test: Label, rows: &[Row]) {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     each_device(test, |name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, rows.len() as u32))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let (mut reads, mut ran) = (Vec::new(), Vec::new());
         for (at, row) in rows.iter().enumerate() {
             if !device.supports_texture_sample_count(row.samples) {
-                println!(
-                    "{name}: {} not run: the device makes no texture of {} samples",
-                    row.name(),
-                    row.samples
+                let (row, samples) = (row.name(), row.samples);
+                skipped(
+                    name,
+                    format_args!("{row}: makes no texture of {samples} samples"),
                 );
                 continue;
             }
@@ -511,14 +501,12 @@ fn every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_
 /// layer reports its formats.
 #[test]
 fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffer() {
-    let Some(library) = examples() else {
-        return;
-    };
+    let library = examples();
     let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
     let row = whole(PixelFormat::Depth16Unorm, 4, SIDE);
     each_device(Label::DrawAfterSampleCopy, |name, _, device| {
         if !device.supports_texture_sample_count(row.samples) {
-            println!("{name}: not run: the device makes no texture of 4 samples");
+            skipped(name, "the device makes no texture of 4 samples");
             return;
         }
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -622,7 +610,7 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
     each_device(Label::MultisampleBytesOfBoth, |name, _, device| {
         let (width, height) = (1001, 702);
         if !device.supports_texture_sample_count(4) {
-            println!("{name}: not run: the device makes no texture of 4 samples");
+            skipped(name, "the device makes no texture of 4 samples");
             return;
         }
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -689,7 +677,7 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
 fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
     each_device(Label::MultisampleBytesOfBothSlices, |name, _, device| {
         if !device.supports_texture_sample_count(4) {
-            println!("{name}: not run: the device makes no texture of 4 samples");
+            skipped(name, "the device makes no texture of 4 samples");
             return;
         }
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, 2))

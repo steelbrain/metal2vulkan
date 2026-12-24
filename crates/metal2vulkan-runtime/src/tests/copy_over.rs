@@ -74,8 +74,6 @@
 //!     over a buffer cost, while one such texture lives over a block of its own, at most 346
 //!     user-space instructions more than while none lives, the same draw and dispatch in both,
 //!     measured the same way on a device opened without the validation layer.
-//!
-//! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -85,6 +83,8 @@ pub(crate) mod on_device {
     use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
+    use crate::tests::skips::{other_form, skipped};
+    use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT, ARGUMENT_KERNELS};
     use crate::texture::TextureObject;
     use crate::{
@@ -95,7 +95,7 @@ pub(crate) mod on_device {
         Resource, ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
     use std::cell::Cell;
     use std::sync::atomic::Ordering;
     use std::thread;
@@ -604,7 +604,7 @@ pub(crate) mod on_device {
     fn every_device_copies_a_texture_over_a_managed_buffer_at_its_events() {
         each_device_in_both_forms(Label::OverManaged, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let pitch = pitch(&device);
@@ -824,17 +824,8 @@ pub(crate) mod on_device {
     /// reads B's. Where no linear image holds A at its pitch, the device says so and is left out.
     #[test]
     fn every_device_copies_a_texture_over_a_managed_buffer_beside_one_in_place() {
-        let bitcode = match llvm_assemble_text(FILL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("fill: {error:?}"),
-        };
-        let Some(examples) = draw::examples() else {
-            return;
-        };
+        let bitcode = llvm_assemble_text(FILL);
+        let examples = draw::examples();
         let sampling = draw::descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("fill").expect("the kernel");
@@ -843,7 +834,7 @@ pub(crate) mod on_device {
         ));
         each_device_in_both_forms(Label::OverManagedInPlace, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed in place: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -871,7 +862,7 @@ pub(crate) mod on_device {
                 "{name}: B in an image of its own"
             );
             if a.managed_in_place().is_none() {
-                println!("over managed in place: {name}: no linear image at the device's pitch");
+                skipped(name, "no linear image at the device's pitch");
                 return;
             }
             let fill = (device
@@ -1037,22 +1028,14 @@ entry:
     /// that stores through a pointer alone: M's words stand, and T takes them.
     #[test]
     fn every_device_keeps_a_managed_buffer_and_its_texture_alike_where_both_are_declared() {
-        let library = |text: &str| match llvm_assemble_text(text) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("a library: {error:?}"),
-        };
-        let (Some(words), Some(images), Some(fragment), Some(examples)) = (
+        let library =
+            |text: &str| Some(Library::from_air(&llvm_assemble_text(text)).expect("the library"));
+        let (words, images, fragment, examples) = (
             library(DECLARED),
             library(ARGUMENT_KERNELS),
             library(ARGUMENT_FRAGMENT),
             draw::examples(),
-        ) else {
-            return;
-        };
+        );
         let mut writing = RenderPipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(examples.function("colored_vertex").expect("the function")),
         ));
@@ -1063,7 +1046,7 @@ entry:
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device_in_both_forms(Label::OverManagedDeclared, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed declared: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1233,7 +1216,7 @@ entry:
     fn every_device_owes_a_copy_in_for_a_blit_whose_heap_check_ends_the_segment_before_it() {
         each_device_in_both_forms(Label::OverManagedSplit, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed split: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let pitch = pitch(&device);
@@ -1355,7 +1338,7 @@ entry:
     fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
         each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed released: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             const ROUNDS: u32 = 200;
@@ -1475,7 +1458,7 @@ entry:
     fn every_device_takes_back_a_texture_released_while_its_write_waits_unsubmitted() {
         each_device_in_both_forms(Label::OverManagedHeld, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed held: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let pitch = pitch(&device);
@@ -1549,7 +1532,7 @@ entry:
     fn every_device_frees_a_released_texture_whose_writer_was_never_committed() {
         each_device_in_both_forms(Label::OverManagedUncommitted, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over managed uncommitted: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let pitch = pitch(&device);
@@ -1650,14 +1633,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// keeps the copy back, whose texels stand outside that part.
     #[test]
     fn every_device_copies_back_no_texels_a_modify_of_their_whole_range_overwrites() {
-        let bitcode = match llvm_assemble_text(FILL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("fill: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(FILL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("fill").expect("the kernel");
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
@@ -1665,7 +1641,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         ));
         each_device_in_both_forms(Label::ModifyOverManaged, |name, _, device| {
             if device.core().unified_memory() {
-                println!("modify over managed: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let fill = (device
@@ -1760,14 +1736,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// the whole device copy: the bytes around the texels are those the copy-in took.
     #[test]
     fn every_device_synchronizes_a_texture_over_a_managed_buffer() {
-        let bitcode = match llvm_assemble_text(FILL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("fill: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(FILL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("fill").expect("the kernel");
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
@@ -1775,7 +1744,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         ));
         each_device_in_both_forms(Label::SynchronizeOverManaged, |name, _, device| {
             if device.core().unified_memory() {
-                println!("synchronize over managed: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let fill = (device
@@ -1881,14 +1850,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 
     #[test]
     fn every_device_owes_no_copy_for_a_kernel_that_leaves_a_managed_buffer_untouched() {
-        let bitcode = match llvm_assemble_text(UNTOUCHED) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("untouched: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(UNTOUCHED);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("untouched").expect("the kernel");
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
@@ -1896,7 +1858,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         ));
         each_device_in_both_forms(Label::OverUntouched, |name, _, device| {
             if device.core().unified_memory() {
-                println!("over untouched: {name}: no device copy, the Shared rule");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let state = (device
@@ -2035,9 +1997,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// one that declares it (`use_resource`) copies it in at the dispatch.
     #[test]
     fn every_device_copies_in_a_texture_over_a_buffer_a_command_reaches_after_a_fill() {
-        let Some(library) = draw::examples() else {
-            return;
-        };
+        let library = draw::examples();
         let d = draw::descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverReached, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -2127,17 +2087,9 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// completes, over the bytes the fill left.
     #[test]
     fn every_device_copies_a_texture_over_a_buffer_a_draw_declares() {
-        let Some(library) = draw::examples() else {
-            return;
-        };
-        let fragment = match llvm_assemble_text(ARGUMENT_FRAGMENT) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the argument fragment: {error:?}"),
-        };
+        let library = draw::examples();
+        let fragment =
+            Library::from_air(&llvm_assemble_text(ARGUMENT_FRAGMENT)).expect("the library");
         let plain = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut writing = RenderPipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(library.function("colored_vertex").expect("the function")),
@@ -2239,9 +2191,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// the draw or after it.
     #[test]
     fn every_device_copies_in_again_a_texture_over_a_buffer_a_draw_stores_into() {
-        let Some(engine) = draw::library(&engine_dir().join("rvc_draw_bases.ll")) else {
-            return;
-        };
+        let engine = draw::library(&engine_dir().join("rvc_draw_bases.ll"));
         let function = (engine.function("draw_bases_in_a_vertex_function")).expect("the function");
         let mut d =
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
@@ -2314,12 +2264,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// draw, the whole segment's answer. The buffer holds the second blit's texels.
     #[test]
     fn every_device_takes_back_a_texture_over_a_buffer_before_a_draw_reads_its_buffer() {
-        let Some(library) = draw::examples() else {
-            return;
-        };
-        let Some(heap) = draw::library(&fixtures_dir().join("examples/heap_draws.ll")) else {
-            return;
-        };
+        let library = draw::examples();
+        let heap = draw::library(&fixtures_dir().join("examples/heap_draws.ll"));
         let colored = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -2409,9 +2355,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     fn every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost() {
         const KEPT: u32 = 512;
         const COUNTED: u32 = 512;
-        let Some(library) = draw::examples() else {
-            return;
-        };
+        let library = draw::examples();
         let d = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let test = Label::OverKeptInstructions;
         each_device(test, |name, _, device| {
@@ -2660,14 +2604,7 @@ entry:
     #[test]
     fn every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost() {
         const COUNTED: u32 = 512;
-        let bitcode = match llvm_assemble_text(TWO_WRITES) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("two_writes: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(TWO_WRITES);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(

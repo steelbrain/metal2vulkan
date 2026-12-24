@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::device::DeviceProfile;
 use crate::error::{Error, Needs};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble, meter,
+    compile, engine_dir, fixtures_dir, link_and_validate, metal_assemble, meter, try_llvm_assemble,
     AssembleError,
 };
 use crate::spirv::testing::{every_committed_profile, first_of_each_compile};
@@ -58,7 +58,7 @@ pub(super) fn assemble(path: &Path) -> Result<Vec<u8>, AssembleError> {
     if is_metal_as(path) {
         metal_assemble(path)
     } else {
-        llvm_assemble(path)
+        try_llvm_assemble(path).map_err(|error| AssembleError::Rejected(error.rejection()))
     }
 }
 

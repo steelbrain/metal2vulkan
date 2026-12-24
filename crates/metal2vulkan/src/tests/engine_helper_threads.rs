@@ -13,7 +13,7 @@
 //! - in `engine/fragment_float_atomics`' fragment functions a helper skips every loop a float
 //!   atomic is, asked the same way.
 //!
-//! No GPU is used. `llvm-as` assembles the fixtures; a missing tool skips visibly.
+//! No GPU is used.
 
 use std::collections::BTreeMap;
 
@@ -28,15 +28,8 @@ use crate::pipeline::testing::{
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// The operands of every instruction of opcode `op` in `words` (after the header).
@@ -102,12 +95,10 @@ fn asked(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Asked {
 /// (`quad_` and `simd_`).
 #[test]
 fn fragment_helper_queries_take_the_form_of_their_discards() {
-    let (Some(msl4), Some(msl22)) = (
+    let (msl4, msl22) = (
         fixture("gsm2_helper_threads"),
         fixture("gsm2_helper_threads_msl22"),
-    ) else {
-        return;
-    };
+    );
     let stem = "intel-arl-anv";
     let with = profile(stem).expect("profile");
     let without = {
@@ -186,12 +177,10 @@ fn fragment_helper_queries_take_the_form_of_their_discards() {
 fn a_discarding_function_s_helper_ballots_record_the_grouping() {
     use crate::pipeline::artifact::PrecisionNote;
     use crate::spirv::testing::committed_profiles;
-    let (Some(msl4), Some(msl22)) = (
+    let (msl4, msl22) = (
         fixture("gsm2_helper_threads"),
         fixture("gsm2_helper_threads_msl22"),
-    ) else {
-        return;
-    };
+    );
     let note = PrecisionNote::FragmentSimdgroupGrouping;
     let discarding: [(&[u8], &str); 3] = [
         (&msl4, "fragment_helper_threads_after_a_discard"),
@@ -231,9 +220,7 @@ fn a_discarding_function_s_helper_ballots_record_the_grouping() {
 /// A vertex function asks nothing: no vertex is a helper.
 #[test]
 fn a_vertex_function_s_helper_query_is_false() {
-    let Some(bc) = fixture("gsm2_helper_threads") else {
-        return;
-    };
+    let bc = fixture("gsm2_helper_threads");
     let entry = "helper_threads_in_a_vertex_function";
     for stem in ["moltenvk-m3", "lavapipe"] {
         let p = profile(stem).expect("profile");
@@ -250,9 +237,7 @@ fn a_vertex_function_s_helper_query_is_false() {
 /// The kernel's words after one threadgroup of `local` threads at `lanes`, in both scheduling
 /// orders: each thread's answers and its quad's and simdgroup's votes on them, with 0x100 set.
 fn kernel_words(p: &DeviceProfile, tier: Tier, lanes: SubgroupSize, local: u32) -> Vec<u8> {
-    let Some(bc) = fixture("gsm2_helper_threads") else {
-        return Vec::new();
-    };
+    let bc = fixture("gsm2_helper_threads");
     let entry = "helper_threads_in_a_kernel";
     let (plan, m) = typed_module(&bc, entry, p).unwrap_or_else(|e| panic!("{entry}: {e}"));
     assert_eq!(plan.simd.1, tier, "{entry}");
@@ -372,9 +357,7 @@ fn loops_and_skipped(words: &[u32]) -> (usize, usize) {
 /// is skipped by the helpers, a demoted invocation among them. A kernel's has no helper to ask for.
 #[test]
 fn a_fragment_function_s_helpers_skip_its_exchange_loops() {
-    let Some(bc) = fixture("fragment_float_atomics") else {
-        return;
-    };
+    let bc = fixture("fragment_float_atomics");
     let mut demoting = 0;
     for stem in ["moltenvk-m3", "runtime-floor", "lavapipe", "intel-arl-anv"] {
         let p = profile(stem).expect("profile");

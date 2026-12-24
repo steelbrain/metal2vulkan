@@ -5,40 +5,18 @@
 //! (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
 //! argument buffer holds a `depth_stencil_state` compiles with it unread and is refused
 //! `NotImplemented(IndirectRenderState)` where it reads it.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, Feature, Needs};
-use crate::pipeline::testing::{compile, llvm_assemble, profile, AssembleError};
+use crate::pipeline::testing::{compile, llvm_assemble_text, profile};
 use crate::spirv::testing::committed_profiles;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-encode-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// The argument buffer `{command_buffer commands; compute_pipeline_state pipeline;}` at Metal
@@ -113,10 +91,7 @@ entry:
          %ds = load ptr addrspace(1), ptr addrspace(1) %ps, align 8\n  \
          store ptr addrspace(1) %ds, ptr addrspace(1) %params, align 8\n",
     );
-    let (Some(unread), Some(read)) = (assemble("ds_unread", &unread), assemble("ds_read", &read))
-    else {
-        return;
-    };
+    let (unread, read) = (assemble(&unread), assemble(&read));
     let all = committed_profiles().expect("profiles");
     assert!(!all.is_empty());
     for (stem, p) in all {
@@ -154,9 +129,7 @@ fn a_commands_pipeline_setter_is_refused_under_the_identity_domains() {
             true,
             meta,
         );
-        let Some(bc) = assemble(op, &kernel) else {
-            return;
-        };
+        let bc = assemble(&kernel);
         for stem in ["lavapipe", "moltenvk-m3"] {
             let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
             match compile(&bc, "encode", &p) {

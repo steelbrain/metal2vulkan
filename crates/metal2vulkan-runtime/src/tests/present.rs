@@ -74,6 +74,7 @@ mod on_device {
     };
     use crate::tests::draw::on_device as draws;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferError,
@@ -552,9 +553,7 @@ mod on_device {
     /// draws the right half blue: the texels the first present left are kept.
     #[test]
     fn every_device_runs_a_pass_recorded_before_its_drawable_was_acquired() {
-        let Some(library) = draws::examples() else {
-            return;
-        };
+        let library = draws::examples();
         each_device(Label::PresentRecordedFirst, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
             let ready = semaphore(&device);
@@ -1205,10 +1204,7 @@ mod on_device {
             &instance,
             |name, instance, device| {
                 let Some(headless) = Headless::new(instance, &device) else {
-                    println!(
-                        "M2V-SURFACE {name}: none (stand-in image; the driver offers no headless \
-                     surface)"
-                    );
+                    skipped(name, "the driver offers no headless surface");
                     return;
                 };
                 println!("M2V-SURFACE {name}: VK_EXT_headless_surface");
@@ -1550,12 +1546,12 @@ mod on_device {
     }
 
     /// With a blit, a compute or a render encoder open, a command buffer presents drawables, as
-    /// Metal's does (an Apple M3 Max, macOS 27.0.1, job 111699: `presentDrawable:`, its `atTime:`
-    /// and its `afterMinimumDuration:` with each kind open returned and the command buffer
-    /// completed with no error, plain and under Metal's debug layer). What is encoded after the
-    /// present is presented too: the render encoder's pass is the second drawable's. A drawable
-    /// again and a semaphore again are refused there as they are between encoders; and a command
-    /// buffer dropped uncommitted after such a present leaves the drawable acquired.
+    /// Metal's does (an Apple M3 Max, macOS 27.0.1: `presentDrawable:`, its `atTime:` and its
+    /// `afterMinimumDuration:` with each kind open returned and the command buffer completed with
+    /// no error, plain and under Metal's debug layer). What is encoded after the present is
+    /// presented too: the render encoder's pass is the second drawable's. A drawable again and a
+    /// semaphore again are refused there as they are between encoders; and a command buffer dropped
+    /// uncommitted after such a present leaves the drawable acquired.
     #[test]
     fn every_device_presents_drawables_with_an_encoder_open() {
         each_device(Label::PresentEncoderOpen, |name, _, device| {

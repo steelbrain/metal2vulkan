@@ -8,8 +8,6 @@
 //! pixel, as the filter's weights sum to one; a draw whose slot holds an `RGBA8Unorm_sRGB`
 //! texture is refused, naming the slot and the format. A content with no bicubic slot has none
 //! listed.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -78,13 +76,11 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_bicubic_sample_in_each_stage() {
-        let (Some(examples), Some(fragments), Some(vertices)) = (
+        let (examples, fragments, vertices) = (
             examples(),
             library(&engine_dir().join("bcu_fragment.ll")),
             library(&engine_dir().join("bcu_vertex.ll")),
-        ) else {
-            return;
-        };
+        );
         let function = |library: &crate::Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),

@@ -1881,42 +1881,27 @@ mod tests {
     /// same library is kept.
     #[test]
     fn harvest_refuses_a_carved_module_with_several_entries() {
-        use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         let Ok(llvm_dis) = resolve_llvm_dis(None) else {
             eprintln!("SKIPPED: llvm-dis not found");
             return;
         };
         let scratch = ScratchDir::new("harvest-several-entries").unwrap();
-        let wrapped = |name: &str, ll: &str| -> Option<Vec<u8>> {
-            let path = scratch.path().join(format!("{name}.ll"));
-            fs::write(&path, ll).unwrap();
-            let bitcode = match llvm_assemble(&path) {
-                Ok(bitcode) => bitcode,
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return None;
-                }
-                Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-            };
+        let wrapped = |ll: &str| -> Vec<u8> {
+            let bitcode = llvm_assemble_text(ll);
             let mut wrapper = vec![0u8; 0x14];
             wrapper[..4].copy_from_slice(AIR_WRAP);
             wrapper[8..12].copy_from_slice(&0x14u32.to_le_bytes());
             wrapper[12..16].copy_from_slice(&(bitcode.len() as u32).to_le_bytes());
             wrapper.extend(bitcode);
-            Some(wrapper)
+            wrapper
         };
-        let Some(one) = wrapped(
-            "one",
-            "define void @k() {\n  ret void\n}\n!air.kernel = !{!0}\n!0 = !{ptr @k}\n",
-        ) else {
-            return;
-        };
+        let one =
+            wrapped("define void @k() {\n  ret void\n}\n!air.kernel = !{!0}\n!0 = !{ptr @k}\n");
         let two = wrapped(
-            "two",
             "define void @a() {\n  ret void\n}\ndefine void @b() {\n  ret void\n}\n\
              !air.kernel = !{!0, !1}\n!0 = !{ptr @a}\n!1 = !{ptr @b}\n",
-        )
-        .unwrap();
+        );
         let lib = scratch.path().join("library.metallib");
         fs::write(&lib, [one, two].concat()).unwrap();
         let opts = options(scratch.path().join("out"), vec![lib.clone()], &llvm_dis);

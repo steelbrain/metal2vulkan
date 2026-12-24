@@ -30,8 +30,6 @@
 //!
 //! A draw calls through its vertex and its fragment function's tables the same way, through the
 //! owned fixtures `vft_vertex_caller` and `vft_fragment_caller`.
-//!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -46,7 +44,7 @@ mod on_device {
         VisibleFunctionTable, VisibleFunctionTableDescriptor,
     };
     use metal2vulkan::pipeline::{LinkedFunctions, Stage};
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The threads of each dispatch, and the words each writes.
     const THREADS: u32 = 12;
@@ -54,16 +52,10 @@ mod on_device {
     /// A function a table entry calls, as the CPU computes it.
     type Op = fn(u32, u32) -> u32;
 
-    /// The library of the engine fixture `fixture.ll`, or None where `llvm-as` is missing.
-    fn library(fixture: &str) -> Option<Library> {
-        match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{fixture}: {error:?}"),
-        }
+    /// The library of the engine fixture `fixture.ll`.
+    fn library(fixture: &str) -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))))
+            .expect("the library")
     }
 
     /// The words of `buffer`, read once its writer completed.
@@ -105,12 +97,10 @@ mod on_device {
 
     #[test]
     fn every_device_calls_the_function_each_entry_of_a_table_holds() {
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("visible_table_caller"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
             .with_function(function("table_add"))
@@ -223,13 +213,11 @@ mod on_device {
     /// answers none.
     #[test]
     fn every_device_calls_through_the_tables_of_a_draw() {
-        let (Some(vertices), Some(fragments), Some(functions)) = (
+        let (vertices, fragments, functions) = (
             library("vft_vertex_caller"),
             library("vft_fragment_caller"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
             .with_function(function("table_add"))
@@ -367,12 +355,10 @@ mod on_device {
     fn every_device_calls_through_a_table_placed_in_a_block() {
         /// The words' offset in their block.
         const AT: u64 = 256;
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("visible_table_caller"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
             .with_function(function("table_add"))
@@ -530,12 +516,10 @@ mod on_device {
 
     #[test]
     fn every_device_calls_through_the_table_an_argument_buffer_holds() {
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("uni_argument_tables"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         each_device(Label::FunctionTablesById, |name, _, device| {
             let mut arena = Arena::new(&device);
@@ -613,12 +597,10 @@ mod on_device {
 
     #[test]
     fn every_device_calls_what_a_visible_function_returns_inside_a_struct() {
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("struct_call_caller"),
             library("struct_call_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let names = [
             "struct_add",

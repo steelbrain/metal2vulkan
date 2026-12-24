@@ -34,7 +34,7 @@
 //! `own_pixel_fragment` adds its texture's texel at the fragment's own pixel to it.
 //! `engine/resident_draws`' `rd_entry_vertex` places one small triangle at the position its
 //! argument buffer points to, and `rd_entry_fragment` samples the texture named there through the
-//! sampler named there. `llvm-as` assembles them; without it the tests skip visibly.
+//! sampler named there.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -145,9 +145,7 @@ mod on_device {
     /// buffer completed, after a load and after a clear.
     #[test]
     fn every_device_takes_a_target_back_again_after_a_draw_took_it_in_its_pass() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverDrawBack, |name, _, device| {
             let plain = state(name, &device, &plain);
@@ -188,9 +186,7 @@ mod on_device {
     /// holds once the command buffer completed, beside the draw's result.
     #[test]
     fn every_device_takes_a_target_back_again_after_a_visibility_mode_took_it_in_its_pass() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverQueryBack, |name, _, device| {
             let plain = state(name, &device, &plain);
@@ -239,9 +235,7 @@ mod on_device {
     /// owes its copy back at the command buffer's end: 2 copies, the buffer's rows white.
     #[test]
     fn every_device_takes_a_target_back_again_after_a_visibility_mode_only_once_a_draw_writes_it() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverQueryBackOnce, |name, _, device| {
             let plain = state(name, &device, &plain);
@@ -326,9 +320,7 @@ mod on_device {
     /// its own pixel, and as a visibility result mode is set.
     #[test]
     fn every_device_takes_a_target_back_from_the_layout_its_pass_holds_it_in() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let format = PixelFormat::RGBA8Unorm;
         let plain = descriptor(&library, "colored_fragment", format);
         let own = descriptor(&library, "own_pixel_fragment", format);
@@ -410,9 +402,7 @@ mod on_device {
     /// target in white. The result holds the draws it counted before the split failed.
     #[test]
     fn every_device_takes_a_target_back_where_the_count_s_split_has_no_memory() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverFailedSplit, |name, _, device| {
             let plain = state(name, &device, &plain);
@@ -493,10 +483,9 @@ mod on_device {
         (at as f32 + 0.5) * 2.0 / WIDE as f32 - 1.0 - 0.005
     }
 
-    /// The pipeline state of `rd_entry_vertex` and `rd_entry_fragment`, or None where `llvm-as` is
-    /// missing.
-    fn argued_descriptor() -> Option<RenderPipelineDescriptor> {
-        let engine = library(&engine_dir().join("resident_draws.ll"))?;
+    /// The pipeline state of `rd_entry_vertex` and `rd_entry_fragment`.
+    fn argued_descriptor() -> RenderPipelineDescriptor {
+        let engine = library(&engine_dir().join("resident_draws.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 engine.function(name).expect("the function"),
@@ -505,7 +494,7 @@ mod on_device {
         let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        Some(held)
+        held
     }
 
     /// A green texture and a sampler, for `rd_entry_fragment`.
@@ -579,9 +568,7 @@ mod on_device {
     #[test]
     fn every_device_takes_a_target_back_once_after_draws_that_read_outside_their_slots() {
         const DRAWS: u32 = 8;
-        let Some(argued) = argued_descriptor() else {
-            return;
-        };
+        let argued = argued_descriptor();
         each_device(Label::OverOutsideReads, |name, _, device| {
             let argued = state(name, &device, &argued);
             let draws = &argued.inner.compiled.draws;
@@ -651,9 +638,7 @@ mod on_device {
     /// its own, and in a later pass onto another target, where no barrier is asked for.
     #[test]
     fn every_device_reads_a_target_by_address_after_a_barrier_or_its_pass() {
-        let (Some(examples), Some(argued)) = (examples(), argued_descriptor()) else {
-            return;
-        };
+        let (examples, argued) = (examples(), argued_descriptor());
         const AT_PIXEL: u32 = 40;
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverOutsideOrdered, |name, _, device| {

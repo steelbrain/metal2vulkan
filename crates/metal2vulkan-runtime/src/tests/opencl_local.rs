@@ -28,7 +28,7 @@
 //! ([`BARRIER_THREE_OPERANDS`]), the multiply's the two-operand form Apple's OpenCL compiler
 //! writes ([`BARRIER_TWO_OPERANDS`]).
 //!
-//! The modules are LLVM text written here (`llvm-as`); without it the tests skip visibly.
+//! The modules are LLVM text written here (`llvm-as`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -38,7 +38,7 @@ mod on_device {
         Block, Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
         Library, MemoryClass, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The target, the wrappers of the work-item functions as Apple's OpenCL compiler writes
     /// them, and the module's versions; each kernel adds its `barrier`
@@ -382,24 +382,16 @@ exit:
         )
     }
 
-    /// The descriptor of OpenCL mode of `entry` of the module `text` (after [`HEAD`]); `None`
-    /// without `llvm-as`.
-    fn descriptor(text: &str, entry: &str) -> Option<ComputePipelineDescriptor> {
-        let air = match llvm_assemble_text(&format!("{HEAD}{text}")) {
-            Ok(air) => air,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(error) => panic!("{entry}: {error:?}"),
-        };
+    /// The descriptor of OpenCL mode of `entry` of the module `text` (after [`HEAD`]).
+    fn descriptor(text: &str, entry: &str) -> ComputePipelineDescriptor {
+        let air = llvm_assemble_text(&format!("{HEAD}{text}"));
         let library = Library::from_air(&air).expect("the library");
         let function = library.function(entry).expect("the kernel");
         let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
         descriptor.open_cl_mode_enabled = true;
-        Some(descriptor)
+        descriptor
     }
 
     /// `__global_offset_and_num_dims` of a dispatch of `dims` dimensions at no offset.
@@ -439,9 +431,7 @@ exit:
     /// lsum over `groups` threadgroups of `group` threads, its `in[i] = i`, on every device of
     /// the cfg's kind; `check` judges each device's sums, one a threadgroup.
     fn sums(test: Label, group: u32, groups: u32, check: impl Fn(&str, &[f32])) {
-        let Some(descriptor) = descriptor(&lsum(), "__entry_lsum") else {
-            return;
-        };
+        let descriptor = descriptor(&lsum(), "__entry_lsum");
         let input: Vec<f32> = (0..group * groups).map(|i| i as f32).collect();
         each_device(test, |name, _, device| {
             let state = device
@@ -597,10 +587,7 @@ exit:
     /// computes every element of each `c` as the CPU does, on every device of the cfg's kind;
     /// `test` names the run.
     fn multiplies(test: Label, tiles: Tiles, flags: u32) {
-        let Some(descriptor) = descriptor(&tiled_matmul(tiles, flags), "__entry_tiled_matmul")
-        else {
-            return;
-        };
+        let descriptor = descriptor(&tiled_matmul(tiles, flags), "__entry_tiled_matmul");
         let a: Vec<f32> = (0..M)
             .flat_map(|row| (0..K).map(move |k| value(row % PERIOD * K + k)))
             .collect();

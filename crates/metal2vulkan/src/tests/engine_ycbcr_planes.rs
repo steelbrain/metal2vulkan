@@ -4,8 +4,6 @@
 //! through a handle (`LoweringInputs::two_plane_handles`), `a4_heap_sample`'s samples of an
 //! argument buffer's texture. A function lowered without them holds none of the conversion, and an
 //! access that takes no implicit derivative reads the second plane only in a branch.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use std::collections::BTreeSet;
 
@@ -33,9 +31,7 @@ const SLOT: SlotRef = SlotRef {
 /// kernel does not declare leaves its module as it was, word for word.
 #[test]
 fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
-    let Some(bc) = fixture("fpv_swizzled_reads") else {
-        return;
-    };
+    let bc = fixture("fpv_swizzled_reads");
     let mut planes = LowerInputs::new();
     planes.two_plane_slots.insert(SLOT);
     let mut elsewhere = LowerInputs::new();
@@ -89,10 +85,7 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
 /// a handle, lowers under it to the module it lowers to without it, word for word.
 #[test]
 fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_handles() {
-    let (Some(heap), Some(slots)) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"))
-    else {
-        return;
-    };
+    let (heap, slots) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"));
     let mut handles = LowerInputs::new();
     handles.two_plane_handles = true;
     let mut ran = 0;
@@ -170,10 +163,7 @@ fn second_plane_loads(words: &[u32]) -> Vec<bool> {
 /// committed profile that holds the second-plane array.
 #[test]
 fn an_access_without_implicit_derivatives_reads_the_second_plane_only_in_a_branch() {
-    let (Some(slots), Some(heap)) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample"))
-    else {
-        return;
-    };
+    let (slots, heap) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample"));
     let mut at_slot = LowerInputs::new();
     at_slot.two_plane_slots.insert(SLOT);
     let mut handles = LowerInputs::new();

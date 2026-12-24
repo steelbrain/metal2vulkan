@@ -16,8 +16,7 @@
 //! A second test bounds the copies where nothing aliases, each texture declared so that its image
 //! is used: one texture over a buffer in an image of its own, written and read, takes the
 //! submission's leading copy in and its copy back, and a second texture over bytes of the buffer
-//! the first's do not meet takes no copy for the first's write. `llvm-as` assembles the kernels'
-//! libraries; without it the tests are skipped, visibly.
+//! the first's do not meet takes no copy for the first's write.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -29,7 +28,7 @@ mod on_device {
         DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, Resource,
         ResourceUsage, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     const WIDTH: u32 = 64;
     const HEIGHT: u32 = 16;
@@ -37,17 +36,10 @@ mod on_device {
     /// Each buffer's place in its block: a multiple of every memory alignment.
     const AT: u64 = 65_536;
 
-    /// The library of `ll`, or None where `llvm-as` is missing.
-    fn library(ll: &str) -> Option<Library> {
+    /// The library of `ll`.
+    fn library(ll: &str) -> Library {
         let path = fixtures_dir().join(ll);
-        match llvm_assemble(&path) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: aliased encoders: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", path.display()),
-        }
+        Library::from_air(&llvm_assemble(&path)).expect("the library")
     }
 
     fn pipeline(
@@ -380,15 +372,12 @@ mod on_device {
     }
 
     /// Runs `body` on every device of the cfg's kind with the kernels, two texture indices granted
-    /// and the device's linear texture alignment for the format; nothing where `llvm-as` is
-    /// missing.
+    /// and the device's linear texture alignment for the format.
     fn each(test: Label, mut body: impl FnMut(&str, &Device, &Kernels, u64)) {
-        let (Some(rows), Some(words)) = (
+        let (rows, words) = (
             library("examples/texel_rows.ll"),
             library("harness/workloads.ll"),
-        ) else {
-            return;
-        };
+        );
         each_device(test, |name, _, device| {
             let kernels = Kernels {
                 write: pipeline(name, &device, &rows, "rows_write"),

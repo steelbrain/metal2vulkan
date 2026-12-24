@@ -32,8 +32,6 @@
 //!   `wrote_block` for what was declared before the cut in both.
 //! - A heap declared before a cut lives until the second piece retires.
 //! - The user-space instructions of one cut stay within a bar.
-//!
-//! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -389,9 +387,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_cut_pass_as_the_uncut_one() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptors(&library, 1);
         each_device(Label::PassCut, |name, _, device| {
             cuts_draw_the_same(name, &device, &d);
@@ -400,9 +396,7 @@ mod on_device {
 
     #[test]
     fn every_device_resolves_a_cut_pass_as_the_uncut_one() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptors(&library, 4);
         each_device(Label::PassCutResolved, |name, _, device| {
             cuts_draw_the_same(name, &device, &d);
@@ -411,9 +405,7 @@ mod on_device {
 
     #[test]
     fn every_device_cuts_a_pass_until_a_draw_reads_its_attachment() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let reading = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let without = Without::FeedbackLoop;
@@ -472,9 +464,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_on_in_a_pass_kept_whole() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut two = plain.clone();
         two.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
@@ -658,9 +648,7 @@ mod on_device {
 
     #[test]
     fn every_device_keeps_a_visibility_offset_taken_across_a_cut() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::PassCutVisibility, |name, _, device| {
             let state = state(name, &device, &d);
@@ -799,9 +787,7 @@ mod on_device {
     /// the ring no larger than 100 did.
     #[test]
     fn every_device_reads_the_inline_bytes_of_two_passes_that_go_on_in_one_buffer() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::PassCutBytesOfTwo, |name, _, device| {
             let state = state(name, &device, &d);
@@ -877,9 +863,7 @@ mod on_device {
 
     #[test]
     fn every_device_reads_inline_bytes_after_the_first_piece_went() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::PassCutBytes, |name, _, device| {
             let state = state(name, &device, &d);
@@ -951,9 +935,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_a_managed_range_at_each_piece_s_commit() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device_in_both_forms(Label::PassCutManaged, |name, _, device| {
             let state = state(name, &device, &d);
@@ -1006,12 +988,8 @@ mod on_device {
 
     #[test]
     fn every_device_answers_each_piece_s_reach_past_its_slots() {
-        let Some(examples) = examples() else {
-            return;
-        };
-        let Some(heap) = library(&fixtures_dir().join("examples/heap_draws.ll")) else {
-            return;
-        };
+        let examples = examples();
+        let heap = library(&fixtures_dir().join("examples/heap_draws.ll"));
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -1121,9 +1099,6 @@ mod on_device {
     /// where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_cuts_a_pass_within_the_instruction_budget() {
-        if examples().is_none() {
-            return;
-        }
         let test = Label::PassCutInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
         on_each_device(test, &instance, |name, instance, device| {
@@ -1161,9 +1136,7 @@ mod on_device {
     #[ignore = "a child of every_device_cuts_a_pass_within_the_instruction_budget"]
     fn cut_child() {
         let wanted = std::env::var(CUT_DEVICE).expect("the device");
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let instance = crate::tests::validation::unlayered("cut_child");
         let devices = devices_of_the_cfgs_kind(&instance);

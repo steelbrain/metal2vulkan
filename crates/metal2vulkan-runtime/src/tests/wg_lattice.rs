@@ -5,8 +5,6 @@
 //! (`grid_words_oblivious`), by `dispatchThreads` and by `dispatchThreadgroups`. Each thread
 //! stores its index in the grid plus 1 at that index, `x` fastest, over a buffer filled with
 //! 0xff. One line a case: every word right, or how many are, and where the right ones sit.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -16,7 +14,7 @@ mod on_device {
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Thread `group * size + pos` stores its index in the grid plus 1 there.
     const GRID_WORDS: &str = "; Owned synthetic kernel.
@@ -71,14 +69,7 @@ entry:
     /// line says which threads did.
     #[test]
     fn every_device_runs_every_thread_of_a_picture_conversions_threadgroups() {
-        let bitcode = match llvm_assemble_text(GRID_WORDS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("grid_words: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(GRID_WORDS);
         let library = Library::from_air(&bitcode).expect("the library");
         // (threadgroup, grid in threads, by dispatchThreadgroups)
         let cases: [([u32; 3], [u32; 3], bool); 5] = [

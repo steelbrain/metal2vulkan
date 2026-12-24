@@ -6,11 +6,10 @@
 //! which keeps an `i16`-counted loop over a private array rolled and the array in scratch on
 //! RADV). A plain `add` keeps its mask.
 //!
-//! Where a poison value meets something that must stay defined, it is masked: a `freeze` answers
-//! a value of its type, and a store, a narrow atomic and a bitcast's packing change no byte or
-//! lane but the poison one's. Each kernel loads its operand from the buffer (bytes 8 and 9 hold
-//! `0xFF`), so nothing folds it. `llvm-as` assembles the module; without it the test skips
-//! visibly.
+//! Where a poison value meets something that must stay defined, it is masked: a `freeze` answers a
+//! value of its type, and a store, a narrow atomic and a bitcast's packing change no byte or lane
+//! but the poison one's. Each kernel loads its operand from the buffer (bytes 8 and 9 hold `0xFF`),
+//! so nothing folds it.
 
 use std::collections::BTreeSet;
 
@@ -20,9 +19,7 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, profile, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spv::Op;
 
@@ -172,19 +169,9 @@ fn module() -> String {
     s
 }
 
-/// Assemble the module, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-nuw");
-    let ll = scratch.path().join("nuw.ll");
-    std::fs::write(&ll, module()).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+/// Assemble the module.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// The masks to `width` bits in module `words`: `OpBitwiseAnd` with the constant `2^width - 1`,
@@ -263,9 +250,7 @@ fn interpret(bitcode: &[u8], entry: &str, p: &crate::device::DeviceProfile) -> u
 /// no mask in the module; a plain `add` keeps its mask. Both sum the private array to 18.
 #[test]
 fn a_nuw_loop_counter_is_not_masked() {
-    let Some(bitcode) = assemble() else {
-        return;
-    };
+    let bitcode = assemble();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for (entry, width, masked) in [
@@ -290,9 +275,7 @@ fn a_nuw_loop_counter_is_not_masked() {
 /// neighbouring `i16` 0x1234.
 #[test]
 fn a_poison_nuw_result_reaches_no_neighbour() {
-    let Some(bitcode) = assemble() else {
-        return;
-    };
+    let bitcode = assemble();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for entry in [

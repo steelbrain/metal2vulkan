@@ -64,6 +64,7 @@ mod on_device {
         import_whole, memfd, releasing, udmabuf, udmabuf_runs, wait_until,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, IndexClass, Limit,
         MemoryClass, PixelFormat, SharedEvent, TextureDescriptor, TextureType, TextureUsage,
@@ -256,7 +257,7 @@ mod on_device {
             let Some(granule) = device.dma_buf_granule() else {
                 let memfd = memfd(64 << 10);
                 let Some(chunks) = chunks(&memfd, &[64 << 10]) else {
-                    println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                    skipped(name, "no /dev/udmabuf here");
                     return;
                 };
                 match import_whole(&device, chunks, None) {
@@ -278,7 +279,7 @@ mod on_device {
                 .and_then(|file| file.write_all_at(&initial, 0))
                 .expect("the memfd's first bytes");
             let Some(parts) = chunks(&memfd, &lens) else {
-                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                skipped(name, "no /dev/udmabuf here");
                 return;
             };
 
@@ -378,17 +379,15 @@ mod on_device {
     /// binds read complete, the block is freed and its release runs.
     #[test]
     fn every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on() {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         each_device(Label::ImportDmaBufsBindPending, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
-                println!("dma_bufs: {name}: no granule; not run");
+                skipped(name, "no granule");
                 return;
             };
             let memfd = memfd(2 * granule);
             let Some(parts) = chunks(&memfd, &[granule, granule]) else {
-                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                skipped(name, "no /dev/udmabuf here");
                 return;
             };
             let read = state(name, &device, &library, "ab_read");
@@ -498,12 +497,12 @@ mod on_device {
     fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
         each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
-                println!("dma_bufs: {name}: no granule; not run");
+                skipped(name, "no granule");
                 return;
             };
             let memfd = memfd(6 * granule);
             let Some(mut parts) = chunks(&memfd, &[granule; 6]) else {
-                println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
+                skipped(name, "no /dev/udmabuf here");
                 return;
             };
             let core = device.core();

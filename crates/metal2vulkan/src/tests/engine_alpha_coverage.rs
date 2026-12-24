@@ -15,26 +15,19 @@ use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{ColorAttachmentDescriptor, RenderPipelineDescriptor};
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
 use crate::pipeline::{FunctionDescriptor, StageSource};
 use crate::vk;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("a8r_targets.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected a8r_targets.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("a8r_targets.ll"))
 }
 
 /// On each profile a pipeline that covers by alpha records `DeviceAlphaCoverage` on its fragment
 /// stage alone; without alpha to coverage it records no note (the module docs).
 #[test]
 fn a_pipeline_covering_by_alpha_notes_the_device_s_coverage() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(

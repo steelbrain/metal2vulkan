@@ -13,17 +13,16 @@
 //! Each runs in the device's own form, and again, a liberty, on the device described with its
 //! `maxStorageBufferRange` raised to `u32::MAX`, so that a device whose own range alone keeps it
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 use crate::tests::command::on_device::{each_device_with, finished};
 use crate::tests::labels::Label;
 use crate::tests::no_constexpr_samplers;
+use crate::tests::skips::skipped;
 use crate::{
     Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, Device, DeviceOptions, DispatchType,
     FunctionDescriptor, Library, MemoryClass, Resource, ResourceUsage, StageSource,
 };
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 
 /// The kernels.
 const POINTERS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
@@ -92,16 +91,9 @@ const CASES: [[i32; 2]; 7] = [
     [-8, 40],
 ];
 
-/// The library, or None where `llvm-as` is missing.
-fn pointers() -> Option<Library> {
-    match llvm_assemble_text(POINTERS) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            println!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("the pointers: {error:?}"),
-    }
+/// The library.
+fn pointers() -> Library {
+    Library::from_air(&llvm_assemble_text(POINTERS)).expect("the library")
 }
 
 /// A Shared buffer of `words` in a block of its own.
@@ -207,9 +199,7 @@ fn check(name: &str, device: &Device, library: &Library) {
 /// The pointers in the device's own form.
 #[test]
 fn every_device_keeps_the_address_of_a_pointer_before_a_bound_address() {
-    let Some(library) = pointers() else {
-        return;
-    };
+    let library = pointers();
     let test = Label::PointersBeforeAnAddress;
     each_device_with(test, DeviceOptions::default, |name, _, device| {
         check(name, &device, &library);
@@ -220,9 +210,7 @@ fn every_device_keeps_the_address_of_a_pointer_before_a_bound_address() {
 /// doc).
 #[test]
 fn every_device_keeps_the_address_of_a_pointer_before_a_bound_view_s_address() {
-    let Some(library) = pointers() else {
-        return;
-    };
+    let library = pointers();
     let raised = || DeviceOptions {
         described: Some(|mut description| {
             description.limits.max_storage_buffer_range = u32::MAX;
@@ -235,7 +223,7 @@ fn every_device_keeps_the_address_of_a_pointer_before_a_bound_view_s_address() {
         raised,
         |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
-                println!("SKIPPED: {name}: binds no kernel buffer");
+                skipped(name, "binds no kernel buffer");
                 return;
             }
             check(name, &device, &library);

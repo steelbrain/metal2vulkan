@@ -17,8 +17,6 @@
 //! completes only because the shader checks its reads and guards its writes, and the in-range
 //! texels are exact. `engine_texture_oob` checks the out-of-bounds
 //! values themselves.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -30,22 +28,15 @@ use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, typed_module, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, typed_module};
 use crate::spirv::interp::{
     run_with_images, Buffer, Config, Image, InterpError, Order, Resources, TrapKind,
 };
 use crate::spirv::ir::TypedModule;
 use crate::tests::identity_harness;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("texture_ops.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected texture_ops: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("texture_ops.ll"))
 }
 
 /// `stem` with the robustness features in `drop` removed.
@@ -202,9 +193,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
 #[test]
 fn texel_buffers_double_their_input() {
     const N: u32 = 5;
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "texel_buffers", &stem, &p) else {
@@ -236,9 +225,7 @@ fn texel_buffers_double_their_input() {
 /// images, a 4x3 grid checks its reads and drops its writes outside the texture.
 #[test]
 fn read_write_fence_rereads_its_own_write() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     let mut overran = 0;
     for (stem, p) in profiles() {
@@ -278,9 +265,7 @@ fn read_write_fence_rereads_its_own_write() {
 /// bound image's, and a bound texture is not null.
 #[test]
 fn queries_read_the_bound_images() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "queries", &stem, &p) else {
@@ -305,9 +290,7 @@ fn queries_read_the_bound_images() {
 /// short stays negative in the int texel); a `half` read at level 1 rounds each component.
 #[test]
 fn short_texels_sign_extend_and_half_reads_round() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "short_texels", &stem, &p) else {
@@ -357,9 +340,7 @@ fn short_texels_sign_extend_and_half_reads_round() {
 #[test]
 fn half_reads_round_their_texel_to_nearest_even() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let texel = [2f32.powi(-20), 65520.0, 1.0 + 1.0 / 4096.0, 3.0];
     let want: [u16; 4] = [0x0010, 0x7C00, 0x3C00, 0x4200];
     let mut ran = 0;
@@ -402,9 +383,7 @@ fn half_reads_round_their_texel_to_nearest_even() {
 /// interpreter gives as the zero of the input's sign; every other answer is the same.
 #[test]
 fn half_reads_keep_subnormals_zeros_infinities_and_nans() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     // The `f32` decode of half `h`: its value, or the NaN of its sign and payload.
     let wide = |h: u16| -> u32 {
         let sign = u32::from(h & 0x8000) << 16;
@@ -473,9 +452,7 @@ fn half_reads_keep_subnormals_zeros_infinities_and_nans() {
 /// format; a multisampled read reads its sample.
 #[test]
 fn depth_and_multisample_reads_read_their_texel() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "depth_ms", &stem, &p) else {
@@ -501,9 +478,7 @@ fn depth_and_multisample_reads_read_their_texel() {
 /// neighbouring texel: a robust profile leaves out-of-range accesses to the device.
 #[test]
 fn an_uncontained_overrun_traps() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut ran = 0;
     for (stem, p) in profiles() {
         if contains_images(&p) {

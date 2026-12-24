@@ -1686,7 +1686,6 @@ mod tests {
     ///
     /// No shape the translator refuses goes unraised. The refusal's cause is none the authored
     /// compile census names as the trace's to predict (`worker::compile::handle_cause`).
-    /// `llvm-as` assembles the modules for the translator; without it that half skips visibly.
     #[test]
     fn thread_memory_raises_where_the_translator_refuses_the_handle() {
         use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
@@ -1878,14 +1877,7 @@ mod tests {
             let traced = layoutless_handles(&text, &reflection)
                 .reasons()
                 .collect::<Vec<_>>();
-            let bitcode = match metal2vulkan_devtools::llvm_assemble_text(module) {
-                Ok(bitcode) => Some(bitcode),
-                Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: the translator's half: {why}");
-                    None
-                }
-                Err(error) => panic!("{name}: llvm-as: {error:?}"),
-            };
+            let bitcode = Some(metal2vulkan_devtools::llvm_assemble_text(module));
             let mut outcomes = Vec::new();
             let mut wanted = Vec::new();
             for profile in profiles {
@@ -1941,8 +1933,7 @@ mod tests {
     ///   `PointerAggregateSelect`).
     ///
     /// No shape the translator refuses goes unraised. The authored compile census names neither
-    /// refusal's cause as the trace's to predict (`worker::compile::handle_cause`). `llvm-as`
-    /// assembles the modules for the translator; without it that half skips visibly.
+    /// refusal's cause as the trace's to predict (`worker::compile::handle_cause`).
     #[test]
     fn an_aggregate_s_member_is_traced_alone() {
         use crate::acceptance::{compile_pipeline, PipelineCompileError, PipelineRequest};
@@ -2089,14 +2080,7 @@ mod tests {
                 .reasons()
                 .collect::<Vec<_>>();
             let gave_up = untraced_steps(&text, &reflection);
-            let bitcode = match metal2vulkan_devtools::llvm_assemble_text(module) {
-                Ok(bitcode) => Some(bitcode),
-                Err(metal2vulkan_devtools::AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: the translator's half: {why}");
-                    None
-                }
-                Err(error) => panic!("{name}: llvm-as: {error:?}"),
-            };
+            let bitcode = Some(metal2vulkan_devtools::llvm_assemble_text(module));
             let mut outcomes = Vec::new();
             let mut wanted = Vec::new();
             for profile in profiles {

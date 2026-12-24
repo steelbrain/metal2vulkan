@@ -44,8 +44,7 @@
 //! (`StorageTexelBufferReadWithoutFormat`) and `shaderStorageImageReadWithoutFormat` refuses the
 //! pipeline of a kernel that also reads it, naming the format. Each device runs once more as one
 //! whose formats all lack both. Any other refusal fails it. The test reports every wrong kernel
-//! with its count of wrong texels and wrong stored values before it fails. `llvm-as` assembles the
-//! kernels; without it the test skips visibly.
+//! with its count of wrong texels and wrong stored values before it fails.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -61,7 +60,7 @@ mod on_device {
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::error::Feature;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threads per dispatch.
     const THREADS: u32 = 64;
@@ -592,14 +591,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
 
     #[test]
     fn every_device_takes_a_heap_texture_s_atomic_min_and_max_in_its_signedness() {
-        let library = match llvm_assemble_text(&kernels()) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the heap atomic kernels: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(&kernels())).expect("the library");
         let mut wrong = Vec::new();
         let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 24))
@@ -789,14 +781,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
 
     #[test]
     fn every_device_reads_each_member_of_a_heap_atomic_s_group_in_its_own_format() {
-        let library = match llvm_assemble_text(MIXED) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the mixed kernel: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(MIXED)).expect("the library");
         // Texel `i` of slice `s` of the `RGBA8Uint` texture.
         let rgba = |s: u32, i: u32| [i, i + 16, i + 32 + 64 * s, 200 - i].map(|b| b as u8);
         let mut wrong = Vec::new();
@@ -886,15 +871,9 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
         let kernel = if slot { "slot_reread" } else { "heap_reread" };
         let mut libraries = Vec::new();
         for (sign, format) in [('u', PixelFormat::R32Uint), ('s', PixelFormat::R32Sint)] {
-            match llvm_assemble_text(&reread(slot, sign)) {
-                Ok(bitcode) => {
-                    libraries.push((format, Library::from_air(&bitcode).expect("the library")));
-                }
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("{kernel}: {error:?}"),
+            {
+                let bitcode = llvm_assemble_text(&reread(slot, sign));
+                libraries.push((format, Library::from_air(&bitcode).expect("the library")));
             }
         }
         let shape = &SHAPES[2];

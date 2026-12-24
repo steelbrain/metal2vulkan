@@ -31,9 +31,7 @@ const TRIANGLES: u32 = 64;
 )]
 #[test]
 fn every_device_ends_a_fragment_function_s_float_atomics() {
-    let Some(library) = library(&engine_dir().join("fragment_float_atomics.ll")) else {
-        return;
-    };
+    let library = library(&engine_dir().join("fragment_float_atomics.ll"));
     each_device(Label::FragmentFloatAtomics, |name, _, device| {
         let queue = device.new_command_queue(1).expect("a queue");
         for (fragment, discards) in [("ffa_both", false), ("ffa_after_discard", true)] {

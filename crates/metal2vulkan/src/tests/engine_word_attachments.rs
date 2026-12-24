@@ -48,7 +48,6 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoNumeric, IoRole};
 use crate::pipeline::testing::{
     compile, compile_with, description, engine_dir, fragment_inputs, llvm_assemble, profile,
-    AssembleError,
 };
 use crate::spirv::testing::{check_words_valid, spirv_dis};
 use crate::vk;
@@ -61,15 +60,8 @@ const SRGB: [PixelFormat; 2] = [PixelFormat::R8UnormSRGB, PixelFormat::RG8UnormS
 
 const ENTRIES: [&str; 2] = ["rt6_fill_rgba32float", "rt6_fill_rgba16float"];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rt6_samples.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rt6_samples.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("rt6_samples.ll"))
 }
 
 fn venue(stem: &str) -> crate::device::profile::DeviceProfile {
@@ -115,9 +107,7 @@ fn lacks_attachment(e: &Error) -> bool {
 /// format (the module docs).
 #[test]
 fn fragment_outputs_to_word_attachments_write_the_word() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let nvidia = venue("nvidia-rtx5080-laptop");
     let rg8 = sampling_rg8_srgb().profile().clone();
     for pf in FORMATS.into_iter().chain(SRGB) {
@@ -239,9 +229,7 @@ fn device(stem: &str) -> Device {
 /// module docs).
 #[test]
 fn masked_and_blended_word_attachments_are_the_devices_lack_of_the_format() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let dev = device("nvidia-rtx5080-laptop");
     let library = Library::from_air(&bc).expect("library");
     let function = |name: &str| {
@@ -287,9 +275,7 @@ fn masked_and_blended_word_attachments_are_the_devices_lack_of_the_format() {
 /// into it under the full mask, unblended, is the device's lack of the format too.
 #[test]
 fn srgb_word_attachments_neither_merge_nor_blend() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
@@ -353,9 +339,7 @@ fn srgb_word_attachments_neither_merge_nor_blend() {
 /// module docs).
 #[test]
 fn an_rgb9e5_attachment_takes_a_float_outputs_word() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let dev = device("nvidia-rtx5080-laptop");
     let library = Library::from_air(&bc).expect("library");
     let function = |name: &str| {
@@ -412,18 +396,11 @@ fn an_rgb9e5_attachment_takes_a_float_outputs_word() {
 
 /// The fixtures `half_word_outputs/half_word_outputs` (fast math), `half_word_outputs_safe`
 /// (without it) and `half_word_shapes`, assembled.
-fn half_word_fixture(name: &str) -> Option<Vec<u8>> {
+fn half_word_fixture(name: &str) -> Vec<u8> {
     let path = crate::pipeline::testing::fixtures_dir()
         .join("half_word_outputs")
         .join(format!("{name}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// A `half` output to an `RGB9E5Float` attachment on the 5080's device: where the output, or the
@@ -449,9 +426,7 @@ fn an_rgb9e5_attachment_rounds_a_converted_half_outputs_float() {
         ("half_word_shapes", "hwp_vertex", "hwp_gathered", false),
         ("half_word_shapes", "hwp_vertex", "hwp_shared", false),
     ] {
-        let Some(bc) = half_word_fixture(fixture) else {
-            return;
-        };
+        let bc = half_word_fixture(fixture);
         let library = Library::from_air(&bc).expect("library");
         let function = |name: &str| {
             StageSource::Function(FunctionDescriptor::new(
@@ -503,9 +478,7 @@ fn an_rgb9e5_attachment_rounds_a_converted_half_outputs_float() {
 /// not link; where the device renders the format, the attachment takes it (the module docs).
 #[test]
 fn word_attachments_refuse_blends_and_other_maps() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let nvidia = venue("nvidia-rtx5080-laptop");
     let lavapipe = venue("lavapipe");
     for pf in FORMATS {

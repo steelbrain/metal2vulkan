@@ -26,13 +26,13 @@
 //!   after it.
 //!
 //! Over (a)'s surface, a window at twice the pitch (wider than its row, as a stream's windows are)
-//! is copied, its copies counted, and its blit leaves the same sentinels. `llvm-as` assembles the
-//! draw's and the kernel's library; without it those two writes are skipped, visibly.
+//! is copied, its copies counted, and its blit leaves the same sentinels.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
@@ -42,7 +42,7 @@ mod on_device {
         StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
         TextureUsage,
     };
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     const WIDTH: u32 = 1000;
     const HEIGHT: u32 = 3;
@@ -54,17 +54,10 @@ mod on_device {
     /// The next buffer's length, in place (b).
     const NEXT: u64 = 16_384;
 
-    /// The examples' library, or None where `llvm-as` is missing.
-    fn examples() -> Option<Library> {
+    /// The examples' library.
+    fn examples() -> Library {
         let ll = fixtures_dir().join("examples/runtime_examples.ll");
-        match llvm_assemble(&ll) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: the draw and the kernel: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        }
+        Library::from_air(&llvm_assemble(&ll)).expect("the library")
     }
 
     /// The draw's state (`colored_vertex`, `colored_fragment` into one `BGRA8Unorm` attachment) and
@@ -233,10 +226,10 @@ mod on_device {
             drop(texture);
             d.usage = TextureUsage::SHADER_READ;
             texture = made(&d, first);
-            println!(
-                "over aliases: {name}: {label}: no render target over a buffer in place (the \
-                 linear tiling's answer, or a subresource past its rows or its buffer): the \
-                 clear and the draw are not run"
+            // The linear tiling's answer, or a subresource past its rows or its buffer.
+            skipped(
+                name,
+                format_args!("{label}: no render target over a buffer in place"),
             );
         }
         assert!(texture.copied_over().is_none(), "{name}: {label}: in place");

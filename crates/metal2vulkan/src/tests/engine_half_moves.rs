@@ -34,8 +34,6 @@
 //! over a pointer's candidate buffers (two device buffers, eight lanes a thread, so the value is
 //! chunked; and a `constant` buffer or the blob, four lanes). Every pattern must come back as its
 //! bits.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -46,7 +44,7 @@ use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, llvm_assemble, typed_module_with, AssembleError};
+use crate::pipeline::testing::{compile_with, llvm_assemble_text, typed_module_with};
 use crate::spirv::interp::{run, run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
@@ -115,22 +113,9 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !8 = !{i32 5, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// Kernel `name`'s text assembled in a scratch directory of its own, removed once `llvm-as` is done.
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("m2v-half-moves-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+/// Kernel `name`'s text assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn slot(kind: ResourceKind, index: u32) -> ResourceSlot {
@@ -310,9 +295,7 @@ fn run_once(c: &Compiled, what: &str) -> Found {
 /// docs).
 #[test]
 fn every_half_pattern_moves_as_its_bits() {
-    let Some(bc) = assemble("half_moves", KERNEL) else {
-        return;
-    };
+    let bc = assemble(KERNEL);
     // Each profile and the module it compiles to; each distinct module runs once.
     let mut runs: Vec<(String, Arc<[u32]>)> = Vec::new();
     let mut modules: BTreeMap<Arc<[u32]>, Compiled> = BTreeMap::new();
@@ -570,9 +553,7 @@ fn our_own_moves_keep_every_half_patterns_bits() {
     let patterns = all_ones_exponent();
     let mut report = Vec::new();
     for mv in our_moves() {
-        let Some(bc) = assemble(mv.name, &mv.text) else {
-            return;
-        };
+        let bc = assemble(&mv.text);
         let inputs = LowerInputs::new();
         // Each distinct module, its plan, and the profiles that compile to it.
         let mut modules: BTreeMap<Arc<[u32]>, (Plan, TypedModule, Vec<String>)> = BTreeMap::new();

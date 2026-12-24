@@ -163,13 +163,11 @@ mod on_device {
 
     #[test]
     fn draws_from_the_same_buffers_with_new_offsets() {
-        let (Some(examples), Some(colors), Some(attributes)) = (
+        let (examples, colors, attributes) = (
             examples(),
             library(&engine_dir().join("a2c_coverage.ll")),
             library(&engine_dir().join("fca_vertex_unread_attribute.ll")),
-        ) else {
-            return;
-        };
+        );
         each_device_in_both_forms(Label::DrawOffsets, |name, _, device| {
             let exercise = || -> Result<(), Box<dyn std::error::Error>> {
                 let format = PixelFormat::RGBA8Unorm;

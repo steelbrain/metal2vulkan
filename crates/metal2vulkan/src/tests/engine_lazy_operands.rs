@@ -10,7 +10,7 @@
 //! `moltenvk-m3` module as MoltenVK does and requires every subgroup call of the kernel body
 //! outside a `?:` arm and a `&&`/`||` operand.
 //!
-//! `llvm-as` and `spirv-cross` are external; without them the test skips visibly.
+//! `llvm-as` and `spirv-cross` are external.
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, moltenvk_msl, profile, AssembleError,
 };
@@ -51,12 +51,7 @@ fn lazy_subgroup_calls(body: &str) -> Vec<String> {
 
 #[test]
 fn moltenvk_msl_evaluates_subgroup_operations_eagerly() {
-    let Some(bc) = skip_missing(
-        llvm_assemble(&fixtures_dir().join("kernel_simd_variant_leftovers.ll")),
-        "llvm-as",
-    ) else {
-        return;
-    };
+    let bc = llvm_assemble(&fixtures_dir().join("kernel_simd_variant_leftovers.ll"));
     let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bc, "kernel_simd_variant_leftovers", &p).expect("compile");
     let (_, words) = link_and_validate(&a, &p).expect("L3");

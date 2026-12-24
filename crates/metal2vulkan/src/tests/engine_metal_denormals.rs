@@ -7,15 +7,12 @@
 //! Each kernel loops over its rows (three operand words a row in `[[buffer(0)]]`) and stores one
 //! answer word a row in `[[buffer(1)]]`. The CPU SPIR-V interpreter keeps denormals, as a device
 //! may, so on each committed profile (one per fused multiply-add route) an entry that records no
-//! `PrecisionNote::DeviceDenormals` must answer every row as Metal did. `llvm-as` assembles the
-//! module; without it the tests skip visibly.
+//! `PrecisionNote::DeviceDenormals` must answer every row as Metal did.
 
 use crate::device::DeviceProfile;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 
@@ -196,21 +193,9 @@ fn module() -> String {
     s
 }
 
-/// Assemble the module, or `None` (skipped visibly) without `llvm-as`.
-fn assemble() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-metal-denormals");
-    let dir = scratch.path();
-    let ll = dir.join("denormals.ll");
-    std::fs::write(&ll, module()).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the denormals module: {e}"),
-    }
+/// Assemble the module.
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// The words kernel `name` stores for `rows` on `p`, run on the interpreter.
@@ -336,9 +321,7 @@ fn run_profiles(bc: &[u8], what: &str, noted: &[Fun]) -> Vec<String> {
 /// `FMix` and its fused multiply-adds read them as the device does.
 #[test]
 fn the_default_forms_note_what_they_leave_to_the_device() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     let wrong = run_profiles(&bc, "default", &FUNS);
     assert!(
         wrong.is_empty(),

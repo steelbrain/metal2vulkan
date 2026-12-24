@@ -68,8 +68,6 @@
 //! 10-bit cell that is not exact says which, with the first wrong texel's word and channels read
 //! and wanted, the difference in steps, and how many wrong texels are one step off at most in
 //! every channel.
-//!
-//! `llvm-as` assembles the shaders; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -92,7 +90,7 @@ mod on_device {
         TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::ptr::NonNull;
 
     /// The owned shaders. `cover` draws the triangle that covers clip space. Each fragment writes
@@ -370,24 +368,18 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 "#;
 
     /// The libraries the device tests take: `real_size.rs`'s readers, `real_size_overs.rs`'s
-    /// shaders (its float readers) and [`SHADERS`]; None where `llvm-as` is missing.
+    /// shaders (its float readers) and [`SHADERS`].
     fn libraries() -> Option<(Library, Library, Library)> {
-        let readers = crate::tests::real_size::on_device::library()?;
-        let floats = crate::tests::real_size_overs::on_device::library()?;
+        let readers = crate::tests::real_size::on_device::library();
+        let floats = crate::tests::real_size_overs::on_device::library();
         let text = (SHADERS.replace("UNORM8\n", UNORM8))
             .replace("UNORM10\n", UNORM10)
             .replace("UNORM16\n", UNORM16)
             .replace("FLOAT\n", FLOAT);
-        match llvm_assemble_text(&text) {
-            Ok(bitcode) => {
-                let own = Library::from_air(&bitcode).expect("the library");
-                Some((readers, floats, own))
-            }
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the real-size render shaders: {error:?}"),
+        {
+            let bitcode = llvm_assemble_text(&text);
+            let own = Library::from_air(&bitcode).expect("the library");
+            Some((readers, floats, own))
         }
     }
 

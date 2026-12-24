@@ -20,6 +20,7 @@ mod on_device {
     use crate::tests::compute::on_device::WORDS;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::two_copy_rule;
+    use crate::tests::skips::skipped;
     use crate::{MemoryClass, PixelFormat, TextureDescriptor, TextureType, TextureUsage};
     use std::sync::atomic::Ordering::Relaxed;
     use std::thread;
@@ -58,7 +59,7 @@ mod on_device {
             match device.take_block(MemoryClass::Private, unit + 1) {
                 Ok(block) => release(block),
                 Err(error) if error.is_out_of_device_memory() => {
-                    println!("SKIPPED: spill reserve: {name}: no other memory type to spill to");
+                    skipped(name, "no other memory type to spill to");
                     return;
                 }
                 Err(error) => panic!("{name}: a spilled block: {error}"),
@@ -131,8 +132,8 @@ mod on_device {
                 Err(error) if error.is_out_of_device_memory() => false,
                 Err(error) => panic!("{name}: a spilled block: {error}"),
             };
-            println!("spill: {name}: a Private block spills: {spills}");
             if !spills {
+                skipped(name, "a Private block spills to no other memory");
                 return;
             }
 

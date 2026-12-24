@@ -1,12 +1,11 @@
 //! Ray intersection lowers through `VK_KHR_ray_query`.
 //!
-//! Every module is written here, assembled with `llvm-as` (a missing tool skips visibly), and
-//! compiled by the engine for every committed profile. A profile with `rayQuery`,
-//! `accelerationStructure`, and `bufferDeviceAddress` translates an intersector over an entry
-//! argument's acceleration structure, and `spirv-val` accepts the module for that profile; a
-//! profile without them refuses it as `RayTracing`, naming what is missing, at the structure's
-//! argument. Refusals the device does not decide (an intersection function table, motion,
-//! reading primitive data) are the same everywhere.
+//! Every module is written here, assembled with `llvm-as`, and compiled by the engine for every
+//! committed profile. A profile with `rayQuery`, `accelerationStructure`, and `bufferDeviceAddress`
+//! translates an intersector over an entry argument's acceleration structure, and `spirv-val`
+//! accepts the module for that profile; a profile without them refuses it as `RayTracing`, naming
+//! what is missing, at the structure's argument. Refusals the device does not decide (an
+//! intersection function table, motion, reading primitive data) are the same everywhere.
 //!
 //! The CPU interpreter (`spirv::interp`) cannot trace rays: it has no acceleration structure and
 //! reports every ray query instruction unmodelled, so what the translation computes is measured
@@ -20,7 +19,7 @@ use crate::device::DeviceProfile;
 use crate::error::{
     Capability, DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported,
 };
-use crate::pipeline::testing::{compile, llvm_assemble, AssembleError, Scratch};
+use crate::pipeline::testing::{compile, llvm_assemble_text};
 use crate::spirv::testing::committed_profiles;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
@@ -36,21 +35,9 @@ const RAY_FEATURES: [VkFeature; 3] = [
     VkFeature::BufferDeviceAddress,
 ];
 
-/// `text` (after [`HEADER`]) assembled from a scratch file, or `None` when `llvm-as` is missing.
-fn assemble(tag: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-engine-ray-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("module.ll");
-    std::fs::write(&path, format!("{HEADER}{text}{VERSIONS}")).expect("write");
-    let bc = llvm_assemble(&path);
-    match bc {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}"),
-    }
+/// `text` (after [`HEADER`]) assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}{VERSIONS}"))
 }
 
 /// A device buffer argument at parameter and `[[buffer]]` index `i`.
@@ -205,9 +192,7 @@ fn refusal(bitcode: &[u8], entry: &str) -> Unsupported {
 fn intersector_level_follows_the_structure() {
     let text =
         instanced_kernel().replace("air.instance_acceleration", "air.primitive_acceleration");
-    let Some(bc) = assemble("level", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -249,9 +234,7 @@ fn a_table_argument_read_otherwise_is_refused() {
     let extra = "  %q = icmp eq ptr addrspace(1) %2, null\n  %z = zext i1 %q to i32\n  %p = \
                  getelementptr i32, ptr addrspace(1) %0, i64 1\n  store i32 %z, ptr \
                  addrspace(1) %p, align 4\n";
-    let Some(bc) = assemble("table-compared", &table_kernel(extra)) else {
-        return;
-    };
+    let bc = assemble(&table_kernel(extra));
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::IntersectionFunctionTable, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -283,9 +266,7 @@ fn a_table_written_by_set_buffer_is_refused_at_the_call() {
          !\"intersection_function_table<>\", !\"air.arg_name\", !\"t\"}}\n",
         buffer(0, "air.read", "data"),
     );
-    let Some(bc) = assemble("table-set-buffer", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let u = match compile(&bc, "k", &p) {
             Err(Error::Unsupported(u)) => u,
@@ -318,9 +299,7 @@ fn motion_is_not_representable() {
         buffer(0, "air.read_write", "out"),
         structure(1, "primitive"),
     );
-    let Some(bc) = assemble("motion", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotRepresentable, "{u}");
@@ -424,9 +403,7 @@ fn reading_primitive_data_is_refused() {
         ),
     ] {
         let text = data_kernel(&format!("{extra}  ret void\n"));
-        let Some(bc) = assemble(tag, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         let u = refusal(&bc, "k");
         assert_eq!(u.feature, Feature::RayTracing, "{tag}: {u}");
         assert_eq!(u.needs, Needs::NotImplemented, "{tag}: {u}");
@@ -460,9 +437,7 @@ fn a_pointer_cycle_bounds_nothing() {
          br i1 %more, label %loop, label %done\ndone:\n  %o = getelementptr i32, ptr \
          addrspace(1) %0, i64 5\n  store i32 %v, ptr addrspace(1) %o, align 4\n  ret void\n"
     ));
-    let Some(bc) = assemble("pointer-cycle", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -521,9 +496,7 @@ const SETTINGS_TYPES: &str = "i32, i32, i32, i32, i32, i32, i32, i32, i32, i1";
 /// The refusal of `text` on every profile that traces rays: `feature`, not implemented, naming
 /// `callee` when it is given.
 fn assert_ray_refusal(tag: &str, text: &str, feature: Feature, callee: Option<&str>) {
-    let Some(bc) = assemble(tag, text) else {
-        return;
-    };
+    let bc = assemble(text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, feature, "{tag}: {u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{tag}: {u}");
@@ -586,9 +559,7 @@ fn motion_through_a_function_buffer_is_not_representable() {
         &call_body(result, callee, &args),
         &call_decls(result, callee, &operands),
     );
-    let Some(bc) = assemble("function-buffer-motion", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotRepresentable, "{u}");
@@ -702,9 +673,7 @@ fn a_null_table_read_otherwise_is_refused() {
             &body.replace("  ret void\n", &format!("{read}  ret void\n")),
             &call_decls(result, callee, &operands),
         );
-        let Some(bc) = assemble(tag, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         let u = refusal(&bc, "k");
         assert_eq!(u.feature, Feature::IntersectionFunctionTable, "{tag}: {u}");
         assert_eq!(u.needs, Needs::NotImplemented, "{tag}: {u}");
@@ -749,9 +718,7 @@ fn structure_arrays_and_computed_structures_are_refused() {
         &body,
         &call_decls(result, callee, &operands),
     );
-    let Some(bc) = assemble("array", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -777,9 +744,7 @@ fn structure_arrays_and_computed_structures_are_refused() {
         &body,
         &call_decls(result, callee, &operands),
     );
-    let Some(bc) = assemble("computed", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -815,9 +780,7 @@ fn the_table_setter_is_an_intersection_function_table() {
         ),
         &format!("declare void @{callee}(ptr addrspace(1), ptr addrspace(1), i32)"),
     );
-    let Some(bc) = assemble("setter", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let u = match compile(&bc, "k", &p) {
             Err(Error::Unsupported(u)) => u,
@@ -848,9 +811,7 @@ fn a_structures_other_queries_stay_refused() {
         buffer(0, "air.read_write", "out"),
         structure(1, "instance"),
     );
-    let Some(bc) = assemble("other-query", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::RayTracing, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -971,9 +932,7 @@ fn a_count_of_anything_but_an_instance_argument_is_refused() {
         ),
     ];
     for (tag, text, tracing, elsewhere) in cases {
-        let Some(bc) = assemble(tag, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for (stem, p) in committed_profiles().expect("committed profiles") {
             let u = match compile(&bc, "k", &p) {
                 Err(Error::Unsupported(u)) => u,

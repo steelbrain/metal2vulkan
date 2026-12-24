@@ -31,6 +31,7 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlockId, Buffer, ClearColor, CommandBuffer, CommandQueue, ComputePipelineDescriptor,
@@ -264,7 +265,7 @@ mod on_device {
         (format, apart): (Format, bool),
     ) {
         let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-            println!("imported aliases: {name}: imports no host memory; not run");
+            skipped(name, "imports no host memory");
             return;
         };
         let alignment = *alignment;
@@ -646,7 +647,7 @@ mod on_device {
                 return;
             };
             if device.core().imports.host.is_none() {
-                println!("own image moves: {name}: imports no host memory; not run");
+                skipped(name, "imports no host memory");
                 return;
             }
             let handle = device.core().device.handle();

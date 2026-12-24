@@ -28,8 +28,6 @@
 //! its own libraries, so twice as many are made. Lavapipe offers the libraries and raster order,
 //! so under `m2v_cpu_icd` the tests assert that its own form links them and that its view without
 //! the loop orders.
-//!
-//! `llvm-as` assembles the fixture; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -117,9 +115,7 @@ mod on_device {
 
     #[test]
     fn every_device_links_a_content_s_pipelines_from_libraries_that_live_as_long_as_it() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device_with(
             Label::PipelineLibraries,
@@ -137,9 +133,7 @@ mod on_device {
 
     #[test]
     fn a_device_without_the_libraries_makes_each_pipeline_whole() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let options = || DeviceOptions {
             without: PIPELINE_LIBRARY_EXTENSIONS,
@@ -156,9 +150,7 @@ mod on_device {
 
     #[test]
     fn a_device_without_the_loop_links_a_content_that_reads_its_attachment() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
@@ -184,9 +176,7 @@ mod on_device {
 
     #[test]
     fn every_device_names_its_form_s_render_pass_at_each_pipeline_and_link() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device_with(
             Label::PipelineLibrariesPasses,
@@ -197,9 +187,7 @@ mod on_device {
 
     #[test]
     fn a_device_without_the_loop_names_its_form_s_render_pass_at_each_pipeline_and_link() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
@@ -220,9 +208,7 @@ mod on_device {
 
     #[test]
     fn a_device_without_the_loop_orders_the_reads_of_the_pipelines_that_read_input_attachments() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let options = || DeviceOptions {

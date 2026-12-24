@@ -22,22 +22,21 @@
 //!   by its record, reading the two lowerings it names and specializing neither function; with
 //!   the record removed it specializes both, and a record whose lowering was removed is stale,
 //!   counted. Each kind of input that changes a lowering (the library's content, the function, its
-//!   constant values, a field its specialization reads, and the device profile where the host has
-//!   two devices of the cfg's kind), changed once, misses the record, and a record of another
-//!   content under a content's name is no record of it.
+//!   constant values, a field its specialization reads, and the device profile), changed once,
+//!   misses the record, and a record of another content under a content's name is no record of it.
 //! - A new content's vertex function is planned by its lowering alone, no plan before it asking
 //!   where its push fields end, but for a state whose private sample mask drops a sample.
 //! - A fragment function made for two colour formats whose writes lower to the same words
 //!   (`BGRA8Unorm`'s and `RGBA16Float`'s) lowers once: a device on the cache directory of a device
 //!   that made the first format's state reads the lowering for the second's. Each state keeps its
 //!   own format's notes.
-//!
-//! `llvm-as` assembles the fixtures; without it a test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::cache::{hex, read_record};
-    use crate::tests::command::on_device::{each_device, each_device_with, within};
+    use crate::tests::command::on_device::{
+        each_device, each_device_with, push_window_128, within,
+    };
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::extended_range::on_device::coded;
     use crate::tests::labels::Label;
@@ -57,28 +56,20 @@ mod on_device {
         StageEntries, VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
     };
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, llvm_assemble_text};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::time::SystemTime;
 
-    /// The fixture `examples/runtime_examples.ll`'s library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
+    /// The fixture `examples/runtime_examples.ll`'s library.
+    fn library() -> Library {
         library_of("examples/runtime_examples.ll")
     }
 
-    /// The library of the fixture at `fixture` under the fixtures directory, or None where
-    /// `llvm-as` is missing.
-    fn library_of(fixture: &str) -> Option<Library> {
+    /// The library of the fixture at `fixture` under the fixtures directory.
+    fn library_of(fixture: &str) -> Library {
         let ll = fixtures_dir().join(fixture);
-        match llvm_assemble(&ll) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        }
+        Library::from_air(&llvm_assemble(&ll)).expect("the library")
     }
 
     /// `colored_vertex` with the fragment function `fragment`, drawing into one colour attachment
@@ -126,9 +117,7 @@ mod on_device {
     /// refuses the function on every device.
     #[test]
     fn every_device_makes_a_state_whose_fragment_reads_its_sample() {
-        let Some(library) = library_of("engine/rt6_samples.ll") else {
-            return;
-        };
+        let library = library_of("engine/rt6_samples.ll");
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -157,9 +146,7 @@ mod on_device {
     /// alone is no draw input the encoder does not supply.
     #[test]
     fn every_device_makes_a_post_process_state_of_two_stage_in_buffers_and_bool_constants() {
-        let Some(library) = library_of("engine/dic_post_process.ll") else {
-            return;
-        };
+        let library = library_of("engine/dic_post_process.ll");
         let bool_of = |on: bool| FunctionConstantValue::new(DataType::Bool, [u8::from(on)]);
         let constants = FunctionConstantValues::defaults()
             .with_index(0, bool_of(false))
@@ -195,9 +182,7 @@ mod on_device {
 
     #[test]
     fn every_device_shares_a_render_content_among_its_states() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let first = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let mut blended = first.clone();
         if let Some(color) = &mut blended.color_attachments[0] {
@@ -274,9 +259,7 @@ mod on_device {
     /// forgotten compiles again, and one the map holds does not.
     #[test]
     fn every_device_bounds_its_render_contents_and_frees_a_forgotten_one_with_its_last_state() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let [one, two, three] = [
             PixelFormat::BGRA8Unorm,
             PixelFormat::RGBA8Unorm,
@@ -333,9 +316,7 @@ mod on_device {
     /// feedback loop, whose contents alone take render pass objects.
     #[test]
     fn every_device_without_the_loop_counts_no_content_whose_make_failed() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let d = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let view = || DeviceOptions {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
@@ -363,9 +344,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_what_it_does_not_build_by_kind() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let mut samples = plain.clone();
         samples.raster_sample_count = 3;
@@ -409,9 +388,7 @@ mod on_device {
     /// plan. Each makes the two functions' lowerings.
     #[test]
     fn every_device_plans_a_new_content_s_vertex_function_once() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let mut masked = plain.clone();
         masked.raster_sample_count = 4;
@@ -453,9 +430,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_a_render_content_a_device_before_it_made_from_the_cache_directory() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let d = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -562,9 +537,7 @@ mod on_device {
     /// function's end, as the lowering does.
     #[test]
     fn every_device_takes_a_render_content_by_its_record_without_specializing() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let d = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -658,24 +631,16 @@ mod on_device {
     /// content's compile show the change reaches a lowering's key, and the base content, made
     /// first on the second device, reads its record, so the record is there to miss. The base
     /// content's record copied over the record of the constant's content is no record of it. The
-    /// device profile is the fifth kind: where the host has two devices of the cfg's kind whose
-    /// profiles differ, the second misses the first's record of the base descriptor; with one, that
-    /// part skips visibly. The translator's semantics and format versions are in every record,
-    /// which `a_record_reads_only_as_its_own_content_s` reads, and the semantics version in every
-    /// key of the translator's.
+    /// device profile is the fifth kind: the same device, its translator reading a push window of
+    /// 128 bytes in place of its own ([`push_window_128`]), misses its own profile's record of the
+    /// base descriptor and makes a lowering. The translator's semantics and format versions are in
+    /// every record, which `a_record_reads_only_as_its_own_content_s` reads, and the semantics
+    /// version in every key of the translator's.
     #[test]
     fn every_device_misses_a_record_for_each_kind_of_input_that_changes_a_lowering() {
-        let Some(examples) = library() else {
-            return;
-        };
-        let assemble = |text: &str| match llvm_assemble_text(text) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the fragment: {error:?}"),
-        };
+        let examples = library();
+        let assemble =
+            |text: &str| Some(Library::from_air(&llvm_assemble_text(text)).expect("the library"));
         let Some(gated) = assemble(ABSENT_READ) else {
             return;
         };
@@ -734,16 +699,11 @@ mod on_device {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let dir_of = |n: usize| {
-            let dir = format!("m2v-rt-records-{}-{n}", std::process::id());
-            std::env::temp_dir().join(dir)
-        };
-        let mut contents = Vec::new();
-        for (n, (name, physical)) in devices.iter().enumerate() {
-            let dir = dir_of(n);
+        let dir = std::env::temp_dir().join(format!("m2v-rt-records-{}", std::process::id()));
+        for (name, physical) in &devices {
             let _ = std::fs::remove_dir_all(&dir);
             let first = on_directory(name, physical, &dir);
-            contents.push(content(&first, &base));
+            let own = content(&first, &base);
             drop(state(name, &first, &base));
             let base_keys: (FunctionCompileKey, Option<FunctionCompileKey>) = keys(&first, &base);
             torn_down(first);
@@ -777,32 +737,32 @@ mod on_device {
                 );
             }
             torn_down(device);
-            println!("{name}: each kind of input changed once misses the record");
-        }
-        // The device profile: each other device of the cfg's kind on the first's directory, which
-        // holds the first's record of the base content.
-        let first_name = &devices[0].0;
-        let mut others = 0;
-        for ((name, physical), content) in devices.iter().zip(&contents).skip(1) {
-            if *content == contents[0] {
-                println!("{name}: the profile of {first_name}");
-                continue;
-            }
-            let device = on_directory(name, physical, &dir_of(0));
+            // The device profile: the same device read with a smaller push window, on the directory
+            // that holds the base content's record.
+            let options = DeviceOptions {
+                pipeline_cache_dir: Some(dir.clone()),
+                ..push_window_128()
+            };
+            let device =
+                Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_ne!(
+                content(&device, &base),
+                own,
+                "{name}: another profile's content"
+            );
             let counters = device.counters();
             drop(state(name, &device, &base));
             let m = counters.metrics();
             let counted = (m.render_records_read, m.render_records_stale);
-            assert_eq!(counted, (0, 0), "{name}: no record of {first_name}'s");
+            assert_eq!(counted, (0, 0), "{name}: no record of another profile's");
+            assert!(
+                m.translations > 0,
+                "{name}: another profile's lowering made"
+            );
             torn_down(device);
-            others += 1;
+            println!("{name}: each kind of input changed once misses the record");
         }
-        if others == 0 {
-            println!("SKIPPED: the device profile: one profile among this cfg's devices");
-        }
-        for n in 0..devices.len() {
-            let _ = std::fs::remove_dir_all(dir_of(n));
-        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A fragment function made for two colour formats whose writes lower to the same words
@@ -815,9 +775,7 @@ mod on_device {
     /// both convert by the device's rule (`PrecisionNote::DeviceColorConversion`).
     #[test]
     fn a_fragment_function_lowers_once_for_two_formats_of_the_same_words() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         let formats = [PixelFormat::BGRA8Unorm, PixelFormat::RGBA16Float];
         let ds = formats.map(|format| descriptor(&library, "colored_fragment", format));
         let instance = crate::tests::validation::instance(&[]);

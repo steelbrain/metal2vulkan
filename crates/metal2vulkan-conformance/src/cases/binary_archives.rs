@@ -91,7 +91,7 @@ use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::transcript::{Digest, Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
-use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{fixtures_dir, try_llvm_assemble, AssembleError};
 
 /// The site a program's observations sit under, and the site its refusal sits at.
 const PROGRAM: &str = "program";
@@ -724,7 +724,7 @@ pub(crate) fn reflection_bitcode(fixture: &str) -> Result<Vec<u8>, String> {
     let path = fixtures_dir()
         .join("reflection")
         .join(format!("{fixture}{RUNTIME_TEXT}"));
-    llvm_assemble(&path).map_err(|error| match error {
+    try_llvm_assemble(&path).map_err(|error| match error {
         AssembleError::Missing(why) => format!("no llvm-as: {why}"),
         AssembleError::Rejected(why) => format!("llvm-as rejected {fixture}: {why}"),
     })

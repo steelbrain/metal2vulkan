@@ -7,8 +7,6 @@
 //! functions are `engine/linked_signature_functions`'s, the stitched one
 //! `metal2vulkan_devtools::stitched`'s module of `STITCHED_PAIR`. The kernels compute on the CPU
 //! interpreter; no GPU is used.
-//!
-//! `llvm-as` assembles the modules; a missing tool skips visibly.
 
 use metal2vulkan_devtools::linked_signatures::{Answer, CASES, STITCHED_PAIR};
 use metal2vulkan_devtools::stitched;
@@ -21,39 +19,19 @@ use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
-    typed_module_linked, AssembleError,
+    typed_module_linked,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 
-/// The bitcode `assembled` gives, or `None` (skipped) without `llvm-as`.
-fn assembled(what: &str, assembled: Result<Vec<u8>, AssembleError>) -> Option<Vec<u8>> {
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-    }
-}
-
 /// The caller fixture, the functions fixture and the stitched module.
-fn fixtures() -> Option<[Vec<u8>; 3]> {
-    let fixture = |stem: &str| {
-        assembled(
-            stem,
-            llvm_assemble(&engine_dir().join(format!("{stem}.ll"))),
-        )
-    };
-    Some([
-        fixture("linked_signature_caller")?,
-        fixture("linked_signature_functions")?,
-        assembled(
-            STITCHED_PAIR.name,
-            llvm_assemble_text(&stitched::module(&STITCHED_PAIR)),
-        )?,
-    ])
+fn fixtures() -> [Vec<u8>; 3] {
+    let fixture = |stem: &str| llvm_assemble(&engine_dir().join(format!("{stem}.ll")));
+    [
+        fixture("linked_signature_caller"),
+        fixture("linked_signature_functions"),
+        llvm_assemble_text(&stitched::module(&STITCHED_PAIR)),
+    ]
 }
 
 /// What each case's kernel links: its function, of the functions fixture or the stitched module.
@@ -114,9 +92,7 @@ fn words(
 /// naming the function, where Metal makes the pipeline.
 #[test]
 fn a_reference_of_another_type_computes_by_position() {
-    let Some(modules) = fixtures() else {
-        return;
-    };
+    let modules = fixtures();
     for case in &CASES {
         let got = words(&modules, case);
         match case.answer {
@@ -143,9 +119,7 @@ fn a_reference_of_another_type_computes_by_position() {
 /// profile lacks: never for its link.
 #[test]
 fn a_reference_of_another_type_validates_on_every_profile() {
-    let Some(modules) = fixtures() else {
-        return;
-    };
+    let modules = fixtures();
     let none = FunctionConstantValues::defaults();
     for (stem, p) in committed_profiles().expect("profiles") {
         for case in CASES.iter().filter(|c| c.answer != Answer::Refused) {

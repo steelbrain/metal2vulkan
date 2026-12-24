@@ -10,15 +10,13 @@
 //!   with null's (`access.private.pointer_compare`).
 //! - On the CPU interpreter it writes what the M3 Max writes (`nullable_private.m`), on every
 //!   committed profile.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -44,15 +42,8 @@ const METAL: [[f32; WORDS]; THREADS as usize] = [
     [15.0, 17.0, 19.0, -1.0, 3.0, 6.0, 25.5, 1.0],
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{KERNEL}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {KERNEL}: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{KERNEL}.ll")))
 }
 
 fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
@@ -71,7 +62,7 @@ fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
 /// element where it is not null, as Metal's does, on every committed profile.
 #[test]
 fn a_thread_pointer_that_may_be_null_answers_as_metal() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let input: Vec<u8> = (0..16u16)
         .flat_map(|i| (f32::from(i) + 0.5).to_le_bytes())
         .collect();

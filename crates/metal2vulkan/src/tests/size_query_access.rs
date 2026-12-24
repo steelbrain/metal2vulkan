@@ -6,12 +6,11 @@
 //! Instructions), and each query marks its slot queried alone
 //! (`lower::texture::select_query`), decided from the IR.
 //!
-//! `examples/size_queries` holds, each at texture slot 0: a vertex and a fragment function that
-//! ask a 2D texture's width, height and level count; a mesh draw's object function that asks its
-//! width and mesh function that asks its height and level count; and a kernel for each other
-//! query: a 3D texture's depth, a 2D array texture's array length, a 2D multisample texture's
-//! sample count, and a read-write 2D texture's width and level count. `llvm-as` assembles it;
-//! without it the tests skip visibly.
+//! `examples/size_queries` holds, each at texture slot 0: a vertex and a fragment function that ask
+//! a 2D texture's width, height and level count; a mesh draw's object function that asks its width
+//! and mesh function that asks its height and level count; and a kernel for each other query: a 3D
+//! texture's depth, a 2D array texture's array length, a 2D multisample texture's sample count, and
+//! a read-write 2D texture's width and level count. `llvm-as` assembles it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +21,7 @@ use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{ColorAttachmentDescriptor, MeshPipelineDescriptor};
 use crate::pipeline::interface::{SlotInterface, TextureAccess};
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{llvm_assemble, AssembleError};
+use crate::pipeline::testing::llvm_assemble;
 use crate::pipeline::{FunctionDescriptor, LoweringInputs, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
 
@@ -31,16 +30,9 @@ fn fixture() -> PathBuf {
         .join("../metal2vulkan-validation/fixtures/public/examples/size_queries.ll")
 }
 
-/// The fixture's library, or `None` where `llvm-as` is missing (the reason is printed).
-fn library() -> Option<Library> {
-    match llvm_assemble(&fixture()) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fixture decodes")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects the fixture:\n{why}"),
-    }
+/// The fixture's library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(&fixture())).expect("the fixture decodes")
 }
 
 fn device(stem: &str) -> Device {
@@ -82,9 +74,7 @@ fn stage(library: &Library, name: &str) -> StageSource {
 
 #[test]
 fn a_vertex_and_a_fragment_function_that_ask_a_textures_sizes_list_it_with_no_access() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     for (vertex, fragment, asking) in [
         ("size_vertex", "seen_fragment", Stage::Vertex),
         ("corner_vertex", "size_fragment", Stage::Fragment),
@@ -107,9 +97,7 @@ fn a_vertex_and_a_fragment_function_that_ask_a_textures_sizes_list_it_with_no_ac
 
 #[test]
 fn an_object_and_a_mesh_function_that_ask_a_textures_sizes_list_it_with_no_access() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let mut d = MeshPipelineDescriptor::new(stage(&library, "size_mesh"));
     d.object = Some(stage(&library, "size_object"));
     d.fragment = Some(stage(&library, "seen_fragment"));
@@ -135,9 +123,7 @@ fn an_object_and_a_mesh_function_that_ask_a_textures_sizes_list_it_with_no_acces
 
 #[test]
 fn a_kernel_that_asks_a_textures_depth_array_length_samples_or_sizes_lists_it_with_no_access() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     for name in [
         "query_2d",
         "query_3d",

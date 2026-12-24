@@ -641,17 +641,10 @@ mod tests {
     use super::*;
     use crate::acceptance::RequestFunction;
     use crate::worker::MEMORY_LIMIT_BYTES;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
-    fn fixture(name: &str) -> Option<Vec<u8>> {
-        match llvm_assemble(&engine_dir().join(name)) {
-            Ok(bytes) => Some(bytes),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-        }
+    fn fixture(name: &str) -> Vec<u8> {
+        llvm_assemble(&engine_dir().join(name))
     }
 
     fn worker_device(stem: &str) -> WorkerDevice {
@@ -697,10 +690,7 @@ mod tests {
     /// pipeline the in-process public API compiles, for a kernel and a vertex function.
     #[test]
     fn the_worker_returns_the_pipeline_the_public_api_compiles() {
-        let (Some(bitcode), Some(stage_io)) = (fixture("store_const.ll"), fixture("stage_io.ll"))
-        else {
-            return;
-        };
+        let (bitcode, stage_io) = (fixture("store_const.ll"), fixture("stage_io.ll"));
         let device = worker_device("moltenvk-m3");
         let request = PipelineRequest::Compute {
             entry: "store_const".into(),
@@ -760,14 +750,7 @@ mod tests {
     fn a_vertex_draw_request_crosses_the_exchange_with_its_template() {
         use crate::candidate::engine::graphics::{render_case, render_template};
         let path = metal2vulkan_devtools::fixtures_dir().join("vertex_narrow_attributes.ll");
-        let bitcode = match llvm_assemble(&path) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {path:?}: {why}"),
-        };
+        let bitcode = llvm_assemble(&path);
         let authored =
             crate::case::narrow_vertex_test_case(String::new(), "vertex_narrow_attributes".into());
         let case = render_case(
@@ -814,14 +797,7 @@ mod tests {
         use crate::case::{Stage, TextureFormat};
         use crate::companion::tests::{case, derived};
         let path = metal2vulkan_devtools::fixtures_dir().join("fragment_varying_color.ll");
-        let fragment = match llvm_assemble(&path) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {path:?}: {why}"),
-        };
+        let fragment = llvm_assemble(&path);
         let authored = case(
             Stage::Fragment,
             "fragment_varying_color",
@@ -876,12 +852,10 @@ mod tests {
     #[test]
     fn a_linking_request_crosses_the_exchange_with_its_linked_libraries() {
         use crate::acceptance::LinkedLibrary;
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             fixture("linked_visible_caller.ll"),
             fixture("linked_visible_functions.ll"),
-        ) else {
-            return;
-        };
+        );
         let device = worker_device("lavapipe");
         let request = PipelineRequest::Kernel {
             function: RequestFunction {
@@ -921,9 +895,7 @@ mod tests {
 
     #[test]
     fn a_product_refusal_is_a_typed_outcome_not_a_worker_failure() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = worker_device("runtime-floor");
         for (source, entry, label) in [
             (bitcode.as_slice(), "no_such_entry", "invalid_descriptor"),
@@ -954,9 +926,7 @@ mod tests {
     /// own device.
     #[test]
     fn the_parent_refuses_another_inputs_or_another_devices_artifact() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = worker_device("moltenvk-m3");
         let (bytes, digest) = input(
             &device,
@@ -1011,9 +981,7 @@ mod tests {
     /// pipeline and its refusal are both refused, so neither is attributed to this product.
     #[test]
     fn the_parent_refuses_another_products_result() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = worker_device("moltenvk-m3");
         for entry in ["store_const", "no_such_entry"] {
             let (bytes, digest) = input(
@@ -1041,9 +1009,7 @@ mod tests {
     /// `Unmodelled`, never as a product outcome.
     #[test]
     fn a_text_library_is_assembled_in_the_worker() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).unwrap();
         let device = worker_device("moltenvk-m3");
         let request = PipelineRequest::Compute {
@@ -1129,9 +1095,7 @@ mod tests {
     /// deadline has passed is the product's `timeout`, never a pipeline.
     #[test]
     fn the_worker_compiles_under_the_deadline_from_its_start() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = worker_device("moltenvk-m3");
         let request = PipelineRequest::Compute {
             entry: "store_const".into(),
@@ -1276,9 +1240,7 @@ mod tests {
     /// (`tests/integration/compile_worker.rs`, through `corpus-pipeline`).
     #[test]
     fn the_lib_tests_worker_returns_the_pipeline_the_public_api_compiles() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = worker_device("moltenvk-m3");
         let request = PipelineRequest::Compute {
             entry: "store_const".into(),

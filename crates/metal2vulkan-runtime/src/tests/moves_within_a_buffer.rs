@@ -13,17 +13,16 @@
 //! Each runs in the device's own form, and again, a liberty, on the device described with its
 //! `maxStorageBufferRange` raised to `u32::MAX`, so that a device whose own range alone keeps it
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 use crate::tests::command::on_device::{each_device_with, finished};
 use crate::tests::labels::Label;
 use crate::tests::no_constexpr_samplers;
+use crate::tests::skips::skipped;
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
     FunctionDescriptor, Library, MemoryClass, StageSource,
 };
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 
 /// The kernels: `[[buffer(0)]]` is the bytes `p`, `[[buffer(1)]]` the length and the
 /// displacements of the destination and of the source, which `move_down` and `move_up` do not read,
@@ -111,16 +110,9 @@ const CASES: [(&str, [i32; 3]); 12] = [
     ("move_between", [301, 40, 0]),
 ];
 
-/// The library, or None where `llvm-as` is missing.
-fn moves() -> Option<Library> {
-    match llvm_assemble_text(MOVES) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            println!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("the moves: {error:?}"),
-    }
+/// The library.
+fn moves() -> Library {
+    Library::from_air(&llvm_assemble_text(MOVES)).expect("the library")
 }
 
 /// A Shared buffer of `bytes` in a block of its own.
@@ -210,9 +202,7 @@ fn check(name: &str, device: &Device, library: &Library) {
 /// The moves in the device's own form.
 #[test]
 fn every_device_moves_overlapping_bytes_from_before_a_bound_address() {
-    let Some(library) = moves() else {
-        return;
-    };
+    let library = moves();
     let test = Label::MovesWithinABuffer;
     each_device_with(test, DeviceOptions::default, |name, _, device| {
         check(name, &device, &library);
@@ -223,9 +213,7 @@ fn every_device_moves_overlapping_bytes_from_before_a_bound_address() {
 /// doc).
 #[test]
 fn every_device_moves_overlapping_bytes_from_before_a_bound_view_s_address() {
-    let Some(library) = moves() else {
-        return;
-    };
+    let library = moves();
     let raised = || DeviceOptions {
         described: Some(|mut description| {
             description.limits.max_storage_buffer_range = u32::MAX;
@@ -235,7 +223,7 @@ fn every_device_moves_overlapping_bytes_from_before_a_bound_view_s_address() {
     };
     each_device_with(Label::MovesWithinABoundView, raised, |name, _, device| {
         if !device.translator().profile().binds_kernel_buffers() {
-            println!("SKIPPED: {name}: binds no kernel buffer");
+            skipped(name, "binds no kernel buffer");
             return;
         }
         check(name, &device, &library);

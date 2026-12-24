@@ -7,8 +7,9 @@ use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::source::corpus_root;
 use metal2vulkan_validation::store::CorpusStore;
 use metal2vulkan_validation::vulkan_batch::{
-    self, plan, qualified_cases, read_done_list, report, requested_cases, run_batch, BatchBackend,
-    BatchBuild, BatchConfig, BatchDevice, BatchOutput, Class, Outcome, Pass, DONE_LIST,
+    self, needs_metal, plan, qualified_cases, read_done_list, report, requested_cases, run_batch,
+    BatchBackend, BatchBuild, BatchConfig, BatchDevice, BatchOutput, Class, Outcome, Pass,
+    DONE_LIST,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -190,11 +191,10 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                     .unwrap_or_default()
             );
             let metals = store.read_metal()?;
-            let selected = requested_cases(
+            let (selected, missing) = requested_cases(
                 qualified_cases(store.read_all_cases()?, &metals, &metal_environment_id),
                 &case_ids,
-                &metal_environment_id,
-            )?;
+            );
             // The base is any build's batch of this venue: its rows sit in the same slots.
             let base = match &base_out {
                 Some(base_out) => {
@@ -233,7 +233,7 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
             ) {
                 println!("{line}");
             }
-            Ok(())
+            needs_metal(&missing, &metal_environment_id, |line| println!("{line}"))
         }
         "--batch" => {
             // An unknown profile refuses every run alike: refused here, before any, so no run
@@ -258,7 +258,7 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                 &metal_environment_id,
             );
             let selected = qualified.len();
-            let cases = requested_cases(qualified, &case_ids, &metal_environment_id)?;
+            let (cases, missing) = requested_cases(qualified, &case_ids);
             let done = read_done_list(&out.join(DONE_LIST))?;
             let runs = plan(&cases, &[Pass::Engine], &done, limit);
             let jobs = match (jobs, &device) {
@@ -348,7 +348,8 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
             )
             .len();
             println!("batch-pending runs={pending}");
-            Ok(())
+            let metal_environment_id = &config.metal_environment_id;
+            needs_metal(&missing, metal_environment_id, |line| println!("{line}"))
         }
         _ => Err(format!("unknown batch mode {mode:?}")),
     }

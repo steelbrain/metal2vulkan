@@ -18,11 +18,9 @@ use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
 /// Compile `entry` of the owned fixture `file` as an L4 row for the device the
 /// lane opens, in the device tests' compile worker ([`compile_worker`]), as `corpus-pipeline`
-/// compiles its rows. A device lane has `llvm-as`, so a missing assembler fails the test rather
-/// than skipping it.
+/// compiles its rows.
 fn compiled(file: &str, entry: &str, stage: RowStage) -> RowPipeline {
-    let bitcode = llvm_assemble(&engine_dir().join(file))
-        .unwrap_or_else(|error| panic!("assemble {file}: {error:?}"));
+    let bitcode = llvm_assemble(&engine_dir().join(file));
     let device = platform::opened_worker_device(crate::gpu::TEST_DEVICE)
         .unwrap_or_else(|error| panic!("open the lane's device: {error:?}"));
     match compile_row_in_worker(
@@ -53,8 +51,7 @@ fn assert_accepted(pipeline: &RowPipeline) {
 #[cfg(target_os = "linux")]
 /// What the runtime answered for each kernel row `(file, entry)` of the owned fixtures, made one
 /// after another on one runtime device of the lane, as `corpus-pipeline` makes its kernel rows,
-/// with no function-constant values; the device finished with nothing logged at its teardown. A
-/// device lane has `llvm-as`, so a missing assembler fails the test.
+/// with no function-constant values; the device finished with nothing logged at its teardown.
 fn made(rows: &[(&str, &str)]) -> Vec<Acceptance> {
     use crate::acceptance::RuntimeRow;
     use metal2vulkan::library::FunctionConstantValues;
@@ -64,8 +61,7 @@ fn made(rows: &[(&str, &str)]) -> Vec<Acceptance> {
     let made = rows
         .iter()
         .map(|&(file, entry)| {
-            let bitcode = llvm_assemble(&engine_dir().join(file))
-                .unwrap_or_else(|error| panic!("assemble {file}: {error:?}"));
+            let bitcode = llvm_assemble(&engine_dir().join(file));
             let row = RuntimeRow {
                 bitcode: &bitcode,
                 entry,

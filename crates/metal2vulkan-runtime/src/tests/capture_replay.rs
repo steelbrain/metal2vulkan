@@ -197,6 +197,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::idle_clock_held;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
+    use crate::tests::skips::skipped;
     use crate::{
         BlockCaptureInfo, Buffer, BufferLayout, Device, DeviceOptions, Error, Gauges, IndexClass,
         Limit, MemoryClass, PhysicalDevice, PixelFormat, Refusal, ReplayDiffers, ReplayGap,
@@ -668,7 +669,7 @@ pub(crate) mod on_device {
         let device = Device::new(physical, DeviceOptions::default())
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         if !device.buffer_device_address_capture_replay() {
-            println!("capture_replay: {name}: no capture and replay, nothing taken again");
+            skipped(name, "no capture and replay");
             return None;
         }
         let blocks: Vec<crate::Block> = (TAKES.iter())
@@ -946,7 +947,7 @@ pub(crate) mod on_device {
             park.wait();
             drop(device);
             let Some(capture) = captured else {
-                println!("capture_replay: {name}: no capture and replay, nothing taken again");
+                skipped(name, "no capture and replay");
                 continue;
             };
             let device = Device::new(physical, DeviceOptions::default())

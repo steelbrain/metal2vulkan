@@ -2,9 +2,8 @@
 //! `geometryShader` nor `tessellationShader`): the fragment function reads a flat varying
 //! (`IoRole::PrimitiveId`), which no plain vertex function writes. The owned fixture
 //! `engine/primitive_ids` on `lavapipe` with both features withheld, on `runtime-floor` without
-//! `tessellationShader` (below the runtime's floor), and on `lavapipe` as it is, where the
-//! fragment stage declares the builtin.
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
+//! `tessellationShader` (below the runtime's floor), and on `lavapipe` as it is, where the fragment
+//! stage declares the builtin.
 
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
@@ -16,18 +15,11 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::stage_io::{IoRole, StageBuiltin, StageIo};
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
 use crate::pipeline::{LoweringInputs, RenderPipeline};
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("primitive_ids.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected primitive_ids.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("primitive_ids.ll"))
 }
 
 /// `lavapipe` without `geometryShader` and `tessellationShader` (and the features that need
@@ -107,7 +99,7 @@ fn standalone(dev: &Device, bc: &[u8], name: &str) -> CompiledFunction {
 /// needs either feature.
 #[test]
 fn without_either_feature_the_id_is_a_flat_varying() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut floor = description("runtime-floor").expect("runtime-floor");
     for f in [
         VkFeature::TessellationShader,
@@ -144,7 +136,7 @@ fn without_either_feature_the_id_is_a_flat_varying() {
 /// writing none, and one without a fragment function is not.
 #[test]
 fn a_plain_vertex_function_writes_no_id() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = withheld(8);
     compile(&dev, &pipeline(&bc, "pi_place", None, 0)).expect("no fragment");
     match compile(&dev, &pipeline(&bc, "pi_place", Some("pi_ids"), 1)) {
@@ -161,7 +153,7 @@ fn a_plain_vertex_function_writes_no_id() {
 /// flat at a location no stage writes otherwise.
 #[test]
 fn a_vertex_function_compiled_without_the_input_needs_it() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = withheld(8);
     let mut d = pipeline(&bc, "pi_place", Some("pi_ids"), 1);
     d.vertex = StageSource::Compiled(standalone(&dev, &bc, "pi_place"));

@@ -12,7 +12,7 @@
 //! index `out[0]`. Each compiles, on every committed profile, into a kernel that validates and
 //! binds the texture slots the element may be: `tc_constant` slot 1 alone, `tc_dynamic` all three.
 //!
-//! `llvm-as` assembles the module; without it the tests skip visibly. No GPU is used.
+//! No GPU is used.
 
 use std::sync::Arc;
 
@@ -25,7 +25,7 @@ use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{llvm_assemble, meter, AssembleError, Scratch};
+use crate::pipeline::testing::{llvm_assemble_text, meter};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The kernels (module docs). Argument 0 is the table `ts`, argument 1 `out`.
@@ -77,21 +77,9 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !21 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// [`MODULE`] assembled, or `None` (skipped visibly) without `llvm-as`.
-fn module() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-table-copies");
-    let dir = scratch.path();
-    let ll = dir.join("table_copies.ll");
-    std::fs::write(&ll, MODULE).expect("write");
-    let r = llvm_assemble(&ll);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+/// [`MODULE`] assembled.
+fn module() -> Vec<u8> {
+    llvm_assemble_text(MODULE)
 }
 
 /// `entry` compiled on `p`.
@@ -121,7 +109,7 @@ fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
 /// validates.
 #[test]
 fn a_texture_table_copied_into_a_stack_array_reads_its_elements() {
-    let Some(bc) = module() else { return };
+    let bc = module();
     for (stem, p) in committed_profiles().expect("profiles") {
         for (entry, slots) in [("tc_constant", &[1][..]), ("tc_dynamic", &[0, 1, 2][..])] {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));

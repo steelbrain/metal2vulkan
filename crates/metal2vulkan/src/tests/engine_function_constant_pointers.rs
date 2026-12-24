@@ -18,17 +18,14 @@
 //!
 //! The old file's third test (a `bitcast` does not stand in for `addrspacecast`, `ptrtoint` or
 //! `inttoptr`) is the IR verifier's rule in the engine, tested in `air::ir::verify`'s tests.
-//!
-//! `llvm-as` assembles the templates; without it the tests skip visibly.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
-use crate::pipeline::testing::{link_standalone, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{link_standalone, llvm_assemble_text};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs};
 use crate::Budget;
 
@@ -108,26 +105,9 @@ fn source(lanes: u32, body: &str, helper: &str) -> String {
     format!("{HEADER}\n{text}\n{TRAILER}")
 }
 
-/// `llvm-as` of `text`, through a scratch file that is removed at once. `None` when `llvm-as` is
-/// not installed (the reason is printed).
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v-function-constant-pointers-{}-{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let assembled = llvm_assemble(&path);
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    match assembled {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejects an input:\n{why}\n{text}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn device() -> Device {
@@ -171,9 +151,7 @@ fn compile(bitcode: &[u8], device: &Device, values: Option<&[u32]>) -> Result<Ou
 fn every_pointer_path_compiles_the_omitted_constant_and_reads_the_supplied_one() {
     let device = device();
     for (label, body, helper) in PATHS {
-        let Some(bitcode) = assemble(&source(2, body, helper)) else {
-            return;
-        };
+        let bitcode = assemble(&source(2, body, helper));
         if let Err(e) = compile(&bitcode, &device, None) {
             panic!("{label}: an omitted constant is undefined, not refused: {e:?}");
         }
@@ -198,7 +176,7 @@ fn a_byte_lane_address_is_the_typed_lane_address() {
         let values = &[11u32, 29, 47, 61][..lanes as usize];
         for lane in 0..lanes {
             let compiled = |path: &str, body: String| {
-                let bitcode = assemble(&source(lanes, &body, ""))?;
+                let bitcode = assemble(&source(lanes, &body, ""));
                 Some(
                     compile(&bitcode, &device, Some(values))
                         .unwrap_or_else(|e| panic!("uint{lanes} lane {lane}, {path}: {e:?}")),

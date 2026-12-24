@@ -13,10 +13,10 @@
 //!
 //! The restore runs on a second device of the same process, and in a new process.
 //!
-//! `llvm-as` assembles the kernel's library; without it the tests are skipped, visibly. So is each
-//! device it covers nothing on, by a `SKIPPED` line that says why: no capture and replay, no import
-//! of a dma-buf of host pages, or a host without `/dev/udmabuf`. Its last line counts the devices
-//! it covered, with what each covered: how the two textures over imports were made.
+//! So is each device it covers nothing on, by a `SKIPPED` line that says why: no capture and
+//! replay, no import of a dma-buf of host pages, or a host without `/dev/udmabuf`. Its last line
+//! counts the devices it covered, with what each covered: how the two textures over imports were
+//! made.
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
@@ -25,6 +25,7 @@ mod on_device {
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::run;
     use crate::tests::import::on_device::{memfd, udmabuf};
+    use crate::tests::skips::skipped;
     use crate::{
         Block, BlockCaptureInfo, Buffer, BufferLayout, Device, DeviceOptions, DispatchType, Error,
         Gauges, IndexClass, Library, Limit, MemoryClass, OverCause, PhysicalDevice, PixelFormat,
@@ -558,9 +559,7 @@ mod on_device {
         form: &str,
         mut restore: impl FnMut(usize, &str, &PhysicalDevice, &Library, &[Place; 2], &Saved) -> String,
     ) {
-        let Some(library) = library("ab_tier2") else {
-            return;
-        };
+        let library = library("ab_tier2");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -570,7 +569,7 @@ mod on_device {
                 Ok((places, saved)) => {
                     covered.push(restore(place, name, physical, &library, &places, &saved));
                 }
-                Err(why) => eprintln!("SKIPPED: restore_over_imports {form}: {name}: {why}"),
+                Err(why) => skipped(name, format_args!("{form}: {why}")),
             }
         }
         println!(
@@ -607,7 +606,7 @@ mod on_device {
         };
         let (place, path) = text.split_once(',').expect("a place and a path");
         let (places, saved) = Saved::from_bytes(&std::fs::read(path).expect("the state"));
-        let library = library("ab_tier2").expect("the library the parent assembled");
+        let library = library("ab_tier2");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         let (name, physical) = &devices[place.parse::<usize>().expect("a place")];

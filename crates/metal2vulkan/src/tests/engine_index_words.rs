@@ -11,10 +11,6 @@
 //!   64-bit form, a `u64`.
 //! - An index of a wide pointer (a loaded pointer) keeps its 64-bit form: its offset is 64-bit, so
 //!   the low word would not do.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air;
 use crate::air::ir::Value;
@@ -27,7 +23,7 @@ use crate::memory::plan::analyze_memory;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble_text, meter, typed_module,
 };
 use crate::spirv::ids::{DemoteTy, ScalarTy};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -50,26 +46,8 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-index-words-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over `device` buffers `data` (0, read-write), `out` (1, read-write), and
@@ -210,9 +188,7 @@ fn index_words_are_exact() {
             "  %o = load i32, ptr addrspace(1) %2, align 4\n{}{TAIL}",
             k.prep
         );
-        let Some(bc) = assemble_text(k.name, &kernel(k.name, &body, ("int", 4))) else {
-            return;
-        };
+        let bc = assemble_text(&kernel(k.name, &body, ("int", 4)));
         for (what, p) in profiles() {
             let what = format!("{what} {}", k.name);
             let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -239,9 +215,7 @@ fn an_index_word_used_in_other_blocks_crosses_as_a_word() {
     let body = format!(
         "  %o = load i32, ptr addrspace(1) %2, align 4\n  %s = sext i32 %o to i64\n  %t = add nsw i64 %s, 3\n  %c = icmp slt i32 %o, 0\n  br i1 %c, label %neg, label %pos\nneg:\n{TAIL}pos:\n  %omid = getelementptr i8, ptr addrspace(1) %0, i64 64\n  %q = getelementptr inbounds i32, ptr addrspace(1) %omid, i64 %t\n  %w = load i32, ptr addrspace(1) %q, align 4\n  store i32 %w, ptr addrspace(1) %1, align 4\n  store i32 -1, ptr addrspace(1) %q, align 4\n  ret void\n"
     );
-    let Some(bc) = assemble_text(name, &kernel(name, &body, ("int", 4))) else {
-        return;
-    };
+    let bc = assemble_text(&kernel(name, &body, ("int", 4)));
     for (what, p) in profiles() {
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
@@ -298,9 +272,7 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
     ];
     for (name, prep) in cases {
         let body = format!("  %o = load i32, ptr addrspace(1) %2, align 4\n{prep}{TAIL}");
-        let Some(bc) = assemble_text(name, &kernel(name, &body, ("long", 8))) else {
-            return;
-        };
+        let bc = assemble_text(&kernel(name, &body, ("long", 8)));
         for stem in PROFILES {
             let p = profile_with(stem);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
@@ -319,9 +291,7 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
 fn a_wide_pointer_index_keeps_its_64_bit_form() {
     let name = "wide_pointer_index";
     let body = "  %o = load i32, ptr addrspace(1) %2, align 4\n  %pp = getelementptr i8, ptr addrspace(1) %2, i64 8\n  %q = load ptr addrspace(1), ptr addrspace(1) %pp, align 8\n  %s = zext i32 %o to i64\n  %t = add i64 %s, 1\n  %p = getelementptr inbounds i32, ptr addrspace(1) %q, i64 %t\n  %v = load i32, ptr addrspace(1) %p, align 4\n  store i32 %v, ptr addrspace(1) %1, align 4\n  ret void\n";
-    let Some(bc) = assemble_text(name, &kernel(name, body, ("long", 8))) else {
-        return;
-    };
+    let bc = assemble_text(&kernel(name, body, ("long", 8)));
     let p = profile_with("moltenvk-m3");
     let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{e}"));
     assert!(!a.strategies.entries.contains_key("arith.index_word"));
@@ -346,9 +316,7 @@ fn the_index_value_scan_is_metered_and_linear() {
             );
         }
         body += "  ret void\n";
-        let Some(bc) = assemble_text(&name, &kernel(&name, &body, ("int", 4))) else {
-            return;
-        };
+        let bc = assemble_text(&kernel(&name, &body, ("int", 4)));
         let m = &mut meter();
         let decoded = air::decode(&bc, m).expect("decode");
         let req = air::SpecRequest {

@@ -23,7 +23,7 @@
 //! refusal is the fixture's on that profile and is counted.
 //!
 //! `llvm-as` assembles the fixtures, `xcrun metal-as` the typed-pointer `.air.ll` ones (skipped
-//! visibly off macOS); without `llvm-as` the parts skip visibly.
+//! visibly off macOS).
 
 use std::path::{Path, PathBuf};
 
@@ -144,12 +144,10 @@ fn read(words: &[u32]) -> Workgroup {
 /// The bitcode of `path`, or `None` where its assembler is not installed (a visible skip).
 fn assemble(path: &Path) -> Option<Vec<u8>> {
     let typed = path.to_str().is_some_and(|s| s.ends_with(".air.ll"));
-    let r = if typed {
-        metal_assemble(path)
-    } else {
-        llvm_assemble(path)
-    };
-    match r {
+    if !typed {
+        return Some(llvm_assemble(path));
+    }
+    match metal_assemble(path) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED {}: {why}", path.display());

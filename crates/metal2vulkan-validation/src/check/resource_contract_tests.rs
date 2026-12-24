@@ -1386,15 +1386,7 @@ entry:
     let module_ll = "define <4 x float> @shade(ptr %payload) { ret <4 x float> zeroinitializer }";
     let module_sha256 = crate::hash::sha256_bytes(module_ll.as_bytes());
     // The loop-free classifier decodes the retained blob, so it must be the module's bitcode.
-    let module_bitcode = match crate::check::loop_free::assemble(module_ll) {
-        Ok(bitcode) => bitcode,
-        Err(why) => {
-            eprintln!(
-                "SKIP function_table_entry_resolves_exact_cross_library_module_and_symbol: {why}"
-            );
-            return;
-        }
-    };
+    let module_bitcode = crate::check::loop_free::assemble(module_ll).unwrap();
     crate::library_module::merge_library_module_shards(
         scratch.path(),
         [crate::library_module::LibraryModuleRow {

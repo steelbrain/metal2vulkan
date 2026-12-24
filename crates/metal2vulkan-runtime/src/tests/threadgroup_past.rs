@@ -16,7 +16,7 @@
 //! An access that escaped would reach memory another threadgroup uses. The nearest distances lie
 //! within one kernel's threadgroup memory of the end, where such a neighbour is.
 //!
-//! The kernels are LLVM text written here (`llvm-as`); without it the test skips visibly.
+//! The kernels are LLVM text written here (`llvm-as`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -26,7 +26,7 @@ mod on_device {
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Library, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The threads of a threadgroup, and the words of each region and of the array.
     const WORDS: u32 = 64;
@@ -152,19 +152,13 @@ declare void @air.wg.barrier(i32, i32)
 
     #[test]
     fn every_device_keeps_a_store_past_threadgroup_memory_from_every_other_word() {
-        let descriptor = |text: &str| match llvm_assemble_text(text) {
-            Ok(bitcode) => {
-                let library = Library::from_air(&bitcode).expect("the library");
-                let function = library.function("past").expect("the kernel");
-                Some(ComputePipelineDescriptor::new(StageSource::Function(
-                    FunctionDescriptor::new(function),
-                )))
-            }
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("past: {error:?}"),
+        let descriptor = |text: &str| {
+            let bitcode = llvm_assemble_text(text);
+            let library = Library::from_air(&bitcode).expect("the library");
+            let function = library.function("past").expect("the kernel");
+            Some(ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            )))
         };
         // A distance of 256 to 8,447 words, for any the encoder gives.
         let far = "%far = add i32 %end, %p\n";

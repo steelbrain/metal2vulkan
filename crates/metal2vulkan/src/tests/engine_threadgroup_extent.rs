@@ -8,8 +8,6 @@
 //! passes through a `UMin`, and a load is **selected** where its value still passes through a
 //! choice no constant decides. Each kernel also runs in the interpreter at 32 lanes without a
 //! trap.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -225,9 +223,7 @@ const MIN_DECL: &str = "declare i32 @air.min.u.i32(i32, i32)\n";
 #[test]
 fn a_bounded_threadgroup_index_takes_no_clamp_where_its_region_holds_it() {
     let kernel = one_region("tg_bounded", "float", BOUNDED, MIN_DECL);
-    let Some(bc) = assemble("tg_bounded", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     for stem in PROFILES {
         for (bytes, clamped) in [(1024, 0), (768, 5), (0, 9)] {
             for z in [0, 1000, u32::MAX] {
@@ -314,9 +310,7 @@ const MIN_S_DECL: &str = "declare i32 @air.min.s.i32(i32, i32)\n";
 #[test]
 fn an_index_the_ir_does_not_bound_keeps_its_clamp() {
     let kernel = one_region("tg_unbounded", "float", UNBOUNDED, MIN_S_DECL);
-    let Some(bc) = assemble("tg_unbounded", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     for stem in PROFILES {
         // A signed count up from `z` ends at 8: 2^32 - 40 starts it below 0.
         for z in [0, 7, 1000, u32::MAX - 39] {
@@ -448,9 +442,7 @@ done:
 #[test]
 fn a_test_on_the_way_to_an_access_bounds_its_index() {
     let kernel = one_region("tg_guarded", "float", GUARDED, "");
-    let Some(bc) = assemble("tg_guarded", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     for stem in PROFILES {
         for z in [0, 3, 200, 256, 5000, u32::MAX - 7] {
             let length = [(SpecKey::TgLength(0), 1024)];
@@ -470,9 +462,7 @@ fn a_test_on_the_way_to_an_access_bounds_its_index() {
 /// stores and three loads at a read index keep their clamps.
 #[test]
 fn a_typed_threadgroup_array_takes_no_clamp_at_a_threads_place() {
-    let Some(bc) = assemble("tg_locals", &locals_kernel([64, 0, 16, 300])) else {
-        return;
-    };
+    let bc = assemble(&locals_kernel([64, 0, 16, 300]));
     for stem in PROFILES {
         let got = at_lengths(&bc, "tg_locals", stem, &[], 0);
         let want = Held {

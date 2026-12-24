@@ -97,7 +97,7 @@ fn buffer_output(length: u64) -> ComputeOutput {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(name)).expect("llvm-as on the device lane")
+    llvm_assemble(&engine_dir().join(name))
 }
 
 /// A run of a case.
@@ -139,8 +139,7 @@ fn a_texture_array_element_is_the_texture_at_its_slot() {
         }],
     )
     .unwrap();
-    let bitcode = llvm_assemble(&fixtures_dir().join("kernel_texture_array_width.ll"))
-        .expect("llvm-as on the device lane");
+    let bitcode = llvm_assemble(&fixtures_dir().join("kernel_texture_array_width.ll"));
     for (name, run) in runs() {
         let run = run(&case, &bitcode).unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(run.output, words(&[7]), "{name}");

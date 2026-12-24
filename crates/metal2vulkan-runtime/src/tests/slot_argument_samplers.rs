@@ -8,8 +8,6 @@
 //! state bound at sampler slot 0, and `sas_fragment_chosen` through the argument buffer's sampler,
 //! the upper half of texture 0 and the lower half of texture 1. The first two are one sample, bit
 //! for bit. The conformance case `slot-argument-samplers` holds the kernels' forms against Metal.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -69,12 +67,10 @@ mod on_device {
 
     #[test]
     fn every_device_samples_a_slots_texture_through_an_argument_buffers_sampler() {
-        let (Some(examples), Some(functions)) = (
+        let (examples, functions) = (
             examples(),
             library(&engine_dir().join("sas_slot_argument_sampler.ll")),
-        ) else {
-            return;
-        };
+        );
         each_device(Label::SlotArgumentSamplers, |name, _, device| {
             let _grants =
                 [(IndexClass::Texture, 1, 2), (IndexClass::Sampler, 1, 1)].map(|(class, at, n)| {

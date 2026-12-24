@@ -3,22 +3,15 @@
 //! process, with what the parent measured; a program that does not serve the worker stops the
 //! attempt, which is the row's result.
 
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 use metal2vulkan_validation::bitcode_audit::{self, Outcome};
 use std::path::{Path, PathBuf};
 
-fn fixture(name: &str) -> Option<String> {
-    match llvm_assemble(&engine_dir().join(name)) {
-        Ok(bytes) => Some(base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            bytes,
-        )),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> String {
+    base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        llvm_assemble(&engine_dir().join(name)),
+    )
 }
 
 /// `corpus-triage`, executed once first: the OS may scan a freshly linked binary on its first exec
@@ -35,8 +28,8 @@ fn triage() -> PathBuf {
 
 #[test]
 fn a_row_read_in_the_worker_reports_what_the_reader_reports_in_process() {
-    let (Some(blob), Ok(llvm_dis)) = (fixture("store_const.ll"), bitcode_audit::resolve_llvm_dis())
-    else {
+    let blob = fixture("store_const.ll");
+    let Ok(llvm_dis) = bitcode_audit::resolve_llvm_dis() else {
         return;
     };
     let program = &triage();

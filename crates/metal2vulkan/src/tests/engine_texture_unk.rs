@@ -11,8 +11,6 @@
 //! Previously each of these kernels was refused `UnknownIntrinsic`, so every test here fails
 //! without it. A profile that lacks a capability a kernel needs (a cube array on `runtime-floor`)
 //! refuses it with the typed device gap, which the tests accept and count.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -25,22 +23,15 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, typed_module,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
 use crate::tests::identity_harness;
 
-fn fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+fn fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
 }
 
 /// `stem` with the robustness features removed, so the shader contains its own accesses.
@@ -181,9 +172,7 @@ fn put(img: &mut Image, layer: u32, sample: u32, xy: [u32; 2], t: [u32; 4]) {
 /// coordinates, `half`).
 #[test]
 fn one_d_array_reads_address_texel_then_slice() {
-    let Some(bc) = fixture("unk_read_1d_array") else {
-        return;
-    };
+    let bc = fixture("unk_read_1d_array");
     let (w, n) = (5u32, 3u32);
     let ft = |x: u32, l: u32| {
         [
@@ -233,9 +222,7 @@ fn one_d_array_reads_address_texel_then_slice() {
 /// texture and texture array, and a depth cube and cube array read their bound images.
 #[test]
 fn size_queries_of_multisampled_buffer_and_depth_cube_textures() {
-    let Some(bc) = fixture("unk_size_queries") else {
-        return;
-    };
+    let bc = fixture("unk_size_queries");
     let mut ran = 0;
     let mut gaps = 0;
     for (stem, p) in profiles() {
@@ -267,9 +254,7 @@ fn size_queries_of_multisampled_buffer_and_depth_cube_textures() {
 /// coordinate width.
 #[test]
 fn depth_multisampled_array_reads_address_sample_texel_then_slice() {
-    let Some(bc) = fixture("unk_read_depth_ms_array") else {
-        return;
-    };
+    let bc = fixture("unk_read_depth_ms_array");
     let (w, h, s, n) = (2u32, 3u32, 4u32, 2u32);
     let depth = |l: u32, sample: u32, x: u32, y: u32| {
         fl(l as f32 * 64.0 + sample as f32 * 8.0 + y as f32 * 2.0 + x as f32 * 0.5)

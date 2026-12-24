@@ -8,12 +8,12 @@
 //! The owned fixture `engine/unspecialized_stage_functions`: a kernel reading its optional constant
 //! only where it is defined, a kernel whose constant gates an argument, and vertex, fragment, tile,
 //! mesh and object functions reading one, beside kernel, vertex, fragment and mesh functions that
-//! declare none, in one module. `llvm-as` assembles it; a missing tool skips visibly.
+//! declare none, in one module. `llvm-as` assembles it.
 
 use crate::budget::Budget;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::{FunctionDescriptor, StageEntries};
 
 /// The functions that declare a constant: the probe's `ko`, `kg`, `vertex`, `fragment`, `tile`,
@@ -36,17 +36,10 @@ const FREE: [&str; 4] = [
     "unspecialized_mesh_free",
 ];
 
-/// The fixture's library, or `None` (skipped) without `llvm-as`.
-fn library() -> Option<Library> {
+/// The fixture's library.
+fn library() -> Library {
     let path = engine_dir().join("unspecialized_stage_functions.ll");
-    match llvm_assemble(&path) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("a library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    }
+    Library::from_air(&llvm_assemble(&path)).expect("a library")
 }
 
 /// Whether `descriptor` needs specialization, read through `entries`.
@@ -62,7 +55,7 @@ fn needs(descriptor: &FunctionDescriptor, entries: &StageEntries) -> bool {
 /// the first made.
 #[test]
 fn a_function_made_by_name_that_declares_a_constant_needs_specialization() {
-    let Some(library) = library() else { return };
+    let library = library();
     let entries = StageEntries::new();
     for name in DECLARING {
         let by_name = FunctionDescriptor::new(library.function(name).unwrap());
@@ -80,7 +73,7 @@ fn a_function_made_by_name_that_declares_a_constant_needs_specialization() {
 /// `descriptor` cases). Decided without decoding anything.
 #[test]
 fn a_specialized_function_needs_no_specialization() {
-    let Some(library) = library() else { return };
+    let library = library();
     let entries = StageEntries::new();
     let valued = FunctionConstantValues::defaults().with_index(
         0,

@@ -16,11 +16,8 @@
 //!   (`levels`); `samples` builds the sample kernels the other modules compile.
 //! - A two-plane 3D texture reads its first texel, writes its first slice and answers Metal's
 //!   depth and level count (`planes_volumes`).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::{Device, DeviceDescription};
@@ -35,7 +32,7 @@ use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef};
 use crate::pipeline::sym::{SpecKey, Stage};
 use crate::pipeline::testing::{
-    link_and_validate, llvm_assemble, meter, profile, typed_module_with, AssembleError,
+    link_and_validate, llvm_assemble_text, meter, profile, typed_module_with,
 };
 use crate::pipeline::FunctionDescriptor;
 use crate::pipeline::StageSource;
@@ -78,28 +75,9 @@ const FORMS: [ExtendedRange; 6] = [
     ExtendedRange::Planes { srgb: true },
 ];
 
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-extended-range-{}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        name.replace(' ', "-")
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
+/// Bitcode of the module `body` (after the AIR header).
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// How the kernel reaches slot 0.
@@ -290,9 +268,7 @@ fn texels_of(images: &[Image], index: u32) -> &[[u32; 4]] {
 #[test]
 fn half_float_storage_slots_leave_their_writes_to_the_device() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("halves", &kernel(Source::ReadWrite, false, 0)) else {
-        return;
-    };
+    let bc = assemble(&kernel(Source::ReadWrite, false, 0));
     // Lane `c` of texel `n`: a tie between neighbouring halves (or its neighbour), or a special.
     let value = |n: u32, c: u32| -> u32 {
         let k = 4 * n + c;

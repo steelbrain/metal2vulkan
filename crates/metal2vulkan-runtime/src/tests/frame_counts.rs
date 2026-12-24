@@ -23,8 +23,7 @@
 //! layout, and how a kernel reaches its buffers. The frame runs three times and the last two are counted, so nothing made at first use is
 //! in them. A present's counts are `present`'s.
 //!
-//! `examples/runtime_examples`' functions; `llvm-as` assembles them, and without it the tests skip
-//! visibly.
+//! `examples/runtime_examples`' functions; `llvm-as` assembles them.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -521,9 +520,7 @@ mod on_device {
     /// The frame on each device as it is, and with a device copy of a Managed buffer.
     #[test]
     fn every_device_counts_a_frame_exactly() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device_in_both_forms(Label::FrameCounts, |name, _, device| {
             frames(name, &device, &library);
         });
@@ -532,9 +529,7 @@ mod on_device {
     /// The frame on each device as if it had no attachment feedback loop.
     #[test]
     fn every_device_without_the_loop_counts_a_frame_exactly() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device_with(
             Label::FrameCountsWithoutTheLoop,
             transient_options,

@@ -18,14 +18,12 @@
 //! - `pooled_context` (the same closures beside a context struct holding a constant pointer to an
 //!   argument buffer of textures) compiles and passes L3 on the profiles of
 //!   `generic_pointers`' tests; the runtime lane runs it against Metal's words.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use crate::error::{Error, Feature, LowerFamily};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -62,15 +60,8 @@ const COPIED: [[f32; WORDS]; THREADS as usize] = [
     [10.5, 110.5, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0],
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("pooled_cells.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected pooled_cells: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("pooled_cells.ll"))
 }
 
 fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
@@ -147,7 +138,7 @@ fn answers_as_metal(bc: &[u8], entry: &str, third: Option<Vec<u8>>, metal: &[[f3
 /// end, read back through the pool as Metal reads them.
 #[test]
 fn pointers_a_closure_array_holds_answer_as_metal() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     answers_as_metal(&bc, "pooled_closures", None, &CLOSURES);
 }
 
@@ -156,7 +147,7 @@ fn pointers_a_closure_array_holds_answer_as_metal() {
 /// conversion.
 #[test]
 fn a_pointer_copied_into_a_pool_as_data_answers_as_metal_or_is_refused() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     answers_as_metal(
         &bc,
         "pooled_bytes",
@@ -175,7 +166,7 @@ fn a_pointer_copied_into_a_pool_as_data_answers_as_metal_or_is_refused() {
 /// textures compile and pass L3.
 #[test]
 fn a_context_s_argument_buffer_beside_a_pool_compiles() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["lavapipe", "amd-780m-radv", "moltenvk-m3"] {
         let p = profile(stem).expect("profile");
         let a = compile(&bc, "pooled_context", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));

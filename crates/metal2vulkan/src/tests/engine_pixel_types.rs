@@ -3,8 +3,7 @@
 //! each store the nearest code, at the pixel's own bytes, an odd address among them.
 //!
 //! The kernels (`engine/kernel_pixel_types_narrow_wide.ll`) pass L3 on every committed profile and
-//! run on the CPU interpreter on the tested ones. `llvm-as` assembles the fixture; without it the
-//! test skips visibly.
+//! run on the CPU interpreter on the tested ones.
 
 use std::collections::BTreeMap;
 
@@ -12,7 +11,7 @@ use crate::lower::arith::legal::f16_to_f64;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -106,14 +105,7 @@ fn rows(signed: bool) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn pixels_of_8_16_and_64_bits_load_and_store_in_device_memory() {
-    let bc = match llvm_assemble(&engine_dir().join("kernel_pixel_types_narrow_wide.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("kernel_pixel_types_narrow_wide: {e:?}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("kernel_pixel_types_narrow_wide.ll"));
     let kernels = [("pixel_types_unorm", false), ("pixel_types_snorm", true)];
     for (name, _) in kernels {
         for (stem, p) in committed_profiles().expect("profiles") {

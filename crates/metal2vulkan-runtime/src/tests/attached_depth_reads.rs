@@ -6,8 +6,7 @@
 //! draws and the load before them. A pass cut in two before each of its draws but the first
 //! (`RenderCommandEncoder::continue_in`) holds the same colours.
 //!
-//! `engine/attached_depth_reads`' functions, which `llvm-as` assembles; without it the test skips
-//! visibly.
+//! `engine/attached_depth_reads`' functions, which `llvm-as` assembles.
 
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
@@ -119,9 +118,7 @@ const SHAPES: [Shape; 5] = [
 /// depth it writes, which is refused, and leaves the encoder to draw on.
 #[test]
 fn every_device_reads_the_depth_its_pass_attaches() {
-    let Some(library) = library(&engine_dir().join("attached_depth_reads.ll")) else {
-        return;
-    };
+    let library = library(&engine_dir().join("attached_depth_reads.ll"));
     let without = Without::FeedbackLoop;
     each_device_and_without(Label::AttachedDepthReads, without, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, TEXTURE, 2))

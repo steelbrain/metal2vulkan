@@ -188,6 +188,7 @@ pub(crate) mod on_device {
         texels, vertices, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::other_form;
     use crate::texture::TextureObject;
     use crate::{
         BlitCommandEncoder, Block, BlockId, Buffer, BufferLayout, CommandBuffer,
@@ -2457,7 +2458,7 @@ pub(crate) mod on_device {
     fn every_device_copies_a_long_named_range_with_no_staging() {
         each_device_in_both_forms(Label::ManagedLongRange, |name, _, device| {
             if device.core().unified_memory() {
-                println!("managed long range: {name}: no device copy");
+                other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
             }
             let counters = device.counters();
@@ -2518,7 +2519,7 @@ pub(crate) mod on_device {
             let copied = !device.core().unified_memory();
             let memfd = memfd(LEN);
             let Some(fd) = udmabuf(&memfd, 0, LEN) else {
-                println!("managed over a dma-buf: {name}: no /dev/udmabuf here; not run");
+                crate::tests::skips::skipped(name, "no /dev/udmabuf here");
                 return;
             };
             let block = match device.import_dma_buf((fd, LEN), LEN, None) {
@@ -2537,9 +2538,7 @@ pub(crate) mod on_device {
                         },
                     ),
                 ) => {
-                    println!(
-                        "managed over a dma-buf: {name}: not imported here ({error}); not run"
-                    );
+                    crate::tests::skips::skipped(name, format_args!("not imported here ({error})"));
                     return;
                 }
                 Err(error) => panic!("{name}: the import: {error}"),

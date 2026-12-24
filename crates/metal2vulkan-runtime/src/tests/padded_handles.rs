@@ -23,6 +23,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{floats, library, pass, read, run, target, Buffers, SIDE};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::live_padded_plane;
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
@@ -559,7 +560,7 @@ mod on_device {
                 }
             }
             if in_place == 0 {
-                println!("SKIPPED: padded surface: {name}: no padded plane in place");
+                skipped(name, "no padded plane in place");
             }
             assert!(
                 wrong.is_empty(),

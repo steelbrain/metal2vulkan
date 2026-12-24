@@ -7,10 +7,9 @@
 //! assembled from, that its intrinsic calls decode, that decoding is deterministic, and that the
 //! diagnostic printer's output of an engine fixture is the recorded one ([`PRINTOUTS`]). Another
 //! checks that the typed and opaque spellings of one fixture decode to the same instructions (they
-//! differ only in pointees). A missing tool skips its test visibly; a tool that
-//! rejects a committed fixture fails it. A legacy top-level fixture whose hand-written metadata is
-//! not the AIR ABI grammar is refused by decode and skipped visibly (`src/tests/air_abi.rs` pins
-//! which).
+//! differ only in pointees). A missing `metal-as` skips its test visibly; a tool that rejects a
+//! committed fixture fails it. A legacy top-level fixture whose hand-written metadata is not the
+//! AIR ABI grammar is refused by decode and skipped visibly (`src/tests/air_abi.rs` pins which).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -23,26 +22,17 @@ use crate::air::error::{Error, InputErrorKind};
 use crate::air::ir::print::print;
 use crate::air::ir::{Callee, CastOp, Const, ConstExpr, ConstId, FuncId, InstKind, Type, TypeId};
 use crate::budget::{Budget, Meter};
-use crate::pipeline::testing::Scratch;
+use crate::pipeline::testing::{
+    llvm_assemble, llvm_assemble_text, try_llvm_assemble, AssembleError, Scratch,
+};
 
 use super::golden_hashes::hex16;
 
 // ---- Tools and fixtures ----
 
-/// `llvm-as`: the `METAL2VULKAN_LLVM_AS` override, else `PATH`, else the Homebrew LLVM prefixes.
-fn llvm_as() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("METAL2VULKAN_LLVM_AS") {
-        return Some(PathBuf::from(p));
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("llvm-as"))
-        .find(|p| p.is_file())
+/// The `llvm-as` the fixtures assemble with.
+fn llvm_as() -> PathBuf {
+    metal2vulkan_devtools::tools::resolve("llvm-as")
 }
 
 /// The major version `llvm-as --version` reports.
@@ -113,20 +103,19 @@ fn assemble(tool: &Path, args: &[&std::ffi::OsStr], out: &Path) -> Option<Vec<u8
     std::fs::read(out).ok()
 }
 
-fn llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Vec<u8> {
-    try_llvm_assemble(tool, ll, scratch).unwrap_or_else(|| panic!("llvm-as rejected {ll:?}"))
+/// The bitcode of an engine fixture by the `llvm-as` at `tool`.
+fn assemble_with(tool: &Path, ll: &Path, scratch: &Scratch) -> Vec<u8> {
+    let out = scratch.path().join("fixture.bc");
+    assemble(tool, &[ll.as_os_str()], &out).unwrap_or_else(|| panic!("{tool:?} rejected {ll:?}"))
 }
 
-/// `None` when this `llvm-as` rejects the text: a few legacy top-level fixtures are not valid
-/// LLVM for every version The engine fixtures must always assemble.
-fn try_llvm_assemble(tool: &Path, ll: &Path, scratch: &Scratch) -> Option<Vec<u8>> {
-    let out = scratch.path().join("fixture.bc");
-    let bytes = assemble(tool, &[ll.as_os_str()], &out);
-    assert!(
-        bytes.is_some() || !ll.starts_with(engine_dir()),
-        "llvm-as rejected {ll:?}"
-    );
-    bytes
+/// The bitcode of a fixture, or `None` where `llvm-as` rejects the text: a few legacy top-level
+/// fixtures are not valid LLVM for every version. The engine fixtures must always assemble.
+fn assembled(ll: &Path) -> Option<Vec<u8>> {
+    if ll.starts_with(engine_dir()) {
+        return Some(llvm_assemble(ll));
+    }
+    try_llvm_assemble(ll).map_err(AssembleError::rejection).ok()
 }
 
 fn metal_assemble(air_ll: &Path, scratch: &Scratch) -> Vec<u8> {
@@ -371,17 +360,14 @@ fn every_public_fixture_decodes_as_recorded() {
         );
         eprintln!("SKIP {test}: the printouts: no llvm-as of LLVM {major} found");
     }
-    let Some(host) = llvm_as() else {
-        eprintln!("SKIP {test}: llvm-as not found");
-        return;
-    };
+    let host = llvm_as();
     let host_is_pinned = llvm_major(&host).as_deref() == Some(major.as_str());
     let scratch = Scratch::new("m2v-air-input");
     let mut printouts = Printouts::recorded();
     let mut calls = Calls::default();
     let (mut decoded, mut skipped, mut refused) = (0, Vec::new(), Vec::new());
     for ll in all_opaque_fixtures() {
-        let Some(bytes) = try_llvm_assemble(&host, &ll, &scratch) else {
+        let Some(bytes) = assembled(&ll) else {
             skipped.push(ll);
             continue;
         };
@@ -447,7 +433,7 @@ fn file_name(ll: &Path) -> String {
 /// Engine fixture `ll`, assembled by `tool` and decoded.
 fn decoded_engine(tool: &Path, ll: &Path, scratch: &Scratch) -> Decoded {
     let mut m = Meter::new(&Budget::default());
-    decode(&llvm_assemble(tool, ll, scratch), &mut m).unwrap_or_else(|e| panic!("{ll:?}: {e}"))
+    decode(&assemble_with(tool, ll, scratch), &mut m).unwrap_or_else(|e| panic!("{ll:?}: {e}"))
 }
 
 /// The hash of the printer's output of `d`, which holds every decoded fact, those no lowering reads
@@ -519,16 +505,9 @@ impl Printouts {
 /// One decoded fact that no lowering reads changes the recorded hash.
 #[test]
 fn a_changed_attribute_changes_the_recorded_hash() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP a_changed_attribute_changes_the_recorded_hash: llvm-as not found");
-        return;
-    };
-    let scratch = Scratch::new("m2v-air-input");
-    let ll = scratch.path().join("input.ll");
     let hash = |attribute: &str| {
         let text = format!("define void @k(ptr addrspace(1) {attribute} %p) {{\n  ret void\n}}\n");
-        std::fs::write(&ll, text).unwrap();
-        printout_hash(&decoded_engine(&tool, &ll, &scratch))
+        printout_hash(&decode_text(&text).expect("the kernel decodes"))
     };
     assert_eq!(hash("readonly"), hash("readonly"));
     assert_ne!(hash("readonly"), hash("writeonly"));
@@ -729,10 +708,6 @@ fn signature_has_pointer(d: &Decoded) -> bool {
 
 #[test]
 fn typed_and_opaque_fixtures_decode_to_the_same_instructions() {
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP typed_and_opaque_fixtures_decode_to_the_same_instructions: no llvm-as");
-        return;
-    };
     if !have_metal_as() {
         eprintln!(
             "SKIP typed_and_opaque_fixtures_decode_to_the_same_instructions: no xcrun metal-as"
@@ -743,7 +718,7 @@ fn typed_and_opaque_fixtures_decode_to_the_same_instructions() {
     let mut compared = 0;
     for ll in opaque_fixtures(&engine_dir()) {
         let air_ll = ll.with_extension("air.ll");
-        let opaque = decoded_engine(&tool, &ll, &scratch);
+        let opaque = decoded_engine(&llvm_as(), &ll, &scratch);
         let mut m = Meter::new(&Budget::default());
         let typed = decode(&metal_assemble(&air_ll, &scratch), &mut m)
             .unwrap_or_else(|e| panic!("{air_ll:?}: {e}"));
@@ -761,15 +736,12 @@ fn typed_and_opaque_fixtures_decode_to_the_same_instructions() {
     assert!(compared > 0);
 }
 
-/// Assemble `text` with `llvm-as` and decode it; `None` when `llvm-as` is missing.
-fn decode_text(text: &str) -> Option<Result<Decoded, Error>> {
-    let tool = llvm_as()?;
-    let scratch = Scratch::new("m2v-air-input");
-    let ll = scratch.path().join("input.ll");
-    std::fs::write(&ll, text).unwrap();
-    let bytes = llvm_assemble(&tool, &ll, &scratch);
-    let mut m = Meter::new(&Budget::default());
-    Some(decode(&bytes, &mut m))
+/// Assemble `text` with `llvm-as` and decode it.
+fn decode_text(text: &str) -> Result<Decoded, Error> {
+    decode(
+        &llvm_assemble_text(text),
+        &mut Meter::new(&Budget::default()),
+    )
 }
 
 /// The calls of the function named `func`, in order.
@@ -856,16 +828,10 @@ fn markers_are_dropped_and_intrinsics_decode_once() {
     use crate::air::intrinsics::{
         AirIntrinsic, Atomic, LlvmFloatOp, LlvmIntrinsic, Math, MathFn, MemoryOrder, ThreadScope,
     };
-    let Some(tool) = llvm_as() else {
-        eprintln!("SKIP markers_are_dropped_and_intrinsics_decode_once: llvm-as not found");
-        return;
-    };
-    let major = llvm_major(&tool)
+    let major = llvm_major(&llvm_as())
         .and_then(|major| major.parse().ok())
         .expect("llvm-as --version");
-    let d = decode_text(&markers_and_intrinsics(major))
-        .expect("llvm-as was found above")
-        .unwrap();
+    let d = decode_text(&markers_and_intrinsics(major)).unwrap();
     let calls = calls(&d, "k");
     // The four markers (including the metadata-operand `noalias.scope.decl`) are gone.
     assert_eq!(calls.len(), 5);

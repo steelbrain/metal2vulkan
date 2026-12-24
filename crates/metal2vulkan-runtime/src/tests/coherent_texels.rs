@@ -26,7 +26,7 @@ mod on_device {
         Library, MemoryClass, PixelFormat, Region, StageSource, StorageMode, TextureDescriptor,
         TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{llvm_assemble, llvm_assemble_text};
 
     /// The grid, in threadgroups of 8 by 8: a thread's neighbour, `x ^ 1`, is in its threadgroup.
     const WIDTH: u32 = 64;
@@ -78,22 +78,9 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
 !7 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-    /// [`KERNEL`]'s library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        let dir = std::env::temp_dir().join(format!("m2v-coherent-texels-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
-        let path = dir.join("coherent_texels.ll");
-        std::fs::write(&path, KERNEL).expect("the kernel's text");
-        let assembled = llvm_assemble(&path);
-        let _ = std::fs::remove_dir_all(&dir);
-        match assembled {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: coherent texels: {why}");
-                None
-            }
-            Err(error) => panic!("coherent texels: {error:?}"),
-        }
+    /// [`KERNEL`]'s library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble_text(KERNEL)).expect("the library")
     }
 
     /// Texel `(x, y)`'s value before the kernel.
@@ -103,9 +90,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
 
     #[test]
     fn each_device_orders_a_storage_images_texels_across_a_barrier_beside_a_coherent_store() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::CoherentTexels, |name, _, device| {
             let function = library
                 .function("coherent_texel_handoff")
@@ -193,14 +178,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
     #[test]
     fn each_device_hands_a_device_coherent_texture_between_threadgroups() {
         let path = metal2vulkan_devtools::engine_dir().join("coherent_texture_handoff.ll");
-        let library = match llvm_assemble(&path) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: coherent texels: {why}");
-                return;
-            }
-            Err(error) => panic!("{}: {error:?}", path.display()),
-        };
+        let library = Library::from_air(&llvm_assemble(&path)).expect("the library");
         each_device(
             Label::CoherentTexelsBetweenThreadgroups,
             |name, _, device| {

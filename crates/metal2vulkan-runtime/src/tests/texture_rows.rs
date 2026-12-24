@@ -30,8 +30,6 @@
 //! that writes. The kernels run once more on each device as one that writes and reads no storage
 //! texel buffer without a format answers, as the UHD Graphics 630's Windows driver does: a use
 //! that writes takes the copies there.
-//!
-//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -50,7 +48,7 @@ mod on_device {
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
     use std::cell::Cell;
 
     const WIDTH: u32 = 16;
@@ -711,14 +709,7 @@ mod on_device {
     #[test]
     fn every_device_reads_writes_and_sizes_a_texture_as_rows_of_its_buffer() {
         let path = fixtures_dir().join("rows").join("rows.ll");
-        let library = match llvm_assemble(&path) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("rows.ll: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble(&path)).expect("the library");
         let setup = |name: &str, device: &Device| {
             (States::of(name, device, &library), sampler(name, device))
         };

@@ -25,16 +25,12 @@
 //! back is that float (`FunctionBuilder::convert`), and a narrowed constant is a 16-bit constant.
 //! Without `shaderFloat16` the `fast` chain is held at `float` precision
 //! (`lower::arith::half_chain`).
-//!
-//! `llvm-as` assembles the modules; without it the tests skip visibly.
 
 use std::collections::BTreeSet;
 
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::testing::committed_profiles;
 
@@ -222,22 +218,12 @@ const ROUNDED: u32 = 0x3C00;
 /// The chain's `half` held at `float` and rounded once.
 const HELD: u32 = 0x3C01;
 
-fn assemble() -> Option<Vec<u8>> {
+fn assemble() -> Vec<u8> {
     assemble_text(MODULE)
 }
 
-fn assemble_text(text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-fast-math-order");
-    let ll = scratch.path().join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    match llvm_assemble(&ll) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
+fn assemble_text(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// The float arithmetic of `words`: the results of every `OpFAdd`, `OpFSub` and `OpFMul`, of
@@ -334,9 +320,7 @@ fn interpret(
 /// AIR's grouping, not the leaves' load order or the pair fused.
 #[test]
 fn float_arithmetic_keeps_the_airs_order_and_flags() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     // The operands tell the groupings apart.
     for (entry, _, ours, other, _) in FORMS {
         assert_ne!(ours, other, "{entry}: the operands name no grouping");
@@ -375,9 +359,7 @@ fn float_arithmetic_keeps_the_airs_order_and_flags() {
 /// fuse where the device does not) each note `FastMathRewrites`; the sum without a flag does not.
 #[test]
 fn chained_fast_math_notes_fast_math_rewrites() {
-    let Some(bc) = assemble() else {
-        return;
-    };
+    let bc = assemble();
     for (stem, p) in committed_profiles().expect("profiles") {
         for (entry, _, _, _, _) in FORMS {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
@@ -471,9 +453,7 @@ fn narrowings_of_halves(words: &[u32]) -> (Vec<u32>, usize) {
 /// arithmetic, so the check is not vacuous.
 #[test]
 fn half_operations_read_their_16_bit_operands_directly() {
-    let Some(bc) = assemble_text(HALF_MODULE) else {
-        return;
-    };
+    let bc = assemble_text(HALF_MODULE);
     let mut sixteen_bit = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let held = crate::lower::arith::narrow::quantize_form(&p)
@@ -510,9 +490,7 @@ fn half_operations_read_their_16_bit_operands_directly() {
 /// `fast` chain notes `FastMathRewrites`.
 #[test]
 fn half_chains_without_float16_round_at_their_exits_by_default() {
-    let Some(bc) = assemble_text(HALF_MODULE) else {
-        return;
-    };
+    let bc = assemble_text(HALF_MODULE);
     let quantizes = |words: &[u32]| {
         let mut n = 0;
         let mut i = 5;

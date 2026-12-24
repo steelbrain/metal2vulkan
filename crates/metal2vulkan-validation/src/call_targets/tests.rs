@@ -1,18 +1,11 @@
-//! Synthetic `.ll` modules, assembled with `llvm-as`; each test skips visibly without it.
+//! Synthetic `.ll` modules, assembled with `llvm-as`.
 
 use super::*;
 use crate::check::loop_free::{assemble, DecodedModule};
 
-/// The decoded `ll`; `None` (a visible skip) without `llvm-as`.
-fn decoded(test: &str, ll: &str) -> Option<DecodedModule> {
-    match assemble(ll) {
-        Ok(bitcode) => Some(DecodedModule::from_bitcode("synthetic", &bitcode).unwrap()),
-        Err(why) if why.contains("unavailable") => {
-            eprintln!("SKIP {test}: {why}");
-            None
-        }
-        Err(why) => panic!("{test}: {why}"),
-    }
+/// The decoded `ll`.
+fn decoded(ll: &str) -> DecodedModule {
+    DecodedModule::from_bitcode("synthetic", &assemble(ll).unwrap()).unwrap()
 }
 
 /// The names of `funcs`.
@@ -56,10 +49,7 @@ done:\n ret void\n}}\n"
 
 #[test]
 fn a_select_tree_of_function_addresses_and_null_is_a_closed_callee() {
-    let test = "a_select_tree_of_function_addresses_and_null_is_a_closed_callee";
-    let Some(module) = decoded(test, &chooser("")) else {
-        return;
-    };
+    let module = decoded(&chooser(""));
     let (calls, escaped) = analysed(module.module());
     assert_eq!(calls, vec![vec!["a".to_string(), "b".to_string()]]);
     assert!(escaped.is_empty(), "{escaped:?}");
@@ -67,15 +57,12 @@ fn a_select_tree_of_function_addresses_and_null_is_a_closed_callee() {
     let direct = format!(
         "{TARGETS}define void @k(i32 %n) {{\n call void @a(i32 %n)\n call void (i32) @b(i32 %n)\n ret void\n}}\n"
     );
-    let Some(module) = decoded(test, &direct) else {
-        return;
-    };
+    let module = decoded(&direct);
     assert!(analysed(module.module()).1.is_empty());
 }
 
 #[test]
 fn an_address_used_beyond_a_closed_callee_escapes() {
-    let test = "an_address_used_beyond_a_closed_callee_escapes";
     let cases = [
         // The chosen callee stored: the tree escapes, so the call is open and both leaves escape.
         (" store ptr %s1, ptr %out\n", vec![], vec!["a", "b"]),
@@ -98,9 +85,7 @@ fn an_address_used_beyond_a_closed_callee_escapes() {
         } else {
             chooser(extra)
         };
-        let Some(module) = decoded(test, &ll) else {
-            return;
-        };
+        let module = decoded(&ll);
         let (got_calls, got_escaped) = analysed(module.module());
         let calls = calls
             .into_iter()
@@ -116,15 +101,12 @@ fn an_address_used_beyond_a_closed_callee_escapes() {
     }
     // A global initializer takes an address.
     let global = format!("@slot = global ptr @a\n{}", chooser(""));
-    let Some(module) = decoded(test, &global) else {
-        return;
-    };
+    let module = decoded(&global);
     assert_eq!(analysed(module.module()).1, vec!["a".to_string()]);
 }
 
 #[test]
 fn a_callee_the_tree_cannot_name_is_open() {
-    let test = "a_callee_the_tree_cannot_name_is_open";
     let cases = [
         // A leaf of another type than the call's.
         chooser("").replace("ptr @b, ptr %s0", "ptr @c, ptr %s0"),
@@ -144,9 +126,7 @@ fn a_callee_the_tree_cannot_name_is_open() {
             .replace("call void %s1(i32 %n)", "call void %m(i32 %n)"),
     ];
     for (index, ll) in cases.iter().enumerate() {
-        let Some(module) = decoded(test, ll) else {
-            return;
-        };
+        let module = decoded(ll);
         let (calls, escaped) = analysed(module.module());
         assert!(calls.is_empty(), "case {index}: {calls:?}");
         assert!(

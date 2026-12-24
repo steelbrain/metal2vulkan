@@ -22,20 +22,17 @@
 //! memory scopes); its barriers' and atomics' scopes and semantics are checked here. The MSL 4.1
 //! fixture `a27_thread_atomics` runs every atomic on thread memory (`air.atomic.private.*`); the
 //! CPU interpreter computes its documented words.
-//!
-//! `llvm-as` assembles the text; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, link_standalone, llvm_assemble, meter,
-    profile, typed_module, AssembleError,
+    compile, engine_dir, fixtures_dir, link_and_validate, link_standalone, llvm_assemble,
+    llvm_assemble_text, meter, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order as RunOrder, Resources, SubgroupSize};
 use crate::spirv::testing::{committed_profiles, spirv_dis};
@@ -157,17 +154,8 @@ fn respell(text: &str) -> Option<String> {
 }
 
 /// Bitcode of `text` through `llvm-as`.
-fn assemble(text: &str) -> Result<Vec<u8>, AssembleError> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "m2v_air_2_9_{}_{}.ll",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, text).expect("write the respelled text");
-    let out = llvm_assemble(&path);
-    let _ = std::fs::remove_file(&path);
-    out
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Every public `.ll` fixture (not the typed `.air.ll` companions).
@@ -248,15 +236,8 @@ fn air_2_9_spelling_compiles_to_the_same_words() {
         let Some(respelled) = respell(&text) else {
             continue;
         };
-        let old = match llvm_assemble(Path::new(&path)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED air_2_9_spelling_compiles_to_the_same_words: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{name}: llvm-as: {why}"),
-        };
-        let new = assemble(&respelled).unwrap_or_else(|e| panic!("{name} respelled: {e:?}"));
+        let old = llvm_assemble(Path::new(&path));
+        let new = assemble(&respelled);
         let entries: Vec<String> = crate::air::decode(&old, &mut meter())
             .unwrap_or_else(|e| panic!("{name}: decode: {e}"))
             .abi
@@ -339,17 +320,7 @@ fn air_2_9_twins_compile_to_their_originals_words() {
             changed_declarations(&respelled),
             "a27_{stem}: declarations"
         );
-        let bitcode = |path: &Path| match llvm_assemble(path) {
-            Ok(b) => Some(b),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED air_2_9_twins_compile_to_their_originals_words: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("{}: llvm-as: {why}", path.display()),
-        };
-        let (Some(old), Some(new)) = (bitcode(&original), bitcode(&twin)) else {
-            return;
-        };
+        let (old, new) = (llvm_assemble(&original), llvm_assemble(&twin));
         let entries: Vec<String> = crate::air::decode(&old, &mut meter())
             .unwrap_or_else(|e| panic!("{stem}: decode: {e}"))
             .abi
@@ -437,14 +408,7 @@ type Op = (&'static str, Vec<u32>);
 #[test]
 fn msl_4_1_orders_reach_spirv() {
     let path = engine_dir().join("a27_memory_order.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED msl_4_1_orders_reach_spirv: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let p = profile("nvidia-rtx50-linux").expect("profile");
     // Scopes: Device 1, Workgroup 2, Subgroup 3. Semantics: Acquire 0x2, Release 0x4,
     // AcquireRelease 0x8, UniformMemory 0x40, WorkgroupMemory 0x100, ImageMemory 0x800.
@@ -538,14 +502,7 @@ fn a_compare_exchange_failing_acquiring_keeps_its_acquire() {
         !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, \
         !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", \
         !\"air.arg_name\", !\"out\"}\n!5 = !{i32 2, i32 8, i32 0}\n";
-    let bc = match assemble(text) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED a_compare_exchange_failing_acquiring_keeps_its_acquire: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = assemble(text);
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("k: {e}"));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("k: {e}"));
@@ -645,14 +602,7 @@ fn one_buffer(plan: &Plan, words: usize, threads: u32) -> Resources {
 #[test]
 fn thread_atomics_compute_their_documented_words() {
     let path = engine_dir().join("a27_thread_atomics.ll");
-    let bc = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED thread_atomics_compute_their_documented_words: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = llvm_assemble(&path);
     let entry = "a27_thread_atomics";
     let threads = 8;
     let want: Vec<u32> = (0..threads).flat_map(thread_atomic_words).collect();

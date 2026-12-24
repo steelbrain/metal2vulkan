@@ -6,7 +6,7 @@
 //! it compiles for. No device is opened: the GPU run (Metal and the candidate) is the operator's.
 
 use base64::Engine as _;
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 use metal2vulkan_validation::acceptance::{retained, LinkedLibrary};
 use metal2vulkan_validation::candidate::engine::{
     compute_case, kernel_request, linked_modules, prepare_case, LinkedModule,
@@ -16,25 +16,18 @@ use metal2vulkan_validation::check::admission::{admit, ExecutionRequest};
 use metal2vulkan_validation::engine::load_description;
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::hash::sha256_bytes;
-use metal2vulkan_validation::l3::{check_words_l3, L3Failure};
+use metal2vulkan_validation::l3::check_words_l3;
 use metal2vulkan_validation::library_module::{merge_library_module_shards, LibraryModuleRow};
 use metal2vulkan_validation::worker::compile::{
     compile_compute_request, CompileWorker, WorkerDevice,
 };
 use metal2vulkan_validation::ScratchDir;
 
-/// The fixture `stem`'s text and its bitcode, or `None` without `llvm-as`.
-fn fixture(stem: &str) -> Option<(String, Vec<u8>)> {
+/// The fixture `stem`'s text and its bitcode.
+fn fixture(stem: &str) -> (String, Vec<u8>) {
     let path = engine_dir().join(format!("{stem}.ll"));
     let text = std::fs::read_to_string(&path).unwrap();
-    match llvm_assemble(&path) {
-        Ok(bitcode) => Some((text, bitcode)),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+    (text, llvm_assemble(&path))
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -56,12 +49,10 @@ fn worker() -> CompileWorker {
 
 #[test]
 fn a_case_with_visible_function_references_compiles_linked_through_the_worker() {
-    let (Some((caller_ll, caller)), Some((functions_ll, functions))) = (
+    let ((caller_ll, caller), (functions_ll, functions)) = (
         fixture("linked_visible_caller"),
         fixture("linked_visible_functions"),
-    ) else {
-        return;
-    };
+    );
     let scratch = ScratchDir::new("engine-linked-case").unwrap();
     let root = scratch.path();
     let library = "44".repeat(32);
@@ -157,11 +148,8 @@ fn a_case_with_visible_function_references_compiles_linked_through_the_worker() 
                 .result
         };
         let pipeline = compile(&linked).unwrap_or_else(|error| panic!("{stem}: {error:?}"));
-        match check_words_l3(&pipeline.stage.spirv, &pipeline.requirements, profile) {
-            Ok(()) => {}
-            Err(L3Failure::Tooling(why)) => eprintln!("SKIPPED spirv-val on {stem}: {why}"),
-            Err(failure) => panic!("{stem}: {failure}"),
-        }
+        check_words_l3(&pipeline.stage.spirv, &pipeline.requirements, profile)
+            .unwrap_or_else(|failure| panic!("{stem}: {failure}"));
         // Without the linked modules the same compile is the product's typed refusal of the
         // unresolved reference, never a candidate-side one.
         match compile(&[]) {

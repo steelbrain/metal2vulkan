@@ -854,24 +854,17 @@ pub fn tile_format(name: &str) -> Option<PixelFormat> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{load_profile, BitcodeError, RowSource};
+    use crate::engine::{load_profile, RowSource};
     use crate::specialization::{plan, RowPlan, SpecKind};
     use metal2vulkan::Budget;
     use metal2vulkan_air::budget::Meter;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::path::PathBuf;
 
-    /// The bitcode of public fixture `path`, or `None` (a visible skip) without `llvm-as`.
-    fn bitcode(path: PathBuf) -> Option<Vec<u8>> {
+    /// The bitcode of public fixture `path`.
+    fn bitcode(path: PathBuf) -> Vec<u8> {
         let text = std::fs::read_to_string(&path).unwrap();
-        match RowSource::of(None, text).bitcode() {
-            Ok(bytes) => Some(bytes),
-            Err(BitcodeError::Tooling(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(other) => panic!("{}: {other}", path.display()),
-        }
+        RowSource::of(None, text).bitcode().unwrap()
     }
 
     fn attempt(
@@ -904,10 +897,7 @@ mod tests {
     /// makes it; every planned set supplies it, and the set of ones translates.
     #[test]
     fn a_required_constant_is_supplied_by_every_planned_set() {
-        let Some(bitcode) = bitcode(fixtures_dir().join("kernel_function_constant_gate_fold.ll"))
-        else {
-            return;
-        };
+        let bitcode = bitcode(fixtures_dir().join("kernel_function_constant_gate_fold.ll"));
         let undefined = attempt(
             &bitcode,
             "fcfold",
@@ -939,9 +929,7 @@ mod tests {
     /// operand counts as absent.
     #[test]
     fn the_planner_reads_optional_constants_from_the_defined_queries() {
-        let Some(bitcode) = bitcode(engine_dir().join("function_constant_interface.ll")) else {
-            return;
-        };
+        let bitcode = bitcode(engine_dir().join("function_constant_interface.ll"));
         let mut meter = Meter::new(&Budget::standard());
         let decoded = metal2vulkan_air::decode(&bitcode, &mut meter).unwrap();
         let constants = crate::specialization::declared_constants(&decoded).unwrap();
@@ -958,9 +946,7 @@ mod tests {
     /// A kernel reading stage inputs is supplied the descriptor its interface implies.
     #[test]
     fn a_stage_input_kernel_is_supplied_its_implied_descriptor() {
-        let Some(bitcode) = bitcode(engine_dir().join("kernel_stage_in.ll")) else {
-            return;
-        };
+        let bitcode = bitcode(engine_dir().join("kernel_stage_in.ll"));
         let result = attempt(
             &bitcode,
             "stage_in_fetch",
@@ -975,9 +961,7 @@ mod tests {
     /// refused, typed, at the tile memory the function reaches (`Unsupported::TileShading`).
     #[test]
     fn a_tile_function_is_supplied_its_members_formats() {
-        let Some(bitcode) = bitcode(engine_dir().join("k10ts_tile_order.ll")) else {
-            return;
-        };
+        let bitcode = bitcode(engine_dir().join("k10ts_tile_order.ll"));
         let profile = profile_of(crate::engine::load_description("moltenvk-m3").unwrap());
         let result = replay_specialized(
             &bitcode,
@@ -1055,9 +1039,7 @@ mod tests {
     /// A post-tessellation vertex function is supplied the L4 lane's vertex descriptor.
     #[test]
     fn a_post_tessellation_vertex_function_is_supplied_its_descriptor() {
-        let Some(bitcode) = bitcode(engine_dir().join("k7_tess_quad_domain.ll")) else {
-            return;
-        };
+        let bitcode = bitcode(engine_dir().join("k7_tess_quad_domain.ll"));
         let result = attempt(
             &bitcode,
             "k7_tess_quad_domain",
@@ -1078,11 +1060,7 @@ mod tests {
     /// (`IdentityCause::StorageTextureFormat`).
     #[test]
     fn a_storage_texture_below_the_floor_is_refused_its_format() {
-        let Some(bitcode) =
-            bitcode(fixtures_dir().join("kernel_write_one_dimensional_textures.ll"))
-        else {
-            return;
-        };
+        let bitcode = bitcode(fixtures_dir().join("kernel_write_one_dimensional_textures.ll"));
         let mut description = crate::engine::load_description("runtime-floor").unwrap();
         assert!(description
             .features
@@ -1109,9 +1087,7 @@ mod tests {
     /// visible-function table is no input at all, and the attempt translates.
     #[test]
     fn a_linked_function_says_why_it_stays_an_input() {
-        let Some(bitcode) = bitcode(engine_dir().join("visible_table_caller.ll")) else {
-            return;
-        };
+        let bitcode = bitcode(engine_dir().join("visible_table_caller.ll"));
         let constants = FunctionConstantValues::defaults();
         let linked = attempt(
             &bitcode,
@@ -1141,11 +1117,7 @@ mod tests {
     fn a_linked_function_is_supplied_its_one_defining_module() {
         let caller_path = engine_dir().join("linked_visible_caller.ll");
         let functions_path = engine_dir().join("linked_visible_functions.ll");
-        let (Some(caller), Some(functions)) =
-            (bitcode(caller_path), bitcode(functions_path.clone()))
-        else {
-            return;
-        };
+        let (caller, functions) = (bitcode(caller_path), bitcode(functions_path.clone()));
         let scratch = crate::ScratchDir::new("specialization-linked").unwrap();
         let functions_ll = std::fs::read_to_string(&functions_path).unwrap();
         let module_sha256 = crate::hash::sha256_bytes(functions_ll.as_bytes());
@@ -1216,9 +1188,9 @@ mod tests {
 
     /// The table fixture's functions module, retained in a scratch corpus under a library that is
     /// none of the caller's parents, and its hash.
-    fn retained_table_functions(scratch: &crate::ScratchDir) -> Option<(PathBuf, String)> {
+    fn retained_table_functions(scratch: &crate::ScratchDir) -> (PathBuf, String) {
         let path = engine_dir().join("visible_table_functions.ll");
-        let functions = bitcode(path.clone())?;
+        let functions = bitcode(path.clone());
         let ll = std::fs::read_to_string(&path).unwrap();
         let module_sha256 = crate::hash::sha256_bytes(ll.as_bytes());
         crate::library_module::merge_library_module_shards(
@@ -1237,7 +1209,7 @@ mod tests {
         .unwrap();
         let index = scratch.path().join("index.sqlite");
         crate::library_module::sync_library_module_index(scratch.path(), &index).unwrap();
-        Some((index, module_sha256))
+        (index, module_sha256)
     }
 
     /// A reference the authored cases link is linked from their module, which no parent library
@@ -1246,13 +1218,9 @@ mod tests {
     /// with nothing to link, whose table reads null entries.
     #[test]
     fn authored_functions_answer_references_and_tables() {
-        let Some(caller) = bitcode(engine_dir().join("visible_table_caller.ll")) else {
-            return;
-        };
+        let caller = bitcode(engine_dir().join("visible_table_caller.ll"));
         let scratch = crate::ScratchDir::new("specialization-authored").unwrap();
-        let Some((index, module)) = retained_table_functions(&scratch) else {
-            return;
-        };
+        let (index, module) = retained_table_functions(&scratch);
         let names = ["table_add", "table_half", "table_mul", "table_sub"];
         let authored = AuthoredLinks {
             functions: names

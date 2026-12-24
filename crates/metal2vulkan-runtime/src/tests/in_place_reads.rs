@@ -8,10 +8,10 @@
 //! as a pass is where another of its colours takes no input attachment usage. Every form leaves
 //! the texels Metal leaves.
 //!
-//! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
-//! pixel, `first_texel_fragment` at the first texel, and `colored_fragment` writes the vertices'
-//! colour; `own_pixel_tail/own_pixel_short`'s `ops_read_short` reads at the fragment's own pixel
-//! through 16-bit coordinates. `llvm-as` assembles them; without it the test skips visibly.
+//! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own pixel,
+//! `first_texel_fragment` at the first texel, and `colored_fragment` writes the vertices' colour;
+//! `own_pixel_tail/own_pixel_short`'s `ops_read_short` reads at the fragment's own pixel through
+//! 16-bit coordinates.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -23,6 +23,7 @@ mod on_device {
         BLUE, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
@@ -67,9 +68,7 @@ mod on_device {
     #[test]
     fn each_pixel_reads_the_colour_drawn_inside_its_scissor() {
         const WIDTH: u32 = 32;
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let format = PixelFormat::RGBA8Unorm;
         let plain = descriptor(&library, "colored_fragment", format);
         let own = descriptor(&library, "own_pixel_fragment", format);
@@ -90,7 +89,7 @@ mod on_device {
                 let color = (device.new_texture(&d, Some(4096)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 if !color.takes_input() {
-                    println!("SKIPPED: {name}: the colour does not take input attachment reads");
+                    skipped(name, "the colour does not take input attachment reads");
                     return;
                 }
                 let (blue, add) = (state(name, &device, &plain), state(name, &device, &own));
@@ -190,16 +189,11 @@ mod on_device {
     /// place and not. Each device prints its form.
     #[test]
     fn every_device_reads_its_own_target_in_place_where_the_read_is_its_pixels() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        let Some(short) = self::library(&fixtures_dir().join("own_pixel_tail/own_pixel_short.ll"))
-        else {
-            return;
-        };
+        let short = self::library(&fixtures_dir().join("own_pixel_tail/own_pixel_short.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 short.function(name).expect("the function"),
@@ -318,9 +312,7 @@ mod on_device {
     /// the in-place form leaves. Each device prints its form.
     #[test]
     fn every_device_reads_by_copy_in_a_pass_whose_other_colour_takes_no_input() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let second = |mut d: crate::RenderPipelineDescriptor| {
             let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
             c.write_mask = ColorWriteMask::NONE;
@@ -373,13 +365,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: colour 1: {error}"));
             let mixed = !looped && color.takes_input() && !other.takes_input();
             if !looped && !mixed {
-                println!(
-                    "{name}: colour 0 input usage {}, colour 1 laid in a copy {}, its input \
-                     usage {}: no mixed pass",
-                    color.takes_input(),
+                skipped(name, format_args!("colour 0 input usage {}, colour 1 laid in a copy {}, its input usage {}: no mixed pass", color.takes_input(),
                     other.copied_over().is_some(),
-                    other.takes_input()
-                );
+                    other.takes_input()));
                 return;
             }
             let queue = device.new_command_queue(4).expect("a queue");
@@ -456,14 +444,12 @@ mod on_device {
     /// needs none.
     #[test]
     fn every_device_reads_in_place_after_an_interruption_with_no_barrier_of_its_own() {
-        let (Some(library), Some(writers)) = (
+        let (library, writers) = (
             examples(),
             crate::tests::draw::on_device::library(
                 &metal2vulkan_devtools::engine_dir().join("smw_writers.ll"),
             ),
-        ) else {
-            return;
-        };
+        );
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
@@ -563,9 +549,7 @@ mod on_device {
     /// it up to date. Each device prints its form.
     #[test]
     fn every_device_orders_a_read_beyond_its_pixel_after_a_barrier_an_own_pixel_read_paid() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         (own.color_attachments[0].as_mut())
@@ -664,9 +648,7 @@ mod on_device {
     fn every_device_reads_in_place_what_the_blended_draws_before_wrote() {
         const ROUNDS: u32 = 40;
         const WIDE: u32 = 48;
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut adding = descriptor(&library, "colored_fragment", PixelFormat::R32Float);
         let c = (adding.color_attachments[0].as_mut()).expect("the colour");
         c.blending_enabled = true;
@@ -690,7 +672,7 @@ mod on_device {
                     metal2vulkan::vk::Format::R32_SFLOAT,
                     metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
                 ) {
-                    println!("SKIPPED: {name}: no native R32Float blending");
+                    skipped(name, "no native R32Float blending");
                     return;
                 }
                 (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -797,9 +779,7 @@ mod on_device {
     /// A switch of form after the first draw orders it before the reads of both colours.
     #[test]
     fn every_device_orders_the_colour_a_read_in_place_meets_unordered() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let with = |fragment: &str, writes: bool| {
             let mut d = descriptor(&library, fragment, PixelFormat::R32Float);
             let mut other = ColorAttachmentDescriptor::new(PixelFormat::R32Float);
@@ -825,7 +805,7 @@ mod on_device {
                     metal2vulkan::vk::Format::R32_SFLOAT,
                     metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
                 ) {
-                    println!("SKIPPED: {name}: no native R32Float blending");
+                    skipped(name, "no native R32Float blending");
                     return;
                 }
                 (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -886,6 +866,7 @@ mod on_device {
                     let after = counters.metrics();
                     assert_eq!(read(&colors[0], 4), filled(15.0), "{name}: every texel");
                     if !in_place {
+                        skipped(name, "the colour is not read in place: no barrier to count");
                         return;
                     }
                     let switch = u64::from(device.core().has_bug(DriverBug::InputAttachmentReads));
@@ -920,12 +901,8 @@ mod on_device {
         use crate::tests::draw::on_device::library;
         use crate::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
         use metal2vulkan_devtools::engine_dir;
-        let Some(v) = library(&engine_dir().join("rt6_layered.ll")) else {
-            return;
-        };
-        let Some(f) = library(&engine_dir().join("tob_renders.ll")) else {
-            return;
-        };
+        let v = library(&engine_dir().join("rt6_layered.ll"));
+        let f = library(&engine_dir().join("tob_renders.ll"));
         let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
             v.function("rt6_layered_vertex").unwrap(),
         )));
@@ -999,7 +976,7 @@ mod on_device {
     /// every draw reads its slice there, both attachments moved with their image.
     #[test]
     fn two_attachment_slices_read_the_addressed_colour() {
-        let Some(library) = examples() else { return };
+        let library = examples();
         let format = PixelFormat::RGBA8Unorm;
         let pipelines = ["own_pixel_fragment", "first_texel_fragment"].map(|shader| {
             let mut d = descriptor(&library, shader, format);

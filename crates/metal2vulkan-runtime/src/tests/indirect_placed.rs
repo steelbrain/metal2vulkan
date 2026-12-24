@@ -30,6 +30,7 @@ use crate::tests::indirect::on_device::{
     want, words, Scene, N,
 };
 use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::{
     BlockCaptureInfo, BlockId, Buffer, ComputePipelineState, CullMode, Device, DeviceOptions,
     Error, Gap, IndexBuffer, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
@@ -188,13 +189,11 @@ fn executed(
 
 #[test]
 fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
-    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-        return;
-    };
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     each_form(Label::IcbPlaced, |name, _, device| {
         let d = descriptor(3, 1);
         if device.core().indirect.is_none() {
-            println!("{name}: no form of indirect command buffers");
+            skipped(name, "no form of indirect command buffers");
             return;
         }
         let SizeAndAlign { size, align } =
@@ -291,7 +290,7 @@ fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
 fn every_device_writes_no_dropped_command_over_a_buffer_placed_across_it() {
     each_form(Label::IcbPlacedAcross, |name, _, device| {
         if device.core().indirect.is_none() {
-            println!("{name}: no form of indirect command buffers");
+            skipped(name, "no form of indirect command buffers");
             return;
         }
         let d = descriptor(3, 1);
@@ -347,13 +346,11 @@ fn every_device_writes_no_dropped_command_over_a_buffer_placed_across_it() {
 /// between the drop and theirs.
 #[test]
 fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
-    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-        return;
-    };
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     each_form(Label::IcbPlacedDropped, |name, _, device| {
         let d = descriptor(3, 1);
         if device.core().indirect.is_none() {
-            println!("{name}: no form of indirect command buffers");
+            skipped(name, "no form of indirect command buffers");
             return;
         }
         let state = states(name, &device, &indexed).1;
@@ -416,12 +413,10 @@ fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
 
 #[test]
 fn every_device_reads_zeros_through_a_nil_buffer_in_the_first_commit_after_them() {
-    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-        return;
-    };
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     each_form(Label::IcbZeros, |name, _, device| {
         if device.core().indirect.is_none() {
-            println!("{name}: no form of indirect command buffers");
+            skipped(name, "no form of indirect command buffers");
             return;
         }
         // The pool's first free range, where the zeros and the records go, holds ones.
@@ -711,9 +706,7 @@ fn drawn_again(
 
 #[test]
 fn every_device_with_capture_replay_draws_kept_commands_on_the_next_device() {
-    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-        return;
-    };
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     let instance = crate::tests::validation::instance(&[]);
     let devices = devices_of_the_cfgs_kind(&instance);
     assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -740,7 +733,7 @@ fn replay_child() {
     let Ok(text) = std::env::var(REPLAY_CHILD) else {
         return;
     };
-    let indexed = library(&engine_dir().join("icb_merged_indexed.ll")).expect("the fixture");
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     let mut words = (text.split(',')).map(|word| word.parse::<u64>().expect("a number"));
     let mut next = || words.next().expect("a word");
     let place = next() as usize;
@@ -761,9 +754,7 @@ fn replay_child() {
 /// All a consumer carries over is the captures' numbers, the identity and the records' bytes.
 #[test]
 fn every_device_with_capture_replay_draws_kept_commands_in_a_new_process() {
-    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-        return;
-    };
+    let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
     let instance = crate::tests::validation::instance(&[]);
     let devices = devices_of_the_cfgs_kind(&instance);
     assert!(!devices.is_empty(), "no device of this cfg's kind");

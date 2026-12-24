@@ -14,30 +14,19 @@
 //!   measured at each) is answered as the MSL computes it: a lone function's stack holds `k`
 //!   activations, so the deepest correct depth is `k - 1`, Metal's, and a pair's holds at least
 //!   Metal's. Past the stack a call is not made and yields zero, which the expected values model.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use super::engine_recursion::{buffer, compile_linked, depth, slot};
 use crate::device::VkLimit;
 use crate::error::{Capability, Error, Feature, Limit, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::compile::LinkedSource;
-use crate::pipeline::testing::{
-    engine_dir, llvm_assemble, profile, typed_module_linked_with, AssembleError,
-};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module_linked_with};
 use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::ir::TypedModule;
 
 /// The fixture assembled.
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("fpc_frames.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected fpc_frames: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("fpc_frames.ll"))
 }
 
 const PAIR: &[&str] = &["fr_pa", "fr_pb"];
@@ -81,9 +70,7 @@ const BOUNDS: [(&str, &[&str], u32, u32); 14] = [
 /// its own; eight of the bounds are Metal's ([`BOUNDS`]).
 #[test]
 fn fpc_frames_compile_to_their_bounds_and_are_refused_past_them() {
-    let Some(bitcode) = fixture() else {
-        return;
-    };
+    let bitcode = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     let refused = Err(Error::LimitExceeded(Limit::CallStackBytes));
     for (entry, linked, ours, metal) in BOUNDS {
@@ -100,9 +87,7 @@ fn fpc_frames_compile_to_their_bounds_and_are_refused_past_them() {
 /// `Unsupported{Recursion}`, where Metal runs them; at `k` 1 they fit.
 #[test]
 fn a_pair_s_uniform_frames_pass_16_kib_at_depth_4() {
-    let Some(bitcode) = fixture() else {
-        return;
-    };
+    let bitcode = fixture();
     let p = profile("nvidia-rtx5080-laptop").expect("profile");
     let refused = Err(Error::Unsupported(Unsupported::needs_any_of(
         Feature::Recursion,
@@ -335,9 +320,7 @@ fn dispatch(m: &TypedModule, depths: &[u32], mode: u32) -> Vec<u32> {
 /// lowering's own stack each answer is the modelled one, a call past it yielding zero.
 #[test]
 fn fpc_frames_reach_every_depth_metal_answers() {
-    let Some(bitcode) = fixture() else {
-        return;
-    };
+    let bitcode = fixture();
     for (entry, linked, mode, root, metal, frames) in reaches() {
         for k in [1, 2, 3, 4, 8] {
             let held = activations(k, frames);

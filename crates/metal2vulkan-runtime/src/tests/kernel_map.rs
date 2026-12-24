@@ -106,35 +106,27 @@ mod on_device {
     use metal2vulkan::metal::DataType;
     use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions};
     use metal2vulkan::Budget;
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
     use std::path::Path;
     use std::sync::Arc;
 
-    /// The library of the engine fixture `fixture.ll`, or None where `llvm-as` is missing.
-    fn library(fixture: &str) -> Option<Library> {
+    /// The library of the engine fixture `fixture.ll`.
+    fn library(fixture: &str) -> Library {
         library_at(&engine_dir().join(format!("{fixture}.ll")))
     }
 
-    /// The library of the fixture at `ll`, or None where `llvm-as` is missing.
-    fn library_at(ll: &Path) -> Option<Library> {
-        match llvm_assemble(ll) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        }
+    /// The library of the fixture at `ll`.
+    fn library_at(ll: &Path) -> Library {
+        Library::from_air(&llvm_assemble(ll)).expect("the library")
     }
 
     /// The harness's `signed_zero_products`, whose two `float` function constants are 0 and 1.
-    fn products() -> Option<metal2vulkan::library::Function> {
-        let library = library_at(&fixtures_dir().join("harness/workloads.ll"))?;
-        Some(
-            library
-                .function("signed_zero_products")
-                .expect("the kernel"),
-        )
+    fn products() -> metal2vulkan::library::Function {
+        let library = library_at(&fixtures_dir().join("harness/workloads.ll"));
+
+        library
+            .function("signed_zero_products")
+            .expect("the kernel")
     }
 
     /// The descriptor of `function`.
@@ -181,12 +173,10 @@ mod on_device {
     /// handles; the first's answers none.
     #[test]
     fn every_device_keeps_a_function_s_kernel_apart_from_a_compiled_one() {
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             library("visible_table_caller"),
             library("visible_table_functions"),
-        ) else {
-            return;
-        };
+        );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
             .with_function(function("table_add"))
@@ -229,12 +219,10 @@ mod on_device {
     /// `Metrics::kernel_makes_dropped`.
     #[test]
     fn every_device_shares_one_compiled_kernel_between_states_of_one_content() {
-        let (Some(tiled), Some(observing)) = (
+        let (tiled, observing) = (
             library("a1_bool_from_float"),
             library("icb_replay_grid_template"),
-        ) else {
-            return;
-        };
+        );
         let tiled = of(FunctionDescriptor::new(
             tiled.function("a1_bool_from_float").expect("the kernel"),
         ));
@@ -311,14 +299,12 @@ mod on_device {
     /// the first constant values again shares the first's.
     #[test]
     fn every_device_compiles_other_constants_and_linked_functions_apart() {
-        let (Some(constant), Some(caller), Some(functions), Some(other)) = (
+        let (constant, caller, functions, other) = (
             products(),
             library("linked_visible_caller"),
             library("linked_visible_functions"),
             library("linked_other_functions"),
-        ) else {
-            return;
-        };
+        );
         let entry = caller
             .function("linked_visible_caller")
             .expect("the kernel");
@@ -363,9 +349,7 @@ mod on_device {
     /// and one the map holds does not.
     #[test]
     fn every_device_bounds_the_map_and_frees_a_forgotten_kernel_with_its_last_state() {
-        let Some(constant) = products() else {
-            return;
-        };
+        let constant = products();
         each_device(Label::KernelMapPastCap, |name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
@@ -415,9 +399,7 @@ mod on_device {
     /// forgotten content compiles again.
     #[test]
     fn every_device_forgets_idle_contents_and_frees_those_no_state_holds() {
-        let Some(constant) = products() else {
-            return;
-        };
+        let constant = products();
         each_device(Label::KernelMapIdle, |name, _, device| {
             let counters = device.counters();
             let gauges = || {

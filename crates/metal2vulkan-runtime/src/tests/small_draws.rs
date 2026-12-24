@@ -16,8 +16,6 @@
 //!     for each way its arguments change ([`on_device::Change`]), its buffers Shared and Managed,
 //!     its own arguments direct or in a buffer; and a draw that reads through an address looks at
 //!     none of its encoder's read declarations while no copy of theirs can be owed.
-//!
-//! `llvm-as` assembles the fixture; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -55,7 +53,7 @@ mod on_device {
     const BLOCK_BYTES: usize = 208;
 
     /// The device test's fixture.
-    fn functions() -> Option<Library> {
+    fn functions() -> Library {
         library(&fixtures_dir().join("examples/small_draws.ll"))
     }
 
@@ -328,9 +326,7 @@ mod on_device {
     /// encoder the host writes the upload buffers over, so each draws from what the host last wrote.
     #[test]
     fn every_device_draws_each_small_draw_with_its_own_arguments() {
-        let Some(library) = functions() else {
-            return;
-        };
+        let library = functions();
         let descriptors = [false, true].map(|blended| small_descriptor(&library, blended));
         each_device_in_both_forms(Label::SmallDrawArguments, |name, _, device| {
             let states = (descriptors.each_ref()).map(|d| state(name, &device, d));
@@ -611,9 +607,7 @@ mod on_device {
     /// draw refused, and one of `Memoryless` storage fails its command buffer.
     #[test]
     fn every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds() {
-        let Some(library) = functions() else {
-            return;
-        };
+        let library = functions();
         let d = small_descriptor(&library, false);
         each_device_in_both_forms(Label::SmallDrawTextureKinds, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -809,9 +803,7 @@ mod on_device {
     /// at each of the two commits, and the pixels.
     #[test]
     fn every_device_draws_from_a_copy_in_an_earlier_commit_only_declared() {
-        let Some(library) = functions() else {
-            return;
-        };
+        let library = functions();
         let d = small_descriptor(&library, false);
         each_device_in_both_forms(Label::SmallDrawDeclared, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1061,9 +1053,7 @@ mod on_device {
     /// (Linux; `crate::tests::budget`).
     fn count_small_draws(test: Label, managed: bool) {
         const DRAWS: u64 = 4096;
-        let Some(library) = functions() else {
-            return;
-        };
+        let library = functions();
         let d = small_descriptor(&library, false);
         let instance = crate::tests::validation::unlayered(test.name());
         // A Managed buffer keeps its device copy on every device, as on a discrete GPU.
@@ -1151,9 +1141,7 @@ mod on_device {
     /// first draw allocates neither.
     #[test]
     fn every_device_opens_an_encoder_with_the_room_of_an_earlier_one_s_draws() {
-        let Some(library) = functions() else {
-            return;
-        };
+        let library = functions();
         let d = small_descriptor(&library, false);
         each_device(Label::SmallDrawRoom, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1212,9 +1200,7 @@ mod on_device {
     #[test]
     fn every_device_draws_through_an_address_past_many_declarations_at_no_cost() {
         const DRAWS: u64 = 1024;
-        let Some(library) = library(&fixtures_dir().join("examples/heap_draws.ll")) else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("examples/heap_draws.ll"));
         let function = |name| {
             let function = library.function(name).expect("the function");
             StageSource::Function(FunctionDescriptor::new(function))
@@ -1487,17 +1473,14 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     #[test]
     fn every_device_draws_with_two_states_in_turn_within_the_instruction_budget() {
         const DRAWS: u64 = 4096;
-        let libraries =
-            STATES.map(|(count, bar)| {
-                match metal2vulkan_devtools::llvm_assemble_text(&reads(count)) {
-                    Ok(bitcode) => (
-                        count,
-                        bar,
-                        Library::from_air(&bitcode).expect("the library"),
-                    ),
-                    Err(error) => panic!("reads: {error:?}"),
-                }
-            });
+        let libraries = STATES.map(|(count, bar)| {
+            let bitcode = metal2vulkan_devtools::llvm_assemble_text(&reads(count));
+            (
+                count,
+                bar,
+                Library::from_air(&bitcode).expect("the library"),
+            )
+        });
         let test = Label::SmallDrawStates;
         let instance = crate::tests::validation::unlayered(test.name());
         open_each_device(

@@ -27,8 +27,6 @@
 //! the same reading at 1 to 32 threads. Every run takes Vulkan's barrier rule
 //! (`BarrierRule::Vulkan`): an invocation that returned while others wait at a workgroup barrier
 //! traps. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -47,7 +45,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_with, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
-    typed_module_with, AssembleError, Scratch,
+    typed_module_with, Scratch,
 };
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, PrecisionNote,
@@ -79,28 +77,21 @@ const LOCALS: [[u32; 3]; 7] = [
     [1, 1, 1],
 ];
 
-fn assemble_file(path: &std::path::Path, what: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-    }
+fn assemble_file(path: &std::path::Path) -> Vec<u8> {
+    llvm_assemble(path)
 }
 
-fn assemble(stem: &str) -> Option<Vec<u8>> {
-    assemble_file(&engine_dir().join(format!("{stem}.ll")), stem)
+fn assemble(stem: &str) -> Vec<u8> {
+    assemble_file(&engine_dir().join(format!("{stem}.ll")))
 }
 
-/// `text` assembled from a scratch file.
-fn assemble_text(tag: &str, text: &str) -> Option<Vec<u8>> {
+/// `text` assembled.
+fn assemble_text(tag: &str, text: &str) -> Vec<u8> {
     let scratch = Scratch::new(&format!("m2v-simd-emulated-{tag}"));
     let dir = scratch.path();
     let path = dir.join("kernel.ll");
     std::fs::write(&path, text).expect("write");
-    assemble_file(&path, tag)
+    assemble_file(&path)
 }
 
 /// The device address of buffer `index` under the identity domains.
@@ -781,9 +772,7 @@ fn validate(stem: &str, bc: &[u8], kernel: &str) {
 fn half_simd_sums_and_products_are_metals_trees_emulated() {
     use crate::lower::arith::narrow::half_in_16_bits;
     use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
-    let Some(bc) = assemble_text("half-reductions", &h::module()) else {
-        return;
-    };
+    let bc = assemble_text("half-reductions", &h::module());
     let cases: [(&str, u32, fn(u32) -> u32); 2] =
         [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
     for stem in PROFILES {
@@ -811,9 +800,7 @@ fn half_simd_sums_and_products_are_metals_trees_emulated() {
 /// every subgroup width, in full and partially occupied threadgroups.
 #[test]
 fn simd_ops_run_emulated_at_every_width() {
-    let Some(bc) = assemble("simd_ops") else {
-        return;
-    };
+    let bc = assemble("simd_ops");
     for stem in PROFILES {
         for kernel in SIMD_OPS {
             validate(stem, &bc, kernel);
@@ -827,9 +814,7 @@ fn simd_ops_run_emulated_at_every_width() {
 /// every subgroup width.
 #[test]
 fn simd_uniform_runs_emulated_at_every_width() {
-    let Some(bc) = assemble("simd_uniform") else {
-        return;
-    };
+    let bc = assemble("simd_uniform");
     for stem in PROFILES {
         for (kernel, words) in SIMD_UNIFORM {
             validate(stem, &bc, kernel);
@@ -862,18 +847,10 @@ fn simd_uniform_runs_emulated_at_every_width() {
 /// the emulation's. The interpreter runs of this file check their results.
 #[test]
 fn emulated_reductions_scans_and_votes_stay_compact() {
-    let Some(ops) = assemble("simd_ops") else {
-        return;
-    };
-    let Some(uniform) = assemble("simd_uniform") else {
-        return;
-    };
-    let Some(float_min) = float_reduction_kernels("min", false) else {
-        return;
-    };
-    let Some(quads) = assemble("a3_quad_votes_divergent") else {
-        return;
-    };
+    let ops = assemble("simd_ops");
+    let uniform = assemble("simd_uniform");
+    let float_min = float_reduction_kernels("min", false);
+    let quads = assemble("a3_quad_votes_divergent");
     let direct = whole_subgroups_without_the_nan_fact();
     // The divergent float min, the only kernel held below 3x, and the `half` scan the integer
     // rounding put above it.
@@ -944,7 +921,7 @@ fn whole_subgroups_without_the_nan_fact() -> DeviceProfile {
 /// A copy of `simd_ops` whose `simd_minmax_k` (every thread) and `simd_float_prefix_k` (lanes 4
 /// and up of each simdgroup, the others store 7) store the bits of `air.simd_<op>.f32` of
 /// [`float_input`] of the thread instead.
-fn float_reduction_kernels(op: &str, nan: bool) -> Option<Vec<u8>> {
+fn float_reduction_kernels(op: &str, nan: bool) -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join("simd_ops.ll")).expect("read");
     let base = "  %s = mul i32 %1, 7\n  %r = urem i32 %s, 23\n  %rf = uitofp i32 %r to float\n  \
                 %b = fadd float %rf, -1.100000e+01\n";
@@ -1123,9 +1100,7 @@ fn nans_reaching_min_or_max(words: &[u32]) -> Vec<(&'static str, u32)> {
 #[test]
 fn no_nan_reaches_an_emulated_float_min_or_max() {
     for op in ["min", "max"] {
-        let Some(bc) = float_reduction_kernels(op, false) else {
-            return;
-        };
+        let bc = float_reduction_kernels(op, false);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             for kernel in ["simd_minmax_k", "simd_float_prefix_k"] {
@@ -1162,9 +1137,7 @@ const FLOAT_OPS: [&str; 5] = [
 fn emulated_float_reductions_and_scans_take_exactly_the_active_lanes() {
     for op in FLOAT_OPS {
         let nan = matches!(op, "min" | "max");
-        let Some(bc) = float_reduction_kernels(op, nan) else {
-            return;
-        };
+        let bc = float_reduction_kernels(op, nan);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             for kernel in ["simd_minmax_k", "simd_float_prefix_k"] {
@@ -1219,31 +1192,27 @@ fn emulated_float_reductions_and_scans_take_exactly_the_active_lanes() {
 /// other lane `-0`.
 #[test]
 fn an_emulated_float_exclusive_sum_keeps_the_sign_of_zero() {
-    let edit = |stem: &str, from: &str, to: &str| -> Option<Vec<u8>> {
+    let edit = |stem: &str, from: &str, to: &str| -> Vec<u8> {
         let text = std::fs::read_to_string(engine_dir().join(format!("{stem}.ll"))).expect("read");
         assert!(text.contains(from), "{stem}");
         assemble_text(&format!("signed-zero-{stem}"), &text.replacen(from, to, 1))
     };
-    let Some(uniform) = edit(
+    let uniform = edit(
         "simd_uniform",
         "  %5 = tail call fast float @air.simd_prefix_exclusive_sum.f32(float %4) #7\n  \
          %6 = tail call i32 @air.convert.u.i32.f.f32(float %5) #8\n",
         "  %n = fmul float %4, -0.000000e+00\n  \
          %5 = tail call float @air.simd_prefix_exclusive_sum.f32(float %n) #7\n  \
          %6 = bitcast float %5 to i32\n",
-    ) else {
-        return;
-    };
-    let Some(divergent) = edit(
+    );
+    let divergent = edit(
         "simd_ops",
         "  %7 = tail call fast float @air.simd_prefix_exclusive_sum.f32(float %6) #3\n  \
          %8 = tail call i32 @air.convert.u.i32.f.f32(float %7) #4\n",
         "  %n = fmul float %6, -0.000000e+00\n  \
          %7 = tail call float @air.simd_prefix_exclusive_sum.f32(float %n) #3\n  \
          %8 = bitcast float %7 to i32\n",
-    ) else {
-        return;
-    };
+    );
     let neg = (-0.0f32).to_bits();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
@@ -1283,9 +1252,7 @@ fn an_emulated_float_exclusive_sum_keeps_the_sign_of_zero() {
 /// different subgroups), and the scratch is exchanged between workgroup barriers.
 #[test]
 fn emulated_barriers_are_workgroup_barriers() {
-    let Some(bc) = assemble("simd_uniform") else {
-        return;
-    };
+    let bc = assemble("simd_uniform");
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for kernel in ["barrier_k", "vote_k"] {
@@ -1309,15 +1276,9 @@ fn emulated_barriers_are_workgroup_barriers() {
 /// inactive lanes, so votes, ballots, `is_first`, `broadcast_first`, prefix sums, reductions, and
 /// the quad's active mask see exactly the active lanes, at every subgroup width.
 fn divergent_operations_run_predicated(stem: &str) {
-    let Some(ops) = assemble("simd_ops") else {
-        return;
-    };
-    let Some(uniform) = assemble("simd_uniform") else {
-        return;
-    };
-    let Some(quads) = assemble("a3_quad_votes_divergent") else {
-        return;
-    };
+    let ops = assemble("simd_ops");
+    let uniform = assemble("simd_uniform");
+    let quads = assemble("a3_quad_votes_divergent");
     let kernels = SIMD_OPS_DIVERGENT.iter().map(|k| (&ops, *k)).chain([
         (&uniform, "divergent_k"),
         (&quads, "a3_quad_votes_divergent"),
@@ -1341,9 +1302,7 @@ fn divergent_operations_run_predicated_on_runtime_floor() {
 /// Operations in divergent control flow of every shape the walk predicates run exactly on the lanes
 /// that execute them, at every subgroup width and in full and partial threadgroups.
 fn simd_divergent_runs_predicated(stem: &str) {
-    let Some(bc) = assemble("simd_divergent") else {
-        return;
-    };
+    let bc = assemble("simd_divergent");
     for kernel in SIMD_DIVERGENT {
         validate(stem, &bc, kernel);
         run_kernel(stem, &bc, kernel, None);
@@ -1371,9 +1330,7 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration_emulated() {
     const LANES: u32 = 32;
     const TRIPS: [u32; 2] = [3, 4];
     let kernel = "a3_multi_level_break_tail";
-    let Some(bc) = assemble(kernel) else {
-        return;
-    };
+    let bc = assemble(kernel);
     let stop: Vec<u32> = (0..LANES).map(|t| 7 * t % 17).collect();
     let (inner, flat) = (TRIPS[1], TRIPS[0] * TRIPS[1]);
     let want: Vec<u32> = stop
@@ -1452,9 +1409,7 @@ fn a_divergent_matrix_multiply_add_compiles_on_every_emulating_profile() {
         1,
     );
     assert!(text.contains("label %go") && text.contains("\ndone:\n"));
-    let Some(bc) = assemble_text("divergent-matrix", &text) else {
-        return;
-    };
+    let bc = assemble_text("divergent-matrix", &text);
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         let a =
@@ -1471,7 +1426,7 @@ fn a_divergent_matrix_multiply_add_compiles_on_every_emulating_profile() {
 
 /// `barrier_k` with its threadgroup array resized to `words` words and its stored value moved
 /// through a `simd_shuffle_xor`, so the kernel exchanges one word per lane beside its arena.
-fn arena_kernel(words: u32) -> Option<Vec<u8>> {
+fn arena_kernel(words: u32) -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join("simd_uniform.ll")).expect("read");
     let text = text.replace("[128 x i32]", &format!("[{words} x i32]"));
     let text = text.replacen(
@@ -1493,9 +1448,7 @@ fn arena_kernel(words: u32) -> Option<Vec<u8>> {
 /// M3 Max (macOS 27.0.1).
 #[test]
 fn the_static_length_is_rounded_up_to_16_bytes_as_metal_reports_it() {
-    let Some(bc) = arena_kernel(257) else {
-        return;
-    };
+    let bc = arena_kernel(257);
     let dev = lavapipe();
     let pipe = pipeline(&dev, &bc, "barrier_k");
     assert_eq!(pipe.metal_info.static_threadgroup_memory_length, 1040);
@@ -1508,9 +1461,7 @@ fn the_static_length_is_rounded_up_to_16_bytes_as_metal_reports_it() {
 #[test]
 fn the_scratch_must_fit_beside_the_threadgroup_memory() {
     // runtime-floor: 16 KiB. An arena of exactly 16 KiB leaves nothing for the scratch.
-    let Some(full) = arena_kernel(4096) else {
-        return;
-    };
+    let full = arena_kernel(4096);
     let floor = profile("runtime-floor").expect("profile");
     match compile(&full, "barrier_k", &floor) {
         Err(Error::Unsupported(u)) => {
@@ -1527,9 +1478,7 @@ fn the_scratch_must_fit_beside_the_threadgroup_memory() {
     }
     // lavapipe: 32 KiB. An arena of 31 KiB leaves 1 KiB, the scratch of 8 simdgroups, which the
     // reported static length, the kernel's own 31 KiB, does not count.
-    let Some(bc) = arena_kernel(31 * 256) else {
-        return;
-    };
+    let bc = arena_kernel(31 * 256);
     let dev = lavapipe();
     let pipe = pipeline(&dev, &bc, "barrier_k");
     assert_eq!(pipe.metal_info.max_total_threads_per_threadgroup, 256);
@@ -1543,9 +1492,7 @@ fn the_scratch_must_fit_beside_the_threadgroup_memory() {
 /// reports it: neither the arena's minimum nor the scratch.
 #[test]
 fn an_empty_region_declares_the_arena_beside_the_scratch() {
-    let Some(bc) = assemble("simd_uniform") else {
-        return;
-    };
+    let bc = assemble("simd_uniform");
     let dev = lavapipe();
     let pipe = pipeline(&dev, &bc, "region_k");
     assert_eq!(pipe.metal_info.max_total_threads_per_threadgroup, 31 * 32);
@@ -1559,9 +1506,7 @@ fn an_empty_region_declares_the_arena_beside_the_scratch() {
 /// no `DeviceReconvergence` (`lower::simd::reentry`).
 #[test]
 fn emulated_operations_do_not_depend_on_reconvergence() {
-    let Some(bc) = assemble("simd_uniform") else {
-        return;
-    };
+    let bc = assemble("simd_uniform");
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for kernel in ["vote_k", "prefix_k", "quad_vote_k", "barrier_k"] {
@@ -1588,9 +1533,7 @@ fn noted(notes: &[PrecisionNote]) -> bool {
 /// and as the compute pipeline the runtime makes.
 #[test]
 fn emulated_shuffles_keep_metals_reconvergence_without_maximal_reconvergence() {
-    let Some(bc) = assemble("dsm2_shuffle_past_n") else {
-        return;
-    };
+    let bc = assemble("dsm2_shuffle_past_n");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles/lavapipe.json");
     let text = std::fs::read_to_string(path).expect("profile");
@@ -1720,15 +1663,9 @@ fn run_variant(bc: &[u8], kernel: &str, words: Option<u32>) {
 /// kernel's emulated-simdgroups variant at 1, 4, 8, 16, 15 (5 x 3), and 32 threads.
 #[test]
 fn partial_simdgroups_run_on_the_emulated_variant_of_a_direct_kernel() {
-    let Some(ops) = assemble("simd_ops") else {
-        return;
-    };
-    let Some(uniform) = assemble("simd_uniform") else {
-        return;
-    };
-    let Some(divergent) = assemble("simd_divergent") else {
-        return;
-    };
+    let ops = assemble("simd_ops");
+    let uniform = assemble("simd_uniform");
+    let divergent = assemble("simd_divergent");
     for kernel in SIMD_OPS {
         run_variant(&ops, kernel, None);
     }
@@ -1765,9 +1702,7 @@ fn device(name: &str) -> Device {
 /// predicated), at every subgroup width and in full and partially occupied threadgroups: exactly
 /// the lanes that run the operation set their bits.
 fn simd_masks_run_emulated(stem: &str) {
-    let Some(bc) = assemble("simd_masks") else {
-        return;
-    };
+    let bc = assemble("simd_masks");
     for kernel in [
         "mask_quad_ballot_k",
         "mask_quad_ballot_divergent_k",
@@ -1799,9 +1734,7 @@ fn an_emulated_exchange_reaches_a_word_with_one_access_chain() {
     const ACCESS_CHAIN: u32 = 65;
     const IMUL: u32 = 132;
     const WORKGROUP: u32 = 4;
-    let Some(bc) = assemble("simd_divergent") else {
-        return;
-    };
+    let bc = assemble("simd_divergent");
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         let words = compile(&bc, "guard_shuffle_k", &p)
@@ -1953,9 +1886,7 @@ fn a_kernel_storing_rows_runs_its_grid_in_tiles() {
         ("row_cells_wrapping_guarded", RowStores::WrappingCells, true),
         ("row_neighbours_guarded", RowStores::Neighbours, true),
     ] {
-        let Some(bc) = assemble_text(name, &row_store_kernel(name, stores, guarded)) else {
-            return;
-        };
+        let bc = assemble_text(name, &row_store_kernel(name, stores, guarded));
         let (plain, _) =
             typed_module(&bc, name, dev.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(plain.simd, (SimdClass::None, Tier::NoSubgroup), "{name}");
@@ -1994,9 +1925,7 @@ fn a_kernel_storing_rows_runs_its_grid_in_tiles() {
 /// subgroup requirement and no stage flags.
 #[test]
 fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
-    let Some(bc) = assemble("simd_ops") else {
-        return;
-    };
+    let bc = assemble("simd_ops");
     let dev = direct();
     let budget = Budget::standard();
     let f = Library::from_air(&bc)
@@ -2054,9 +1983,7 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
         1,
     );
     assert!(text.contains("label %go") && text.contains("\ndone:\n"));
-    let Some(bc) = assemble_text("direct-divergent-matrix", &text) else {
-        return;
-    };
+    let bc = assemble_text("direct-divergent-matrix", &text);
     compile(&bc, "matrix_thread_elements", p).expect("Direct");
     let variant = emulated(&bc, "matrix_thread_elements").expect("the variant");
     assert!(variant
@@ -2067,9 +1994,7 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
 
     // 32 KiB of shared memory: an arena of 32 KiB leaves nothing for the scratch.
     assert_eq!(p.fields().limits.max_compute_shared_memory_size, 32 * 1024);
-    let Some(full) = arena_kernel(8192) else {
-        return;
-    };
+    let full = arena_kernel(8192);
     compile(&full, "barrier_k", p).expect("Direct");
     match emulated(&full, "barrier_k") {
         Err(Error::Unsupported(u)) => {
@@ -2081,9 +2006,7 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
     }
 
     // An arena of 31 KiB leaves the scratch of 8 simdgroups.
-    let Some(bc) = arena_kernel(31 * 256) else {
-        return;
-    };
+    let bc = arena_kernel(31 * 256);
     let variant = dev
         .compile_compute_pipeline(
             &ComputePipelineDescriptor::new(StageSource::Compiled(

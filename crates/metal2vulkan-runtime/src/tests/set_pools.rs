@@ -18,8 +18,7 @@
 //!   between iterations 100 and 200, and none is left once the device drops.
 //!
 //! Each command buffer's outputs are checked. A device that keeps its kernels' buffers at their
-//! addresses writes no set and holds no pool. `llvm-as` assembles the fixture; without it the
-//! tests skip visibly.
+//! addresses writes no set and holds no pool.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -125,17 +124,15 @@ mod on_device {
         }
     }
 
-    fn state(name: &str, device: &Device) -> Option<ComputePipelineState> {
-        let library = examples()?;
-        Some(kernel(name, device, &library, "scale_and_offset"))
+    fn state(name: &str, device: &Device) -> ComputePipelineState {
+        let library = examples();
+        kernel(name, device, &library, "scale_and_offset")
     }
 
     #[test]
     fn every_device_shares_its_set_pools_and_keeps_at_most_seventeen() {
         each_device(Label::SetPools, |name, _, device| {
-            let Some(state) = state(name, &device) else {
-                return;
-            };
+            let state = state(name, &device);
             let bound = device.translator().profile().binds_kernel_buffers();
             let counters = device.counters();
             let pools = || counters.gauges().buffer_set_pools;
@@ -200,9 +197,7 @@ mod on_device {
     #[test]
     fn every_device_takes_sets_from_two_threads_at_once() {
         each_device(Label::SetPoolsThreads, |name, _, device| {
-            let Some(state) = state(name, &device) else {
-                return;
-            };
+            let state = state(name, &device);
             let bound = device.translator().profile().binds_kernel_buffers();
             let counters = device.counters();
             let mut arena = Arena::new(&device);
@@ -265,9 +260,7 @@ mod on_device {
     #[test]
     fn every_device_s_set_pools_hold_flat_across_an_encode_and_retire_loop() {
         each_device(Label::SetPoolsLoop, |name, _, device| {
-            let Some(state) = state(name, &device) else {
-                return;
-            };
+            let state = state(name, &device);
             let bound = device.translator().profile().binds_kernel_buffers();
             let counters = device.counters();
             let pools = || counters.gauges().buffer_set_pools;

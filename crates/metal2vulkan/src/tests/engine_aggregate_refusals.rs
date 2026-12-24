@@ -29,11 +29,11 @@
 //!
 //! Each outcome is printed before any is judged, so one run names every structure.
 //!
-//! `llvm-as` assembles the module; without it the test skips visibly. No GPU is used.
+//! No GPU is used.
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, Limit, LowerFamily, Needs};
-use crate::pipeline::testing::{compile, llvm_assemble_text, profile, AssembleError};
+use crate::pipeline::testing::{compile, llvm_assemble_text, profile};
 
 const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
@@ -263,24 +263,15 @@ fn judge(bitcode: &[u8], cases: Vec<(&str, &str, String)>) -> Vec<String> {
     failed
 }
 
-/// The module assembled, or `None` where `llvm-as` is missing.
-fn assembled() -> Option<Vec<u8>> {
-    match llvm_assemble_text(&module()) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("llvm-as rejected the module: {e:?}"),
-    }
+/// The module assembled.
+fn assembled() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// Each kernel's outcome is the refusal its structure names.
 #[test]
 fn each_aggregate_refusal_names_its_structure() {
-    let Some(bitcode) = assembled() else {
-        return;
-    };
+    let bitcode = assembled();
     let m3 = "moltenvk-m3";
     let access = |cause: &str| refusal(LowerFamily::Access, &format!("Access({cause})"));
     let arith = |cause: &str| refusal(LowerFamily::Arith, &format!("Arith({cause})"));
@@ -304,9 +295,7 @@ fn each_aggregate_refusal_names_its_structure() {
 /// A phi of an aggregate holding no pointer past the bounds is refused as `AggregateSize`.
 #[test]
 fn a_plain_aggregate_past_the_bounds_names_its_size() {
-    let Some(bitcode) = assembled() else {
-        return;
-    };
+    let bitcode = assembled();
     let size = refusal(LowerFamily::Arith, "Arith(AggregateSize)");
     let failed = judge(
         &bitcode,

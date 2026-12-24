@@ -16,8 +16,6 @@
 //!   reads slot 0 first and names slot 1; after the merge each thread reads and writes the slot
 //!   its pointer names, compares the pointer with slot 1's (equal, and unsigned less than),
 //!   stores its address as two words and as a pointer, and reads slot 1 directly.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -238,9 +236,7 @@ fn cycle_answer(t: u32, w1: &[u32], w2: &[u32], at2: u64) -> (Vec<u32>, u32, u32
 #[test]
 fn an_irreducible_cycle_reaches_each_slot_at_its_device_address() {
     let name = "cycle";
-    let Some(bc) = assemble(name, &kernel(name, 4, CYCLE, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel(name, 4, CYCLE, ""));
     let threads = CYCLE_THREADS as usize;
     let w1: Vec<u32> = (0..17u32).map(|k| 0x0100_0000 + 0x0101 * k).collect();
     let w2: Vec<u32> = (0..16u32).map(|k| 0x00AB_0000 ^ (0x01F1 * k)).collect();
@@ -361,9 +357,7 @@ m:
 #[test]
 fn a_phi_over_two_slots_is_the_slot_its_path_names_and_its_metal_address() {
     let name = "merged";
-    let Some(bc) = assemble(name, &kernel(name, 4, MERGED, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel(name, 4, MERGED, ""));
     let threads = MERGED_THREADS as usize;
     let w0: Vec<u32> = (0..24u32).map(|k| 0x0A00_0000 + 3 * k).collect();
     let w1: Vec<u32> = (0..24u32).map(|k| 0x0B00_0000 + 5 * k).collect();

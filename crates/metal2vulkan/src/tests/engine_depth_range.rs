@@ -9,41 +9,19 @@
 //! the texels the consumer holds, which a colour image keeps, and record nothing, their use stated
 //! by the interface's `TextureSlot::access`. A size query reads no texel, and a color texture's read
 //! is not a depth texel.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::requirements::VkExtension;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::SlotInterface;
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, profile, AssembleError};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, profile};
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// Nearest, clamp-to-edge, normalized coordinates (a public fixture's constexpr sampler).
 const SAMPLER_WORDS: u64 = 34901797601017929;
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-depth-range-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{body}"),
-    }
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// A kernel that computes `%v` (a `float`) from texture `%t` of MSL type `tex_ty` by `body` and
@@ -169,9 +147,7 @@ fn depth_comparisons_record_the_restricted_range_on_every_device() {
         ("m3", profile("moltenvk-m3").expect("m3")),
     ];
     for (form, text, texels, compares) in depth_kernels() {
-        let Some(bc) = assemble(form, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for (device, p) in &profiles {
             let device_compares = compares;
             let expected = device_compares;

@@ -16,8 +16,6 @@
 //! reads past the level's extent on each axis (inside level 0's), at face 6 and past, at the level
 //! count and past, at the cube count and past, and at `u32::MAX` on each operand: each Metal's
 //! out-of-bounds texel, zero with alpha 1 for a format without alpha, and zero for a depth.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -29,7 +27,7 @@ mod on_device {
         IndexClass, Library, PixelFormat, Region, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Level 0's side of every texture.
     const SIDE: u32 = 4;
@@ -450,14 +448,7 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
     /// 2D array's fetches of the same bytes, the out-of-bounds ones zero.
     #[test]
     fn every_device_reads_a_cube_by_face_as_its_texels() {
-        let bitcode = match llvm_assemble_text(KERNELS) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("cube_reads: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNELS);
         let library = Library::from_air(&bitcode).expect("the library");
         each_device(Label::CubeReads, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 7))

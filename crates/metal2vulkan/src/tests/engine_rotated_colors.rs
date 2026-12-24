@@ -17,7 +17,7 @@
 //!   (`FormatCause::RotatedCoverage`);
 //! - a blend not exact by construction records `PrecisionNote::RotatedBlendRounding`.
 //!
-//! No GPU is used. `llvm-as` assembles the fixture; a missing tool skips visibly.
+//! No GPU is used.
 
 use crate::budget::Budget;
 use crate::device::requirements::{VkFeature, VkLimit};
@@ -29,7 +29,7 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
     VertexDescriptor,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::{
     FunctionDescriptor, PrecisionNote, RenderPipeline, RenderPipelineDescriptor, StageSource,
 };
@@ -58,15 +58,8 @@ fn devices() -> Vec<(String, Device)> {
     out
 }
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("stage_io.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected stage_io: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("stage_io.ll"))
 }
 
 /// `stage_io`'s vertex and fragment functions, color 0 of `color`, color 2 `RGBA32Uint` where
@@ -180,9 +173,7 @@ fn blended(
 
 #[test]
 fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
-    let Some(bc) = fixture() else {
-        return;
-    };
+    let bc = fixture();
     let mut checked = 0;
     for (stem, dev) in devices() {
         let compile = |c, color2| {

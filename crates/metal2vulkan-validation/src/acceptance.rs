@@ -1089,17 +1089,10 @@ mod tests {
     use metal2vulkan::library::FunctionConstantValue;
     use metal2vulkan::metal::PixelFormat;
     use metal2vulkan::vk;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
-    fn fixture(name: &str) -> Option<Vec<u8>> {
-        match llvm_assemble(&engine_dir().join(name)) {
-            Ok(bytes) => Some(bytes),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-        }
+    fn fixture(name: &str) -> Vec<u8> {
+        llvm_assemble(&engine_dir().join(name))
     }
 
     /// A kernel row reading stage inputs compiles under the stage-input descriptor its AIR implies
@@ -1107,9 +1100,7 @@ mod tests {
     /// buffers.
     #[test]
     fn a_stage_input_kernel_row_compiles_under_its_implied_descriptor() {
-        let Some(bitcode) = fixture("kernel_stage_in.ll") else {
-            return;
-        };
+        let bitcode = fixture("kernel_stage_in.ll");
         let device =
             Device::from_queries(crate::engine::load_description("moltenvk-m3").unwrap()).unwrap();
         let undefined = FunctionConstantValues::defaults();
@@ -1152,9 +1143,7 @@ mod tests {
     /// attributes' buffers.
     #[test]
     fn a_stage_input_kernel_request_compiles_under_its_descriptor() {
-        let Some(bitcode) = fixture("kernel_stage_in.ll") else {
-            return;
-        };
+        let bitcode = fixture("kernel_stage_in.ll");
         let device = crate::engine::load_device("moltenvk-m3").unwrap();
         let undefined = FunctionConstantValues::defaults();
         let descriptor = stage_inputs::implied_descriptor(&bitcode, "stage_in_fetch", &undefined)
@@ -1182,9 +1171,7 @@ mod tests {
 
     #[test]
     fn a_kernel_row_compiles_to_a_compute_pipeline_carrying_its_binder_layout() {
-        let Some(bitcode) = fixture("store_const.ll") else {
-            return;
-        };
+        let bitcode = fixture("store_const.ll");
         let device = crate::engine::load_device("runtime-floor").unwrap();
         let RowCompile::Compiled(pipeline) =
             compile_row(&bitcode, "store_const", RowStage::Kernel, &device, None)
@@ -1247,9 +1234,7 @@ mod tests {
     /// passthrough vertex companion and the attachments its outputs imply.
     #[test]
     fn vertex_and_fragment_rows_compile_with_their_derived_inputs() {
-        let Some(bitcode) = fixture("stage_io.ll") else {
-            return;
-        };
+        let bitcode = fixture("stage_io.ll");
         let device = crate::engine::load_device("lavapipe").unwrap();
         let row = |entry, stage| match compile_row(&bitcode, entry, stage, &device, None) {
             RowCompile::Compiled(pipeline) => match *pipeline {
@@ -1296,9 +1281,7 @@ mod tests {
             }
             Err(error) => panic!("{error}\n{ll}"),
         };
-        let Some(vector) = fixture("kernel_vector_function_constant.ll") else {
-            return;
-        };
+        let vector = fixture("kernel_vector_function_constant.ll");
         let flag = |value: u8| {
             FunctionConstantValues::defaults().with_index(
                 0,
@@ -1351,13 +1334,11 @@ mod tests {
     /// descriptor of its patch inputs, which the row derives).
     #[test]
     fn a_rows_words_are_the_module_the_translation_sweep_counts() {
-        let (Some(stage_io), Some(store_const), Some(tessellation)) = (
+        let (stage_io, store_const, tessellation) = (
             fixture("stage_io.ll"),
             fixture("store_const.ll"),
             fixture("tessellation.ll"),
-        ) else {
-            return;
-        };
+        );
         let device = crate::engine::load_device("lavapipe").unwrap();
         let profile = crate::engine::load_profile("lavapipe").unwrap();
         /// What the translation sweep has for the row's function compiled alone.
@@ -1449,9 +1430,7 @@ mod tests {
     /// target into `RGBA32Uint` was `InvalidDescriptor(ColorAttachment { index: 2, .. })`).
     #[test]
     fn a_fragment_row_with_narrow_outputs_compiles_into_its_derived_attachments() {
-        let Some(bitcode) = fixture("signed_color.ll") else {
-            return;
-        };
+        let bitcode = fixture("signed_color.ll");
         let device = crate::engine::load_device("moltenvk-m3").unwrap();
         let RowCompile::Compiled(pipeline) = compile_row(
             &bitcode,
@@ -1493,9 +1472,7 @@ mod tests {
     #[test]
     fn post_tessellation_vertex_rows_compile_to_tessellation_pipelines() {
         use metal2vulkan::device::VkFeature;
-        let Some(bitcode) = fixture("tessellation.ll") else {
-            return;
-        };
+        let bitcode = fixture("tessellation.ll");
         let untessellated = {
             let mut description = description("runtime-floor");
             for feature in [
@@ -1557,12 +1534,10 @@ mod tests {
     /// error before anything decodes, never a product outcome.
     #[test]
     fn a_request_function_links_the_functions_of_its_libraries() {
-        let (Some(caller), Some(functions)) = (
+        let (caller, functions) = (
             fixture("linked_visible_caller.ll"),
             fixture("linked_visible_functions.ll"),
-        ) else {
-            return;
-        };
+        );
         let device = crate::engine::load_device("moltenvk-m3").unwrap();
         let request = |linked: Vec<LinkedLibrary>| PipelineRequest::Kernel {
             function: RequestFunction {
@@ -1660,12 +1635,10 @@ mod tests {
     /// library does not declare among them, which the compile ignores as Metal does.
     #[test]
     fn a_linked_function_is_made_with_the_request_functions_constants() {
-        let (Some(declares), Some(declares_none)) = (
+        let (declares, declares_none) = (
             fixture("kernel_vector_function_constant.ll"),
             fixture("linked_visible_functions.ll"),
-        ) else {
-            return;
-        };
+        );
         let uint4 = |value: u32| {
             FunctionConstantValue::new(
                 metal2vulkan::metal::DataType::UInt4,
@@ -1785,9 +1758,7 @@ mod tests {
     #[test]
     fn a_render_row_names_extended_dynamic_state_the_device_did_not_enable() {
         use metal2vulkan::device::{ApiVersion, VkFeature};
-        let Some(bitcode) = fixture("stage_io.ll") else {
-            return;
-        };
+        let bitcode = fixture("stage_io.ll");
         let device = crate::engine::load_device("lavapipe").unwrap();
         let pipeline = match compile_row(
             &bitcode,

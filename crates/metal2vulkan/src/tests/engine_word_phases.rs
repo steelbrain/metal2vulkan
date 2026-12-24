@@ -15,8 +15,6 @@
 //! of 16, each element at its own address. The variant a dispatch so bound runs
 //! (`LoweringInputs::word_bound_buffers`) claims and states 4 for those buffers, and answers
 //! Metal's words on the interpreter there, where the plain module traps.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +29,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept_with, compile_with, description, engine_dir, link_and_validate,
-    llvm_assemble, meter, specialized_entry, AssembleError,
+    llvm_assemble, meter, specialized_entry,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -45,15 +43,8 @@ use metal2vulkan_devtools::vector_word_phases::{
 /// `MemoryAccess`'s `Aligned` bit.
 const ALIGNED: u32 = 0x2;
 
-fn bitcode() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{FIXTURE}: {e:?}"),
-    }
+fn bitcode() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll")))
 }
 
 /// The word the runtime pushes for a buffer slot's `SlotGuestBase` at `address` under the identity
@@ -179,9 +170,7 @@ pub(super) fn device_alignments(words: &[u32]) -> Vec<u32> {
 /// alignment (`RuntimeFact::AddressAlignment`). Each module passes L3.
 #[test]
 fn device_accesses_claim_at_most_the_proven_alignment() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let profiles = identity_profiles();
     for stem in [
         "lavapipe",
@@ -237,9 +226,7 @@ fn device_accesses_claim_at_most_the_proven_alignment() {
 /// buffers, and no access traps on its `Aligned` operand.
 #[test]
 fn vector_accesses_answer_metal_at_every_word_phase() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let before = inputs();
     for (stem, p) in identity_profiles()
         .iter()
@@ -309,9 +296,7 @@ fn word_bound() -> LowerInputs {
 /// arguments' alignment is 4 already, compiles to its plain module's words. Each module passes L3.
 #[test]
 fn a_word_bound_variant_claims_and_states_4() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     for (stem, p) in &identity_profiles() {
         let what = format!("{VEC16} word-bound on {stem}");
         let a =
@@ -346,9 +331,7 @@ fn a_word_bound_variant_claims_and_states_4() {
 /// offsets are proven to be from the buffer's address, traps there.
 #[test]
 fn vec16_answers_metal_bound_at_a_multiple_of_4() {
-    let Some(bc) = bitcode() else {
-        return;
-    };
+    let bc = bitcode();
     let before = inputs();
     let (a_at, b_at) = VEC16_AT_WORDS;
     let want = answer_at(0, VEC16_AT_WORDS);

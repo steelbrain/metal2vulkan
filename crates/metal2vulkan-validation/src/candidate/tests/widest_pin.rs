@@ -105,7 +105,7 @@ fn fires(entry: &str, bitcode: &[u8]) -> bool {
 
 #[test]
 fn the_widest_pin_rule_s_integer_kernels_give_their_exact_answers_through_the_runtime() {
-    let bitcode = llvm_assemble(&engine_dir().join("wps_shuffles.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("wps_shuffles.ll"));
     for (k, s) in KERNELS {
         let entry = format!("wps_uint_k{k}_s{s}");
         let input = input(THREADS * k);
@@ -138,7 +138,7 @@ fn product(input: &[u8]) -> Vec<f32> {
 #[test]
 fn a_small_kernel_of_matrix_products_gives_its_exact_answers_through_the_runtime() {
     let entry = "dsm_uniform";
-    let bitcode = llvm_assemble(&engine_dir().join("dsm_uniform.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("dsm_uniform.ll"));
     eprintln!(
         "{entry}: the widest-pin rule fires on this device: {}",
         fires(entry, &bitcode)

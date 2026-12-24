@@ -39,9 +39,8 @@
 //!   every read finds the texels it is owed. So too of a blit into the texture, from a texture or
 //!   a buffer, whole or in part.
 //!
-//! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
-//! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
-//! the tests that draw skip visibly.
+//! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own pixel
+//! and `colored_fragment` writes the vertices' colour.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -115,9 +114,7 @@ mod on_device {
     /// pass's texels are compared, and each device prints its form.
     #[test]
     fn every_device_counts_the_renderings_an_encoder_ends_before_its_first_draw() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let label = Label::PassCountsFirstDraw;
@@ -238,9 +235,7 @@ mod on_device {
     /// input attachment takes in its place. The texels are read back.
     #[test]
     fn every_device_records_no_first_barrier_where_a_copy_or_a_move_goes_ahead() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let label = Label::PassCountsFirstBarrier;
         each_device(label, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
@@ -1255,9 +1250,7 @@ mod on_device {
     /// the draw's copy back took the pass's.
     #[test]
     fn every_device_begins_twice_only_for_a_first_draws_copy_of_what_its_load_clears() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let label = Label::PassCountsCopyFirst;
         each_device(label, |name, _, device| {
@@ -1363,9 +1356,7 @@ mod on_device {
     /// `Boolean` result is not 0.
     #[test]
     fn every_device_begins_once_for_a_visibility_query_before_its_first_draw() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let label = Label::PassCountsQueryFirst;
         each_device(label, |name, _, device| {

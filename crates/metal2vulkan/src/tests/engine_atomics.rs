@@ -17,11 +17,8 @@
 //!   scope, and `GLSL450` with `Coherent` storage buffers elsewhere, exact either way.
 //! - A coherent access beside a storage image orders the image's texels: `NonPrivateTexel` under the
 //!   Vulkan model, `Coherent` storage images under `GLSL450`.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
@@ -34,8 +31,8 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, typed_module,
-    typed_module_with, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    typed_module, typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -70,29 +67,11 @@ fn without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
         .clone()
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-atomics-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// Compile entry `entry` of `bc` for `prof` and pass L3.
@@ -268,9 +247,7 @@ fn f(x: f32) -> u32 {
 /// Every operation, 64 contending invocations, both orders.
 #[test]
 fn buffer_atomics_are_exact_under_contention() {
-    let Some(bc) = assemble("counters", COUNTERS) else {
-        return;
-    };
+    let bc = assemble(COUNTERS);
     const N: u32 = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -331,14 +308,7 @@ fn buffer_atomics_are_exact_under_contention() {
 /// (initialized by thread 0 before a barrier) is stored to `unsigned_words[1]`.
 #[test]
 fn the_atomic_xor_and_subtract_fixture_is_exact() {
-    let bc = match llvm_assemble(&fixtures_dir().join("kernel_atomic_xor_and_subtract.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{why}"),
-    };
+    let bc = llvm_assemble(&fixtures_dir().join("kernel_atomic_xor_and_subtract.ll"));
     const N: u32 = 64;
     let entry = "kernel_atomic_xor_and_subtract";
     let sum: u32 = (1..=N).sum();
@@ -406,9 +376,7 @@ declare i32 @air.atomic.local.cmpxchg.weak.i32(ptr addrspace(3), ptr, i32, i32, 
 /// then loads the winner's value.
 #[test]
 fn a_threadgroup_compare_exchange_writes_back_its_expected_value() {
-    let Some(bc) = assemble("tg_cmpxchg", TG_CMPXCHG) else {
-        return;
-    };
+    let bc = assemble(TG_CMPXCHG);
     const N: usize = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -467,9 +435,7 @@ fn lowers(plan: &Plan, base: &str) -> bool {
 /// value 0, nothing written).
 #[test]
 fn an_out_of_bounds_buffer_atomic_is_contained() {
-    let Some(bc) = assemble("oob", OOB) else {
-        return;
-    };
+    let bc = assemble(OOB);
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "oob", &prof, stem);
@@ -514,9 +480,7 @@ declare i64 @air.atomic.{space}.max.u.i64({ptr}, i64, i32, i32, i1)
 #[test]
 fn int64_atomics_refuse_by_the_profiles_features() {
     for (space, shared) in [("global", false), ("local", true)] {
-        let Some(bc) = assemble(space, &int64_kernel(space)) else {
-            return;
-        };
+        let bc = assemble(&int64_kernel(space));
         for stem in PROFILES {
             let prof = p(stem);
             let leaf = &prof.fields().leaf;
@@ -589,9 +553,7 @@ declare i64 @air.atomic.global.max.u.i64(ptr addrspace(1), i64, i32, i32, i1)
 /// invocations on every profile with `shaderBufferInt64Atomics` and device addresses.
 #[test]
 fn int64_buffer_atomics_are_exact_through_device_addresses() {
-    let Some(bc) = assemble("wide64", WIDE) else {
-        return;
-    };
+    let bc = assemble(WIDE);
     const N: usize = 64;
     for stem in [
         "lavapipe",
@@ -663,9 +625,7 @@ declare void @air.atomic.global.min.u.i64(ptr addrspace(1), i64, i32, i32, i1)
 /// device addresses.
 #[test]
 fn result_less_ulong_min_max_atomics_are_exact() {
-    let Some(bc) = assemble("ulong_min_max", ULONG_MIN_MAX) else {
-        return;
-    };
+    let bc = assemble(ULONG_MIN_MAX);
     const N: usize = 64;
     for stem in [
         "lavapipe",
@@ -727,9 +687,7 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 /// `access.load.switch.psb_and_view.checked`.
 #[test]
 fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
-    let Some(bc) = assemble("addressed_and_viewed", ADDRESSED_AND_VIEWED) else {
-        return;
-    };
+    let bc = assemble(ADDRESSED_AND_VIEWED);
     let entry = "addressed_and_viewed";
     let names = |prof: &DeviceProfile| {
         let (plan, _) = typed_module(&bc, entry, prof).expect("module");
@@ -781,9 +739,7 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
 /// 64-bit buffer atomics refuses the typed atomic.
 #[test]
 fn every_push_field_a_mixed_load_reads_is_placed() {
-    let Some(bc) = assemble("addressed_and_viewed", ADDRESSED_AND_VIEWED) else {
-        return;
-    };
+    let bc = assemble(ADDRESSED_AND_VIEWED);
     let entry = "addressed_and_viewed";
     let address = super::engine_word_phases::identity_profiles();
     let bound = super::engine_word_phases::bound_identity_profiles();
@@ -845,9 +801,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 /// side reached through a bound descriptor view adds no token: `engine_copy`'s census.)
 #[test]
 fn a_memory_intrinsic_names_each_side_by_what_it_reaches() {
-    let Some(bc) = assemble("addressed_copies", ADDRESSED_COPIES) else {
-        return;
-    };
+    let bc = assemble(ADDRESSED_COPIES);
     let entry = "addressed_copies";
     let (what, prof) = ("lavapipe", p("lavapipe"));
     l3(&bc, entry, &prof, what);
@@ -936,9 +890,7 @@ entry:
 /// contending invocations in both scheduling orders, and pass L3 on every profile.
 #[test]
 fn llvm_atomics_are_exact_under_contention() {
-    let Some(bc) = assemble("llvm_rmw", LLVM_RMW) else {
-        return;
-    };
+    let bc = assemble(LLVM_RMW);
     const N: u32 = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -1033,9 +985,7 @@ declare void @air.wg.barrier(i32, i32)
 /// loads the total after the barrier.
 #[test]
 fn llvm_threadgroup_atomics_are_exact() {
-    let Some(bc) = assemble("llvm_tg", LLVM_TG) else {
-        return;
-    };
+    let bc = assemble(LLVM_TG);
     const N: u32 = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -1143,9 +1093,7 @@ entry:
 /// containing word that leaves the neighbouring fields as the other invocations wrote them.
 #[test]
 fn narrow_atomics_are_exact_under_contention() {
-    let Some(bc) = assemble("narrow", NARROW) else {
-        return;
-    };
+    let bc = assemble(NARROW);
     const N: u32 = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -1247,9 +1195,7 @@ declare void @air.wg.barrier(i32, i32)
 /// permutation of `0..N/4`), and a word and a half-word atomic load read the fields.
 #[test]
 fn narrow_threadgroup_atomics_are_exact() {
-    let Some(bc) = assemble("narrow_tg", NARROW_TG) else {
-        return;
-    };
+    let bc = assemble(NARROW_TG);
     const N: u32 = 64;
     for stem in PROFILES {
         let prof = p(stem);
@@ -1307,9 +1253,7 @@ entry:
 /// position): contained (no trap, old value 0, nothing written) by the in-shader check.
 #[test]
 fn an_out_of_bounds_narrow_atomic_is_contained() {
-    let Some(bc) = assemble("narrow_oob", NARROW_OOB) else {
-        return;
-    };
+    let bc = assemble(NARROW_OOB);
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "narrow_oob", &prof, stem);
@@ -1371,9 +1315,7 @@ declare i32 @air.load.system_coherent.volatile.i32.p1i32(ptr addrspace(1))
 #[test]
 fn coherent_accesses_select_the_vulkan_memory_model() {
     use crate::spirv::ir::Inst;
-    let Some(bc) = assemble("coherent", COHERENT) else {
-        return;
-    };
+    let bc = assemble(COHERENT);
     const N: usize = 64;
     let (mut forms, mut refused) = ([0; 2], 0);
     // Every profile that takes threadgroup memory has the Vulkan memory model, so the other forms
@@ -1555,20 +1497,12 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
 fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
     use crate::spirv::ir::{Inst, TexelMemory};
-    let Some(coherent) = assemble(
-        "coherent_image",
-        &coherent_image_kernel(
-            "call void @air.store.device_coherent.i32.p1i32(i32 %e, ptr addrspace(1) %p)",
-        ),
-    ) else {
-        return;
-    };
-    let Some(plain) = assemble(
-        "plain_image",
-        &coherent_image_kernel("store i32 %e, ptr addrspace(1) %p, align 4"),
-    ) else {
-        return;
-    };
+    let coherent = assemble(&coherent_image_kernel(
+        "call void @air.store.device_coherent.i32.p1i32(i32 %e, ptr addrspace(1) %p)",
+    ));
+    let plain = assemble(&coherent_image_kernel(
+        "store i32 %e, ptr addrspace(1) %p, align 4",
+    ));
     let mut inputs = LowerInputs::new();
     inputs.storage_images.insert(
         SlotRef {
@@ -1671,9 +1605,7 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
             "@air.write_texture_2d.u.v4i32",
             "@air.write_texture_2d.device_coherent.u.v4i32",
         );
-    let Some(bc) = assemble("device_coherent_image", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let mut inputs = LowerInputs::new();
     inputs.storage_images.insert(
         SlotRef {
@@ -1817,9 +1749,7 @@ declare void @air.wg.barrier(i32, i32)
 #[test]
 fn a_relaxed_load_acquires_where_its_loops_exit_depends_on_it() {
     use crate::spirv::ir::{Inst, MemoryOrder, Scope};
-    let Some(bc) = assemble("spins", SPINS) else {
-        return;
-    };
+    let bc = assemble(SPINS);
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "spins", &prof, stem);

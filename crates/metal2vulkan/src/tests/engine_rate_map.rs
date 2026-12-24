@@ -14,13 +14,10 @@
 //! A far coordinate's saturating index reads before or past the buffer, which the in-shader check
 //! reads as 0.
 //!
-//! The kernel is the shape Apple's compiler emits for
-//! `out[tid] = float4(dec.map_screen_to_physical_coordinates(in[tid], layer),
-//! dec.map_physical_to_screen_coordinates(in[tid], layer))` (fast math, denormals off).
-//! `llvm-as` assembles it; without it the tests skip visibly. The `uint2` overloads are
-//! `integer`'s.
-
-use std::sync::atomic::{AtomicU64, Ordering};
+//! The kernel is the shape Apple's compiler emits for `out[tid] =
+//! float4(dec.map_screen_to_physical_coordinates(in[tid], layer),
+//! dec.map_physical_to_screen_coordinates(in[tid], layer))` (fast math, denormals off). `llvm-as`
+//! assembles it. The `uint2` overloads are `integer`'s.
 
 use crate::air::canon::rate_map_data as format;
 use crate::bind::{RasterizationRateMap, RateMapAxis, RateMapDescriptor, RateMapLayerDescriptor};
@@ -28,9 +25,7 @@ use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
-};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -80,26 +75,8 @@ attributes #2 = { nounwind willreturn memory(argmem: read) }
 !23 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-rate-map-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// Committed profile `stem`, as `Device::from_queries` derives it.
@@ -257,9 +234,7 @@ fn maps() -> Vec<(&'static str, RasterizationRateMap)> {
 /// some of them denormal, answers otherwise at some points.
 #[test]
 fn the_decoder_answers_as_the_map() {
-    let Some(bc) = assemble(KERNEL) else {
-        return;
-    };
+    let bc = assemble(KERNEL);
     let (mut metals, mut apart) = (0, 0);
     for stem in PROFILES {
         let what = stem;
@@ -346,9 +321,7 @@ fn the_decoder_answers_as_the_map() {
 /// without a fault: the in-shader check contains every read past the buffer.
 #[test]
 fn stray_words_decode_without_a_fault() {
-    let Some(bc) = assemble(KERNEL) else {
-        return;
-    };
+    let bc = assemble(KERNEL);
     let mut seed = 0x9e37_79b9u32;
     let garbage: Vec<u8> = (0..64)
         .flat_map(|_| {
@@ -423,9 +396,7 @@ attributes #1 = { nounwind willreturn memory(argmem: read) }
 !22 = !{i32 2, i32 8, i32 0}
 !23 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let Some(bc) = assemble(text) else {
-        return;
-    };
+    let bc = assemble(text);
     for stem in PROFILES {
         let what = stem;
         let p = profile_with(stem);

@@ -18,24 +18,15 @@ use crate::budget::Budget;
 use crate::device::Device;
 use crate::library::Library;
 use crate::lower::simd::WIDEST_PIN;
-use crate::pipeline::testing::{
-    description, engine_dir, llvm_assemble, llvm_assemble_text, AssembleError,
-};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble, llvm_assemble_text};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs};
 
 /// The kernels over the rule's bounds, then the one under them.
 const LARGE: [&str; 4] = ["k32_s64", "k48_s16", "k40_s32", "k24_s32"];
 const SMALL: &str = "k8_s48";
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("wps_shuffles.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected wps_shuffles.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("wps_shuffles.ll"))
 }
 
 /// How a profile's kernel stage meets the rule.
@@ -65,7 +56,7 @@ const PROFILES: [(&str, Stage); 9] = [
 /// On each profile, each kernel's tier is the one the rule picks (the module docs).
 #[test]
 fn the_widest_pin_rule_picks_each_shuffle_kernel_s_tier_per_profile() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     for (stem, stage) in PROFILES {
         let dev = Device::from_queries(description(stem).expect("committed description"))
@@ -104,7 +95,7 @@ fn the_widest_pin_rule_picks_each_shuffle_kernel_s_tier_per_profile() {
 /// Intel profile: its census holds the rule's entry and it pins no size.
 #[test]
 fn the_widest_pin_s_emulated_kernels_take_the_partial_threadgroups_variant() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let library = Library::from_air(&bc).expect("library");
     let mut inputs = LoweringInputs::new();
     inputs.partial_threadgroups = true;
@@ -246,14 +237,7 @@ fn product_kernels() -> [(
 #[test]
 fn a_small_kernel_of_matrix_products_alone_is_emulated_in_place_of_the_widest_pin() {
     for (name, ty, memory, before, after, products) in product_kernels() {
-        let bc = match llvm_assemble_text(&product_kernel(name, ty, memory, before, after)) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-        };
+        let bc = llvm_assemble_text(&product_kernel(name, ty, memory, before, after));
         let library = Library::from_air(&bc).expect("library");
         for (stem, stage) in PROFILES {
             let dev = Device::from_queries(description(stem).expect("committed description"))
@@ -289,14 +273,7 @@ fn a_small_kernel_of_matrix_products_alone_is_emulated_in_place_of_the_widest_pi
 #[test]
 fn a_small_kernel_of_matrix_products_keeps_the_pin_where_its_scratch_would_not_fit() {
     let (name, ty, memory, before, after, _) = product_kernels()[0];
-    let bc = match llvm_assemble_text(&product_kernel(name, ty, memory, before, after)) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    };
+    let bc = llvm_assemble_text(&product_kernel(name, ty, memory, before, after));
     let library = Library::from_air(&bc).expect("library");
     // 32 KiB, and 32 simdgroups of four words for each of 32 lanes.
     for (bytes, emulated) in [(49_152, true), (49_151, false), (32_768, false)] {

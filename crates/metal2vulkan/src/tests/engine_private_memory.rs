@@ -21,8 +21,6 @@
 //!   owned MSL fixtures `engine/private_reach_tiles`'s kernels on RDNA 3's profile: one whose tile
 //!   sizes, function constants, reach 128 bytes of its 256 KiB, and one whose loop a buffer word
 //!   bounds.
-//!
-//! `llvm-as` assembles the functions; a missing tool skips visibly.
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::{DeviceProfile, VkLimit};
@@ -36,11 +34,10 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, meter, profile,
-    AssembleError,
 };
 
 /// The functions, `words`, `vwords` and `fwords` with a private array of `n` words.
-fn module(n: u32) -> Option<Vec<u8>> {
+fn module(n: u32) -> Vec<u8> {
     let text = format!(
         r#"; Owned synthetic functions: private memory of {n} words, a constant table, none.
 source_filename = "private_memory.metal"
@@ -155,14 +152,7 @@ entry:
 "#,
         last = n - 1
     );
-    match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the functions: {why}"),
-    }
+    metal2vulkan_devtools::llvm_assemble_text(&text)
 }
 
 /// `Unsupported{PrivateMemory}` needing `required` bytes a thread, of which the device holds
@@ -200,14 +190,14 @@ fn arena_bytes(a: &crate::library::FunctionArtifact, what: &str) -> u32 {
 fn kept(stem: &str, n: u32) -> u32 {
     let p = profile(stem).expect("profile");
     let what = format!("{stem} words {n}");
-    let bitcode = module(n).expect("assembled");
+    let bitcode = module(n);
     let a = compile(&bitcode, "words", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
     arena_bytes(&a, &what)
 }
 
 /// Function `entry` of [`module`]`(n)` on `stem`: its precision notes, or what refused it.
-fn notes(stem: &str, n: u32, entry: &str) -> Option<Result<Vec<PrecisionNote>, Error>> {
+fn notes(stem: &str, n: u32, entry: &str) -> Result<Vec<PrecisionNote>, Error> {
     notes_on(&profile(stem).expect("profile"), stem, n, entry)
 }
 
@@ -218,12 +208,12 @@ fn notes_on(
     name: &str,
     n: u32,
     entry: &str,
-) -> Option<Result<Vec<PrecisionNote>, Error>> {
-    let bitcode = module(n)?;
-    Some(compile(&bitcode, entry, p).map(|a| {
+) -> Result<Vec<PrecisionNote>, Error> {
+    let bitcode = module(n);
+    compile(&bitcode, entry, p).map(|a| {
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{name} {entry} {n}: L3: {e}"));
         a.precision.clone()
-    }))
+    })
 }
 
 /// The floor holds with no note: 4096 words, the constant table and a kernel without private memory
@@ -234,9 +224,7 @@ fn private_memory_within_the_floor_records_nothing() {
     let stem = "amd-780m-radv";
     let assumed = PrecisionNote::FunctionStorageAssumed;
     for entry in ["words", "vwords", "fwords", "lookup", "plain"] {
-        let Some(fits) = notes(stem, 4096, entry) else {
-            return;
-        };
+        let fits = notes(stem, 4096, entry);
         let fits = fits.unwrap_or_else(|e| panic!("{entry} 4096 words: {e}"));
         assert!(!fits.contains(&assumed), "{entry}: {fits:?}");
     }
@@ -252,13 +240,11 @@ fn render_stages_past_the_floor_run_noted_up_to_metal_s() {
     let assumed = PrecisionNote::FunctionStorageAssumed;
     for entry in ["vwords", "fwords"] {
         for n in [4352, 25600, 49152] {
-            let Some(noted) = notes(stem, n, entry) else {
-                return;
-            };
+            let noted = notes(stem, n, entry);
             let noted = noted.unwrap_or_else(|e| panic!("{entry} {n} words: {e}"));
             assert!(noted.contains(&assumed), "{entry} {n} words: {noted:?}");
         }
-        let past = notes(stem, 49168, entry).expect("assembled");
+        let past = notes(stem, 49168, entry);
         assert_eq!(
             past.map(|_| ()),
             needs(49168 * 4, 192 * 1024),
@@ -278,9 +264,7 @@ fn a_kernel_past_the_floor_keeps_its_private_memory_in_the_runtimes_memory() {
     for stem in ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"] {
         let p = profile(stem).expect("profile");
         for n in [7176u32, 9216, 51_200] {
-            let Some(bitcode) = module(n) else {
-                return;
-            };
+            let bitcode = module(n);
             let what = format!("{stem}: words {n}");
             let (a, plan, _) =
                 compile_kept(&bitcode, "words", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -312,15 +296,13 @@ fn a_kernel_past_the_floor_keeps_its_private_memory_in_the_runtimes_memory() {
 #[test]
 fn an_array_reached_only_at_constant_indices_counts_nothing() {
     let n = 3 * 8192;
-    let Some(fits) = notes("nvidia-rtx5080-laptop", n, "fixed") else {
-        return;
-    };
+    let fits = notes("nvidia-rtx5080-laptop", n, "fixed");
     let fits = fits.unwrap_or_else(|e| panic!("{n} words at constant indices: {e}"));
     assert!(
         !fits.contains(&PrecisionNote::FunctionStorageAssumed),
         "{fits:?}"
     );
-    let floor = notes("amd-780m-radv", n, "fixed").expect("assembled");
+    let floor = notes("amd-780m-radv", n, "fixed");
     let floor = floor.unwrap_or_else(|e| panic!("on the floor: {e}"));
     assert!(
         !floor.contains(&PrecisionNote::FunctionStorageAssumed),
@@ -332,7 +314,7 @@ fn an_array_reached_only_at_constant_indices_counts_nothing() {
 /// The kernel `reached` keeps `float a[64][64][16]`, 256 KiB a thread, as a kernel written for its
 /// largest tile does: for `i` below 2 and `j` below 4 it writes `a[i][j][3] = gid + j`, then
 /// stores `a[read][3][3]` to its output word, `read` being the LLVM value `read` names (of `%gid`).
-fn reached(read: &str) -> Option<Vec<u8>> {
+fn reached(read: &str) -> Vec<u8> {
     let text = format!(
         r#"; Owned synthetic kernel: a private array its counters reach in part.
 source_filename = "private_reach.metal"
@@ -375,14 +357,7 @@ done:
 !4 = !{{i32 1, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}}
 "#
     );
-    match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+    metal2vulkan_devtools::llvm_assemble_text(&text)
 }
 
 /// An array whose every index the constants bound keeps only what its indices reach: `float
@@ -393,10 +368,8 @@ done:
 #[test]
 fn an_array_its_bounded_indices_reach_in_part_keeps_only_that_part() {
     let assumed = PrecisionNote::FunctionStorageAssumed;
-    let Some(bounded) = reached("and i32 %gid, 1") else {
-        return;
-    };
-    let unbounded = reached("add i32 %gid, 0").expect("assembled");
+    let bounded = reached("and i32 %gid, 1");
+    let unbounded = reached("add i32 %gid, 0");
     for stem in ["nvidia-rtx5080-laptop", "amd-780m-radv"] {
         let p = profile(stem).expect("profile");
         let a = compile(&bounded, "reached", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -408,16 +381,9 @@ fn an_array_its_bounded_indices_reach_in_part_keeps_only_that_part() {
     }
 }
 
-/// The owned fixture `engine/{stem}`, assembled, or `None` (skipped) without `llvm-as`.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+/// The owned fixture `engine/{stem}`, assembled.
+fn fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// The owned fixtures `engine/private_reach_tiles` (kernels written for their largest tile, each
@@ -429,12 +395,10 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
 /// runs as often as a word of its input says, keeps the 256 KiB in the runtime's memory.
 #[test]
 fn a_tile_kernel_holds_only_the_corner_its_tile_sizes_reach() {
-    let (Some(tiles), Some(functions)) = (
+    let (tiles, functions) = (
         fixture("private_reach_tiles"),
         fixture("private_reach_functions"),
-    ) else {
-        return;
-    };
+    );
     let uint = |v: u32| FunctionConstantValue::new(DataType::UInt, v.to_le_bytes());
     let sizes = FunctionConstantValues::defaults()
         .with_index(0, uint(2))

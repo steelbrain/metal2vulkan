@@ -24,8 +24,6 @@
 //! the 8-bit instruction, declare no table, and note `DevicePackConversion`. The interpreter's `Pow`
 //! is one answer of Vulkan's bound (the `f64` power rounded once), not the device's, so their
 //! values are the device lanes' (the validation crate's authored cases of the same fixtures).
-//!
-//! `llvm-as` assembles the modules; without it the tests skip visibly.
 
 use std::collections::BTreeSet;
 
@@ -37,8 +35,8 @@ use crate::memory::plan::analyze_memory;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module,
-    AssembleError, Scratch,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::StorageClass;
@@ -151,20 +149,8 @@ fn module() -> String {
     s
 }
 
-fn assemble() -> Option<Vec<u8>> {
-    let scratch = Scratch::new("m2v-metal-math");
-    let dir = scratch.path();
-    let ll = dir.join("metal_math.ll");
-    std::fs::write(&ll, module()).expect("write");
-    let assembled = llvm_assemble(&ll);
-    match assembled {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected the module: {e}"),
-    }
+fn assemble() -> Vec<u8> {
+    llvm_assemble_text(&module())
 }
 
 /// The `GLSL.std.450` instruction numbers of every `OpExtInst` in `words`, and whether an
@@ -228,9 +214,7 @@ fn interpret(bitcode: &[u8], entry: &str, stem: &str) -> u32 {
 
 #[test]
 fn metal_math_variants_select_their_forms() {
-    let Some(bitcode) = assemble() else {
-        return;
-    };
+    let bitcode = assemble();
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         for k in &KERNELS {
@@ -280,14 +264,7 @@ fn metal_math_variants_select_their_forms() {
 /// (no initialized `Private` variable), and records `DevicePackConversion`.
 #[test]
 fn srgb_fixtures_take_the_transfer_by_the_devices_pow() {
-    let assembled = |stem: &str| match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            None
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected {stem}: {e}"),
-    };
+    let assembled = |stem: &str| Some(llvm_assemble(&engine_dir().join(format!("{stem}.ll"))));
     let (Some(decode_bc), Some(encode_bc)) = (
         assembled("a1_srgb_decode_all_bytes"),
         assembled("a1_srgb_encode_sweep"),

@@ -4,11 +4,8 @@
 //! Every compiled module passes `spirv-val` under its profile ; texels are checked on the CPU
 //! interpreter's image model where it models the instructions (reads and writes; the texel pointer
 //! of an image atomic is not modelled, so the atomic is checked structurally).
-//!
-//! `llvm-as` assembles the synthetic kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
@@ -18,7 +15,7 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, link_and_validate, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -27,29 +24,11 @@ use crate::tests::identity_harness;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-texture-tail-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, &text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 fn ok(
@@ -292,9 +271,7 @@ fn texel_only_merges() -> Vec<(&'static str, String)> {
 fn status_words_carried_by_copies_are_not_observed() {
     let mut ran = 0;
     for (name, merge) in texel_only_merges() {
-        let Some(bc) = assemble(name, &merged_reads(&merge, "")) else {
-            return;
-        };
+        let bc = assemble(&merged_reads(&merge, ""));
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{stem} {name}");
             let a = ok(compile(&bc, "k", &p), &p, &what);
@@ -419,9 +396,7 @@ fn status_words_with_another_bit_observed_are_refused() {
     for stem in ["moltenvk-m3", "lavapipe"] {
         let p = profile(stem).expect("profile");
         for (name, merge) in &observing {
-            let Some(bc) = assemble(name, &merged_reads(merge, "")) else {
-                return;
-            };
+            let bc = assemble(&merged_reads(merge, ""));
             refused_texture(compile(&bc, "k", &p), &format!("{stem} {name}"));
         }
     }
@@ -536,9 +511,7 @@ fn texture_atomic_max_is_an_image_atomic() {
         (true, true, ""),
     ] {
         let text = atomic_kernel(signed, short, "zeroinitializer", "0", tail);
-        let Some(bc) = assemble("atomic", &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         for (stem, p) in &profiles {
             let what = format!("{stem} signed={signed} short={short}");
             let format = if signed {
@@ -627,9 +600,7 @@ fn texture_atomic_lanes_lower_and_unestablished_operands_are_refused() {
             atomic_kernel(false, false, "zeroinitializer", "0", whole),
         ),
     ] {
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         ok(compile(&bc, "k", &p), &p, name);
     }
     for (name, text) in [
@@ -642,17 +613,10 @@ fn texture_atomic_lanes_lower_and_unestablished_operands_are_refused() {
             atomic_kernel(false, false, "zeroinitializer", "5", LANE0),
         ),
     ] {
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         refused_texture(compile(&bc, "k", &p), name);
     }
-    let Some(bc) = assemble(
-        "choice",
-        &atomic_kernel(false, false, "zeroinitializer", "0", LANE0),
-    ) else {
-        return;
-    };
+    let bc = assemble(&atomic_kernel(false, false, "zeroinitializer", "0", LANE0));
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
     let slot = crate::pipeline::sym::SlotRef {
         stage: Stage::Kernel,
@@ -724,9 +688,7 @@ declare i32 @air.get_width_texture_cube_array(ptr addrspace(1), i32)
 /// reads the view's width.
 #[test]
 fn cube_array_writes_address_face_then_cube() {
-    let Some(bc) = assemble("cube_array_write", CUBE_ARRAY_WRITE) else {
-        return;
-    };
+    let bc = assemble(CUBE_ARRAY_WRITE);
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let Some((plan, m)) = module(&bc, "k", &stem, &p) else {
@@ -823,12 +785,8 @@ fn metal_extent(e: u32, l: u32) -> u32 {
 /// constant level 0 is a plain query.
 #[test]
 fn size_queries_answer_metal_s_extent_at_every_level() {
-    let Some(sampled) = assemble("size_at_level", SIZE_AT_LEVEL) else {
-        return;
-    };
-    let Some(storage) = assemble("size_at_level_3d", SIZE_AT_LEVEL_3D) else {
-        return;
-    };
+    let sampled = assemble(SIZE_AT_LEVEL);
+    let storage = assemble(SIZE_AT_LEVEL_3D);
     let levels = [
         0,
         1,

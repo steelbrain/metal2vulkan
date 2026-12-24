@@ -4,28 +4,19 @@
 //! color 1 `RGBA16Float` of mask none, the function reading color 0. On every profile, a color
 //! input of an `ARGB8Unorm` attachment, whose input attachment would read its image's rotated
 //! channels, is refused `NotImplemented(Format)` at color 0. No GPU is used.
-//!
-//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use crate::error::{Attachment, Cause, Error, Feature, FormatCause};
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::link::RenderLinkInputs;
-use crate::pipeline::testing::{compile_with, engine_dir, fragment_inputs, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, fragment_inputs};
 use crate::spirv::testing::committed_profiles;
 
-/// Fixture `stem` assembled; `None` (skipped) without `llvm-as`.
-fn assembled(stem: &str) -> Option<Vec<u8>> {
+/// Fixture `stem` assembled.
+fn assembled(stem: &str) -> Vec<u8> {
     let text =
         std::fs::read_to_string(engine_dir().join(format!("{stem}.ll"))).expect("the fixture");
-    match metal2vulkan_devtools::llvm_assemble_text(&text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-    }
+    metal2vulkan_devtools::llvm_assemble_text(&text)
 }
 
 /// The attachments: color 0 of `pf` blended one over one minus the source alpha, added, for
@@ -50,9 +41,7 @@ fn attachments(pf: PixelFormat) -> RenderLinkInputs {
 /// lowering refuses it `NotImplemented(Format)` at the attachment.
 #[test]
 fn a_color_input_of_a_rotated_attachment_is_refused() {
-    let Some(fast) = assembled("fbl_fetch_blend8") else {
-        return;
-    };
+    let fast = assembled("fbl_fetch_blend8");
     let profiles = committed_profiles().expect("profiles");
     for (stem, p) in &profiles {
         let inputs = fragment_inputs(&attachments(PixelFormat::ARGB8Unorm), p);

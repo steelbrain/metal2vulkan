@@ -132,6 +132,10 @@ fn command() -> Result<bool, String> {
             let (report, stability) = run::replay_rt_on_under(venues, &cases, passes)?;
             print!("{}", report.render());
             print!("{}", stability.render());
+            // Of the whole suite alone: a selection's count is no other run's to compare with.
+            if names.is_empty() {
+                print!("{}", report.lacking_records());
+            }
             // The known-gaps ledger decides the exit status and nothing else: each of its rows
             // is still printed above as a `Refused` or `Divergent` row and still counted there.
             // It is held in both directions and per venue, so a new gap fails the run and a row

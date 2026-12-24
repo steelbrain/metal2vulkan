@@ -16,11 +16,9 @@
 //! - A pointer at a run-time displacement lies on either side of its slot's address, and one proven
 //!   not to lie before it, by its extensions, masks, shifts and loop steps, at or after it.
 //!
-//! Every module passes L3 on the tested profiles and runs on the CPU interpreter. `llvm-as`
-//! assembles the kernels; without it the tests skip visibly.
+//! Every module passes L3 on the tested profiles and runs on the CPU interpreter.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
@@ -34,7 +32,7 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
+    compile, link_and_validate, llvm_assemble_text, meter, typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
@@ -61,26 +59,8 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         .collect()
 }
 
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-pointer-values-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{text}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
-    }
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}"))
 }
 
 /// Kernel metadata for `name`: `buffers` read-write `device` buffers of element type `uint`,
@@ -309,9 +289,7 @@ const COMPARE_BODY: &str = "  %h = lshr i32 %t, 1
 #[test]
 fn static_pointer_compares_are_metal_address_compares() {
     const N: u32 = 8;
-    let Some(bc) = assemble("compare", &kernel("compare", 3, COMPARE_BODY, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("compare", 3, COMPARE_BODY, ""));
     // (name, guest base of b1, of b2)
     let cases: [(&str, u64, u64); 5] = [
         ("distinct", slot_guest(1), slot_guest(2)),
@@ -378,9 +356,7 @@ fn an_unbounded_pointer_lies_on_either_side_of_its_slots_address() {
   %o3 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 3
   store i32 %v, ptr addrspace(1) %o3, align 4
 ";
-    let Some(bc) = assemble("span", &kernel("span", 3, body, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("span", 3, body, ""));
     let gap = slot_guest(2) - slot_guest(1);
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "span", &p, &what);
@@ -443,9 +419,7 @@ fn a_pointer_before_its_slots_address_keeps_its_metal_address() {
   %o7 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 7
   store i32 %r7, ptr addrspace(1) %o7, align 4
 ";
-    let Some(bc) = assemble("before", &kernel("before", 3, body, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("before", 3, body, ""));
     const G1: u64 = 0x2_0000_0010;
     let guest = |i: usize| match i {
         1 => G1,
@@ -556,9 +530,7 @@ done:
         ("a loop from a signed start", walk("sext", 1), NEAREST),
     ];
     for (case, body, want) in &cases {
-        let Some(bc) = assemble("proven", &kernel("proven", 3, body, "")) else {
-            return;
-        };
+        let bc = assemble(&kernel("proven", 3, body, ""));
         for (what, p) in profiles() {
             let (plan, _) = checked(&bc, "proven", &p, &format!("{what}: {case}"));
             let starts: Vec<i64> = (plan.strategy.iter().flatten())
@@ -641,9 +613,7 @@ m:
 #[test]
 fn null_constants_are_the_null_root() {
     const N: u32 = 8;
-    let Some(bc) = assemble("nulls", &kernel("nulls", 3, NULL_BODY, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("nulls", 3, NULL_BODY, ""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "nulls", &p, &what);
         assert_eq!(uses(&plan, "access.pointer.compare_addresses"), 2, "{what}");
@@ -731,9 +701,7 @@ p_done:
   %o3 = getelementptr inbounds i32, ptr addrspace(1) %b1, i32 %i3
   store i32 %r3, ptr addrspace(1) %o3, align 4
 ";
-    let Some(bc) = assemble("wide_nulls", &kernel("wide_nulls", 3, body, "")) else {
-        return;
-    };
+    let bc = assemble(&kernel("wide_nulls", 3, body, ""));
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "wide_nulls", &p, &what);
         assert_eq!(uses(&plan, "access.pointer.compare_addresses"), 2, "{what}");
@@ -823,9 +791,7 @@ m:
             "i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1,",
             "i32 1, i32 1, !\"air.read\", !\"air.address_space\", i32 2,",
         );
-    let Some(bc) = assemble("either", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "either", &p, &what);
@@ -883,9 +849,7 @@ m:
   %o = getelementptr inbounds <4 x float>, ptr addrspace(1) %b1, i32 %t
   store <4 x float> %v3, ptr addrspace(1) %o, align 16
 ";
-    let Some(bc) = assemble("loaded", &kernel("loaded", 4, body, &decl)) else {
-        return;
-    };
+    let bc = assemble(&kernel("loaded", 4, body, &decl));
     let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "loaded", &p, &what);
@@ -941,9 +905,7 @@ fn a_table_s_place_before_its_start_or_a_loaded_pointer_reads_the_one_chosen() {
   %o = getelementptr inbounds float, ptr addrspace(1) %b1, i32 %t
   store float %x, ptr addrspace(1) %o, align 4
 ";
-    let Some(bc) = assemble("before", &kernel("before", 3, body, &decl)) else {
-        return;
-    };
+    let bc = assemble(&kernel("before", 3, body, &decl));
     let given: Vec<f32> = (0..16u8).map(|i| 100.0 + f32::from(i)).collect();
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "before", &p, &what);
@@ -991,9 +953,7 @@ exit:
   %o1 = getelementptr inbounds i32, ptr addrspace(1) %b0, i32 %i1
   store i32 %r1, ptr addrspace(1) %o1, align 4
 ";
-    let Some(bc) = assemble("walk", &kernel("walk", 1, body, globals)) else {
-        return;
-    };
+    let bc = assemble(&kernel("walk", 1, body, globals));
     let tab = [1u32, 20, 300, 4000];
     for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "walk", &p, &what);
@@ -1044,9 +1004,7 @@ fn static_pointers_convert_to_their_metal_addresses() {
         ("plain", CONVERT_BODY, (vec![], vec![])),
         ("volatile", volatile.as_str(), (vec![], vec![(SB, 4)])),
     ] {
-        let Some(bc) = assemble("convert", &kernel("convert", 2, body, "")) else {
-            return;
-        };
+        let bc = assemble(&kernel("convert", 2, body, ""));
         check_convert(&bc, form, &want_volatile);
     }
 }
@@ -1170,9 +1128,7 @@ fn a_null_threadgroup_or_private_select_side_is_no_internal_error() {
         ),
     ];
     for (name, globals, body) in bodies {
-        let Some(bc) = assemble(name, &kernel(name, 1, body, globals)) else {
-            return;
-        };
+        let bc = assemble(&kernel(name, 1, body, globals));
         for stem in ["moltenvk-m3", "lavapipe"] {
             match compile(&bc, name, &profile(stem)) {
                 Ok(_) | Err(Error::Unsupported(_)) => {}

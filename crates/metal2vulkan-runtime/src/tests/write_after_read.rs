@@ -17,6 +17,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device_and_without, Without};
     use crate::tests::draw::on_device::{floats, library, run, state};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, IndexClass, Library,
         LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
@@ -112,9 +113,7 @@ mod on_device {
 
     #[test]
     fn every_device_reads_a_colour_in_place_before_a_later_draw_writes_it() {
-        let Some(library) = library(&engine_dir().join("slow_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("slow_reads.ll"));
         let test = Label::WriteAfterRead;
         each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2))
@@ -242,9 +241,7 @@ mod on_device {
     /// none.
     #[test]
     fn every_device_orders_a_colour_read_before_the_first_draw_that_writes_that_colour() {
-        let Some(library) = library(&engine_dir().join("slow_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("slow_reads.ll"));
         let test = Label::WriteAfterReadBarriers;
         each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
@@ -344,6 +341,7 @@ mod on_device {
             // In a multisampled pass, whose regions order no read of a pixel, through the loop:
             // the rendering ended around a global barrier.
             if !device.core().capabilities.feedback_loop || tiled {
+                skipped(name, "reads no colour through the feedback loop");
                 return;
             }
             let colors = [4098, 4099].map(|index| {

@@ -5,8 +5,6 @@
 //! module passes L3 (`spirv-val` and requirements within the profile) under the stage-only
 //! numbering link gives it alone. The vertex and fragment entries that share a varying struct link
 //! as a render pipeline in `src/tests/engine_link.rs`. No GPU is used.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,22 +28,15 @@ use crate::pipeline::stage_io::{
 };
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::testing::{
-    compile, engine_dir, llvm_assemble, meter, profile, profile_without, zero_relocations,
-    AssembleError, Scratch,
+    compile, engine_dir, llvm_assemble, llvm_assemble_text, meter, profile, profile_without,
+    zero_relocations,
 };
 use crate::spirv::testing::check_words_valid;
 
 const PROFILES: [&str; 2] = ["moltenvk-m3", "runtime-floor"];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("stage_io.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected stage_io.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("stage_io.ll"))
 }
 
 fn prof(stem: &str) -> crate::device::DeviceProfile {
@@ -85,7 +76,7 @@ fn validate(a: &FunctionArtifact, t: &LinkTable, p: &crate::device::DeviceProfil
 /// The entries every profile compiles, alone, under their stage-only numbering.
 #[test]
 fn stage_entries_compile_and_validate_alone() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in PROFILES {
         let p = prof(stem);
         for entry in [
@@ -104,7 +95,7 @@ fn stage_entries_compile_and_validate_alone() {
 /// narrow values keep their AIR width in `source_bits`.
 #[test]
 fn the_interface_contract_describes_every_key() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof("moltenvk-m3");
     let v = compile(&bc, "stage_io_vertex", &p).expect("vertex");
     let io = &v.interface.io;
@@ -240,7 +231,7 @@ fn the_interface_contract_describes_every_key() {
 /// words once the relocation slots are zeroed.
 #[test]
 fn locations_are_relocation_only() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof("moltenvk-m3");
     let v = compile(&bc, "stage_io_vertex", &p).expect("vertex");
     let t = alone(&v, &p);
@@ -260,7 +251,7 @@ fn locations_are_relocation_only() {
 #[test]
 fn feature_dependent_entries_name_their_capability() {
     use crate::device::requirements::VkFeature as F;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let floor = prof("runtime-floor");
     let needs = |entry: &str, feature: Feature, without: F| {
         let p = profile_without("runtime-floor", &[without]).expect("below the runtime's floor");
@@ -352,7 +343,7 @@ fn feature_dependent_entries_name_their_capability() {
 /// address (a render stage's buffers are).
 #[test]
 fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = prof("moltenvk-m3");
     let mut desc = VertexDescriptor::new();
     desc.layouts
@@ -547,7 +538,7 @@ pub(super) fn point_size_stores(words: &[u32]) -> Vec<Option<bool>> {
 /// of a function without one is stored as it is.
 #[test]
 fn a_point_size_past_metals_largest_point_is_stored_as_it() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in PROFILES {
         let p = prof(stem);
         let a = compile(&bc, "stage_io_vertex", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -606,7 +597,7 @@ fn a_computed_point_size_declares_the_point_class() {
 #[test]
 fn a_device_below_metals_largest_point_announces_its_point_size() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let note = PrecisionNote::DevicePointSize;
     for (stem, below) in [
         ("lavapipe", true),
@@ -635,14 +626,7 @@ fn a_device_below_metals_largest_point_announces_its_point_size() {
 /// `VK_KHR_maintenance5`, and the module does not know the topology. The owned `ob3_index_buffer` function returns `void` and stores to a buffer.
 #[test]
 fn a_vertex_function_without_outputs_writes_the_default_point_size() {
-    let bc = match llvm_assemble(&engine_dir().join("ob3_index_buffer.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected ob3_index_buffer.ll: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("ob3_index_buffer.ll"));
     for stem in ["runtime-floor", "moltenvk-m3"] {
         let p = prof(stem);
         let a = compile(&bc, "ob3_index_buffer", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -671,14 +655,7 @@ fn a_vertex_function_without_outputs_writes_the_default_point_size() {
 fn a_gated_off_attribute_in_use_reads_zero() {
     use crate::library::FunctionConstantValue;
     use crate::metal::DataType;
-    let bc = match llvm_assemble(&engine_dir().join("stage_io_gated.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected stage_io_gated.ll: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join("stage_io_gated.ll"));
     let p = prof("moltenvk-m3");
     let run = |on: bool| {
         compile_bitcode(
@@ -721,26 +698,14 @@ fn sixty_four_bit_interface_values_are_not_metal() {
     use crate::air::error::AbiError;
     use crate::error::InputErrorKind;
     use crate::spirv::testing::committed_profiles;
-    let edit = |stem: &str, edits: &[(&str, &str)]| -> Option<Vec<u8>> {
+    let edit = |stem: &str, edits: &[(&str, &str)]| -> Vec<u8> {
         let mut text = std::fs::read_to_string(engine_dir().join(format!("{stem}.ll")))
             .expect("read the fixture");
         for (from, to) in edits {
             assert!(text.contains(from), "{stem}: {from}");
             text = text.replacen(from, to, 1);
         }
-        let scratch = Scratch::new(&format!("m2v-io64-{stem}"));
-        let dir = scratch.path();
-        let path = dir.join("edited.ll");
-        std::fs::write(&path, text).expect("write");
-        let bc = llvm_assemble(&path);
-        match bc {
-            Ok(b) => Some(b),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-        }
+        llvm_assemble_text(&text)
     };
     let ret = "<{ <4 x float>, <4 x i32>, float, i32 }>";
     let vret = "<{ <4 x float>, <2 x half>, <4 x float>, i32, float }>";
@@ -839,9 +804,7 @@ fn sixty_four_bit_interface_values_are_not_metal() {
         ),
     ];
     for (stem, entry, edits) in cases {
-        let Some(bc) = edit(stem, &edits) else {
-            return;
-        };
+        let bc = edit(stem, &edits);
         for (profile, p) in committed_profiles().expect("profiles") {
             match compile(&bc, entry, &p) {
                 Err(Error::InvalidInput(e)) => assert_eq!(
@@ -881,30 +844,16 @@ fn a_bfloat_color_output_is_not_metal() {
             "!\"air.arg_type_name\", !\"bfloat4\"}",
         ),
     ];
-    let assemble = |edits: &[(&str, &str)]| -> Option<Vec<u8>> {
+    let assemble = |edits: &[(&str, &str)]| -> Vec<u8> {
         let mut text = std::fs::read_to_string(engine_dir().join(format!("{stem}.ll")))
             .expect("read the fixture");
         for (from, to) in edits {
             assert!(text.contains(from), "{stem}: {from}");
             text = text.replacen(from, to, 1);
         }
-        let scratch = Scratch::new(&format!("m2v-bfout-{stem}"));
-        let dir = scratch.path();
-        let path = dir.join("edited.ll");
-        std::fs::write(&path, text).expect("write");
-        let bc = llvm_assemble(&path);
-        match bc {
-            Ok(b) => Some(b),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}: {why}"),
-        }
+        llvm_assemble_text(&text)
     };
-    let (Some(plain), Some(bfloat)) = (assemble(&[]), assemble(&edits)) else {
-        return;
-    };
+    let (plain, bfloat) = (assemble(&[]), assemble(&edits));
     for (profile, p) in committed_profiles().expect("profiles") {
         match compile(&bfloat, entry, &p) {
             Err(Error::InvalidInput(e)) => assert_eq!(
@@ -936,7 +885,7 @@ fn a_half_color_output_records_its_precision() {
     use crate::lower::select::LowerInputs;
     use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::testing::compile_with;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let fast = PrecisionNote::HalfOutputFastMathBlend;
     let safe = PrecisionNote::HalfOutputPrecision;
     let Some(disabled) = math_mode_edited(Some("air.compile.fast_math_disable")) else {
@@ -1029,7 +978,7 @@ fn a_half_color_output_is_declared_32_bit_on_every_device() {
     use crate::device::requirements::VkFeature;
     use crate::lower::select::LowerInputs;
     use crate::pipeline::testing::compile_with;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe"] {
         let p = prof(stem);
         let half = compile(&bc, "stage_io_fragment_point", &p).expect("half");
@@ -1136,7 +1085,7 @@ fn a_half_output_with_fast_math_is_noted_where_its_attachment_stores() {
     use crate::pipeline::color_writes::pipeline_writes;
     use crate::pipeline::graphics::{BlendState, ColorAttachmentState};
     use crate::vk::{BlendFactor as F, BlendOp as O, ColorComponentFlags, Format};
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let note = PrecisionNote::HalfOutputFastMathBlend;
     let over = Some(BlendState {
         src_color: F::ONE,
@@ -1193,8 +1142,7 @@ fn a_half_output_with_fast_math_is_noted_where_its_attachment_stores() {
 }
 
 /// The `stage_io` fixture with its `air.compile.fast_math_enable` option replaced by `mode`, or
-/// dropped from the module's compile options where `None`, assembled; `None` (skipped) without
-/// `llvm-as`.
+/// dropped from the module's compile options where `None`, assembled.
 fn math_mode_edited(mode: Option<&str>) -> Option<Vec<u8>> {
     let option = "!70 = !{!\"air.compile.fast_math_enable\"}";
     let list = "!air.compile_options = !{!69, !70, !71}";
@@ -1207,17 +1155,5 @@ fn math_mode_edited(mode: Option<&str>) -> Option<Vec<u8>> {
         Some(mode) => text.replacen(option, &format!("!70 = !{{!\"{mode}\"}}"), 1),
         None => text.replacen(list, "!air.compile_options = !{!69, !71}", 1),
     };
-    let scratch = Scratch::new("m2v-hmath");
-    let dir = scratch.path();
-    let path = dir.join("edited.ll");
-    std::fs::write(&path, text).expect("write");
-    let bc = llvm_assemble(&path);
-    match bc {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the edit: {why}"),
-    }
+    Some(llvm_assemble_text(&text))
 }

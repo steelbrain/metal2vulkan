@@ -22,8 +22,6 @@
 //!   naming both aspects, from the one-level image (the view's) or a small one in
 //!   `TRANSFER_SRC_OPTIMAL` into it in `TRANSFER_DST_OPTIMAL`; the run prints the formats, aspects
 //!   and layouts recorded.
-//!
-//! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
 use crate::tests::draw::on_device::{floats, state, Buffers};
@@ -40,7 +38,7 @@ use crate::{
 };
 use ash::vk::{self, Handle};
 use metal2vulkan::vk::{Format, ImageAspectFlags, ImageLayout};
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
 /// The texture's side and its levels.
 const SIDE: u32 = 32;
@@ -60,16 +58,9 @@ fn depth(x: u32, y: u32) -> f32 {
     QUADRANTS[usize::from(y >= SIDE / 2) * 2 + usize::from(x >= SIDE / 2)]
 }
 
-/// The library of the owned fixture `file`, or `None` where `llvm-as` is missing.
-fn library(file: &str) -> Option<Library> {
-    match llvm_assemble(&engine_dir().join(file)) {
-        Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            println!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("{file}: {error:?}"),
-    }
+/// The library of the owned fixture `file`.
+fn library(file: &str) -> Library {
+    Library::from_air(&llvm_assemble(&engine_dir().join(file))).expect("the library")
 }
 
 /// A Shared buffer's bytes, as the host reads them.
@@ -391,10 +382,7 @@ fn route(
 
 #[test]
 fn every_device_samples_a_rendered_depth_and_stencil_view_copied_into_level_0() {
-    let (Some(fill), Some(sampling)) = (library("depth_fill.ll"), library("rrp_mirror_clamp.ll"))
-    else {
-        return;
-    };
+    let (fill, sampling) = (library("depth_fill.ll"), library("rrp_mirror_clamp.ll"));
     let _recording = Recording::start();
     each_device(Label::DepthStencilRoute, |name, _, device| {
         let first = IndexClass::Texture.range().start;

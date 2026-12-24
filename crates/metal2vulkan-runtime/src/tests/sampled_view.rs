@@ -315,6 +315,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, within};
     use crate::tests::draw::on_device::*;
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue as Q,
@@ -322,10 +323,10 @@ mod on_device {
         LoadAction, MemoryClass, PixelFormat as Pf, PrimitiveType, Refusal,
         RenderCommandEncoder as Enc, RenderPassDescriptor as Rp, RenderPipelineDescriptor,
         RenderPipelineState as Pipe, ScissorRect, StageSource, StorageMode, Texture,
-        TextureBytesCause, TextureDescriptor, TexturePlace, TextureSwizzle,
-        TextureSwizzleChannels as Swz, TextureType, TextureUsage as Usg,
+        TextureBytesCause, TextureDescriptor, TexturePlace, TextureSwizzleChannels as Swz,
+        TextureType, TextureUsage as Usg,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::cell::Cell;
     use Pf::{R8Unorm as R8, RGBA8Unorm as RGBA, RGBA8UnormSRGB as SRGB};
     use TextureSwizzle::{Alpha as A, Blue as B, Green as G, One, Red as R, Zero as Z};
@@ -448,8 +449,8 @@ mod on_device {
         }
     }
 
-    fn fetch_libs() -> Option<(Library, Library)> {
-        let v = examples()?;
+    fn fetch_libs() -> (Library, Library) {
+        let v = examples();
         let air = concat!(
             "target datalayout = \"e-p:64:64-i1:8:8-i8:8-i16:16-i32:32-i64:64-v128:128:128\"\n",
             "target triple = \"air64_v28-apple-macosx26.0.0\"\ndefine <4 x float> @fetch_add(<4 x float> %c) memory(none) {\n",
@@ -459,11 +460,10 @@ mod on_device {
             "!4 = !{i32 0, !\"air.render_target\", i32 4, !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"c\"}\n",
             "!5 = !{i32 2, i32 8, i32 0}\n!6 = !{!\"Metal\", i32 4, i32 0, i32 0}\n!7 = !{!\"air.compile.framebuffer_fetch_enable\"}",
         );
-        match llvm_assemble_text(air) {
-            Ok(bc) => Some((v, Library::from_air(&bc).expect("fetch_add"))),
-            Err(AssembleError::Missing(w)) => (eprintln!("SKIPPED: {w}"), None).1,
-            Err(e) => panic!("fetch_add: {e:?}"),
-        }
+        (
+            v,
+            Library::from_air(&llvm_assemble_text(air)).expect("fetch_add"),
+        )
     }
 
     fn fdesc(v: &Library, f: &Library, pf: Pf) -> RenderPipelineDescriptor {
@@ -482,7 +482,7 @@ mod on_device {
 
     #[test]
     fn every_device_renders_into_and_samples_a_swizzled_render_target() {
-        let Some(lib) = examples() else { return };
+        let lib = examples();
         let r8_d = descriptor(&lib, "colored_fragment", R8);
         each_device(Label::SwizzledRenderTarget, |name, _, dev| {
             let e = Env::new(name, &dev, &lib);
@@ -610,7 +610,7 @@ mod on_device {
         lp: bool,
         cap: Option<u32>,
     ) {
-        let Some((v, f)) = fetch_libs() else { return };
+        let (v, f) = fetch_libs();
         let opts = || DeviceOptions {
             without,
             fetch_elements_cap: cap,
@@ -658,7 +658,7 @@ mod on_device {
 
     #[test]
     fn swizzled_render_target_fetch_exhaustion_while_held_refuses_then_recovers() {
-        let Some((v, f)) = fetch_libs() else { return };
+        let (v, f) = fetch_libs();
         let opts = || DeviceOptions {
             without: TILE_IMAGE_EXTENSIONS,
             fetch_elements_cap: Some(1),
@@ -672,6 +672,7 @@ mod on_device {
                     assert_eq!(d.core().arrays.fetch_elements, 1);
                 }
                 if d.core().arrays.fetch_elements == 0 {
+                    skipped(n, "no unswizzled fetch tail");
                     return;
                 }
                 assert_eq!(d.core().arrays.fetch_elements, 1);
@@ -851,7 +852,10 @@ mod on_device {
                 let samples = [4u32, 2]
                     .into_iter()
                     .find(|&s| dev.supports_texture_sample_count(s));
-                let Some(samples) = samples else { return };
+                let Some(samples) = samples else {
+                    skipped(name, "makes no multisampled texture");
+                    return;
+                };
                 dev.grant_indices(IndexClass::Texture, 4096, 2).unwrap();
                 let side = 4u32;
                 let mut td = TextureDescriptor::new(

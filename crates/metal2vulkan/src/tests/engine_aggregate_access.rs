@@ -5,11 +5,10 @@
 //! pointer cast to its own type beside it. The kernel below is that shape, written for this test:
 //! the rows of a `constant` struct's `float4x4` are loaded whole through a byte offset and a
 //! same-type cast, passed by value to a function that adds the struct's `float4` to one of them,
-//! and stored whole into the output buffer after that sum. It translates on the tested profiles
-//! and runs on the CPU interpreter, which computes what Metal does. `llvm-as` assembles it;
-//! without it the test skips visibly.
+//! and stored whole into the output buffer after that sum. It translates on the tested profiles and
+//! runs on the CPU interpreter, which computes what Metal does. `llvm-as` assembles it.
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile_kept, llvm_assemble, profile, AssembleError, Scratch};
+use crate::pipeline::testing::{compile_kept, llvm_assemble_text, profile};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// `struct P { float4 rect; float4x4 m; }`, `kernel k(constant P &p [[buffer(0)]], device float4
@@ -73,17 +72,7 @@ fn floats(v: &[f32]) -> Vec<u8> {
 /// on each profile.
 #[test]
 fn an_aggregate_buffer_access_moves_every_member() {
-    let scratch = Scratch::new("m2v-aggregate-access");
-    let path = scratch.path().join("k.ll");
-    std::fs::write(&path, KERNEL).expect("write");
-    let bitcode = match llvm_assemble(&path) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    };
+    let bitcode = llvm_assemble_text(KERNEL);
     // `rect`, then the 16 floats of `m`, row by row.
     let rect = [100.0f32, 200.0, 300.0, 400.0];
     let m: Vec<f32> = (1..=16).map(|i| i as f32).collect();

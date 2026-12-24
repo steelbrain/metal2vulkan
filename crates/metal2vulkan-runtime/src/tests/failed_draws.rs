@@ -5,8 +5,6 @@
 //! window, answers `Error::Vulkan`; then a draw of the same state, and in another command buffer
 //! one of a state that writes no block and reads a texture, each answers Ok and draws its colours,
 //! its pipeline and set 1 bound by that draw, the first the command buffer records.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -31,14 +29,11 @@ mod on_device {
 
     #[test]
     fn every_device_draws_on_after_a_draw_that_failed_out_of_memory() {
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let own = descriptor(&examples, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         // The wide function's colour input under the name `colored_vertex` writes it.
         let wide = wide_fragment(WIDTH).replace("user(locn0)", "generated(5colorDv4_f)");
-        let wide = llvm_assemble_text(&wide)
-            .unwrap_or_else(|error| panic!("the wide fragment function: {error:?}"));
+        let wide = llvm_assemble_text(&wide);
         let library = Library::from_air(&wide).expect("the wide fragment library");
         let mut spilled = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
         spilled.fragment = Some(StageSource::Function(FunctionDescriptor::new(

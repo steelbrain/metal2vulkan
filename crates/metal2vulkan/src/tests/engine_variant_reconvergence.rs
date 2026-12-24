@@ -14,13 +14,11 @@
 //!
 //! The kernel is the engine's `a27_a4_simdgroup_barrier` (a simdgroup barrier in the entry block,
 //! loop-free), whose plain module needs no mode.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 use crate::lower::select::LowerInputs;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
 use crate::spirv::testing::committed_profiles;
 
 /// The simdgroup barrier's plain module has no note on every committed profile;
@@ -30,14 +28,7 @@ use crate::spirv::testing::committed_profiles;
 #[test]
 fn a_simdgroup_barrier_s_variant_has_no_note_only_under_maximal_reconvergence() {
     let ll = engine_dir().join("a27_a4_simdgroup_barrier.air.ll");
-    let bc = match llvm_assemble(&ll) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
-    };
+    let bc = llvm_assemble(&ll);
     let (mut with, mut without) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let plain = compile_with(&bc, "a4_simdgroup_barrier", &p, &LowerInputs::new());

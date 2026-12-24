@@ -25,8 +25,6 @@
 //! - `one_simd_group`: threadgroups of 32 threads, `step` 1;
 //! - `max_rows_differ_by_simd_group`: `rows_attend_max`, `step` 1;
 //! - `sum_in_a_fixed_loop` and `sum_outside_every_loop`.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -295,9 +293,7 @@ mod on_device {
     }
 
     fn each(test: Label, kernel: Kernel, step: u32, threads: u32) {
-        let Some(library) = library(&engine_dir().join("rows_attend.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rows_attend.ll"));
         each_device(test, |name, _, device| {
             run(name, &device, &library, kernel, step, threads)
         });

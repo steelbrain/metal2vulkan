@@ -17,8 +17,6 @@
 //! identity in each NaN lane's place, so it never sees a NaN; that is checked on the module's
 //! structure, on every tier that emits the instruction, since the interpreter answers the number
 //! by the spec either way.
-//!
-//! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -31,8 +29,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
-    Scratch,
+    compile, compile_kept, link_and_validate, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::ids::{ConstId, Value};
 use crate::spirv::interp::{
@@ -183,7 +180,7 @@ fn expected(c: &Case, max: bool, t: usize) -> Option<f32> {
 }
 
 /// The module of kernel `name`: `if (limits[t] != 0) out[t] = <op>(limits[64 + t])`.
-fn kernel(name: &str, ty: Ty, call: &str, flags: &str) -> Option<Vec<u8>> {
+fn kernel(name: &str, ty: Ty, call: &str, flags: &str) -> Vec<u8> {
     let body = format!(
         r#"entry:
   %tz = zext i32 %t to i64
@@ -206,12 +203,12 @@ done:
     );
     let text = loop_kernels::module(name, &body)
         .replace("declare i32 @air.simd_sum.u.i32(i32) #1", &ty.decl(call));
-    assemble(name, &text)
+    assemble(&text)
 }
 
 /// The module of vertex function `name`: vertex `vid` stores `<call>` of `b0[vid]`, a `float`,
 /// to `b1[vid]`, and returns a zero position.
-fn vertex(name: &str, call: &str) -> Option<Vec<u8>> {
+fn vertex(name: &str, call: &str) -> Vec<u8> {
     let buffer = |i: u32| {
         format!(
             "!{} = !{{i32 {i}, !\"air.buffer\", !\"air.location_index\", i32 {i}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"float\", !\"air.arg_name\", !\"b{i}\"}}\n",
@@ -241,22 +238,12 @@ fn vertex(name: &str, call: &str) -> Option<Vec<u8>> {
         b0 = buffer(0),
         b1 = buffer(1),
     );
-    assemble(name, &text)
+    assemble(&text)
 }
 
-/// `text` assembled by `llvm-as`, or `None` (printing `SKIPPED`) where the tool is missing.
-fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-simd-nan-{name}"));
-    let path = scratch.path().join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+/// `text` assembled by `llvm-as`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 fn bytes(w: &[u32]) -> Vec<u8> {
@@ -523,9 +510,7 @@ fn a_float_simd_min_or_max_hands_its_group_instruction_no_nan() {
                     ty.suffix(),
                     if nnan { "_nnan" } else { "" }
                 );
-                let Some(bc) = kernel(&name, ty, call, flags) else {
-                    return;
-                };
+                let bc = kernel(&name, ty, call, flags);
                 for (stem, p) in &profiles {
                     check(stem, p, &bc, &name, nnan);
                 }
@@ -535,9 +520,7 @@ fn a_float_simd_min_or_max_hands_its_group_instruction_no_nan() {
     let narrow = super::engine_simd_partly_live::narrow_graphics();
     for call in ["simd_min", "simd_max"] {
         let name = format!("ident_{call}_vertex");
-        let Some(bc) = vertex(&name, call) else {
-            return;
-        };
+        let bc = vertex(&name, call);
         check("narrow-graphics", &narrow, &bc, &name, false);
     }
     for tier in ["Direct", "Cluster32", "PartialFragment"] {
@@ -564,9 +547,7 @@ fn a_float_simd_min_or_max_of_nan_lanes_alone_answers_nan() {
         for ty in [Ty::F32, Ty::F16] {
             for (call, max) in [("simd_min", false), ("simd_max", true)] {
                 let name = format!("nan_{call}_{}_k", ty.suffix());
-                let Some(bc) = kernel(&name, ty, call, "") else {
-                    return;
-                };
+                let bc = kernel(&name, ty, call, "");
                 let (plan, m) = build(stem, &p, &bc, &name);
                 assert_eq!(plan.simd.1, tier, "{stem} {name}: tier");
                 for c in cases() {
@@ -610,9 +591,7 @@ fn only_a_float_simd_min_without_nnan_votes() {
             ("", "nan_simd_min_f32_k", 1),
             ("nnan ", "nan_simd_min_f32_nnan_k", 0),
         ] {
-            let Some(bc) = kernel(name, Ty::F32, "simd_min", flags) else {
-                return;
-            };
+            let bc = kernel(name, Ty::F32, "simd_min", flags);
             let (plan, m) = build(stem, &p, &bc, name);
             let found = votes(&m);
             assert_eq!(found.len(), want, "{stem} {name}: votes {found:?}");
@@ -644,9 +623,7 @@ fn float_simd_and_quad_min_and_max_record_native_min_max() {
         for call in ["simd_min", "simd_max", "quad_min", "quad_max"] {
             for ty in [Ty::F32, Ty::F16] {
                 let name = format!("note_{call}_{}_k", ty.suffix());
-                let Some(bc) = kernel(&name, ty, call, "") else {
-                    return;
-                };
+                let bc = kernel(&name, ty, call, "");
                 let a = compile(&bc, &name, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
                 assert!(
                     a.precision.contains(&PrecisionNote::NativeMinMax),
@@ -661,17 +638,7 @@ fn float_simd_and_quad_min_and_max_record_native_min_max() {
             "declare i32 @air.simd_sum.u.i32(i32) #1",
             "declare i32 @air.simd_min.u.i32(i32) #1",
         );
-        let scratch = Scratch::new("m2v-simd-nan-int");
-        let path = scratch.path().join("kernel.ll");
-        std::fs::write(&path, text).expect("write");
-        let bc = match llvm_assemble(&path) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-        };
+        let bc = llvm_assemble_text(&text);
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
         assert!(
             !a.precision.contains(&PrecisionNote::NativeMinMax),

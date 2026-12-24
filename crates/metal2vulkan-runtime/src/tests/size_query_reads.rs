@@ -8,7 +8,6 @@
 //! `examples/size_queries`' `size_vertex` and `size_fragment` ask texture 0's width, height and
 //! level count and write them as a colour, in steps of 1/255; `size_object` asks its width and
 //! `size_mesh` its height and level count; `corner_vertex` and `seen_fragment` touch no texture.
-//! `llvm-as` assembles them; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -37,9 +36,7 @@ mod on_device {
     #[test]
     fn every_device_takes_a_size_query_of_its_attachment_as_no_read() {
         let _recording = Recording::start();
-        let Some(library) = library(&fixtures_dir().join("examples/size_queries.ll")) else {
-            return;
-        };
+        let library = library(&fixtures_dir().join("examples/size_queries.ll"));
         let function = |name: &str| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
