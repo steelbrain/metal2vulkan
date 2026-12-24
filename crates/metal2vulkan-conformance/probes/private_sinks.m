@@ -14,7 +14,7 @@
 // is not asked. Each thread's two output words, `s` and the byte, are printed in thread order, and
 // compared with the same steps on the CPU (`reference`, the test's own).
 //
-// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job m3-max-65609): both sizes completed (status
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job 65609): both sizes completed (status
 // 4, no error), and all 64 threads equal the reference at N 4 and at N 2100 (thread 0: s
 // 40500126, byte 0 at N 4; s 3075928718, byte 0 at N 2100).
 #import <Foundation/Foundation.h>

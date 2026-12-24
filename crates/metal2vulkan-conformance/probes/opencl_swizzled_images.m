@@ -32,7 +32,7 @@
 //          missing alpha 1), Zero 0 and One 1;
 //   write  channel c takes the first lane whose source is c, and lane c where no lane names it.
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (potluck job m3-max-16336, MTL_DEBUG_LAYER unset):
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job 16336, MTL_DEBUG_LAYER unset):
 //   views  every line `rule=ok`: over each of the nine views, plain Metal's mw, mrww, mrwr, mr and
 //          ms and OpenCL mode's cw and cr (both forms) answer the rules; mq answers 4, 2 and cq
 //          4, 2, 0x11234, 0x1234 (the third hidden buffer's words 1 and 0, whatever the swizzle).

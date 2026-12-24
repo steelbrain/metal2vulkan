@@ -136,7 +136,7 @@ fn pipeline(
 /// A kernel reading a stage input needs the descriptor; one that lacks the attribute or its layout,
 /// or steps every 0th thread, is invalid, and so are a render-stage step and a constant step at a
 /// rate other than 0. An indexed step at a rate past 1 compiles, as Metal's does (an M3 Max read
-/// its element at rates 2 and 3, job m3-max-68668).
+/// its element at rates 2 and 3, job 68668).
 #[test]
 fn descriptor_refusals_are_typed() {
     let Some(bc) = fixture() else { return };
@@ -516,7 +516,7 @@ fn a_step_by_thread_position_records_the_region() {
 /// `PackHalf2x16`) on any committed profile, with the attribute's format `Half2` (both lanes read)
 /// or `Half` (the second lane missing, `0`). An encode there narrows the device's widening of a
 /// NaN field to the device's NaN: the RTX 5080 Laptop read `0x7E01` and `0xFE01` as `0x7FFF`
-/// (job m3-max-68835).
+/// (job 68835).
 #[test]
 fn a_half_attribute_reinterpreted_unchanged_encodes_no_half() {
     use crate::lower::arith::narrow::quantize_form;

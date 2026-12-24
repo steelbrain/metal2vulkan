@@ -847,7 +847,7 @@ pub enum Feature {
     /// covered samples, whose body runs once the helper invocations have left, so is one in the
     /// first block, at any offset or at any sample of such an interpolant. A device's `InterpolateAtSample` and `InterpolateAtOffset` may read the
     /// quad's other invocations, and RADV's read values that are not the input's there, measured
-    /// on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs m3-max-91029 and m3-max-91032):
+    /// on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs 91029 and 91032):
     /// in full quads of an 8x8 target, a read in a branch the odd columns take or in a loop whose
     /// trip count differs by column (`four_branch` read `[0.0, 0.469, 0.0]` where
     /// `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds three

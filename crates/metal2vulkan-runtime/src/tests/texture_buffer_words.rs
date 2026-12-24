@@ -1,8 +1,8 @@
 //! Texture buffers of formats a device may hold as words, under a device cfg on every device of
 //! the cfg's kind: `A8Unorm`, the four 8-bit sRGB formats, `RGB9E5Float`, the four packed 16-bit
 //! formats, `BGR10A2Unorm` and the four extended-range formats. Metal makes a texture buffer of
-//! each, for reading, writing and both (an Apple M3 Max under macOS 27.0.1, jobs m3-max-79872 and
-//! m3-max-79879). Each device holds each as words or as its own view
+//! each, for reading, writing and both (an Apple M3 Max under macOS 27.0.1, jobs 79872 and
+//! 79879). Each device holds each as words or as its own view
 //! (`metal::format::texel_buffer_form`), which each format's line names.
 //!
 //! The owned fixture `tb_word_formats` reads, writes, and reads then writes (`access::read_write`)

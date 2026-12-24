@@ -38,7 +38,7 @@
 // `DONE <shape>`. A shape whose process Metal ends prints no `DONE`, and its exit status is the
 // reading.
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job m3-max-99665, every shape the
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job 99665, every shape the
 // same with the validation layer and without it except where said:
 //
 //   - make-bc1, make-astc, make-rgba8: every texture is made; usage ShaderRead answers 0x1,

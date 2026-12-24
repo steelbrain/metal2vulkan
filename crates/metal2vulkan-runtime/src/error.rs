@@ -1478,7 +1478,7 @@ pub enum Refusal {
     /// into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1 slices`, and for a
     /// resolve at depth plane 3 of one, `depth plane is 3, but the texture has a depth of 1 at mip
     /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. The conformance
-    /// recording `layered-volume-past-depth`, record job m3-max-99014: a pass of two layers from
+    /// recording `layered-volume-past-depth`, record job 99014: a pass of two layers from
     /// the last of a 3D texture's four planes, which Metal's validation layer stops
     /// (`depth plane + renderTargetArrayLength is 5, but the texture has a depth of 4 at mip level
     /// 0.`), and which plain Metal renders, layer 0 into the last plane and the layer past the
@@ -1497,7 +1497,7 @@ pub enum Refusal {
     /// stencil.
     ///
     /// Basis: metal-measured (Metal's API validation: not color renderable. On an Apple M3 Max,
-    /// macOS 27.0.1, record job m3-max-99665, plain Metal makes a render encoder with a
+    /// macOS 27.0.1, record job 99665, plain Metal makes a render encoder with a
     /// `BC1_RGBA` or `ASTC_4x4_LDR` color attachment, and Metal's API validation layer reports
     /// "PixelFormat MTLPixelFormatBC1_RGBA at color attachment 0 is not color renderable", the
     /// same for the ASTC format; a color attachment takes a color-renderable format, a depth

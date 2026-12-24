@@ -21,7 +21,7 @@
 // `DEVICE <name>`, `RELEASE <os>`, then `READ <key> <value>` lines, then `DONE <shape>`. A shape
 // whose process Metal ends prints no `DONE`, and its exit status is the reading.
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job m3-max-62174:
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job 62174:
 //
 //   - a new descriptor's `defaultRasterSampleCount` is 0;
 //   - `pass-64-64-1` makes its encoder; `pass-0-64-1`, `pass-64-0-1` and `pass-0-0-1` make none

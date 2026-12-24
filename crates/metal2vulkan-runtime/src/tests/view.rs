@@ -3,7 +3,7 @@
 //! the array each report Metal's extent, levels and slices, and a blit copy out of each reads the
 //! parent's level and slice under the view's first, its bytes plain Metal's (probe
 //! `texture_view_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1, job
-//! m3-max-43677). A 2D texture as a 2D array, and a cube's faces as Metal's casts view them (a 2D
+//! 43677). A 2D texture as a 2D array, and a cube's faces as Metal's casts view them (a 2D
 //! array of some faces or of all six, a 2D texture of one), each report Metal's type, extent,
 //! levels and array length, and a blit copy out of each reads the parent's level and slice under
 //! its first. A view costs no
@@ -675,7 +675,7 @@ mod on_device {
 
     /// An `A8Unorm` view of an `R8Unorm` texture of `ShaderRead` usage alone, which Metal's
     /// validation stops and plain Metal makes (probe `texture_view_rules.m`, case `r8-a8`, an
-    /// Apple M3 Max under macOS 27.0.1, job m3-max-59523), is made in the image's own `R8_UNORM`:
+    /// Apple M3 Max under macOS 27.0.1, job 59523), is made in the image's own `R8_UNORM`:
     /// each pixel of a draw sampling it reads its parent's red byte as alpha, `(0, 0, 0, r)`. An
     /// `R8Uint` view of the same texture, which another Vulkan format holds, stays
     /// `Refusal::TextureViewFormat`.

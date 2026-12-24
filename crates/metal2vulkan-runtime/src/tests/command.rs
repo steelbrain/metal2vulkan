@@ -2955,7 +2955,7 @@ pub(crate) mod on_device {
 
     /// Metal's answer to [`wait_split`]: the copy completes while the first waits for its signal,
     /// and reads the fill before the wait and not the one after it (the conformance case
-    /// event-signaller-of-a-wait, M3 Max, job m3-max-68673).
+    /// event-signaller-of-a-wait, M3 Max, job 68673).
     fn metal_wait_split() -> WaitSplit {
         (true, vec![(1, 128), (0, 128)], vec![(1, 128), (3, 128)])
     }
@@ -6926,7 +6926,7 @@ pub(crate) mod on_device {
     /// and not at L's. The values are the ones the submit thread gave the members
     /// ([`Work::assigned`](crate::submit::Work::assigned)), read with no clock: a host thread
     /// that watched the progress semaphore for A's value before L's end missed it on llvmpipe
-    /// under a loaded CPU (merge check m3-max-77710), and the specification bounds a signal's
+    /// under a loaded CPU (merge check job 77710), and the specification bounds a signal's
     /// visibility only from below. A GPU wait on a host-set event cannot hold L open instead:
     /// "Events signaled by the host must be signaled before the command buffer waits on those
     /// events" (6.6, events). Each device prints when A's handler began against L's GPU end.

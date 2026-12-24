@@ -2382,11 +2382,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to border … |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to zero on… |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to zero on… |
-| `argument-encoder-array-element` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-mixed-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-ranges` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-state-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-texture-sampler` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
+| `argument-encoder-array-element` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-mixed-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-ranges` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-state-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-texture-sampler` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-10x10-srgb` | The device's own answer (rule 1): ANV's decode of the case's sRGB blocks, read through the device's decode (notes `compressed-texel-decode` and `srgb-texel-deco… |
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
@@ -2535,7 +2535,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `depth16-clear-codes` | The device's own answer (rule 1; `PrecisionNote::DeviceColorConversion`, docs/API.md section 9): a clear depth between two codes of `Depth16Unorm`. Metal on the… |
 | `depth16-texel-reads` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3b808081, ours 0x3b808080). Note `device-texel-conve… |
 | `depth16-texel-reads` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3b808081, ours 0x3b808080). Note `device-texel-conve… |
-| `depthstencil-depth-slot` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
+| `depthstencil-depth-slot` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
 | `device-linear-texture-alignments` | The device's own answer (rule 1): rt answers minimumLinearTextureAlignmentForPixelFormat: with the device's linear row rounding (rt README, Device::minimum_line… |
 | `device-linear-texture-alignments` | The device's own answer (rule 1): rt answers minimumLinearTextureAlignmentForPixelFormat: with the device's linear row rounding (rt README, Device::minimum_line… |
 | `device-linear-texture-alignments` | The device's own answer (rule 1): rt answers minimumLinearTextureAlignmentForPixelFormat: with the device's linear row rounding (rt README, Device::minimum_line… |
@@ -4043,10 +4043,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): a shared-exponent (`RGB9E5Float`) texel's channel below half's normal range through a `half` `read()` of a read-access texture… |
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): a shared-exponent (`RGB9E5Float`) texel's channel below half's normal range through a `half` `read()` of a sample-access textu… |
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read, a shared-exponent texel's channel below half's normal range. Metal… |
-| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
@@ -4057,10 +4057,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of a `half` NaN (the operands 0x7e01, 0xfe55 and the signalling 0x7c01): Metal keeps the operand's bits; th… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
-| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
@@ -4093,14 +4093,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
-| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
-| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, job 85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs off i… |
 | `mesh-depth-bias` | A known gap of the runtime: the depth bias of a mesh function's lines and points. Metal on the Apple M3 Max biases triangles alone; Vulkan lets a device bias li… |
 | `mesh-depth-bias` | A known gap of the runtime: the depth bias of a mesh function's lines and points. Metal on the Apple M3 Max biases triangles alone; Vulkan lets a device bias li… |
 | `mesh-depth-bias` | A known gap of the runtime: the depth bias of a mesh function's lines and points. Metal on the Apple M3 Max biases triangles alone; Vulkan lets a device bias li… |
@@ -4111,58 +4111,58 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `mesh-descriptor-reset` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
 | `mesh-descriptor-set` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle and nothing of one reaches rt, so the d… |
 | `mesh-descriptor-set` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
-| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
 | `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
@@ -4399,12 +4399,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
 | `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
 | `pass-pipeline-color-unattached-between` | Refused on every device, as Metal's validation stops it ("For color attachment 1, the renderPipelineState pixelFormat must be MTLPixelFormatInvalid, as no textu… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `pass-sequence-aspect-actions` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
 | `pipeline-options-compute-binding-info-and-undefined-bit` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `pipeline-options-compute-undefined-bit-3` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `pipeline-options-compute-undefined-bit-31` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
@@ -5291,34 +5291,34 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-round-trip-float` | Known gap (rt README, Known gaps of textures): ANV on the Iris Xe (before Gfx12.5) cannot read this format's storage element without a format, so a read at a sl… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
-| `resolve-stencil-under-depth-filters` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `resource-own-getters` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no buffer of length 0: every newBufferWithLength… |
-| `rotated-planes-load-0-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-0-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-1-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-1-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-2-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-2-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-3-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-3-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-4-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-load-4-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-0-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-0-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-1-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-1-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-2-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-2-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-3-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-3-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-4-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `rotated-planes-store-4-64x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly an… |
-| `sample-fills-array-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `resolve-stencil-under-depth-filters` | refused: no stream uses it yet (states-only play 11-19, job 56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made). rt… |
+| `resource-own-getters` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no buffer of length 0: every newBufferWithLength:op… |
+| `rotated-planes-load-0-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-0-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-1-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-1-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-2-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-2-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-3-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-3-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-4-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-load-4-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-0-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-0-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-1-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-1-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-2-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-2-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-3-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-3-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-4-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `rotated-planes-store-4-64x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every texture descriptor with framebufferOnly and r… |
+| `sample-fills-array-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sampler-axis-border-opaque-black` | The device's own answer (rule 1): a linear sample of a 3D texture under a clamp-to-border axis, by the device's own sampler and texel conversion. Notes `device-… |
 | `sampler-axis-border-opaque-black` | The device's own answer (rule 1): a linear sample of a 3D texture under a clamp-to-border axis, by the device's own sampler and texel conversion. Notes `device-… |
 | `sampler-axis-border-opaque-black` | The device's own answer (rule 1): a linear sample of a 3D texture under a clamp-to-border axis, by the device's own sampler and texel conversion. Notes `device-… |
@@ -5512,7 +5512,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `command-buffer-facts` | A typed refusal, as the sparse family's: metal2vulkan-runtime has no resource-state command encoder (`resourceStateCommandEncoder`), which maps sparse textures … |
 | `handler-waits-completed-until-completed` | An accepted difference: Apple documents waitUntilCompleted as "Blocks the current thread until the GPU finishes executing the command buffer and all of its comp… |
 | `indirect-private-type-getters` | The rt side does not port `indirect_draw_read_back` yet: it waits on the side's indirect command buffers (`newIndirectCommandBufferWithDescriptor:`), which it a… |
-| `read-write-tier-descriptors` | refused: no stream uses it yet (texture-buffer census 11-19, m3-max-52875/52876/52897/52898/52953: 26 streams, no texture-buffer or cube array descriptor, textu… |
+| `read-write-tier-descriptors` | refused: no stream uses it yet (texture-buffer census 11-19, job 52875/52876/52897/52898/52953: 26 streams, no texture-buffer or cube array descriptor, texture … |
 | `read-write-tier-descriptors` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `read-write-tier-descriptors` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `read-write-tier-descriptors` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
@@ -5584,7 +5584,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `stencil-output` | Follows from the refused draw 3 (the row above): the stencil holds draw 1's output, drawn by bits, and draw 2's increment, where Metal's draw 3 has applied its … |
 | `stencil-output-loaded` | A known gap of the runtime (its README, Known gaps of render pipeline states): NVIDIA's 615 and 620 drivers do not list `VK_EXT_shader_stencil_export`, so the r… |
 | `stencil-output-loaded` | Follows from the refused draw 3 (the row above): the stencil holds draw 1's output, drawn by bits, and draw 2's increment, where Metal's draw 3 has applied its … |
-| `surface-fills-over-planes-and-buffers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
+| `surface-fills-over-planes-and-buffers` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
 | `surface-textures-420v-chroma-rg8` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
 | `surface-textures-420v-chroma-rg8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-420v-chroma-rg8` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
@@ -5598,7 +5598,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `surface-textures-x420-luma-r16` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-x420-luma-r16` | rt's own gap (its README, Known gaps of exported surfaces): this venue's device enables no VK_EXT_image_drm_format_modifier, so the case's two-plane surface und… |
 | `swizzled-storage-atomics` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, a texture atomic's slot among them, thou… |
-| `swizzled-storage-made-rgba8unorm` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of Unknown usage). A swizz… |
+| `swizzled-storage-made-rgba8unorm` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of Unknown usage). A swizzled… |
 | `swizzled-storage-r32float` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
 | `swizzled-storage-r32uint` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
 | `swizzled-storage-rg8unorm` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
@@ -5621,7 +5621,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
-| `texture-fills-252` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-252` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
 | `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
 | `tiled-texture-mean-integer-levels` | The GPU's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): Metal leaves a tiled texture's levels past the first in an integ… |
@@ -6563,20 +6563,20 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `buffer-bind-off-alignment` | refused: the consumer's own (dispatchType) |
 | `buffer-bind-off-alignment` | Metal itself refuses the bind: its API validation stops the pass ("Compute Function(vwp_words): the offset into the buffer src that is bound at Buffer index 0 m… |
-| `xr-clear-routes-bgra10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-bgra10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-bgra10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `xr-clear-routes-bgra10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-draw-bgra10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-draw-bgra10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
 | `xr-draw-planes-float` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
 | `xr-draw-planes-half` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
-| `xr-draw-planes-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-planes-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-masked-bgra10xr-srgb-alpha` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-masked-bgra10xr-srgb-blue-green` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-masked-bgra10xr-srgb-red` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-masked-bgra10xr-srgb-rgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-unwritten-bgra10xr-srgb-depth-only` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-unwritten-bgra10xr-srgb-no-fragment` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-unwritten-rgb10a2unorm-srgb-no-fragment` | MTLPixelFormatRGB10A2Unorm_sRGB is no public Metal format, and the every-stream census 11-19 (m3-max-51200..51246) counts the public extended-range formats, not… |
+| `xr-draw-planes-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
+| `xr-draw-planes-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
+| `xr-masked-bgra10xr-srgb-alpha` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-masked-bgra10xr-srgb-blue-green` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-masked-bgra10xr-srgb-red` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-masked-bgra10xr-srgb-rgb` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-unwritten-bgra10xr-srgb-depth-only` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-unwritten-bgra10xr-srgb-no-fragment` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `BG… |
+| `xr-unwritten-rgb10a2unorm-srgb-no-fragment` | MTLPixelFormatRGB10A2Unorm_sRGB is no public Metal format, and the every-stream census 11-19 (job 51200..51246) counts the public extended-range formats, not it… |
 | `pipeline-descriptor-defaults` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
 | `pipeline-descriptor-set` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
 | `pipeline-descriptor-reset` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
@@ -6597,49 +6597,49 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `binary-archive-serializing` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `binary-archive-sources` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `function-facts-constants` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-constants` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-constants` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-fragment` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-fragment` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-fragment` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-gated-attribute` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-gated-attribute` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-gated-attribute` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-kernel` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-kernel` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-kernel` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-mesh` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-mesh` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-mesh` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-object` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-object` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-optional-constant` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-optional-constant` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-optional-constant` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-patch-attributes` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-patch-attributes` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-patch-attributes` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-specialized-by-index` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-specialized-by-index` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-specialized-by-index` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-specialized-by-name` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-specialized-by-name` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-specialized-by-name` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-specialized-by-range` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-specialized-by-range` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-specialized-by-range` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-stage-in-kernel` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-stage-in-kernel` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-stage-in-kernel` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-vertex` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-vertex` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-vertex` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-vertex-attributes` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-vertex-attributes` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-vertex-attributes` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `function-facts-visible` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `function-facts-visible` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `function-facts-visible` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-compile-to-binary` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-compile-to-binary` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-compile-to-binary` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-constants` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-constants` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-constants` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-every-option` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-every-option` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-every-option` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-fail-on-binary-archive-miss` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-fail-on-binary-archive-miss` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-fail-on-binary-archive-miss` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-options` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-options` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-options` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-descriptor-pipeline-independent` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
-| `library-facts-descriptor-pipeline-independent` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library … |
+| `library-facts-descriptor-pipeline-independent` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 17 streams, every function descriptor's options 0). A function of the runtime's library kee… |
 | `library-facts-many-functions` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
 | `library-facts-one-function` | refused: the consumer's own (device). The runtime's library and its functions are the translator's, which keep no device, so the device relation is a refused fi… |
 | `pipeline-facts-compute-plain` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
@@ -6650,34 +6650,34 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pipeline-facts-compute-imageblock` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
 | `pipeline-facts-render-plain` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-plain` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-plain` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `pipeline-facts-render-narrow-attachments` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-narrow-attachments` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-narrow-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `pipeline-facts-render-depth-stencil` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-depth-stencil` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-depth-stencil` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `pipeline-facts-render-two-attachments` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-two-attachments` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-two-attachments` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `pipeline-facts-render-multisampled` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-multisampled` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-multisampled` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `pipeline-facts-render-multisampled-direct` | refused: the consumer's own (device). rt keeps no device on a pipeline state, so the state facts' device relation is a refused field and the state's other gette… |
 | `pipeline-facts-render-multisampled-direct` | refused: the consumer's own (label). rt keeps no label on a pipeline state, so the state facts' label field is refused and the state's other getters compare. |
-| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
-| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
+| `pipeline-facts-render-multisampled-direct` | refused: no stream uses it yet (libs census 11-19, job 51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so it h… |
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
@@ -6837,7 +6837,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
 | `host-page-writes-kernel-store-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
 | `host-page-writes-visibility-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
-| `discard-quad-sum-placement` | The device lacks shaderQuadControl (vulkaninfo: KosmicKrisp on the Apple M3 Max, m3-max-61179; the UHD Graphics 630's Windows driver 101.2145, m3-max-61190; eve… |
+| `discard-quad-sum-placement` | The device lacks shaderQuadControl (vulkaninfo: KosmicKrisp on the Apple M3 Max, job 61179; the UHD Graphics 630's Windows driver 101.2145, job 61190; every oth… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
@@ -8607,14 +8607,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `a2c-on-4-alpha-75` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-75` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-no-alpha-output` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
-| `argument-encoder-cross-nested` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-cross-offsets` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-cross-type-mixtures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `argument-encoder-cross-type-sizes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
-| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
-| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
-| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
-| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
+| `argument-encoder-cross-nested` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-cross-offsets` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-cross-type-mixtures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `argument-encoder-cross-type-sizes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite answ… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_HDR)… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_HDR)… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_HDR)… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_HDR)… |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
@@ -8623,10 +8623,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
-| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
-| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
-| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
-| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HDR).… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HDR).… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HDR).… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HDR).… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
@@ -8635,10 +8635,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
-| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
-| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
-| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
-| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HDR).… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HDR).… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HDR).… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HDR).… |
 | `astc-10x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_LDR with the usage the case asks, so rt makes no such t… |
@@ -8647,10 +8647,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_sRGB with the usage the case asks, so rt makes no such … |
-| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
-| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
-| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
-| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HDR).… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HDR).… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HDR).… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HDR).… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
@@ -8659,10 +8659,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
-| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
-| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
-| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
-| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_HDR)… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_HDR)… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_HDR)… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_HDR)… |
 | `astc-12x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_LDR with the usage the case asks, so rt makes no such … |
@@ -8671,10 +8671,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-12x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_sRGB with the usage the case asks, so rt makes no such… |
-| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
@@ -8683,10 +8683,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
-| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
-| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
-| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
-| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR). … |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR). … |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR). … |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR). … |
 | `astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
@@ -8695,10 +8695,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-4x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-4x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-4x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
-| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
-| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
-| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR). … |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR). … |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR). … |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR). … |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
@@ -8707,10 +8707,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
-| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
-| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
-| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR). … |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR). … |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR). … |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR). … |
 | `astc-5x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -8719,10 +8719,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-5x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
-| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
-| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
-| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR). … |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR). … |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR). … |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR). … |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -8731,10 +8731,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
-| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
-| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
-| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR). … |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR). … |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR). … |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR). … |
 | `astc-6x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_LDR with the usage the case asks, so rt makes no such te… |
@@ -8743,10 +8743,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-6x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
-| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
-| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
-| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR). … |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR). … |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR). … |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR). … |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -8755,10 +8755,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
-| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
-| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
-| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR). … |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR). … |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR). … |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR). … |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
@@ -8767,10 +8767,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
-| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
-| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
-| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
-| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR). … |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR). … |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR). … |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR). … |
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
@@ -8779,7 +8779,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
-| `blit-copy-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
+| `blit-copy-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
 | `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
 | `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
 | `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
@@ -8876,10 +8876,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
 | `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
 | `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
-| `blit-optimize-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `blit-optimized-contents` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no optimizeContents call). The rt side of the su… |
-| `blit-reset-commands-in-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `blit-synchronized-managed-texture` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no synchronizeTexture:slice:level:). The rt side… |
+| `blit-optimize-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `blit-optimized-contents` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no optimizeContents call). The rt side of the suite… |
+| `blit-reset-commands-in-buffer` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `blit-synchronized-managed-texture` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no synchronizeTexture:slice:level:). The rt side of… |
 | `buffer-depth-samples-d16-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
 | `buffer-depth-samples-d16-54-4` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3cac80ad, ours 0x3cac80ac at the first differing ele… |
 | `buffer-depth-samples-s8-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
@@ -8967,37 +8967,37 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `chroma-pair-copies-gbgr422` | Gap::ChromaPairsUse of CloseRows: Metal takes a blit between a buffer and a 4:2:2 texture whose buffer rows lie 30 bytes apart for a 32-byte row (the source's r… |
 | `chroma-pair-texel-linear-samples-bgrg422` | The decode's own filter arithmetic (PrecisionNote::BicubicFilterArithmetic, the texture's static note, Texture::precision_note): rt's content lowered for the te… |
 | `chroma-pair-texel-linear-samples-gbgr422` | The decode's own filter arithmetic (PrecisionNote::BicubicFilterArithmetic, the texture's static note, Texture::precision_note): rt's content lowered for the te… |
-| `compressed-blits-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
-| `compressed-blits-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `detach-in-a-completed-handler` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no detachBacking). The rt side of the suite answ… |
-| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `compressed-blits-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). The… |
+| `compressed-blits-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
+| `detach-in-a-completed-handler` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no detachBacking). The rt side of the suite answers… |
+| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `device-rate-map-layer-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-sparse-region-conversions` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
+| `device-vertex-amplification-counts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplification… |
 | `dynamic-library-from-a-library` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `dynamic-library-from-a-url` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `eac-r11-snorm` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Snorm with the usage the case asks, so rt makes no such te… |
@@ -9040,7 +9040,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
-| `extended-swizzles-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `extended-swizzles-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
 | `extended-swizzles-r10unormx6` | The runtime only makes an unswizzled padded plane. Metal applies the swizzle after decoding the texel, which needs the shader to select decoded channels and the… |
 | `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
@@ -9054,8 +9054,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
 | `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
 | `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
-| `extended-swizzles-r10unormx6-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
-| `extended-swizzles-r16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR16Bfloat). … |
+| `extended-swizzles-r10unormx6-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_sRG… |
+| `extended-swizzles-r16bfloat` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR16Bfloat). rt … |
 | `extended-swizzles-rg10unormx12` | The runtime only makes an unswizzled padded plane. Metal applies the swizzle after decoding the texel, which needs the shader to select decoded channels and the… |
 | `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
@@ -9069,123 +9069,123 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
 | `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
 | `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
-| `extended-swizzles-rg10unormx12-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
-| `extended-swizzles-rg16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat).… |
-| `extended-swizzles-rgba16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Bfloat… |
-| `format-footprints-astc-4x2-and-8x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x2_sRG… |
-| `format-footprints-one-plane-ycbcr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_1… |
-| `format-footprints-packed-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_PAC… |
-| `format-footprints-padded-wide-channels` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `format-footprints-two-plane-ten-bit` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P).… |
+| `extended-swizzles-rg10unormx12-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X12_s… |
+| `extended-swizzles-rg16bfloat` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat). rt… |
+| `extended-swizzles-rgba16bfloat` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Bfloat). … |
+| `format-footprints-astc-4x2-and-8x4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x2_sRGB).… |
+| `format-footprints-one-plane-ycbcr` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_1P).… |
+| `format-footprints-packed-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_PACKED… |
+| `format-footprints-padded-wide-channels` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_PQ… |
+| `format-footprints-two-plane-ten-bit` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P). rt… |
 | `fresh-pattern-11` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatR8Unorm_sRGB with the usage the case asks, so rt makes no such te… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
-| `fresh-pattern-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
+| `fresh-pattern-553` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
 | `heap-sizes-formats-without-textures` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
 | `heap-sizes-formats-without-textures` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
 | `heap-sizes-formats-without-textures` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
 | `heap-sizes-formats-without-textures` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil).… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). rt m… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyStencil). rt… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Float_XR)… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `heap-sizes-two-plane-cubes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
 | `heap-sizes-two-plane-extended-range` | The runtime makes an MTLPixelFormatRGB10A8_2P_XR10 texture of type 2D alone, else `Gap::TextureFormat` on every venue (the runtime's README, Textures). The site… |
 | `heap-sizes-two-plane-extended-range` | The runtime makes an MTLPixelFormatRGB10A8_2P_XR10 texture of type 2D alone, else `Gap::TextureFormat` on every venue (the runtime's README, Textures). The site… |
 | `heap-sizes-two-plane-extended-range` | The runtime makes an MTLPixelFormatRGB10A8_2P_XR10 texture of type 2D alone, else `Gap::TextureFormat` on every venue (the runtime's README, Textures). The site… |
@@ -9266,114 +9266,114 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `heap-sizes-two-plane-extended-range` | The runtime makes no texture of MTLPixelFormatRGB10A8_2P_XR10_sRGB on any venue (`Gap::TextureFormat`: the identity domains' shaders read a texture through its … |
 | `heap-sizes-two-plane-extended-range` | The runtime makes no texture of MTLPixelFormatRGB10A8_2P_XR10_sRGB on any venue (`Gap::TextureFormat`: the identity domains' shaders read a texture through its … |
 | `heap-sizes-two-plane-extended-range` | The runtime makes no texture of MTLPixelFormatRGB10A8_2P_XR10_sRGB on any venue (`Gap::TextureFormat`: the identity domains' shaders read a texture through its … |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `heap-sizes-unspecialized` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
+| `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialized).… |
 | `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
-| `indirect-commands-bind-count-limit` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
+| `indirect-commands-bind-count-limit` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
 | `indirect-commands-copied-by-a-blit-indexed-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-commands-encoded-by-the-cpu-indexed-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-commands-encoded-by-the-cpu-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-commands-inherit-buffers-indexed-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
-| `indirect-compute-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-compute-commands-imageblock-extent` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-compute-commands-reset` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-compute-commands-reset-and-ranges` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-compute-commands-residency-usage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-compute-commands-stage-in-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
+| `indirect-compute-commands-executed` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `indirect-compute-commands-imageblock-extent` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `indirect-compute-commands-reset` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `indirect-compute-commands-reset-and-ranges` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `indirect-compute-commands-residency-usage` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
+| `indirect-compute-commands-stage-in-stride` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectCommandB… |
 | `indirect-range-gpu-written-indexed-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-range-gpu-written-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-render-commands-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
@@ -9397,130 +9397,130 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `padded-blend-rgb10a2-srgb-dual-half` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `padded-blend-rgb10a2-srgb-premul-half` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `padded-blend-rgb10a2-srgb-premul-rgb-half` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `pipeline-facts-compute-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no imageblock). Gap::ImageblockLength: rt makes … |
-| `pipeline-functions-cleared` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-emptied` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-every-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-fragment-only` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-replaced` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-tile-only` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-untouched` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-functions-vertex-only` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no b… |
-| `pipeline-handler-mesh-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-mesh-options-none` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-render` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-render-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-render-options-none` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-render-options-refused` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-render-refused` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-tile-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-tile-options-none` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pipeline-handler-tile-options-refused` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). … |
-| `pvrtc-cpu-order-rgb-2bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2B… |
-| `pvrtc-cpu-order-rgb-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2B… |
-| `pvrtc-cpu-order-rgb-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4B… |
-| `pvrtc-cpu-order-rgba-2bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2… |
-| `pvrtc-cpu-order-rgba-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2… |
-| `pvrtc-cpu-order-rgba-4bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4… |
-| `pvrtc-rows-rgb-2bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2B… |
-| `pvrtc-rows-rgb-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2B… |
-| `pvrtc-rows-rgb-4bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4B… |
-| `pvrtc-rows-rgb-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4B… |
-| `pvrtc-rows-rgba-2bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2… |
-| `pvrtc-rows-rgba-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2… |
-| `pvrtc-rows-rgba-4bpp` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4… |
-| `pvrtc-rows-rgba-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4… |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-no-layers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-parameters-identity` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-parameters-partial-tile` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-parameters-two-layers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-zero-screen-width` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-zero-width-layers-subscript` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-zero-width-with-layer-count-and-layers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
-| `rate-map-zero-width-with-screen-size-and-layer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of … |
+| `pipeline-facts-compute-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no imageblock). Gap::ImageblockLength: rt makes and… |
+| `pipeline-functions-cleared` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-emptied` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-every-stage` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-fragment-only` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-replaced` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-tile-only` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-untouched` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-functions-vertex-only` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no render pipeline functions descriptor and no bina… |
+| `pipeline-handler-mesh-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-mesh-options-none` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-render` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-render-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-render-options-none` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-render-options-refused` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-render-refused` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-tile-options-binding-info` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-tile-options-none` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pipeline-handler-tile-options-refused` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no pipeline made through a completion handler). The… |
+| `pvrtc-cpu-order-rgb-2bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2BPP)… |
+| `pvrtc-cpu-order-rgb-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2BPP_… |
+| `pvrtc-cpu-order-rgb-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4BPP_… |
+| `pvrtc-cpu-order-rgba-2bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2BPP… |
+| `pvrtc-cpu-order-rgba-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2BPP… |
+| `pvrtc-cpu-order-rgba-4bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4BPP… |
+| `pvrtc-rows-rgb-2bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2BPP)… |
+| `pvrtc-rows-rgb-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2BPP_… |
+| `pvrtc-rows-rgb-4bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4BPP)… |
+| `pvrtc-rows-rgb-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4BPP_… |
+| `pvrtc-rows-rgba-2bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2BPP… |
+| `pvrtc-rows-rgba-2bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_2BPP… |
+| `pvrtc-rows-rgba-4bpp` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4BPP… |
+| `pvrtc-rows-rgba-4bpp-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGBA_4BPP… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-degenerate-form-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-descriptor-forms` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-layer-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-no-layers` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-parameters-identity` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-parameters-partial-tile` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-parameters-two-layers` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-quality-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-sample-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-screen-sweep` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-zero-screen-width` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-zero-width-layers-subscript` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-zero-width-with-layer-count-and-layers` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
+| `rate-map-zero-width-with-screen-size-and-layer` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no rasterization rate map call). The rt side of the… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 1): the read-write slot reads and writes the texture through its storage alias, `A2B10G10R10_UNORM_PACK32` with red and blue excha… |
@@ -9532,8 +9532,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
 | `read-write-tier-round-trip-float` | The device's own answers (rule 1): the read-write slot reads and writes the texture through its unorm twin with the Metal Shading Language's sRGB transfer (note… |
-| `render-state-heap-residency` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `render-state-render-barriers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no useResource:usage:stages: or useHeap:stages:)… |
+| `render-state-heap-residency` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `render-state-render-barriers` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no useResource:usage:stages: or useHeap:stages:). T… |
 | `render-state-texture-accesses` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
@@ -9577,165 +9577,165 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `resource-labels` | refused: the consumer's own (label). rt keeps no label on a buffer, texture or heap, so the side sets none and the case's label is refused. |
 | `resource-labels` | refused: the consumer's own (label). rt keeps no label on a buffer, texture or heap, so the side sets none and the case's label is refused. |
 | `resource-labels` | refused: the consumer's own (label). rt keeps no label on a buffer, texture or heap, so the side sets none and the case's label is refused. |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite… |
-| `rgb10a2-srgb-reads` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-samples-linear-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-samples-linear-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-samples-nearest-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-samples-nearest-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-stores-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-stores-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `rgb10a2-srgb-writes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `sample-fills-bgra8srgb-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-color-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `resource-purgeable-states` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no setPurgeableState:). The rt side of the suite an… |
+| `rgb10a2-srgb-reads` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-samples-linear-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-samples-linear-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-samples-nearest-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-samples-nearest-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-stores-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-stores-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `rgb10a2-srgb-writes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `sample-fills-bgra8srgb-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-color-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sample-fills-d32-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32-wide-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-d32s8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-r32f-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-r8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rg8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32-wide-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-d32s8-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-r32f-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-r8-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rg8-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sample-fills-rgba16f-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba16f-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba16f-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sample-fills-rgba32f-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sample-fills-rgba8-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-rgba8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-s8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-rgba8-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-s8-4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `sample-fills-whole-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-positions-option-under-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
-| `sample-positions-option-under-store-and-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `sample-positions-option-under-resolve` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The rt s… |
+| `sample-positions-option-under-store-and-resolve` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The rt s… |
 | `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
 | `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
 | `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
@@ -9764,7 +9764,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
-| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_sRG… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
@@ -9779,7 +9779,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
-| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X12_s… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
@@ -9787,247 +9787,247 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
-| `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suit… |
-| `sparse-heap-facts` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-a-level-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-a-slice-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-fences` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-indirect-updates` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-levels-and-the-tail` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-mapped-tiles-hold-their-texels` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-modes-and-region-sizes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-move-inside-the-level` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-move-of-a-clipped-source` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-move-of-a-source-past-the-level` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-move-past-the-destinations-row` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-moves` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-plural-updates` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-mapping-slices-of-an-array` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tails-by-level-count` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tails-by-shape` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tails-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tails-multisampled` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tails-wide-and-short` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
-| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
+| `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suite a… |
+| `sparse-heap-facts` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-a-level-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-a-slice-past-the-textures` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-fences` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-indirect-updates` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-levels-and-the-tail` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-mapped-tiles-hold-their-texels` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-modes-and-region-sizes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-move-inside-the-level` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-move-of-a-clipped-source` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-move-of-a-source-past-the-level` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-move-past-the-destinations-row` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-moves` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-plural-updates` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-mapping-slices-of-an-array` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tails-by-level-count` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tails-by-shape` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tails-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tails-multisampled` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tails-wide-and-short` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-format` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-by-texture-type` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-in-bytes` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
+| `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt side … |
 | `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
 | `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
 | `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
@@ -10043,97 +10043,97 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
 | `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
 | `texture-buffer-long-fills` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
-| `texture-fills-10` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-103` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-105` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-110` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-115` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-12` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-123` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-125` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-13` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-130` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-134` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-152` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-160` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2B… |
-| `texture-fills-162` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4B… |
+| `texture-fills-10` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-103` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-105` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-110` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-115` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-12` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-123` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-125` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-13` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-130` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-134` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-152` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-160` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_2BPP)… |
+| `texture-fills-162` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatPVRTC_RGB_4BPP)… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
-| `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
-| `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
-| `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
-| `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
-| `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-20` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-20` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
-| `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-23` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
-| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-23` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_HDR)… |
 | `texture-fills-236` | refused: this side's own gap. KosmicKrisp offers `textureCompressionASTC_HDR`, so rt makes the case's MTLPixelFormatASTC_12x12_HDR texture on this venue and the… |
-| `texture-fills-240` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-241` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-25` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-250` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-253` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-260` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-261` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-30` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-40` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-240` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-241` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-25` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-250` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-253` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-260` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-261` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-30` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-40` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `texture-fills-41` | The device's own answer (rule 2): KosmicKrisp makes no texture of A1BGR5Unorm for the usage (the device's format query), so the case is refused at its first res… |
-| `texture-fills-42` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-43` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-53` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-55` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-551` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `texture-fills-60` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-65` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-70` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-71` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-80` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-81` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-90` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-92` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-93` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-94` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-heap-run-550-b5` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-heap-run-551-b5` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `texture-fills-own-two-plane-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-own-two-plane-551` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `texture-fills-42` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-43` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-53` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-55` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-550` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-551` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `texture-fills-60` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-65` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-70` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-71` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-80` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-81` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-90` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-92` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-93` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-94` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-heap-run-550-b5` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-heap-run-551-b5` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `texture-fills-own-two-plane-550` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
+| `texture-fills-own-two-plane-551` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
 | `texture-pairs-plain-contents` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-plain-contents` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
@@ -10200,16 +10200,16 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-usage-crossings` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-usage-crossings` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-round-trip-11` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatR8Unorm_sRGB with the usage the case asks, so rt makes no such te… |
-| `texture-round-trip-116` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Bfloat… |
-| `texture-round-trip-26` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR16Bfloat). … |
+| `texture-round-trip-116` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Bfloat). … |
+| `texture-round-trip-26` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR16Bfloat). rt … |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
-| `texture-round-trip-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `texture-round-trip-577` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
-| `texture-round-trip-579` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
-| `texture-round-trip-586` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
-| `texture-round-trip-66` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat).… |
+| `texture-round-trip-553` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
+| `texture-round-trip-577` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_sRG… |
+| `texture-round-trip-579` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X12_s… |
+| `texture-round-trip-586` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm_sR… |
+| `texture-round-trip-66` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat). rt… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
@@ -10230,26 +10230,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
-| `tile-descriptor-defaults` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-descriptor-reset` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-descriptor-set` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-grid-threadgroup-is-the-tile` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-order-32x32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-order-even-threadgroups` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-order-past-the-states-limit` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-order-tile-sized-16x16` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-simd-blur-columns` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-simd-blur-rows` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `tile-state-thread-limits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `two-plane-pad-fills` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `tile-descriptor-defaults` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-descriptor-reset` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-descriptor-set` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-grid-threadgroup-is-the-tile` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-order-32x32` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-order-even-threadgroups` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-order-past-the-states-limit` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-order-tile-sized-16x16` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-pipeline-reflection-imageblock` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-simd-blur-columns` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-simd-blur-rows` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `tile-state-thread-limits` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the suite … |
+| `two-plane-pad-fills` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite answ… |
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
@@ -10451,7 +10451,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-row-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `two-plane-row-blits` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
@@ -10497,10 +10497,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
@@ -10617,7 +10617,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
@@ -10653,7 +10653,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
-| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, job 51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds `RG… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
@@ -10762,9 +10762,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgra10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgra10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-blend-planes-add` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-blend-planes-one-zero` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-blend-planes-premul` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -10839,9 +10839,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
-| `xr-clears-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `xr-clears-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
 | `xr-clears-planes` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
-| `xr-clears-planes-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-clears-planes-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -10930,15 +10930,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-gradient-bgra10xr-srgb-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `xr-gradient-bgra10xr-srgb-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
+| `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
+| `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | The device's own answer (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel's alpha, of the same bytes and with the same M… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | The device's own answer (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel's alpha, of the same bytes and with the same M… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | The device's own answer (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel's alpha, of the same bytes and with the same M… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | The device's own answer (rule 1), within `native-half-conversion` and `device-pack-conversion`: the split kernel reads a `BGRA10_XR` texture as `half` and write… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | The device's own answer (rule 1), within `native-half-conversion` and `device-pack-conversion`: the split kernel reads a `BGRA10_XR` texture as `half` and write… |
-| `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sRGB)… |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
@@ -10946,30 +10946,30 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
-| `xr-two-plane-samples-p2-lr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-lc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-lc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-lr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-nc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-nc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-nr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2s-nr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-planes-rgb10a8-2p-xr10` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-planes-rgb10a8-2p-xr10-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `ycbcr-gathers-edge` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-gathers-repeat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-gathers-white` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-gathers-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-minify-band-x` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-minify-band-y` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
+| `xr-two-plane-samples-p2-lr-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-lr-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-nr-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-nr-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-lc-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-lc-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-nc-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2-nc-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-lc-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-lc-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-lr-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-lr-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-nc-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-nc-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-nr-f` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-plane-samples-p2s-nr-h` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-planes-rgb10a8-2p-xr10` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `xr-two-planes-rgb10a8-2p-xr10-srgb` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_XR10… |
+| `ycbcr-gathers-edge` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-gathers-repeat` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-gathers-white` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-gathers-zero` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-minify-band-x` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-minify-band-y` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
 | `ycbcr-plane-handle-gather` | The device's own answer (rule 1): a gather of an RGBA8Unorm texture through an argument buffer, while an RGB8_420_2P texture held as its planes lives, is the de… |
 | `ycbcr-plane-samples-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
 | `ycbcr-plane-samples-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of an RGB8_420_2P texture held as its p… |
@@ -11383,421 +11383,421 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
 | `ycbcr-plane-samples-xf20-mirror-edge` | PrecisionNote::PlaneSampleConversion (docs/API.md), the texture's static note (Texture::precision_note): a linear sample of a YCBCR10_420_2P texture held as its… |
-| `ycbcr-texel-reads-420v` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P)… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
-| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2… |
+| `ycbcr-texel-reads-420v` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 260, … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_420_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_422_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P). … |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10_444_2P_PA… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_420_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_422_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB8_444_2P). r… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR10_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_420_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_422_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P)… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR12_444_2P_… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_420_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_422_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P).… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
+| `ycbcr-two-plane-format-descriptors` | refused: no stream uses it yet (full selector census 11-19, job 53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatYCBCR8_444_2P_s… |
 | `texture-pairs-storage-crossings` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
 | `texture-pairs-storage-crossings` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
 | `texture-pairs-usage-crossings` | rt has no usage getter; the site reads descriptor().usage, the descriptor as given; rt takes no bits as every usage wherever it acts. |
@@ -12095,7 +12095,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-nearest-zero` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-zero` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-zero` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
-| `stage-in-region-clamps` | refused: no stream uses it yet (four-case census, m3-max-62954..62957: 35 streams, no setStageInRegionWithIndirectBuffer:indirectBufferOffset:). rt refuses the … |
+| `stage-in-region-clamps` | refused: no stream uses it yet (four-case census, job 62954..62957: 35 streams, no setStageInRegionWithIndirectBuffer:indirectBufferOffset:). rt refuses the cal… |
 | `attribute-format-fetches` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` stage-in attribute widened by the shader's fetch on the device keeps its payload where Metal re… |
 | `attribute-format-fetches` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` stage-in attribute widened by the shader's fetch on the device keeps its payload where Metal re… |
 | `attribute-format-fetches` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` stage-in attribute widened by the shader's fetch on the device keeps its payload where Metal re… |

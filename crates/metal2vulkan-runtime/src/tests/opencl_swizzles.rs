@@ -1,7 +1,7 @@
 //! Images of OpenCL mode (`ComputePipelineDescriptor::open_cl_mode_enabled`) over swizzled texture
 //! views, as Apple's OpenCL binds an image of most channel orders, compared with what an M3 Max
 //! (macOS 27.0.1) answers for kernels of the same shapes over the same views (our probe
-//! `crates/metal2vulkan-conformance/probes/opencl_swizzled_images.m`, job m3-max-16336).
+//! `crates/metal2vulkan-conformance/probes/opencl_swizzled_images.m`, job 16336).
 //!
 //! Each view is 4 by 2, of an `RGBA8Unorm` or `R8Unorm` texture, made with the swizzle of one of
 //! OpenCL's channel orders (`BGRA`, `ARGB`, `A`, `INTENSITY`, `LUMINANCE`; the identity as a
@@ -20,11 +20,11 @@
 //! A write-only image's write is stored as written, channel `c` from lane `c`: the runtime's rule
 //! (its README's known gaps of textures, "A swizzle reaches a texture's sampled element alone";
 //! docs/API.md's accepted differences). The M3 Max stores channel `c` from the first lane whose
-//! source is `c`, and lane `c` where no lane names it, the swizzle undone (job m3-max-16336): on
+//! source is `c`, and lane `c` where no lane names it, the swizzle undone (job 16336): on
 //! `rgba8/BGRA` texel 0 it stores `[0x91, 0x51, 0x11, 0xd1]` where the runtime stores `[0x11, 0x51,
 //! 0x91, 0xd1]`, and on `rgba8/ARGB`, `rgba8/A` and `r8/A` it differs too. A plain-Metal kernel's
 //! write through an `RGBA8Unorm` view of `(B, G, R, A)` is stored the same way there (probe
-//! `swizzled_view_stores.m`, job m3-max-76829), and Metal's validation refuses such a write: the
+//! `swizzled_view_stores.m`, job 76829), and Metal's validation refuses such a write: the
 //! view reports no `ShaderWrite` usage.
 //!
 //! Not run here: a `read_write` image of a swizzled view (Metal's `read_write` texture, read then

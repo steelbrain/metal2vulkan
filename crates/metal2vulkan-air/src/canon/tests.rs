@@ -1484,7 +1484,7 @@ fn a_float_function_constant_gates_a_parameter_where_it_is_supplied_and_non_zero
         );
         assert_eq!(kept(&[(0, float_constant(0.0))]), [0], "zero is off, {at}");
         // By its bits, as Metal reads it (an authored case's gated sample mask on the Apple M3
-        // Max, job m3-max-75714): -0.0 keeps the argument.
+        // Max, job 75714): -0.0 keeps the argument.
         assert_eq!(
             kept(&[(0, float_constant(-0.0))]),
             [0, 1],

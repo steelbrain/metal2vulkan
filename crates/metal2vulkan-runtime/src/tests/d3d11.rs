@@ -713,7 +713,7 @@ mod on_device {
         /// (`Work::acquired`, undefined 0, general 1), are printed. The old layouts are the check
         /// that holds on every driver: an acquire from the undefined layout need not keep the
         /// bytes (section 12.5.1), and a driver may keep them anyway, as the UHD 630's did through
-        /// such an acquire (job m3-max-77834), so the bytes alone do not show the discard.
+        /// such an acquire (job 77834), so the bytes alone do not show the discard.
         #[test]
         fn every_device_reads_what_direct3d_11_drew_through_a_commit_ahead_of_external_writes_done()
         {
@@ -776,7 +776,7 @@ mod on_device {
         /// from the record the hand-over keeps for the device tests (`Work::acquired`). The
         /// Khronos validation layer does not track this import's layout, so it is no check here:
         /// on the UHD 630 its 1.4.363.0 reported neither a first acquire from the general layout
-        /// (job m3-max-76170) nor one from the undefined layout (job m3-max-76174).
+        /// (job 76170) nor one from the undefined layout (job 76174).
         #[test]
         fn every_device_acquires_a_direct3d_11_plane_from_the_general_layout_first_included() {
             each_device(Label::ImportD3d11SurfaceFirstUse, |name, _, device| {

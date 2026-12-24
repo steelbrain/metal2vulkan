@@ -6,8 +6,8 @@
 //! round `d` (1, 2, 4, 8, 16) each aligned block of `2d` lanes holds its lower and upper halves'
 //! results combined and rounded to `half`, and a lane that takes no part counts as the operation's
 //! identity. Measured on an M3 Max (macOS 27.0.1), fast math on and off alike, with our own MSL:
-//! [`SUMS`] (potluck job m3-max-80839), [`PRODUCTS`] (m3-max-80879), and [`MASKED_SUMS`] and
-//! [`MASKED_PRODUCTS`] (m3-max-80890). Each answer is that tree's on every vector; the `float`
+//! [`SUMS`] (job 80839), [`PRODUCTS`] (job 80879), and [`MASKED_SUMS`] and
+//! [`MASKED_PRODUCTS`] (job 80890). Each answer is that tree's on every vector; the `float`
 //! result rounded once differs on five of the sums (`0x3c10` for `0x3c0f` on the first), four of
 //! the products and ten of the 48 masked results, and the tree over the active lanes packed
 //! together differs on three masked sums.
@@ -27,7 +27,7 @@
 //!   its simdgroup, each word a pair of `half` bits, low then high. Metal's quad answers are
 //!   `(x0 op x1) op (x2 op x3)` and the lane-order chain over the quad's lanes, each operation
 //!   rounded to `half`, the empty exclusive sum `-0` and product 1 (measured on all 256 threads,
-//!   fast math on and off: m3-max-81130; the `float` result rounded once differs on 48 of the quad
+//!   fast math on and off: job 81130; the `float` result rounded once differs on 48 of the quad
 //!   sums and 64 of the products). Metal's simdgroup prefix order is none this crate models (the
 //!   lane-order chain, the Hillis and Steele scan and the `float` result rounded once each differ
 //!   on 60 to 137 of the 256 threads), so [`quads`] does not answer those two words: they make

@@ -64,7 +64,7 @@ mod on_device {
 
     /// A kernel that reaches an explicit imageblock, dispatched by an encoder that never sets its
     /// size, runs it 1 by 1: one thread's threadgroup reads its own cell and an extent of 1 by 1,
-    /// as Metal's does (job m3-max-70002, probe `imageblock_size_rules.m`'s `never-set`).
+    /// as Metal's does (job 70002, probe `imageblock_size_rules.m`'s `never-set`).
     #[test]
     fn an_imageblock_never_sized_runs_one_by_one() {
         each_device(Label::ImageblockNeverSized, |name, _, device| {
@@ -186,7 +186,7 @@ mod on_device {
         });
     }
 
-    /// The encoder refuses, as Metal's validation layer does (job m3-max-70002), an imageblock side
+    /// The encoder refuses, as Metal's validation layer does (job 70002), an imageblock side
     /// that is not a power of two, 0 included, and more than 1024 cells; it takes 1024 by 1 and 1
     /// by 1024.
     #[test]

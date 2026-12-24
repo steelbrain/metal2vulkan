@@ -33,16 +33,16 @@ fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBuf
 /// The dma-buf rule over the four shapes of the lab's tables, each type as its device lists it
 /// with its heap, and a udmabuf's query and buffer list as the device answered them:
 ///
-/// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6, job m3-max-78548): the query offers 5,
+/// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6, job 78548): the query offers 5,
 ///   11 and 16, and the first, 5, is host-visible and host-coherent and listed: the rule takes
 ///   it, as the rule before it did.
-/// - ANV's on the Iris Xe of RPL-P (Mesa 26.2.6, i915, job m3-max-78652; 0 device-local, 1 that,
+/// - ANV's on the Iris Xe of RPL-P (Mesa 26.2.6, i915, job 78652; 0 device-local, 1 that,
 ///   host-visible and host-coherent, 2 that and host-cached, and 3 to 6 again, all of one heap):
 ///   the query offers 0 to 6 and the buffer lists 0 to 2, and the first, 0, is device memory: the
 ///   rule takes 1, the first offered and listed type of its heap that is device-local,
 ///   host-visible and host-coherent, where the rule before it refused. Where that type is of
 ///   another heap, it is refused.
-/// - NVIDIA's on the RTX 2080 (620.70.06, job m3-max-78547): the query offers 0, which has no
+/// - NVIDIA's on the RTX 2080 (620.70.06, job 78547): the query offers 0, which has no
 ///   property flag, and 4, host-visible, host-coherent and host-cached, both in heap 1: the first
 ///   is neither a coherent view nor device memory, so the import is refused, as before.
 ///   It is refused on every list: never type 0 itself, whose import failed at 4 KiB on the RTX

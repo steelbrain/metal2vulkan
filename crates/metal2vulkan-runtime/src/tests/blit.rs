@@ -28,7 +28,7 @@
 //!   barrier after it, one before it where it moves an image, and the segment's end, and copies no
 //!   byte of the runtime's own; a barrier an encoder owed is paid by the copy's first. Every gauge comes back to zero with the device. The bytes each copy
 //!   must leave are plain Metal's: their FNV-1a 64 hashes are those of probe `blit_copy_layouts.m`
-//!   in the conformance crate (an Apple M3 Max, macOS 27.0.1, job m3-max-43464, plain and under
+//!   in the conformance crate (an Apple M3 Max, macOS 27.0.1, job 43464, plain and under
 //!   the validation layer). Overlapping regions of one level and slice leave the source's bytes
 //!   from before the copy, toward higher and lower coordinates on each axis, through a view, and
 //!   in BC1 blocks where the device makes them, at one barrier more a slab after the first. So do
@@ -49,7 +49,7 @@
 //!   level's gap counted, while ones apart run.
 //!   Bytes from a buffer land in a mipmap level, a slice of a 1D array and BC1 blocks, and a
 //!   slice's and a 3D region's bytes land in buffers at padded strides, everything around each
-//!   region kept and each result plain Metal's (job m3-max-43555); one copy into a Shared buffer
+//!   region kept and each result plain Metal's (job 43555); one copy into a Shared buffer
 //!   alone is one submission, its barriers those of a copy between textures and the segment's end
 //!   reaching the host, and copies no byte of the runtime's own.
 //! - A copy between buffers takes ranges inside both buffers (`Refusal::BufferCopyRange`), at any
@@ -58,19 +58,19 @@
 //!   block whose bytes meet copy in chunks no longer than the shift between them, the end the
 //!   shift points to first, and on the same bytes copy nothing. Under a device cfg such copies
 //!   between buffers placed over each other in a heap leave memmove's bytes, as an Apple M3 Max
-//!   does (job m3-max-81544), at a blit barrier a chunk more than a copy's one. Under a device cfg its bytes land where it names, between two buffers of one
+//!   does (job 81544), at a blit barrier a chunk more than a copy's one. Under a device cfg its bytes land where it names, between two buffers of one
 //!   block and within one buffer, everything around them kept, at one submission and three
 //!   barriers alone, copying no byte of the runtime's own; at offsets and sizes of no whole words
 //!   too, each byte of the range and no other, as plain Metal's copy (probe
-//!   `blit_buffer_copy_unaligned.m`, jobs m3-max-69613 and m3-max-69614); a copy into a Managed
+//!   `blit_buffer_copy_unaligned.m`, jobs 69613 and 69614); a copy into a Managed
 //!   buffer lands in the bytes shaders reach, which a synchronize brings to the host.
 //! - A fill takes any range inside the buffer: an empty range or one past the end is
 //!   `Refusal::FillRange`. Under a device cfg its bytes are plain Metal's (probe
-//!   `blit_fill_rules.m`, job m3-max-43571), at one submission and two barriers alone, a range
+//!   `blit_fill_rules.m`, job 43571), at one submission and two barriers alone, a range
 //!   off whole words too, each byte of the range and no other.
 //! - Under a device cfg: a synchronize brings the host's bytes of a Managed buffer up to date with
 //!   a fill before it, to plain Metal's bytes (probe `blit_synchronize_rules.m`, job
-//!   m3-max-43632): by one copy and a barrier after it where the buffer has a device copy, which
+//!   43632): by one copy and a barrier after it where the buffer has a device copy, which
 //!   the fill alone does not reach; by nothing where it has none. Each is counted and is no
 //!   submission of its own; one of a texture over no buffer records nothing. A blit's segment
 //!   ends reaching the host exactly where it wrote Shared memory or synchronized a device copy.
@@ -512,7 +512,7 @@ fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_are_refused_o
     let (a, b) = (in_heap(&d, 0, 4096), in_heap(&d, 2048, 4096));
     // Two heap textures whose ranges meet, a whole level into a whole level, either way: Metal's
     // `copyFromTexture:toTexture:`, which its validation takes, the source's bytes from before
-    // the copy on an Apple M3 Max (probe `overlapping_alias_copies.m`, job m3-max-81493). No
+    // the copy on an Apple M3 Max (probe `overlapping_alias_copies.m`, job 81493). No
     // order, which the encoder refuses as a gap.
     assert_eq!(slabs(&a, &b), None);
     assert_eq!(slabs(&b, &a), None);
@@ -1057,7 +1057,7 @@ fn a_buffer_copy_over_its_texture_s_own_bytes_copies_in_slabs_or_in_no_order() {
     ));
     // A texture placed in a heap: a region whose bytes meet its memory, into the texture or out
     // of it, is refused as Metal's validation stops it between aliases (probe
-    // `overlapping_alias_copies.m`, job m3-max-81486); one whose bytes do not copies in one slab.
+    // `overlapping_alias_copies.m`, job 81486); one whose bytes do not copies in one slab.
     let heap = in_heap(&d, 512, 256);
     let placed = |offset, into_image| {
         let layout = lies(0, 1024, offset, 64, 0);
@@ -2513,7 +2513,7 @@ pub(crate) mod on_device {
     /// device laying the texels out as it chooses. A copy of part of a level between them, and
     /// one between a heap buffer and a texture whose ranges meet, either way, is
     /// `Refusal::AliasingCopy`, as Metal's validation stops each (probe
-    /// `overlapping_alias_copies.m`, jobs m3-max-81486 and m3-max-81493), and records nothing.
+    /// `overlapping_alias_copies.m`, jobs 81486 and 81493), and records nothing.
     /// Copies between a texture and another, and a heap buffer, whose ranges do not meet run:
     /// bytes from a Shared buffer through both textures and the heap buffer come back as they
     /// went in, at one submission.
@@ -3288,7 +3288,7 @@ pub(crate) mod on_device {
     /// bytes meet leaves the source's bytes from before the copy, as memmove does: the answer an
     /// Apple M3 Max gives between two buffers at offset 0 of a placement heap, 64 KiB with the
     /// destination 4 or 4096 bytes past the source and the source past the destination (probe
-    /// `overlapping_alias_copies.m` in the conformance crate, job m3-max-81544), where Metal's
+    /// `overlapping_alias_copies.m` in the conformance crate, job 81544), where Metal's
     /// validation names a copy between buffers among the defined copies between aliases. Each
     /// shift takes chunks no longer than itself, one copy command a chunk, a barrier between
     /// two: a blit barrier a chunk more than a copy's one. Two ranges on the same bytes
@@ -3376,8 +3376,8 @@ pub(crate) mod on_device {
     /// A copy between buffers at offsets and of sizes of no whole words lands each byte of its
     /// range and no other, as plain Metal's copy does on macOS (probe
     /// `blit_buffer_copy_unaligned.m` in the conformance crate: each of these copies exact on an
-    /// Apple M3 Max, macOS 27.0.1, job m3-max-69613, and on an AMD Radeon Pro 5300M and an Intel
-    /// UHD Graphics 630, macOS 26.7.1, job m3-max-69614).
+    /// Apple M3 Max, macOS 27.0.1, job 69613, and on an AMD Radeon Pro 5300M and an Intel
+    /// UHD Graphics 630, macOS 26.7.1, job 69614).
     #[test]
     fn every_device_copies_between_buffers_at_any_offset_and_size() {
         const LEN: u64 = 65_536;

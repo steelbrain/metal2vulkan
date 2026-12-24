@@ -63,7 +63,7 @@
 //! is combined because separate depth and stencil textures need a pipeline of two formats, which
 //! the runtime refuses on every device before any draw.
 //!
-//! Metal on an Apple M3 Max under macOS 27.0.1 answered exactly that, record job m3-max-99288: 128,
+//! Metal on an Apple M3 Max under macOS 27.0.1 answered exactly that, record job 99288: 128,
 //! 64 and 1 in the three words, three runs of one outcome, its API validation layer silent, and
 //! the two stencils read back the 64 outputs.
 //!

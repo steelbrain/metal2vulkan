@@ -23,7 +23,7 @@
 // The layer run says whether Metal's API validation takes the range; the plain run is Metal's
 // answer (the layer is not passive).
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job m3-max-85541, the first five cases, which
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job 85541, the first five cases, which
 // then printed no "drawn" field), the plain run and the layer run line for line alike, the layer
 // printing nothing past "Metal API Validation Enabled":
 //
@@ -34,7 +34,7 @@
 //     a [[depth(any)]] output of position.z stores the same;
 //   - [0, 1], the control: position.z and the stored depth are clip z, with either fragment.
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job m3-max-85617, every case above), the plain
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job 85617, every case above), the plain
 // run and the layer run byte for byte alike, every command buffer completed with no error, the
 // layer printing nothing past "Metal API Validation Enabled":
 //

@@ -45,7 +45,7 @@
 //   ./compressed_copies_of_small_levels --all
 //   MTL_DEBUG_LAYER=1 ./compressed_copies_of_small_levels bc3-mp-9-block
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job m3-max-73696, BC1 and BC3
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job 73696, BC1 and BC3
 // alike:
 //
 //   - with the layer off, every case is taken and completes (status 4, no error);

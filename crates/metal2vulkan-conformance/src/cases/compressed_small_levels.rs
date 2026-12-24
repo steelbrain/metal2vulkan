@@ -351,7 +351,7 @@ mod tests {
     }
 
     /// The model's bytes are the probe's: its FNV-1a 64 of levels 8 to 11 after a copy at level 9,
-    /// 10 or 11, and of the 64 bytes a copy into a buffer leaves (job m3-max-73696), BC1 then BC3.
+    /// 10 or 11, and of the 64 bytes a copy into a buffer leaves (job 73696), BC1 then BC3.
     #[test]
     fn the_model_is_the_probe_s_bytes() {
         let fnv = |bytes: &[u8]| {

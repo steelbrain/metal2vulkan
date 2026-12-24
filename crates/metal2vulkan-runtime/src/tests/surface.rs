@@ -3107,7 +3107,7 @@ mod verdicts {
     /// A plane's view list holds the formats its image samples in its own tiling, as a view's
     /// format features are its format's in that tiling (section 12.6.1). The RTX 3090's, the RTX
     /// 2080's and the RTX 5080 Laptop GPU's answers (NVIDIA 620.70.06 and 615.71.09, row 5's
-    /// queries m3-max-81308, 81309 and 81318): `R8_UINT`, `R8_SINT` and the rest of the 8-bit
+    /// queries job 81308, 81309 and 81318): `R8_UINT`, `R8_SINT` and the rest of the 8-bit
     /// list sample in the `LINEAR` tiling, and list no DRM format modifier at all, where
     /// `R8_UNORM` lists `DRM_FORMAT_MOD_LINEAR` with the same word. So an opaque handle's luma
     /// lists them, and a dma-buf's luma, a modifier image, lists none: its list of `R8_UNORM`

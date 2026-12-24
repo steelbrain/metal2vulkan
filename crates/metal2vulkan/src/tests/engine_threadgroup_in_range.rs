@@ -5,11 +5,11 @@
 //!   `short` and add atomically past a `[[threadgroup(0)]]` region at a run-time index. Each runs
 //!   in the interpreter at 32 lanes without a trap and keeps every word of the region; what it
 //!   loads past the end is unspecified.
-//! - **Metal's words.** The five-argument kernel of the oracle recording (job m3-max-95599, Apple
+//! - **Metal's words.** The five-argument kernel of the oracle recording (job 95599, Apple
 //!   M3 Max, macOS 27.0.1, build 26A434) reads back the words Metal wrote there: the arguments in
 //!   order in one arena, a write past argument 2 landing in arguments 3 and 4 and in the arena's
 //!   end rounded up to 64 bytes. Past it Metal reads zeros and the translation any value.
-//! - **Kernel-local arrays.** The typed-object oracle's kernel (job m3-max-95658): three local
+//! - **Kernel-local arrays.** The typed-object oracle's kernel (job 95658): three local
 //!   arrays, each a flat typed object, keep the M3's words where its stores stay inside one array
 //!   (a store past an inner level lands in the next row), and a store past an array's end is
 //!   dropped, every other array and every leaf in range intact; a load past an end completes, its
@@ -479,7 +479,7 @@ done:
 }
 "#;
 
-/// The words Metal answered for [`FIVE`]'s output on the M3 Max (job m3-max-95599, macOS 27.0.1,
+/// The words Metal answered for [`FIVE`]'s output on the M3 Max (job 95599, macOS 27.0.1,
 /// build 26A434; the MSL probe's mode 0 at 64 threads, the same in 3 runs of each of 3
 /// processes): `a2`'s own 64 words, its next 16 (arguments 3 and 4, then the arena's end rounded
 /// up from 544 to 576 bytes) read back as written, `a1`'s marks, and argument 0 (length 0) at
@@ -643,7 +643,7 @@ fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
     }
 }
 
-/// The oracle's `typed` kernel (job m3-max-95658) as AIR: three kernel-local arrays, `float a[64]`,
+/// The oracle's `typed` kernel (job 95658) as AIR: three kernel-local arrays, `float a[64]`,
 /// `float b[64]` and `float m[4][16]`, typed `Workgroup` objects. 64 threads: thread `t` stores
 /// `1000000 + t` at `a[t]`, `2000000 + t` at `b[t]` and `3000000 + t` at `m[t / 16][t % 16]`;
 /// after a barrier thread 0 stores `5000001` at `a[I0]`, `5000002` at `m[I1][I2]` and `5000003` at
@@ -744,7 +744,7 @@ pub(super) fn locals_kernel(ix: [u32; 4]) -> String {
     )
 }
 
-/// What [`LOCALS`] at `ix` reads back on the M3 (job m3-max-95658) where its stores stay inside
+/// What [`LOCALS`] at `ix` reads back on the M3 (job 95658) where its stores stay inside
 /// one array, and what it reads here where one passes an array's end: the arrays' own words, the
 /// marker `5000002` at `m`'s flat leaf `16 ix[1] + ix[2]` where that lies inside `m` (Metal's flat
 /// memory: `m[0][19]` is `m[1][3]`), and the three loads: the marker at `m` where its leaf is
@@ -772,7 +772,7 @@ pub(super) fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
 }
 
 /// Kernel-local threadgroup arrays indexed past their levels (the typed-object oracle, job
-/// m3-max-95658, Apple M3 Max, macOS 27.0.1, build 26A434): each array is a flat typed object,
+/// 95658, Apple M3 Max, macOS 27.0.1, build 26A434): each array is a flat typed object,
 /// its leaves and a sink leaf, and runs in the interpreter at 32 lanes without a trap. Where the
 /// M3's stores stay inside one array, the words are the M3's: a store past `m`'s inner level lands
 /// in its next row (`m[0][16]` in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and
@@ -1066,7 +1066,7 @@ fn flat_accesses(words: &[u32]) -> FlatAccesses {
 /// 1,056 leaves and the sink leaf, `[1057 x float]`, on every profile: each access chain into it
 /// takes one index under exactly one `UMin`, with no compare, select, division or remainder
 /// ([`flat_accesses`]), and the interpreter run at 32 lanes holds Metal's flat rows inside the
-/// tile (`tile[0][38]` is `tile[1][5]`, oracle job m3-max-95658's rule for `m[0][19]`) and drops a
+/// tile (`tile[0][38]` is `tile[1][5]`, oracle job 95658's rule for `m[0][19]`) and drops a
 /// store past it, every leaf intact; the load past it completes, its value unspecified.
 #[test]
 fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {

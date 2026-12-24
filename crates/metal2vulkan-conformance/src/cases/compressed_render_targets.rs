@@ -13,14 +13,14 @@
 //! (`format_scout`'s `scout_read_f`), and a nearest `sample()` at every texel's centre
 //! (`fpv_swizzled_reads`' `fpv_swz_sample`). A venue whose device holds no ASTC block makes no
 //! texture of it, and the case reads as that venue lacking it. Metal's answer (Apple M3 Max,
-//! macOS 27.0.1, record job m3-max-99681): every texture is made, the usages answer 0x1, 0x5 and
+//! macOS 27.0.1, record job 99681): every texture is made, the usages answer 0x1, 0x5 and
 //! 0x17, and the three rounds read and sample the same bytes, the control's.
 //!
 //! # What no case here compares: the texture as a colour attachment
 //!
 //! A pass that names such a texture as a colour attachment is outside Metal's contract: the
 //! format's capabilities hold no colour rendering. The probe `probes/compressed_render_targets.m`
-//! measured it on an Apple M3 Max (macOS 27.0.1, job m3-max-99665): plain Metal makes the render
+//! measured it on an Apple M3 Max (macOS 27.0.1, job 99665): plain Metal makes the render
 //! encoder for a `BC1_RGBA` or an `ASTC_4x4_LDR` colour attachment, and Metal's API validation
 //! says of the same pass `PixelFormat MTLPixelFormatBC1_RGBA at color attachment 0 is not color
 //! renderable` (and the same of ASTC) and lets the call run in its reporting mode. What the GPU

@@ -2,7 +2,7 @@
 //! holds the private bit `BlockWritesOnly` (`0x10000`) and no `ShaderWrite`.
 //!
 //! The public `MTLTexture.h` of macOS 27.0.1 does not define the bit. On an Apple M3 Max under
-//! macOS 27.0.1 (job m3-max-83917), a kernel's write to an `RGBA8Unorm` texture of `ShaderRead |
+//! macOS 27.0.1 (job 83917), a kernel's write to an `RGBA8Unorm` texture of `ShaderRead |
 //! RenderTarget | BlockWritesOnly` (`0x10005`) lands, in Shared and Private storage, plain and
 //! under Metal's validation layer, which passes it, where it stops the same write to a texture of
 //! `ShaderRead | RenderTarget` (`0x5`): `writes texture (t[1]) whose usage (0x05) doesn't specify

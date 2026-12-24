@@ -23,7 +23,7 @@
 //   ./empty_command_buffer_times
 //   MTL_DEBUG_LAYER=1 ./empty_command_buffer_times
 //
-// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job m3-max-43955, five runs of each case, plain
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job 43955, five runs of each case, plain
 // and under MTL_DEBUG_LAYER=1 alike; the busy command buffer ran about 29 ms):
 //   Every command buffer: status Completed (4), error nil. No GPU time is ever 0.
 //   empty alone: GPUStartTime and GPUEndTime real and equal to within 1 us, 0.01 to 0.11 ms

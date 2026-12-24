@@ -27,7 +27,7 @@
 //     env -u MTL_DEBUG_LAYER ./resolve_band_past_render_area $c
 //   done
 //
-// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job m3-max-83924; the same with and without the
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job 83924; the same with and without the
 // layer, every command buffer completed without an error):
 //
 //   load    area 90000 of 90000, band 12400 of 12400, rest 0 of 257600 changed: the loaded

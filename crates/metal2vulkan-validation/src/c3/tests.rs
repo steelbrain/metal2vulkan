@@ -2230,7 +2230,7 @@ fn venue_lists_are_checked() {
     }
     // A venue entry with an unknown field is not read.
     let mut json = serde_json::to_value(three_venues()).unwrap();
-    json["venues"][2]["host"] = "homelab".into();
+    json["venues"][2]["host"] = "a-host".into();
     assert!(Venues::parse(&json.to_string()).is_err());
 }
 

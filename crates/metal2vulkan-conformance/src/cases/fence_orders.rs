@@ -101,7 +101,7 @@ impl Case for FenceOrderCase {
         // queue has fewer than two submissions in flight is submitted at once, so the later copy
         // on another queue reads every word, on every device and run, the order Apple describes
         // for a tracked write. Metal's 0 is measured, not documented: on the M3 Max (macOS
-        // 27.0.1) the copy ran first in 5 runs of 5 (job m3-max-52432), its tracking ordering only
+        // 27.0.1) the copy ran first in 5 runs of 5 (job 52432), its tracking ordering only
         // against work already submitted (docs/API.md section 10). Behind three, the runtime holds
         // the writer too and the copy reads 0, unless their completions left the queue room before
         // the copy was committed, which no bound on the host's threads excludes: nothing then

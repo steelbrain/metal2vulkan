@@ -21,7 +21,7 @@
 // is signalled in the same round.
 //
 // WHAT IT MEASURED (MTL_DEBUG_LAYER unset; one spin 4.00 ms at 275,795 iterations, A's short part
-// 0.002 ms; job m3-max-79181):
+// 0.002 ms; job 79181):
 //
 //   M3 Max, macOS 27.0.1: event, A ran 99.96-100.00 ms and B's GPU end came 0.01-0.08 ms after
 //     A's GPU start; host, A ran 99.95 ms from 0.13-0.14 ms after the set and B's GPU end came

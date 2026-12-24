@@ -84,7 +84,7 @@ pub(crate) mod on_device {
     /// arm (`lower::texture::extended_unorm`) maps as it maps any device's fraction: `BGRA10_XR`'s
     /// code 602 four steps of its value from Metal's. That is lavapipe's answer, not the arm's: on
     /// the RX 7900 XTX every nearest sample of both formats is Metal's value exactly
-    /// (m3-max-85664), which the test holds on every real card.
+    /// (job 85664), which the test holds on every real card.
     fn lavapipe_sample(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
         let (shift, max, m) = match format {
             PixelFormat::BGRA10XR => (6, 65535.0f32, 65535.0f32 / 64.0),

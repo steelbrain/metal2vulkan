@@ -4,7 +4,7 @@ every leg, as a directory a job unpacks in its own workspace.
 
     scripts/validation-layer make OUT [--linux-from HOST] [--macos-from PREFIX] [--no-windows]
 
-makes OUT, a git repository of one commit (a potluck carry), with a directory per OS:
+makes OUT, a git repository of one commit (a carried repository), with a directory per OS:
 
     linux/    libVkLayer_khronos_validation.so      copied from HOST, whose distro package
                                                     (pacman) is VERSION and unaltered

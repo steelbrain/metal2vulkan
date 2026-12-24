@@ -34,7 +34,7 @@
 //          metallib_without_entry_tags.m -framework Foundation -framework Metal
 //
 // WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), Apple metal 32023.922, job
-// m3-max-73748, every case below alike with MTL_DEBUG_LAYER=1 and without:
+// 73748, every case below alike with MTL_DEBUG_LAYER=1 and without:
 //
 //   - as-is: header 2.9, every entry NAME, TYPE, HASH, MDSZ, OFFT, VERS. Each of the four modules
 //     is a bitcode wrapper padded to a multiple of 16 bytes, the next written after it; MDSZ is

@@ -81,7 +81,7 @@ pub const REGION_ALIGN: u64 = 16;
 
 /// The grain of a kernel's threadgroup memory on Apple silicon, as Metal keeps it without shader
 /// validation: the threadgroup arguments' total rounded up to 64 bytes. A write up to there reads
-/// back, and past it is dropped and reads 0 (the oracle recordings m3-max-95599 and m3-max-95616,
+/// back, and past it is dropped and reads 0 (the oracle recordings of jobs 95599 and 95616,
 /// Apple M3 Max, macOS 27.0.1, build 26A434: totals of 16 to 32768 bytes kept 64 to 32768, each
 /// the total rounded up to 64). The threadgroup arena's end is rounded the same way ([`sink_at`]).
 pub const END_ALIGN: u64 = 64;

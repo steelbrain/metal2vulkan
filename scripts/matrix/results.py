@@ -128,13 +128,13 @@ RECORD_ONLY_REMOVED = "; removed by a later round on a newer driver that shows o
 RECORD_ONLY_TIMES = {
     "10de:2c19": {
         "row_tail_49": ("per-run GPU times from 7.5 to 21.6 ms in one process of 200 timed runs (job "
-                        "m3-max-97800), and no band or floor stable to 5% across seven processes (steady 8.0 "
+                        "97800), and no band or floor stable to 5% across seven processes (steady 8.0 "
                         "to 13.4 ms, p10 8.1 to 10.5 ms)" + RECORD_ONLY_REMOVED),
-        "row_tail_27729": ("the same word stores as row_tail_49's, whose per-run GPU times job m3-max-97800 "
+        "row_tail_27729": ("the same word stores as row_tail_49's, whose per-run GPU times job 97800 "
                            "read; across six processes of 200 timed runs (rounds 9d92813f53, 83d11b129c, "
                            "5607136977) steady 1.89 to 2.23 ms, p10 1.89 to 2.11 ms, p50 2.09 to 3.41 ms"
                            + RECORD_ONLY_REMOVED),
-        "row_tail_27730": ("the same word stores as row_tail_49's, whose per-run GPU times job m3-max-97800 "
+        "row_tail_27730": ("the same word stores as row_tail_49's, whose per-run GPU times job 97800 "
                            "read; across six processes of 200 timed runs (rounds 9d92813f53, 83d11b129c, "
                            "5607136977) steady 1.45 to 1.68 ms, p10 1.44 to 2.39 ms, p50 2.42 to 2.45 ms"
                            + RECORD_ONLY_REMOVED),
@@ -144,7 +144,7 @@ RECORD_ONLY_TIMES = {
                                      "(13d88d6e63), 83.4 and 53.5 (910b1df471), 75.2 and 97.6 (951f9fe8df), 62.9 "
                                      "and 93.9 (44bce65f9c), 51.2 and 84.4 (1d75f200c1), 81.3 and 83.2 us "
                                      "(2868a1c5a4); 24 processes alternated between 1d75f200c1 and 2868a1c5a4 "
-                                     "(jobs m3-max-104208, 104213, 104216, 104230, 104232 and 104234) put each "
+                                     "(jobs 104208, 104213, 104216, 104230, 104232 and 104234) put each "
                                      "build's per-process p50 at the higher level in 6 of 12" + RECORD_ONLY_REMOVED),
     },
 }
@@ -865,7 +865,7 @@ def outliers_to_retime(found):
 
 #: A host can give each process a level of its own: on an RTX 3090 on a 20 Gb/s Thunderbolt 3 link,
 #: sampling_deep_4x16x252 took about 37 or about 80 us of wall a run, one level a process, at equal
-#: GPU time and CPU instructions (rounds b0c08e51b5, 7cda47f536 and 6b535f55c9; m3-max-51629: 39
+#: GPU time and CPU instructions (rounds b0c08e51b5, 7cda47f536 and 6b535f55c9; job 51629: 39
 #: processes over 13 commits at 36.8 to 40.0 us). Two passes, two processes, both landed high in
 #: 6b535f55c9. And a base stored from one process can be a low draw: round 12dc61d746 failed three
 #: rows high in four processes over bases timed in one, whose build an alternated job then read as

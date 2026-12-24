@@ -138,3 +138,66 @@ fn a_missing_assembler_fails_a_test_where_the_run_requires_it() {
     let named = format!("{REQUIRE}=1: llvm-as not found ({})", missing.display());
     assert!(text.contains(&named), "{text}");
 }
+
+/// A committed file names a lab's job by its bare number and a device by its card: no job label
+/// with the machine that gave it, no name of the program that runs the jobs, no machine's name.
+/// Lists every line that does, as `file:line`.
+#[test]
+fn no_committed_file_names_a_lab_machine() {
+    /// Directories of a checkout that hold nothing committed.
+    const NOT_COMMITTED: [&str; 4] = ["target", ".git", ".cache", "local"];
+    /// Written in two parts, so this file holds none of them.
+    const NAMES: [&str; 2] = [concat!("pot", "luck"), concat!("home", "lab")];
+    fn files(path: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_file() {
+                out.push(entry.path());
+            } else if kind.is_dir() && !NOT_COMMITTED.iter().any(|name| entry.file_name() == *name)
+            {
+                files(&entry.path(), out);
+            }
+        }
+    }
+    /// Whether `line` holds `name` with a byte beside it that `beside` takes: the one after it,
+    /// or, where `before`, the one before it.
+    fn holds(line: &str, name: &str, before: bool, beside: fn(&u8) -> bool) -> bool {
+        let bytes = line.as_bytes();
+        line.match_indices(name).any(|(at, _)| {
+            let near = match before {
+                true => at.checked_sub(1),
+                false => Some(at + name.len()),
+            };
+            near.and_then(|near| bytes.get(near)).is_some_and(beside)
+        })
+    }
+    let root = crate::workspace_dir();
+    let mut all = Vec::new();
+    for tree in ["crates", "docs", "scripts", ".github"] {
+        files(&root.join(tree), &mut all);
+    }
+    assert!(all.len() > 3000, "{} files read", all.len());
+    let mut named = Vec::new();
+    for file in &all {
+        let bytes = std::fs::read(file).unwrap();
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        for (at, line) in text.lines().enumerate() {
+            if NAMES.iter().any(|name| line.contains(name))
+                || holds(line, "m3-max-", false, u8::is_ascii_digit)
+                || holds(line, "-laptop", true, u8::is_ascii_lowercase)
+            {
+                let relative = file.strip_prefix(&root).unwrap().display();
+                named.push(format!("{relative}:{}", at + 1));
+            }
+        }
+    }
+    assert!(
+        named.is_empty(),
+        "{} lines name a machine or carry its job label (write `job N` and the card's name):\n{}",
+        named.len(),
+        named.join("\n")
+    );
+}

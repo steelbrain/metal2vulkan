@@ -12,7 +12,7 @@
 //!   is `DrawKind::FillMode`, the encoder's mode stays `Fill`, and the triangle over the whole
 //!   target fills it. Each edge crosses its pixels' diamonds off their centers and corners (a line
 //!   through texel centers ties at each diamond's corners, where lavapipe drew such a row not at
-//!   all, m3-max-62049), so the diamond-exit rule, Metal's, draws column 1 and row 6, and the test
+//!   all, job 62049), so the diamond-exit rule, Metal's, draws column 1 and row 6, and the test
 //!   holds exactly those, printing the target where a device draws otherwise. The corner where the
 //!   edges meet is not read: there the two lines' ends are each the device's.
 //! - The first draw under each raster state makes one pipeline, a first-use wait of the raster

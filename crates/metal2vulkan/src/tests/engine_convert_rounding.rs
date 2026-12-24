@@ -156,8 +156,8 @@ fn a_rounded_or_saturated_convert_compiles_as_the_plain_conversion() {
 
 /// One form in OpenCL mode: the conversion's name after `air.convert.`, its destination's and
 /// source's LLVM types, and four operands, each with the word the 5300M and the 630 answered for
-/// it in OpenCL mode and the conversion's answer without the suffix. Probe jobs m3-max-15651
-/// (5300M) and m3-max-15652 (630), OpenCL C of our own, one work-item per operand; each operand
+/// it in OpenCL mode and the conversion's answer without the suffix. Probe jobs 15651
+/// (5300M) and job 15652 (630), OpenCL C of our own, one work-item per operand; each operand
 /// here is one the two answered alike, chosen where the suffix changes the answer where it can.
 type Measured = (
     &'static str,

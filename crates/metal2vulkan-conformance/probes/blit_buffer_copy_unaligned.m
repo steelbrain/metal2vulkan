@@ -36,10 +36,10 @@
 //   for c in "0 0 62302" "0 0 1" "0 0 3" "1 0 8" "0 2 8" "3 5 4097" "0 0 64" "4 8 4096"; do
 //       /usr/bin/env -u MTL_DEBUG_LAYER ./blit_buffer_copy_unaligned M3 shared $c; done
 //
-// WHAT IT MEASURED, those eight copies in each storage mode, one binary (built in job m3-max-69612):
+// WHAT IT MEASURED, those eight copies in each storage mode, one binary (built in job 69612):
 // every one exact, its command buffer completed with no error. On an Apple M3 Max, macOS 27.0.1,
-// job m3-max-69613, plainly and under MTL_DEBUG_LAYER=1, which took every copy without a word. On
-// an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1, job m3-max-69614, plainly.
+// job 69613, plainly and under MTL_DEBUG_LAYER=1, which took every copy without a word. On
+// an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1, job 69614, plainly.
 // The rt crate's `BlitCommandEncoder::copy_from_buffer_to_buffer` copies as they do.
 
 #import <Foundation/Foundation.h>

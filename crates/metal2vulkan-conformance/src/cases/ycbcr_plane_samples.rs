@@ -44,7 +44,7 @@
 //!   that a 4:2:0 texture's chroma taps, on a plane of half the luma's texels, reach past its edge
 //!   too, so a mirrored tap and a clamped one read different texels on both planes, and that a
 //!   nearest sample two texels past an edge reads a texel a mirror and a clamp tell apart. Metal's
-//!   answer (Apple M3 Max, macOS 27.0.1, record jobs m3-max-99681 linear and m3-max-99704
+//!   answer (Apple M3 Max, macOS 27.0.1, record jobs 99681 linear and 99704
 //!   nearest): every 4:2:0 texture, `RGB8_420_2P`, `YCBCR8_420_2P` and `YCBCR10_420_2P` over each
 //!   of their surfaces, under both mirror modes and both filters, answers at every position past
 //!   an edge texel's centre, on either axis, exactly the sample at that edge texel's centre: it

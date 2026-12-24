@@ -11,7 +11,7 @@
 //!   texture into a Private one (a guest's), from a buffer, into a buffer, by `replace_region` and
 //!   by `get_bytes` copies the level's one block whole, every byte of levels 8 to 11 (or of the
 //!   bytes read) plain Metal's: probe `compressed_copies_of_small_levels.m` in the conformance
-//!   crate, an Apple M3 Max, macOS 27.0.1, job m3-max-73696, with the validation layer off.
+//!   crate, an Apple M3 Max, macOS 27.0.1, job 73696, with the validation layer off.
 
 use crate::blit::{buffer_copy, texture_copy, BufferLayout, Lies, Side, TexturePlace};
 use crate::error::{Error, Gap, Refusal};
@@ -376,7 +376,7 @@ mod on_device {
 
     /// Plain Metal's FNV-1a 64 of each case's read-back: probe
     /// `compressed_copies_of_small_levels.m` in the conformance crate, an Apple M3 Max, macOS
-    /// 27.0.1, job m3-max-73696, with the validation layer off: levels 8 to 11 of a texture
+    /// 27.0.1, job 73696, with the validation layer off: levels 8 to 11 of a texture
     /// destination, or a buffer destination's 64 bytes.
     const METAL: [(&str, u64); 30] = [
         ("bc1-mp-9-block", 0xdf21_4fe1_8bfe_662d),

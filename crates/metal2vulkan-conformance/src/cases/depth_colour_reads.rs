@@ -26,8 +26,8 @@
 //! | sample through the swizzled view | `(d, d, 1, 0)` | `(d, d, 1, 0)` | `(0, d, 1, 0)` |
 //! | gather of green through the swizzled view | `d` | `d` | `d` |
 //!
-//! The M3 Max under macOS 27.0.1 (job m3-max-84755), the 5300M and the 630 in one MacBook Pro
-//! under macOS 26.7.1 (job m3-max-84762); `Depth16Unorm` read the same way on each. The red channel
+//! The M3 Max under macOS 27.0.1 (job 84755), the 5300M and the 630 in one MacBook Pro
+//! under macOS 26.7.1 (job 84762); `Depth16Unorm` read the same way on each. The red channel
 //! is the depth on every Mac, and each composes a view's swizzle over its own answer. The
 //! `depth2d` sample and comparison answered alike on all three.
 //!
@@ -337,7 +337,7 @@ impl Case for DepthColourReads {
         // (`restricted-depth-range`), and the upload into a 32-bit float depth carries its note
         // (`restricted-depth-upload`). Every texel is 0.25 or 0.75, so neither moves a value:
         // measured through the rt side on lavapipe, the notices site was the whole of their
-        // difference (job m3-max-84879).
+        // difference (job 84879).
         allowances.push(notice_allowance(Degradation::RestrictedDepthRange.code()));
         allowances.push(notice_allowance(Degradation::RestrictedDepthUpload.code()));
         let zero = Value::Float {

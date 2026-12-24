@@ -35,7 +35,7 @@
 //   ./blit_copy_layouts
 //   MTL_DEBUG_LAYER=1 ./blit_copy_layouts
 //
-// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job m3-max-43464; plain and under the
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job 43464; plain and under the
 // validation layer alike):
 //
 //   t2t-array len 256 fnv fbcf35387a974105

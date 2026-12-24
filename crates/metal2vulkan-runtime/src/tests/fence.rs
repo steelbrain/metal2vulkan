@@ -500,7 +500,7 @@ mod on_device {
 
     /// A wait on queue B with nothing for the GPU (an encoder that only waits) after an update on
     /// queue A held in a group: it completes no sooner than the update, as Metal's does (job
-    /// m3-max-52194: its completed handler 0.11 to 0.16 ms after the update's GPU end on an M3
+    /// 52194: its completed handler 0.11 to 0.16 ms after the update's GPU end on an M3
     /// Max). It takes no submission, so without the fence it would complete at once.
     #[test]
     fn every_device_completes_an_empty_wait_on_another_queue_after_the_update() {
@@ -576,8 +576,8 @@ mod on_device {
     }
 
     /// Metal's rule, measured on an M3 Max under macOS 27.0.1 (probe
-    /// `cross_queue_fence_held_update.m` in the conformance crate, jobs m3-max-52186 and
-    /// m3-max-52188): a wait binds to the updates already submitted, and an update in a command
+    /// `cross_queue_fence_held_update.m` in the conformance crate, jobs 52186 and
+    /// 52188): a wait binds to the updates already submitted, and an update in a command
     /// buffer Metal holds is not waited for. So a wait on queue B committed after an update on
     /// queue A held at a shared event's wait, or behind a command buffer of A enqueued and not
     /// committed, completes while the update is held, without its write, and the update runs

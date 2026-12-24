@@ -1040,8 +1040,8 @@ BUFFER_META"#;
     /// index buffer (the owned fixture `engine/tess_primitive_ids.ll`, as
     /// [`every_device_reads_a_patch_s_position_as_its_fragments_primitive_id`] draws it): Metal's
     /// `[[patch_id]]` is the buffer's word at the patch's position, past the buffer's offset, and
-    /// its `[[primitive_id]]` stays the position (an Apple M3 Max, jobs m3-max-80366 and
-    /// m3-max-80398). Two patches of two instances from patch 1, the patch index buffer's words
+    /// its `[[primitive_id]]` stays the position (an Apple M3 Max, jobs 80366 and
+    /// 80398). Two patches of two instances from patch 1, the patch index buffer's words
     /// past its offset of 4 bytes 9, 3, 0: patch 1 is patch 3 and patch 2 is patch 0. The tile at
     /// column 3 holds (1, 3, row, 1) and the tile at column 0 (2, 0, row, 1) in both rows; the
     /// tiles at columns 1 and 2 stay clear. Drawn directly and from
@@ -1173,7 +1173,7 @@ BUFFER_META"#;
     /// A patch's control points and patch index under a control-point index buffer and a patch
     /// index buffer, and its factors at its position (the owned fixture
     /// `engine/tess_indexed_patches.ll` through [`indexed_patches`]), as Metal reads them (an Apple
-    /// M3 Max, jobs m3-max-80366 and m3-max-80398): patch `p` of a draw is patch
+    /// M3 Max, jobs 80366 and 80398): patch `p` of a draw is patch
     /// `pid = patchIndexBuffer[patchIndexBufferOffset / 4 + p]`, or `p` without one; its control
     /// point `j` is element `controlPointIndexBuffer[controlPointIndexBufferOffset / size +
     /// pid * 3 + j]` of the layout, or `pid * 3 + j` under no index type; and its factors are the
@@ -1550,7 +1550,7 @@ BUFFER_META"#;
     /// validation refuses a patch index buffer's offset that is not a multiple of 4, a
     /// control-point index buffer's offset that is not a multiple of its index size,
     /// `drawPatches` through a state with a control-point index type and `drawIndexedPatches`
-    /// through one without (an Apple M3 Max, job m3-max-80366), directly and indirectly.
+    /// through one without (an Apple M3 Max, job 80366), directly and indirectly.
     #[test]
     fn every_device_refuses_the_patch_draws_it_does_not_build() {
         let Some(libraries) = libraries() else {

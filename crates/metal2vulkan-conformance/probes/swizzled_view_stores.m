@@ -48,7 +48,7 @@
 // swizzle's lane l names, a missing channel 0 or alpha 1), and whether they are the colour as
 // written.
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (potluck job m3-max-76829, MTL_DEBUG_LAYER unset):
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job 76829, MTL_DEBUG_LAYER unset):
 //   render   every case, clear and draw: as-written, on all 8 texels of each kind. Case 0: clear
 //            d1d0d03d.9b9a9a3e (0.1020, 0.3020), draw cdcc4c3e.cdcccc3e (0.2, 0.4), sampled
 //            r, g, 0, 1. Case 1: the same bytes, sampled g, r, 0, 1. Case 2: clear 1a.4d.99.e6,
@@ -63,7 +63,7 @@
 //            MTLTextureUsageRenderTarget (0x04)", and every compute path with "Compute
 //            Function(kw): writes texture (t[0]) whose usage (0x11) doesn't specify
 //            MTLTextureUsageShaderWrite (0x02)".
-// The usage path, job m3-max-76856 (the render and compute lines as 76829's), the same with
+// The usage path, job 76856 (the render and compute lines as 76829's), the same with
 // MTL_DEBUG_LAYER=1 and unset (usage, the swizzle answered, the parent):
 //   base 0x17 rgba none; plain 0x17 rgba base; identity 0x17 rgba base; bgra 0x11 bgra base;
 //   bgra/plain 0x11 bgra bgra; bgra/identity 0x11 rgba bgra; bgra/bgra 0x11 bgra bgra;

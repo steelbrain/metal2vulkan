@@ -66,8 +66,8 @@
 // Every case prints `DEVICE <name> / RELEASE <os>`, then `CASE <case>`, `READ` lines, and `DONE
 // <case>`. A case whose process Metal ends prints no `DONE`, and its exit status is the reading.
 //
-// WHAT IT MEASURED: on an Apple M3 Max, macOS 27.0.1 (26A434), jobs m3-max-81486 (heap-*,
-// surface-*) and m3-max-81493 (tex-*). The texture's heap footprint was 16512 bytes at an
+// WHAT IT MEASURED: on an Apple M3 Max, macOS 27.0.1 (26A434), jobs 81486 (heap-*,
+// surface-*) and job 81493 (tex-*). The texture's heap footprint was 16512 bytes at an
 // alignment of 128.
 //
 // - With the API validation off, every case gave the source's words from before the copy in 8 of
@@ -83,7 +83,7 @@
 //     are linear and have the same bufferBytesPerRow value.'"
 // - Under validation, the other cases run to the end with the same words: heap-*-t2t, tex-shift
 //   and tex-half (copyFromTexture:toTexture:), the -apart controls, and every surface-* case.
-// - Job m3-max-81544 (buf-*): with the API validation off, every case gave memmove's bytes in 8 of
+// - Job 81544 (buf-*): with the API validation off, every case gave memmove's bytes in 8 of
 //   8 rounds, buf-one-up-4 too. With MTL_DEBUG_LAYER=1, buf-one-up-4 runs to the end with the same
 //   bytes, and every buf-alias-* case ends the process (status 134) inside the layer's own
 //   aliasing check, "-[MTLDebugBuffer width]: unrecognized selector sent to instance",

@@ -16,7 +16,7 @@
 //       -o probe opencl_operand_encodings.m
 //   ./probe            (in the directory the .bin files go to)
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job m3-max-76799; metalfe-32023.921.5, AIR 2.9,
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (job 76799; metalfe-32023.921.5, AIR 2.9,
 // language "Metal" 1.1):
 //   - OpenCL.framework's program binary is a property list of the options and the source: no AIR.
 //     `-[_MTLFunctionInternal bitcodeData]` of `__entry_<kernel>` answers the AIR (a wrapped
@@ -36,7 +36,7 @@
 //     has compare 8 (never) and the LOD clamp 0 to 65504.
 //   - Images: a sample through a sampler has access 0, a read without one (through
 //     `air.get_read_sampler`) access 1, a write access 2.
-//   - The kernels ocl_write, ocl_atomics and ocl_sampler (job m3-max-76861): the runtime's tests
+//   - The kernels ocl_write, ocl_atomics and ocl_sampler (job 76861): the runtime's tests
 //     opencl_shapes write their modules after these. A __local atomic_cmpxchg is
 //     `air.atomic.local.cmpxchg.weak.i32` of orders 0 and 0 and scope 1, through an `alloca` of
 //     its expected value, as the __global one with scope 2; a read through a sampler with

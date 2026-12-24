@@ -36,7 +36,7 @@
 //     env -u MTL_DEBUG_LAYER ./resolve_depth_planes $c
 //   done
 //
-// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job m3-max-73495:
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (Build 26A434), job 73495:
 //
 //   - with the layer off, every case makes its encoder and completes (status 4, no error), and
 //     color3, depth3 and stencil3 read exactly what color0, depth0 and stencil0 read (texels

@@ -683,7 +683,7 @@ fn probe_texels() -> Vec<[f32; 4]> {
 /// `textureWriteRoundingMode`, bit for bit: over the 65,536 texels of the conformance crate's
 /// probe `texture_write_rounding_storage` (`probe_texels`), as `float` texels and rounded to
 /// `half`, the FNV-1a hash of the words (each word's bytes, texel by texel) is the hash of the
-/// texture Metal wrote for the same texels (an Apple M3 Max under macOS 27.0.1, m3-max-82824):
+/// texture Metal wrote for the same texels (an Apple M3 Max under macOS 27.0.1, job 82824):
 /// toward zero at the default mode, and at mode 2 (`half_up`, a fragment function's write) each
 /// mantissa rounded half up, the exponent moved up where the largest rounds to 512. The probe's
 /// hashes of its inputs hold the texels to its own.
@@ -888,7 +888,7 @@ fn half_and_small_float_words_convert_only_values_in_range() {
 /// crate's probe `texture_buffer_write_rounding` (`probe_texels`, the texels of
 /// `texture_write_rounding_storage`), the FNV-1a hash of the words of each texel (its bytes, texel
 /// by texel) is the hash of the texture buffer Metal wrote for the same texels (an Apple M3 Max
-/// under macOS 27.0.1, m3-max-83395): toward zero at the default mode, and at mode 2 (`half_up`,
+/// under macOS 27.0.1, job 83395): toward zero at the default mode, and at mode 2 (`half_up`,
 /// a fragment function's write) to nearest even, a half-float channel past the largest finite
 /// value to the infinity, an `RG11B10Float` one held at the largest finite value. Metal's texture
 /// buffer was `RGBA16Float`, which no device holds as words: its texel is the words of

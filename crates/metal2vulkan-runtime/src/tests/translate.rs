@@ -5318,7 +5318,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// step function a kernel may use: each thread `x`
     /// of a grid of 8 reports the bits of element `origin + min(x / rate, size - 1)` of a
     /// thread-position step, of element `index[min(x / rate, size - 1)] + origin` of an indexed one
-    /// (16-bit indices at index 2; an M3 Max read that element at rates 2 and 3, job m3-max-68668),
+    /// (16-bit indices at index 2; an M3 Max read that element at rates 2 and 3, job 68668),
     /// and of element 0 of a constant step, so threads past the region read its last element.
     /// Before the runtime fetched stage inputs the state was `Gap::KernelInput`, and before it
     /// fetched an indexed step at a rate past 1 that state was `Gap::StageIn`.

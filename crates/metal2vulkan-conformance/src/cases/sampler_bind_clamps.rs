@@ -123,7 +123,7 @@ struct Row {
 /// texture's levels.
 ///
 /// No pair holds a NaN: Metal documents no NaN clamp, and the M3 Max read `(NaN, 4)` as the
-/// state's own clamps and `(0, NaN)` as levels up to 2 (job m3-max-70005), no rule a case can hold
+/// state's own clamps and `(0, NaN)` as levels up to 2 (job 70005), no rule a case can hold
 /// a device to.
 const ROWS: [Row; 17] = [
     Row {

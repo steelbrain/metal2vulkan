@@ -23,7 +23,7 @@
 // The double case compiles `float double_param(float a, double b)` alone.
 //
 // WHAT IT MEASURED on an Apple M3 Max under macOS 27.0.1, `MTL_DEBUG_LAYER` out of the
-// environment (potluck jobs m3-max-3238, with the same sources inline, and m3-max-3300): every
+// environment (jobs 3238, with the same sources inline, and 3300): every
 // pipeline was made, every command buffer completed (status 4) with no error, and every kernel
 // stored word 1. Word 0, by case (reference's type -> definition's):
 //

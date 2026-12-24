@@ -407,7 +407,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.spread_problems(25_890, 25_917, "10de:2c19"), [])
         self.assertEqual(self.spread_problems(25_917, 25_890, "10de:2c19"), [])
         # An extra leg of the card (card@node) has its card's spread.
-        self.assertEqual(self.spread_problems(25_890, 25_917, "10de:2c19@msi-laptop"), [])
+        self.assertEqual(self.spread_problems(25_890, 25_917, "10de:2c19@laptop"), [])
         # Another card, or no leg named, has none: the band alone, as before.
         self.assertEqual(self.spread_problems(25_890, 25_917, "10de:2204"), [band])
         self.assertEqual(self.spread_problems(25_890, 25_917, None), [band])
@@ -783,10 +783,10 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric=crossed), recs(metric={key: 0 for key in crossed})), [])
         leg = dict(verdict="pass", device="Intel(R) Iris(R) Xe Graphics (RPL-P)", driver="Mesa", node="n",
                    suites={"harness": dict(exit=0, run=0, passed=0)}, records=recs(metric=crossed),
-                   base={"harness": "0123456789abc"}, jobs=["m3-max-1"], problems=[], parked=[])
+                   base={"harness": "0123456789abc"}, jobs=["1"], problems=[], parked=[])
         self.assertEqual(results.verdict_line("8086:a7a0", leg),
                          "PASS 8086:a7a0  Intel(R) Iris(R) Xe Graphics (RPL-P) Mesa on n: "
-                         "harness exit 0; 2 records; base 0123456789; jobs m3-max-1; two_queues crossed gaps: "
+                         "harness exit 0; 2 records; base 0123456789; jobs 1; two_queues crossed gaps: "
                          "a_gap_crossed_count 0, wait_a_gap_crossed_count 1")
 
     def test_two_queues_gaps_without_a_b_fail_as_any_harness_row_s_time(self):
@@ -1372,15 +1372,15 @@ class HarnessBudgetTests(unittest.TestCase):
     def test_the_verdict_line_names_the_suites_records_base_and_problems(self):
         leg = dict(verdict="fail", device="AMD Radeon RX 7900 XTX", driver="radv", node="n",
                    suites={"harness": dict(exit=0, run=0, passed=0)}, records={"time": {"harness-new/frame": 1.0}},
-                   base={"harness": "0123456789abc"}, jobs=["m3-max-1"], problems=["harness budget frame: past"],
+                   base={"harness": "0123456789abc"}, jobs=["1"], problems=["harness budget frame: past"],
                    parked=["a parked line"])
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "FAIL 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; base "
-                         "0123456789; jobs m3-max-1 | harness budget frame: past | parked: 1 (a parked line)")
+                         "0123456789; jobs 1 | harness budget frame: past | parked: 1 (a parked line)")
         leg.update(verdict="pass", base={}, problems=[], parked=[])
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "PASS 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; no base; "
-                         "jobs m3-max-1")
+                         "jobs 1")
         leg.update(base={"rt": "aaaaaaaaaaaa", "harness": "aaaaaaaaaaaa"})
         self.assertIn("; base aaaaaaaaaa; ", results.verdict_line("1002:744c", leg))
         leg.update(base={"rt": "bbbbbbbbbbbb", "harness": "aaaaaaaaaaaa"})
@@ -1438,7 +1438,7 @@ class RecordOnlyTests(unittest.TestCase):
         # Each entry names its evidence, its job and what removes it.
         for row in self.ROWS:
             why = results.RECORD_ONLY_TIMES[self.CARD][row]
-            self.assertIn("m3-max-97800", why)
+            self.assertIn("job 97800", why)
             self.assertIn("one level in 3 processes", why)
 
     def test_the_5080_s_row_tail_27730_records_its_steady_and_p50_as_the_other_two_do(self):
@@ -1471,7 +1471,7 @@ class RecordOnlyTests(unittest.TestCase):
         self.assertEqual(list(results.time_outliers(times, bases)[0]), ["10de:2204"])
         # Its entry names the pins' readings, the alternated jobs and what removes it.
         why = results.RECORD_ONLY_TIMES[self.CARD]["sampling_deep_512x512x16"]
-        for name in ("2868a1c5a4", "1d75f200c1", "m3-max-104208", "104234", "6 of 12", "one level in 3 processes"):
+        for name in ("2868a1c5a4", "1d75f200c1", "104208", "104234", "6 of 12", "one level in 3 processes"):
             self.assertIn(name, why)
 
 

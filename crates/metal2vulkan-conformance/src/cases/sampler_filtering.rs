@@ -115,8 +115,8 @@
 //! which the SDK headers do not declare. The coordinates are a quarter of a texel past each
 //! texel's lower corner, where a nearest filter reads the lane's own texel and a filter of a wider
 //! footprint blends in its neighbours. Metal makes the state on every Mac measured, and what a
-//! sample through it reads is the Mac's. The case's own inputs on three Macs (jobs m3-max-85003
-//! and m3-max-85004), the runtime sampler's red channel at the sixteen lanes:
+//! sample through it reads is the Mac's. The case's own inputs on three Macs (jobs 85003
+//! and 85004), the runtime sampler's red channel at the sixteen lanes:
 //!
 //! | Mac | macOS | Red, lanes 0 to 15 |
 //! |---|---|---|

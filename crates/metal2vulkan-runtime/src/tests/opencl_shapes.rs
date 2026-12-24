@@ -2,7 +2,7 @@
 //! OpenCL compiler writes for OpenCL C, each kernel our own and its module the text that compiler
 //! made of it (Metal's OpenCL mode, `newLibraryWithSource` with `sourceLanguage` 1: the probe
 //! `crates/metal2vulkan-conformance/probes/opencl_operand_encodings.m`, M3 Max, macOS 27.0.1, job
-//! m3-max-76861), its attributes and type-based alias nodes left out. Each runs with the three
+//! 76861), its attributes and type-based alias nodes left out. Each runs with the three
 //! hidden buffers bound as Metal's OpenCL dispatcher binds them (the dispatch's global offset and
 //! dimension count by `setBytes` at index 0, the second and third as buffers at 1 and 2, the
 //! kernel's own buffers from 3), and each answer is computed here:
@@ -11,7 +11,7 @@
 //!   `_Z12write_imagef14ocl_image2d_woDv2_iDv4_f`, through an identity view of a 4 by 2
 //!   texture filled with `0xee`: work-item `i` writes `((17, 81, 145, 209) + i) / 255` to texel
 //!   `(i & 3, i >> 2)`, and the texture's bytes read back are the written ones. Over the two
-//!   identity views the probe `opencl_swizzled_images.m` measured (job m3-max-16336): an
+//!   identity views the probe `opencl_swizzled_images.m` measured (job 16336): an
 //!   `RGBA8Unorm` view of an `RGBA8Unorm` texture made with the identity swizzle, whose writes the
 //!   M3 Max stores as written, and an `RGBA8Unorm` view of an `RGBA8Uint` texture, the texture
 //!   Apple's OpenCL binds for a `CL_RGBA`, `CL_UNORM_INT8` image.

@@ -1119,7 +1119,7 @@ mod on_device {
     /// on every committed device, whose total is 4,194,304 and whose `x` count is at most that;
     /// within them under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M, which reports
     /// an `x` count of 4,294,967,295 and a total of 4,294,966,272, that count times its 1,024
-    /// compute invocations in 32 bits (job m3-max-91898): a grid past that is too long for a test,
+    /// compute invocations in 32 bits (job 91898): a grid past that is too long for a test,
     /// and the pieces go unrun there. Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh
     /// threadgroups, and `ctl` is zero, so nothing is drawn and the attachments stay clear; the
     /// descriptor states one thread for the object stage, so a CPU device runs the grid in seconds.

@@ -1,7 +1,7 @@
 //! `read()` of a texture out of range, under a device cfg on every device of the cfg's kind: the
 //! engine fixture `oor_texture_reads` reads ten texels of an `RGBA8Unorm` texture of 4 x 4 with
 //! two levels, of a view of its first level alone, and of an `R8Unorm` texture, each answering
-//! what Metal answered on an Apple M3 Max under macOS 27.0.1 (job m3-max-47527, the same source
+//! what Metal answered on an Apple M3 Max under macOS 27.0.1 (job 47527, the same source
 //! compiled at run time): the texel inside, and zero with alpha 0 past the width, the height, the
 //! texture's levels, a level's own width and the view's levels, where the format has alpha, and
 //! zero with alpha 1 where it has none. The device's robustness answers them, with no check in
@@ -35,7 +35,7 @@ mod on_device {
         [0, 0, 1],
     ];
 
-    /// What Metal answered for each read, its channels' bytes (x 255) (job m3-max-47527).
+    /// What Metal answered for each read, its channels' bytes (x 255) (job 47527).
     const METAL: [[u8; 4]; 11] = [
         [50, 60, 30, 200],
         [0, 0, 0, 0],

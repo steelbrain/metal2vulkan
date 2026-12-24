@@ -744,7 +744,7 @@ fn run_addressed_patch_index(indices: &[u32], address: u64, positions: u32) -> V
 
 /// The patch index is the patch's position where the pushed address is 0 (no patch index buffer),
 /// and the word at the address plus `4 · position` where it is not, as Metal reads it (an Apple
-/// M3 Max, job m3-max-80366).
+/// M3 Max, job 80366).
 #[test]
 fn the_address_form_s_patch_index_is_the_word_at_the_position() {
     let indices = [7, 7, 1, 3, 0, 2];
@@ -828,7 +828,7 @@ fn run_addressed_elements(
 /// Control point `k` of patch `p` is element `p · N + k` without a control-point index type, and
 /// with one the index through the pushed address plus the element times the index size: a `uint`,
 /// or a `ushort` in either half of the word that holds it (Metal's, an Apple M3 Max, job
-/// m3-max-80366).
+/// 80366).
 #[test]
 fn the_address_form_s_control_points_are_the_indices_at_the_address() {
     assert_eq!(

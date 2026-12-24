@@ -113,7 +113,7 @@ attributes #3 = { convergent nounwind }\n\
 
 /// `x[i] = 1`, `@fence(2)` (its flags `bitreverse.i2` of the parameter's low bits, as OpenCL C's
 /// `mem_fence(CLK_GLOBAL_MEM_FENCE)` becomes `mem_device`, its order acq_rel (4), as Apple's
-/// OpenCL compiler writes `mem_fence`: the probe opencl_operand_encodings, job m3-max-76799),
+/// OpenCL compiler writes `mem_fence`: the probe opencl_operand_encodings, job 76799),
 /// `x[i] = 2`.
 const FENCE: &str = "define void @store2(ptr addrspace(1) nocapture %x) #3 {\n\
   %id = tail call i32 @air.get_global_id.i32(i32 0)\n\

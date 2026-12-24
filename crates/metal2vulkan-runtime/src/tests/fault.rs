@@ -22,7 +22,7 @@ fn instruction_pointers_stay_apart_from_accesses_as_reported() {
         address,
         precision,
     };
-    // An RTX 3090's report of a read through a freed buffer's address (job m3-max-62203), and a
+    // An RTX 3090's report of a read through a freed buffer's address (job 62203), and a
     // write after it.
     let reported = [
         at(Kind::INSTRUCTION_POINTER_FAULT, 0xdefdfeb950, 0x10),

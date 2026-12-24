@@ -25,7 +25,7 @@
 //! - **conversions**: `air.convert` with each rounding and `.sat` Apple's OpenCL compiler spells
 //!   on `convert_<type>[_sat][_<mode>]`, one conversion a work-item, against the words a Radeon
 //!   Pro 5300M and a UHD Graphics 630 (macOS 26.7.1) answered alike in OpenCL mode (probe jobs
-//!   m3-max-15651 and m3-max-15652, OpenCL C of our own): integers of 32 and 64 bits to `float`
+//!   15651 and 15652, OpenCL C of our own): integers of 32 and 64 bits to `float`
 //!   toward zero, up and down; `float` to integers of 8 to 64 bits to nearest even, up and down;
 //!   and `.sat` between integers.
 //!
