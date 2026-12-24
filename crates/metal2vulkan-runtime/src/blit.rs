@@ -988,21 +988,21 @@ impl BlitCommandEncoder {
         else {
             return Ok(());
         };
-        let between = (from.buffer, to.buffer);
+        let sides = reaches((from.buffer, to.buffer), chunks);
         // SAFETY: as below.
-        if unsafe { self.copy_ahead(source, destination, between, chunks) }? {
+        if unsafe { self.copy_ahead(source, destination, &sides, chunks) }? {
             return Ok(());
         }
         // SAFETY: as below.
-        if unsafe { self.copy_beside(source, destination, between, chunks) } {
+        if unsafe { self.copy_beside(source, destination, &sides, chunks) } {
             return Ok(());
         }
         // SAFETY: each chunk's region lies in each buffer's device range and its source and
         // destination share no byte (`buffer_to_buffer`).
-        unsafe { self.copy_into(Some(source), destination, between, chunks) }
+        unsafe { self.copy_into(Some(source), destination, &sides, chunks) }
     }
 
-    /// Records the copy `chunks` from `source` to `destination`, whose `VkBuffer`s are `buffers`,
+    /// Records the copy `chunks` from `source` to `destination`, which reaches `sides` of them,
     /// ahead of the segment, where an earlier render encoder's rendering is open and the copy's
     /// order among the segment's commands does not matter (`crate::joined`), so that the rendering
     /// goes on: whether it did. Not a copy that takes more than one command.
@@ -1016,28 +1016,32 @@ impl BlitCommandEncoder {
         &mut self,
         source: &Buffer,
         destination: &Buffer,
-        buffers: (vk::Buffer, vk::Buffer),
+        sides: &[Reach; 2],
         chunks: BufferChunks,
     ) -> Result<bool, Error> {
-        if self.run.is_some() || chunks.chunk != chunks.size {
+        let building = recording(&mut self.building);
+        if building.open_pass.is_none() || self.run.is_some() || chunks.chunk != chunks.size {
             return Ok(false);
         }
-        let building = recording(&mut self.building);
-        let sides = reaches(buffers, chunks);
-        let Some(command) = building.goes_ahead(source, destination, sides)? else {
+        let Some(command) = building.goes_ahead(source, destination, *sides)? else {
             return Ok(false);
         };
         for region in chunks.regions() {
             // SAFETY: the command buffer records copies alone and its commands keep both buffers
             // until they retire; the rest is the caller's.
             unsafe {
-                (self.core.device).cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
+                (self.core.device).cmd_copy_buffer(
+                    command,
+                    sides[0].buffer,
+                    sides[1].buffer,
+                    &[region],
+                );
             }
         }
         Ok(true)
     }
 
-    /// Records the copy `chunks` from `source` to `destination`, whose `VkBuffer`s are `buffers`,
+    /// Records the copy `chunks` from `source` to `destination`, which reaches `sides` of them,
     /// into the open run of copies, with no barrier, where it may run at once with them
     /// ([`CopyRun::takes`]); false, and nothing is recorded, where it may not, where it takes more
     /// than one command, and where a texture over a buffer or a heap's alias may need commands of
@@ -1051,7 +1055,7 @@ impl BlitCommandEncoder {
         &mut self,
         source: &Buffer,
         destination: &Buffer,
-        buffers: (vk::Buffer, vk::Buffer),
+        sides: &[Reach; 2],
         chunks: BufferChunks,
     ) -> bool {
         let Some(Run::Copies(run)) = &mut self.run else {
@@ -1063,7 +1067,7 @@ impl BlitCommandEncoder {
             && !building.copies_over()
             && source.managed_overs().is_none()
             && destination.managed_overs().is_none();
-        if !apart || !run.takes(reaches(buffers, chunks)) {
+        if !apart || !run.takes(*sides) {
             return false;
         }
         building.keep(source);
@@ -1076,7 +1080,12 @@ impl BlitCommandEncoder {
             // SAFETY: the run's command buffer records outside any render pass and keeps both
             // buffers until it retires; the rest is the caller's.
             unsafe {
-                (self.core.device).cmd_copy_buffer(run.command, buffers.0, buffers.1, &[region]);
+                (self.core.device).cmd_copy_buffer(
+                    run.command,
+                    sides[0].buffer,
+                    sides[1].buffer,
+                    &[region],
+                );
             }
         }
         building.wrote_memory();
@@ -1098,12 +1107,12 @@ impl BlitCommandEncoder {
         &mut self,
         source: Option<&Buffer>,
         destination: &Buffer,
-        buffers: (vk::Buffer, vk::Buffer),
+        sides: &[Reach; 2],
         chunks: BufferChunks,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
         let into = (Touched::Buffer(destination), Access::Write);
-        let command = building.listing(reaches(buffers, chunks), |building| match source {
+        let command = building.listing(sides, |building| match source {
             Some(source) => building.touch(&[(Touched::Buffer(source), Access::Read), into]),
             None => building.touch(&[into]),
         })?;
@@ -1116,12 +1125,12 @@ impl BlitCommandEncoder {
                 if n > 0 {
                     between(core, building, command);
                 }
-                device.cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
+                device.cmd_copy_buffer(command, sides[0].buffer, sides[1].buffer, &[region]);
             }
         }
         // Until the run closes.
         building.wrote_memory();
-        self.run = Some(Run::Copies(CopyRun::of(command, reaches(buffers, chunks))));
+        self.run = Some(Run::Copies(CopyRun::of(command, *sides)));
         Ok(())
     }
 
@@ -1548,9 +1557,10 @@ impl BlitCommandEncoder {
         let read = CommandRecords::new((layout, commands.draws(), commands.nil()), range, runs);
         if let Some(chunks) = chunks {
             building.keep_commands(commands);
+            let sides = reaches((records, reached), chunks);
             // SAFETY: each chunk's region lies in the records and in the buffer's device range and
             // its source and destination share no byte (`buffer_to_buffer`).
-            unsafe { self.copy_into(None, destination, (records, reached), chunks)? };
+            unsafe { self.copy_into(None, destination, &sides, chunks)? };
         }
         Ok(read)
     }

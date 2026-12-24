@@ -22,8 +22,9 @@
 //! of the segment's in the same submission ([`Segment::ahead`](crate::command::Segment::ahead)),
 //! behind the barrier that ends the command buffer before it, as the segment's first command is,
 //! and its closing barrier orders it before every command of the segment. What the segment's
-//! commands reach is kept as ranges of bytes ([`Uses`]), at most [`RANGES`]; what it cannot tell
-//! apart it takes for the whole buffer, and past that no copy goes ahead.
+//! commands reach is kept as ranges of bytes ([`Uses`]), noted as they come and looked up once a
+//! copy may go ahead ([`Ranges`]), at most [`RANGES`]; what it cannot tell apart it takes for the
+//! whole buffer, and past that no copy goes ahead.
 //!
 //! A copy that goes ahead shares its segment's end: a segment withdrawn from its submission, or
 //! one whose end fails, runs neither.
@@ -50,6 +51,13 @@ use std::sync::Arc;
 /// goes ahead.
 pub(crate) const RANGES: usize = 128;
 
+/// The most ranges noted as the commands reached them, before they are looked up among those told
+/// apart ([`Ranges`]): those of 2,048 copies.
+const NOTED: usize = 4096;
+
+/// The room for ranges noted that a recording leaves the next one.
+const KEPT_NOTES: usize = 256;
+
 /// Bytes of a buffer: from the first offset up to the second, which is not one of them.
 pub(crate) type Bytes = (vk::Buffer, u64, u64);
 
@@ -63,8 +71,63 @@ pub(crate) struct Used {
 }
 
 impl Used {
+    fn of((buffer, start, end): Bytes, written: bool) -> Used {
+        Used {
+            buffer,
+            start,
+            end,
+            written,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.start >= self.end
+    }
+
     fn meets(&self, reach: &Reach) -> bool {
         self.buffer == reach.buffer && self.start < reach.end && reach.start < self.end
+    }
+
+    /// Whether `other` is of the same buffer, reached the same way.
+    #[inline]
+    fn is_like(&self, other: &Used) -> bool {
+        self.buffer == other.buffer && self.written == other.written
+    }
+
+    /// Takes in `other`, where it is like this one and touches it: whether it did.
+    #[inline]
+    fn takes_in(&mut self, other: &Used) -> bool {
+        let touches = other.start <= self.end && self.start <= other.end;
+        let takes = touches && self.is_like(other);
+        if takes {
+            self.start = self.start.min(other.start);
+            self.end = self.end.max(other.end);
+        }
+        takes
+    }
+}
+
+/// The bytes the current segment's commands reach.
+///
+/// A command's are noted in turn, which costs it one look at the last two, a copy's source and
+/// destination. Only a copy that may go ahead looks them all up, so only then, or where as many as
+/// [`NOTED`] wait, are they sorted out into the ranges told apart.
+#[derive(Default)]
+pub(crate) struct Ranges {
+    apart: Vec<Used>,
+    noted: Vec<Used>,
+}
+
+impl Ranges {
+    pub(crate) fn clear(&mut self) {
+        self.apart.clear();
+        self.noted.clear();
+    }
+
+    /// As [`clear`](Self::clear), for the next recording: room past [`KEPT_NOTES`] is freed.
+    pub(crate) fn retire(&mut self) {
+        self.apart.clear();
+        crate::kept::empty(&mut self.noted, KEPT_NOTES);
     }
 }
 
@@ -120,44 +183,50 @@ impl Uses {
     }
 
     /// Adds bytes `start..end` of `buffer` to `ranges`.
-    pub(crate) fn add(
-        &mut self,
-        ranges: &mut Vec<Used>,
-        (buffer, start, end): Bytes,
-        written: bool,
-    ) {
-        if start >= end || self.full {
+    #[inline]
+    pub(crate) fn add(&mut self, ranges: &mut Ranges, bytes: Bytes, written: bool) {
+        let used = Used::of(bytes, written);
+        if used.is_empty() || self.full {
             return;
         }
-        let same = |held: &Used| held.buffer == buffer && held.written == written;
-        for held in ranges.iter_mut().filter(|held| same(held)) {
-            if start <= held.end && held.start <= end {
-                held.start = held.start.min(start);
-                held.end = held.end.max(end);
-                return;
-            }
+        let last = ranges.noted.len().saturating_sub(2);
+        if (ranges.noted[last..].iter_mut()).any(|noted| noted.takes_in(&used)) {
+            return;
         }
-        let mut added = Used {
-            buffer,
-            start,
-            end,
-            written,
-        };
-        if ranges.len() == RANGES {
-            ranges.retain(|held| {
-                let joins = same(held);
+        if ranges.noted.len() == NOTED {
+            self.sort_out(ranges);
+        }
+        ranges.noted.push(used);
+    }
+
+    /// Takes the ranges noted in among those told apart, in the order noted.
+    #[inline(never)]
+    fn sort_out(&mut self, ranges: &mut Ranges) {
+        for used in ranges.noted.drain(..) {
+            self.tell_apart(&mut ranges.apart, used);
+        }
+    }
+
+    /// Takes `added` in among the ranges told apart.
+    fn tell_apart(&mut self, apart: &mut Vec<Used>, mut added: Used) {
+        if added.is_empty() || self.full || apart.iter_mut().any(|held| held.takes_in(&added)) {
+            return;
+        }
+        if apart.len() == RANGES {
+            apart.retain(|held| {
+                let joins = held.is_like(&added);
                 if joins {
                     added.start = added.start.min(held.start);
                     added.end = added.end.max(held.end);
                 }
                 !joins
             });
-            if ranges.len() == RANGES {
+            if apart.len() == RANGES {
                 self.full = true;
                 return;
             }
         }
-        ranges.push(added);
+        apart.push(added);
     }
 
     /// A render encoder goes on in the rendering left open. It takes no command buffer and counts as
@@ -173,7 +242,11 @@ impl Uses {
     /// segment, `kept` what the recording keeps: none reaches the bytes it writes, and none writes
     /// those it reads.
     fn apart(&mut self, kept: &mut ByKind, [from, to]: &[Reach; 2]) -> bool {
-        let ranges = &mut kept.ranges;
+        self.sort_out(&mut kept.ranges);
+        if self.full {
+            return false;
+        }
+        let ranges = &mut kept.ranges.apart;
         let foreign = self.commands != self.listed;
         if foreign && !self.whole {
             (self.whole, self.buffers) = (true, 0);
@@ -185,7 +258,7 @@ impl Uses {
             };
             let more = kept_by_commands.saturating_sub(self.buffers);
             for buffer in kept.buffers.iter().skip(self.buffers).take(more) {
-                self.add(ranges, whole(buffer), false);
+                self.tell_apart(ranges, Used::of(whole(buffer), false));
             }
             self.buffers = self.buffers.max(kept_by_commands);
         }
@@ -198,7 +271,7 @@ impl Uses {
             match memory(texture) {
                 Ok(memory) => {
                     for range in memory.into_iter().flatten() {
-                        self.add(ranges, range, true);
+                        self.tell_apart(ranges, Used::of(range, true));
                     }
                 }
                 Err(Unknown) => self.full = true,
@@ -207,7 +280,8 @@ impl Uses {
         self.textures = kept.textures.len();
         for block in kept.blocks.iter().skip(self.blocks) {
             let (buffer, base) = block.memory.range(0);
-            self.add(ranges, (buffer, base, base + block.memory.len), true);
+            let bytes = (buffer, base, base + block.memory.len);
+            self.tell_apart(ranges, Used::of(bytes, true));
         }
         self.blocks = kept.blocks.len();
         !self.full
@@ -320,8 +394,8 @@ impl Building {
         destination: &Buffer,
         sides: [Reach; 2],
     ) -> Result<Option<vk::CommandBuffer>, Error> {
-        let stays = self.open_pass.is_none()
-            || self.opens_command_buffer()
+        debug_assert!(self.open_pass.is_some(), "a rendering is open");
+        let stays = self.opens_command_buffer()
             // What a command reached through an address is no buffer's the recording keeps.
             || self.reaches_past_kept()
             // A heap's resources share bytes the ranges do not tell apart (`crate::alias`).
@@ -407,7 +481,7 @@ impl Building {
     /// its bytes are listed where that took it for nothing else ([`Uses`]).
     pub(crate) fn listing<T>(
         &mut self,
-        sides: [Reach; 2],
+        sides: &[Reach; 2],
         touch: impl FnOnce(&mut Building) -> Result<T, Error>,
     ) -> Result<T, Error> {
         // Once for the copy, and once to begin the segment's command buffer ahead of its marks.
@@ -465,25 +539,88 @@ mod tests {
     }
 
     /// Ranges that touch are one; past the bound a buffer's ranges are the one that spans them;
-    /// and past that nothing is known.
+    /// and past that nothing is known. The notes stay within theirs.
     #[test]
     fn the_ranges_stay_within_their_bound() {
-        let (mut uses, mut ranges) = (Uses::default(), Vec::new());
+        let (mut uses, mut ranges) = (Uses::default(), Ranges::default());
         for n in 0..1000 {
             uses.add(&mut ranges, (buffer(1), n * 1024, (n + 1) * 1024), false);
         }
-        assert_eq!(ranges.len(), 1);
+        uses.sort_out(&mut ranges);
+        assert_eq!(ranges.apart.len(), 1);
         // Gaps between them, so each is a range of its own until the bound.
         for n in 0..1000 {
             uses.add(&mut ranges, (buffer(2), n * 1024, n * 1024 + 960), false);
-            assert!(ranges.len() <= RANGES);
+            assert!(ranges.apart.len() <= RANGES && ranges.noted.len() <= NOTED);
         }
-        assert!(!uses.full);
+        uses.sort_out(&mut ranges);
+        assert!(!uses.full && ranges.apart.len() <= RANGES);
         let spans = |range: &Used| range.buffer == buffer(2) && range.start == 0;
-        assert!(ranges.iter().any(spans));
-        for n in 3..1000 {
+        assert!(ranges.apart.iter().any(spans));
+        // As many more buffers as fill the notes twice over.
+        for n in 3..3 + 2 * NOTED as u64 {
             uses.add(&mut ranges, (buffer(n), 0, 16), true);
+            assert!(ranges.apart.len() <= RANGES && ranges.noted.len() <= NOTED);
         }
-        assert!(uses.full && ranges.len() <= RANGES);
+        assert!(uses.full);
+        // The room they took is not kept.
+        assert!(ranges.noted.capacity() > KEPT_NOTES);
+        ranges.retire();
+        assert!(ranges.noted.capacity() <= KEPT_NOTES && ranges.apart.capacity() <= RANGES);
+    }
+
+    /// Whether ranges of `held` like `used` hold every byte of it.
+    fn covered(held: &[Used], used: &Used) -> bool {
+        let mut at = used.start;
+        while at < used.end {
+            let holds = |held: &&Used| held.is_like(used) && held.start <= at && at < held.end;
+            match held.iter().filter(holds).map(|held| held.end).max() {
+                Some(end) => at = end,
+                None => return false,
+            }
+        }
+        true
+    }
+
+    /// Noted and sorted out late, a segment's ranges hold every byte its commands reached, and no
+    /// byte that they do not hold where each is told apart as it is added.
+    #[test]
+    fn ranges_noted_first_tell_no_less_apart() {
+        let mut state = 7u64;
+        let mut below = |n: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % n
+        };
+        for round in 0..40 {
+            let (mut late, mut noted) = (Uses::default(), Ranges::default());
+            let (mut each, mut apart) = (Uses::default(), Vec::new());
+            let (buffers, places) = [(3, 400), (40, 8), (100, 3), (1, 900)][round % 4];
+            let mut added = Vec::new();
+            for _ in 0..below(9000) {
+                let start = below(places) * 64;
+                let used = Used {
+                    buffer: buffer(1 + below(buffers)),
+                    start,
+                    end: start + [16, 64, 100][below(3) as usize],
+                    written: below(2) == 0,
+                };
+                late.add(
+                    &mut noted,
+                    (used.buffer, used.start, used.end),
+                    used.written,
+                );
+                each.tell_apart(&mut apart, used);
+                added.push(used);
+            }
+            late.sort_out(&mut noted);
+            assert!(!late.full || each.full);
+            if late.full {
+                continue;
+            }
+            assert!(added.iter().all(|used| covered(&noted.apart, used)));
+            assert!(each.full || noted.apart.iter().all(|held| covered(&apart, held)));
+        }
     }
 }

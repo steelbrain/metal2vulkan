@@ -91,7 +91,7 @@ use crate::indirect::{
     direct_record, CommandDraw, Execution, IndirectCommandBuffer, PartCounts, DIRECT_RECORD,
     UNCHECKED_BOUNDS,
 };
-use crate::joined::{OpenPass, PassState, Used, Uses};
+use crate::joined::{OpenPass, PassState, Ranges, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
@@ -8240,7 +8240,7 @@ impl RenderCommandEncoder {
     /// `first`: those of its vertices in each buffer the vertex descriptor reads once a vertex, and
     /// every other buffer bound, whole. False, and nothing is listed, where what is bound is not
     /// what the draw found, or a declaration names more.
-    fn list_draw(&self, [first, count]: [u32; 2], uses: &mut Uses, ranges: &mut Vec<Used>) -> bool {
+    fn list_draw(&self, [first, count]: [u32; 2], uses: &mut Uses, ranges: &mut Ranges) -> bool {
         let Some(state) = (self.pipeline.as_ref()).filter(|_| {
             self.facts.held
                 && self.dirty_offsets == [0; TABLES]

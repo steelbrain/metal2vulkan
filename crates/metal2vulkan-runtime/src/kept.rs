@@ -19,7 +19,7 @@
 use crate::buffer::Buffer;
 use crate::encoder::Parameters;
 use crate::handed::Noted;
-use crate::joined::Used;
+use crate::joined::Ranges;
 use crate::memory::Block;
 use crate::pass::Pass;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
@@ -162,12 +162,12 @@ impl<T> Deref for Uncounted<T> {
 /// eleven lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB),
 /// the set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of
 /// memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB), and the bytes a
-/// segment's commands reach ([`ByKind::ranges`]), 128 of 32 bytes (4 KiB): 42 KiB; however many
+/// segment's commands reach ([`ByKind::ranges`]), 384 of 32 bytes (12 KiB): 50 KiB; however many
 /// encoders it had, one's argument tables ([`ByKind::tables`], at most 12 KiB), dispatch parameters
 /// ([`ByKind::parameters`], at most 14 KiB: the fields of every slot, twice for the lists' growth),
 /// vertex buffers and push bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its
 /// lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
-/// (`crate::command::Gpu::clear`, at most 10 KiB): 88 KiB, so 5.5 MiB for the 64 records a queue
+/// (`crate::command::Gpu::clear`, at most 10 KiB): 96 KiB, so 6 MiB for the 64 records a queue
 /// keeps at most (`crate::queue`).
 pub(crate) const KEPT_BOUND: usize = 128;
 
@@ -435,9 +435,8 @@ pub(crate) struct ByKind {
     /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
     /// a list past the bound is.
     pub(crate) handed: Vec<(Noted, usize)>,
-    /// The bytes of buffers the current segment's commands reach (`crate::joined`), at most
-    /// [`RANGES`](crate::joined::RANGES).
-    pub(crate) ranges: Vec<Used>,
+    /// The bytes of buffers the current segment's commands reach (`crate::joined`).
+    pub(crate) ranges: Ranges,
     /// The argument tables the recording's compute and render encoders took in turn, binding
     /// nothing while they lie here; `None` before the first and while one holds them.
     pub(crate) tables: Option<ArgumentTables>,
@@ -475,7 +474,7 @@ impl ByKind {
             self.wrote_blocks.clear();
         }
         empty(&mut self.handed, KEPT_BOUND);
-        self.ranges.clear();
+        self.ranges.retire();
     }
 }
 

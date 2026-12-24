@@ -8157,7 +8157,8 @@ cache is answered compile-required on both.
     other buffer it bound whole. Any other command counts every buffer the segment names as read
     whole, and as written whole but for a render encoder's draws that write no memory; a texture over
     a buffer or in a heap counts its bytes. Past 128 ranges, one buffer's become the one that spans
-    them, and past that no copy goes ahead.
+    them, and past that no copy goes ahead. A command's ranges are noted as it is encoded, and looked
+    up among the 128 only once a copy may go ahead, or 4,096 wait.
   - On an Iris Xe (Mesa 26.2.6), a frame of 19 command buffers of 16 render encoders of one draw on
     one colour and one depth target of 1024 x 768, a copy of 1 KiB before each draw, takes 0.60 ms of
     the GPU; as 304 renderings it took 2.00 ms, and with every copy first and one render encoder a
@@ -8944,11 +8945,11 @@ cache is answered compile-required on both.
   texture, a memoryless texture, a YCbCr one, or in a stand-in. Metal encodes a pass for each such
   encoder too; what the runtime adds is Vulkan's barriers between them.
 - The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
-  device, as each copy between two such encoders is compared with every range held. That comparing
-  does not show in the time to encode a render encoder of one draw and its copy: on the host of an
-  Iris Xe, the least of 60 frames in each of two runs is 2.9 and 3.0 µs in command buffers of 16
-  such encoders, and 2.2 µs in both with 100, which hold up to 100 ranges. A larger bound is not
-  measured.
+  device, as each copy between two such encoders is compared with every range held (a copy with no
+  rendering open before it is compared with none). That comparing does not show in the time to
+  encode a render encoder of one draw and its copy: on the host of an Iris Xe, the least of 60
+  frames in each of two runs is 2.9 and 3.0 µs in command buffers of 16 such encoders, and 2.2 µs in
+  both with 100, which hold up to 100 ranges. A larger bound is not measured.
 - A mesh pipeline state whose rasterization is disabled draws only in a pass of its own formats and
   sample count (`DrawKind::AttachmentFormats`): a mesh state keeps no descriptor to make another
   from.

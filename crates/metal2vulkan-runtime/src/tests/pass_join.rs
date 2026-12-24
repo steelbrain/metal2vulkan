@@ -13,6 +13,7 @@ mod on_device {
     use crate::command::LoopEvent;
     use crate::device::lock;
     use crate::readback::timestamps;
+    use crate::tests::budget;
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, each_device_with, finished, ran, PATIENCE,
     };
@@ -1120,6 +1121,65 @@ mod on_device {
                     core.ticks.span(start, end)
                 );
             }
+        });
+    }
+
+    /// A copy between two buffers its segment has not named, apart from every other, costs no more
+    /// behind 60 or 480 of them than behind 8: what it reaches is noted, not looked up among what
+    /// they reached, while no rendering is open before it. Printed, and held within 1 in 10, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_copies_between_many_buffers_at_no_cost() {
+        const COPIES: usize = 480;
+        const APIECE: u64 = 256;
+        each_device(|name, _, device| {
+            let Some(mut counter) = budget::counter(name) else {
+                return;
+            };
+            let each = |class| -> Vec<Buffer> {
+                let block = (device.take_block(class, (COPIES as u64 + 1) * 2 * APIECE))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                (0..=COPIES as u64)
+                    .map(|n| {
+                        (device.new_buffer(block.id, n * 2 * APIECE, APIECE, None))
+                            .unwrap_or_else(|e| panic!("{name}: {e}"))
+                    })
+                    .collect()
+            };
+            let (from, to) = (each(MemoryClass::Shared), each(MemoryClass::Private));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let costs = [8, 60, COPIES].map(|behind| {
+                (0..4)
+                    .map(|_| {
+                        let mut counted = 0;
+                        for _ in 0..COPIES / behind {
+                            let cb = queue.command_buffer().expect("a command buffer");
+                            // One first, so the counted ones begin no `VkCommandBuffer`.
+                            copy(&cb, &from[0], 0, &to[0], 0, APIECE);
+                            let ((), n) = (counter.measure(|| {
+                                for (from, to) in from[1..].iter().zip(&to[1..]).take(behind) {
+                                    copy(&cb, from, 0, to, 0, APIECE);
+                                }
+                            }))
+                            .expect("a count");
+                            counted += n;
+                            ran(name, &cb);
+                        }
+                        counted / COPIES as u64
+                    })
+                    .min()
+                    .expect("a round")
+            });
+            println!(
+                "{name}: user-space instructions a blit encoder of one copy between buffers not \
+                 named before: {} behind up to 8 others, {} behind 60, {} behind {COPIES}",
+                costs[0], costs[1], costs[2]
+            );
+            budget::measured(name);
+            assert!(
+                (costs.iter()).all(|cost| cost * 10 <= costs[0] * 11),
+                "{name}: {costs:?}"
+            );
         });
     }
 
