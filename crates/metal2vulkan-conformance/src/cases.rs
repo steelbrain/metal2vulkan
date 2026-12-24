@@ -131,6 +131,7 @@ pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
 pub mod host_writes;
+pub mod imageblock_cells;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
 pub mod indirect_command_depth;
@@ -191,6 +192,7 @@ pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
 pub mod queue_orders;
+pub mod rate_map_decoders;
 pub mod rate_map_degenerate_forms;
 pub mod rate_map_sweeps;
 pub mod rate_maps;
@@ -315,6 +317,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([signed_remainders::case()]),
         boxed(kernel_words::all()),
         boxed(stage_words::all()),
+        boxed([rate_map_decoders::RateMapDecoder]),
+        boxed([imageblock_cells::ImageblockCells]),
         boxed([ushort_grid::case()]),
         boxed([half_derivatives::case()]),
         boxed([stage_in_regions::stage_in_region_clamps()]),
