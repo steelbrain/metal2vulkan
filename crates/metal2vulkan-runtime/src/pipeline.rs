@@ -3201,13 +3201,9 @@ impl Compiled {
         local: [u32; 3],
         lengths: Lengths,
     ) -> DispatchVariant {
-        let module = match module {
-            Module::EmulatedPartial => Module::Partial,
-            module => module,
-        };
         DispatchVariant {
             content: self.id,
-            module,
+            module: module.keyed(),
             local,
             lengths,
         }
@@ -3359,6 +3355,27 @@ impl Kernel {
         let pipeline = self.make_pending(core, more, variant, start, Some(began), &mut hold)?;
         waited(core);
         Ok(pipeline)
+    }
+
+    /// [`pipeline`](Self::pipeline) of the variant of `content` that runs `module` at workgroup size
+    /// `local`, for a kernel that takes no threadgroup memory argument and no imageblock, whose
+    /// variants differ in nothing else: where one of its cells holds it and its threadgroup takes
+    /// at most `max` bytes of memory. `None` elsewhere: its whole key looks it up.
+    #[inline]
+    pub(crate) fn bare_in_cells(
+        &self,
+        (content, module, local): (u64, Module, [u32; 3]),
+        max: u32,
+    ) -> Option<Twins> {
+        let interface = &self.interface;
+        let bare = interface.threadgroups.is_empty() && interface.imageblock.is_none();
+        if !bare || interface.memory.bytes(&[], 0, total_count(local)) > u64::from(max) {
+            return None;
+        }
+        (self.variants.cells.iter())
+            .map_while(OnceLock::get)
+            .find(|(key, _)| (key.content, key.module, key.local) == (content, module, local))
+            .map(|&(_, pipeline)| pipeline)
     }
 
     /// Whether the variant `key` is made: read from its cell with no lock, and past the cells under

@@ -457,6 +457,17 @@ pub(crate) enum Module {
     EmulatedPartial,
 }
 
+impl Module {
+    /// The module a pipeline's key names it by ([`Compiled::dispatch_key`]).
+    #[inline]
+    pub(crate) fn keyed(self) -> Module {
+        match self {
+            Module::EmulatedPartial => Module::Partial,
+            module => module,
+        }
+    }
+}
+
 /// The last dispatch's module and workgroup size, and its `VkPipeline`.
 #[derive(Clone, Copy)]
 struct Last {
@@ -1696,19 +1707,26 @@ impl ComputeCommandEncoder {
                 last.pipeline
             }
             _ => {
-                let lengths = threadgroup_memory(
-                    kernel,
-                    set,
-                    local,
-                    (inner.static_length(), limits.max_shared_memory),
-                )?;
-                let variant = inner.dispatch_key(module, local, lengths);
-                // A variant past the kernel's cells is held by the command buffer from its first
-                // dispatch, so no make evicts it while the command buffer is not retired.
-                let site = || inner.first_use(variant);
-                let twins = kernel.pipeline(core, variant, site, |listed| {
-                    recording(&mut self.building).hold_variant(listed)
-                })?;
+                let key = (inner.id, module.keyed(), local);
+                let twins = match kernel.bare_in_cells(key, limits.max_shared_memory) {
+                    Some(twins) => twins,
+                    None => {
+                        let lengths = threadgroup_memory(
+                            kernel,
+                            set,
+                            local,
+                            (inner.static_length(), limits.max_shared_memory),
+                        )?;
+                        let variant = inner.dispatch_key(module, local, lengths);
+                        // A variant past the kernel's cells is held by the command buffer from
+                        // its first dispatch, so no make evicts it while the command buffer is
+                        // not retired.
+                        let site = || inner.first_use(variant);
+                        kernel.pipeline(core, variant, site, |listed| {
+                            recording(&mut self.building).hold_variant(listed)
+                        })?
+                    }
+                };
                 self.twin = twins.of(true);
                 twins.of(words)
             }
