@@ -629,6 +629,122 @@ entry:
         });
     }
 
+    /// A dispatch after `setBufferOffset:atIndex:` alone writes the words of the slots moved and of
+    /// no other, and makes a descriptor for none but a slot its kernel reaches through a uniform
+    /// view, which starts at the slot's address: any other holds the set the last dispatch bound.
+    /// Three dispatches in one encoder, the first of slots 0 and 1 as they were set, the second
+    /// after slot 0 moved, the third after both did, each read and write at their own offsets. In
+    /// three forms: at the buffers' addresses ([`addresses`]), through storage views alone
+    /// ([`storage_views_alone`]) and with slot 0 through a uniform view ([`storage_range_raised`]).
+    /// A device that binds no kernel's buffers, or none through a uniform view, under those options
+    /// is skipped in that form, visibly. In an unoptimised build alone, whose encoder keeps the slots
+    /// it wrote: an optimised one's instructions are counted.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn every_device_writes_the_words_of_a_moved_slot_alone() {
+        let library = copy_library();
+        type Form = (
+            fn() -> crate::DeviceOptions,
+            &'static str,
+            &'static str,
+            [[u32; 2]; 3],
+            [u64; 2],
+        );
+        // Each dispatch's slots of written words and of made descriptors, then the sets written
+        // and held.
+        let forms: [Form; 3] = [
+            (
+                addresses,
+                "copy_words",
+                "its address",
+                [[0b11, 0], [0b01, 0], [0b11, 0]],
+                [0, 0],
+            ),
+            (
+                storage_views_alone,
+                "copy_words",
+                "a storage view",
+                [[0b11, 0b11], [0b01, 0], [0b11, 0]],
+                [1, 2],
+            ),
+            (
+                storage_range_raised,
+                "constant_words",
+                "a uniform view",
+                [[0b10, 0b11], [0, 0b01], [0b10, 0b01]],
+                [3, 0],
+            ),
+        ];
+        for (options, kernel, reach, slots, sets) in forms {
+            each_device_with(options, |name, _, device| {
+                let function = library.function(kernel).expect("the kernel");
+                let descriptor = crate::ComputePipelineDescriptor::new(
+                    crate::StageSource::Function(crate::FunctionDescriptor::new(function)),
+                );
+                let state = (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+                let reached = slot_zero(&state);
+                if reached != reach {
+                    skipped(
+                        name,
+                        format!("{kernel} reaches slot 0 through {reached}, not {reach}"),
+                    );
+                    return;
+                }
+                let block = (device.take_block(MemoryClass::Shared, 2048)).expect("a Shared block");
+                let from = (device.new_buffer(block.id, 0, 1024, Some(0))).expect("a buffer");
+                let to = (device.new_buffer(block.id, 1024, 1024, Some(0))).expect("a buffer");
+                let word = |buffer: &Buffer, index: usize| {
+                    let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
+                    // SAFETY: the buffer is alive and 256 words long, and `index` is below that.
+                    unsafe { contents.as_ptr().add(index) }
+                };
+                for index in 0..256 {
+                    // SAFETY: as above, and no GPU work uses the buffers yet.
+                    unsafe {
+                        word(&from, index).write_volatile(1000 + index as u32);
+                        word(&to, index).write_volatile(0);
+                    }
+                }
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let before = device.counters().metrics();
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                encoder.set_buffer(Some(&from), 0, 0).expect("a buffer");
+                encoder.set_buffer(Some(&to), 0, 1).expect("a buffer");
+                let mut filled = Vec::new();
+                for (read, written) in [(0, 0), (256, 0), (512, 256)] {
+                    encoder.set_buffer_offset(read, 0).expect("an offset");
+                    encoder.set_buffer_offset(written, 1).expect("an offset");
+                    (encoder.dispatch_threads([4, 1, 1], [4, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+                    filled.push(encoder.slots_filled());
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = device.counters().metrics();
+                let bound = [
+                    after.buffer_sets_written - before.buffer_sets_written,
+                    after.buffer_sets_held - before.buffer_sets_held,
+                ];
+                println!(
+                    "{name}: {kernel}, slot 0 through {reached}: the slots of written words and of \
+                     made descriptors {filled:?}, the sets written and held {bound:?}"
+                );
+                // SAFETY: the buffer is alive and its work completed.
+                let read = |index| unsafe { word(&to, index).read_volatile() };
+                let words = [0, 1, 2, 3, 64, 65, 66, 67].map(read);
+                let want = [1064, 1065, 1066, 1067, 1128, 1129, 1130, 1131];
+                assert_eq!(words, want, "{name}: {kernel}: at the offsets moved to");
+                assert_eq!(filled, slots, "{name}: {kernel}: what each dispatch wrote");
+                assert_eq!(bound, sets, "{name}: {kernel}: the sets written and held");
+            });
+        }
+    }
+
     /// `set_bytes` data longer than one parameter ring chunk, 80,000 bytes, which Metal takes as it
     /// takes any length: a dispatch reads every word of the copy, those past the chunk's 64 KiB
     /// among them, and a second copy of 4 bytes set after it on the same encoder lies in the ring

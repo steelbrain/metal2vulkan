@@ -2439,6 +2439,10 @@ impl Parameters {
         self.views.extend(
             (interface.views.iter()).map(|&(slot, uniform)| view(table, slot, align, uniform).0),
         );
+        #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+        for &(slot, _) in &interface.views {
+            self.slots[1] |= 1 << slot;
+        }
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);
         self.write(&interface.fields, interface, facts, sampler_ids, regions);
     }
@@ -2465,6 +2469,17 @@ impl Parameters {
         );
     }
 
+    /// For the device tests: keeps the buffer slot of which `value` is written ([`Self::slots`]).
+    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+    fn wrote_word(&mut self, value: FieldValue) {
+        if let FieldValue::BufferAddress { slot, .. }
+        | FieldValue::BindOffset { slot, .. }
+        | FieldValue::BufferBounds(slot) = value
+        {
+            self.slots[0] |= 1 << slot;
+        }
+    }
+
     /// Writes `fields`, of `interface`'s, each at its place.
     fn write(
         &mut self,
@@ -2475,6 +2490,8 @@ impl Parameters {
         (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
         for field in fields {
+            #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+            self.wrote_word(field.value);
             let (bytes, at) = match field.place {
                 Place::Push(offset) => (&mut self.push, offset as usize),
                 Place::Block(offset) => {
@@ -2601,6 +2618,13 @@ impl ComputeCommandEncoder {
         &self.parameters.block
     }
 
+    /// The buffer slots (bit `i` slot `i`) of which the encoder's dispatches since the last call
+    /// wrote a word, and those whose descriptors they made (`tests::compute`).
+    #[cfg(debug_assertions)]
+    pub(crate) fn slots_filled(&mut self) -> [u32; 2] {
+        std::mem::take(&mut self.parameters.slots)
+    }
+
     /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
     /// each setter since set the value it replaced or moved a bound buffer's offset, whose slots the
     /// next dispatch looks at, which `tests::push_window` reads.
@@ -2639,6 +2663,10 @@ struct Parameters {
     /// bytes at the address there.
     block_address: Option<u32>,
     views: Vec<Descriptor>,
+    /// For the device tests: the buffer slots (bit `i` slot `i`) of which a word was written, and
+    /// those whose descriptors were made, since they were last asked for.
+    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+    slots: [u32; 2],
 }
 
 /// The descriptor of buffer slot `slot` of `slots` as a storage buffer of set 0 (`crate::bound`),
