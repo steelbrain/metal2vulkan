@@ -50,7 +50,7 @@ use crate::candidate::device_facts::{ActiveTool, RECORDED_LAYERS};
 use crate::candidate::engine::argument_buffers::{self, FieldKey};
 use crate::candidate::engine::guards::{self, GuardReach, MIN_GUARD};
 use crate::candidate::engine::{
-    product_refusal, runtime_fingerprint, select_output, ComputeCase, ComputeOutput, ComputeRun,
+    product_refusal, runtime_fingerprint, select_range, ComputeCase, ComputeRun, FunctionOutput,
     LinkedModule, RefusedOn, RunAttempt, RuntimeKernel,
 };
 use crate::case::out_of_bounds::OutOfBoundsResource;
@@ -63,6 +63,7 @@ use crate::gpu::wait::{with_submission_label, SubmissionBackend, SubmissionLabel
 use crate::gpu::DeviceType;
 use crate::hash::sha256_bytes;
 use crate::library_module::ResolvedFunctionTable;
+use crate::literal::LiteralTexture;
 use crate::observation::TRANSLATOR_FINGERPRINT;
 use ash::vk;
 use metal2vulkan::library::{FunctionConstantValues, Library};
@@ -143,13 +144,39 @@ pub(crate) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
     (value, layered.messages())
 }
 
-/// The validation layer over every instance this process makes while it lives: the layer's
-/// variables set ([`validate_process`]), its messages logged to the process's one log
-/// ([`validation_log`]), a log of an earlier run gone first, so the layer writes there whether it
-/// reads its variables at each instance or once. Dropped, it puts the variables back as they were
-/// and removes the log. One at a time in a process: the variables and the log are the process's.
+/// The validation layer's variables ([`validate_process`]) over every instance this process makes
+/// while it lives, dropped, back as they were. One at a time in a process: the variables are the
+/// process's.
+pub(super) struct LayerVariables(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl LayerVariables {
+    /// The variables set, the layer's messages logged to `log`.
+    pub(super) fn set(log: &Path) -> LayerVariables {
+        let before = (VALIDATION_VARIABLES.iter())
+            .map(|&name| (name, std::env::var_os(name)))
+            .collect();
+        validate_process(log);
+        LayerVariables(before)
+    }
+}
+
+impl Drop for LayerVariables {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+}
+
+/// The validation layer over every instance this process makes while it lives
+/// ([`LayerVariables`]), its messages logged to the process's one log ([`validation_log`]), a log
+/// of an earlier run gone first, so the layer writes there whether it reads its variables at each
+/// instance or once. Dropped, it removes the log.
 pub(crate) struct LayerOn {
-    before: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    _variables: LayerVariables,
     log: PathBuf,
 }
 
@@ -157,11 +184,10 @@ impl LayerOn {
     pub(crate) fn on() -> LayerOn {
         let log = validation_log();
         let _ = std::fs::remove_file(&log);
-        let before = (VALIDATION_VARIABLES.iter())
-            .map(|&name| (name, std::env::var_os(name)))
-            .collect();
-        validate_process(&log);
-        LayerOn { before, log }
+        LayerOn {
+            _variables: LayerVariables::set(&log),
+            log,
+        }
     }
 
     /// The messages the layer has logged so far, if any.
@@ -173,12 +199,6 @@ impl LayerOn {
 
 impl Drop for LayerOn {
     fn drop(&mut self) {
-        for (name, value) in &self.before {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
         let _ = std::fs::remove_file(&self.log);
     }
 }
@@ -189,24 +209,6 @@ pub(super) fn validation_log() -> PathBuf {
         "metal2vulkan-validation-runtime-{}.log",
         std::process::id()
     ))
-}
-
-/// What `on` returns, every instance it makes under the validation layer with its messages logged
-/// to `log` ([`validate_process`]), the layer's variables put back as they were once `on` returns.
-pub(super) fn under_validation_variables<T>(log: &Path, on: impl FnOnce() -> T) -> T {
-    let before: Vec<_> = VALIDATION_VARIABLES
-        .iter()
-        .map(|&name| (name, std::env::var_os(name)))
-        .collect();
-    validate_process(log);
-    let value = on();
-    for (name, value) in before {
-        match value {
-            Some(value) => std::env::set_var(name, value),
-            None => std::env::remove_var(name),
-        }
-    }
-    value
 }
 
 /// Enable the validation layer for this process's next instance, through the loader's and the
@@ -469,6 +471,81 @@ pub(super) fn runtime_error(what: &str, error: rt::Error) -> ExecutorError {
     }
 }
 
+/// The bytes `output` selects of what one function bound, once the work that wrote it has retired:
+/// a range of a buffer of its `buffers` or argument-buffer `members`, or a region of a texture of
+/// `bound`, read back as the oracle reads one, whose literal is in `textures` or
+/// `member_textures`.
+pub(super) fn observed(
+    output: FunctionOutput,
+    (buffers, members, bound): (
+        &BTreeMap<u32, Placed>,
+        &BTreeMap<FieldKey, Placed>,
+        &runtime_textures::Bound,
+    ),
+    (textures, member_textures): (
+        &BTreeMap<u32, LiteralTexture>,
+        &BTreeMap<FieldKey, LiteralTexture>,
+    ),
+) -> Result<Vec<u8>, ExecutorError> {
+    let absent = |what: &str| ExecutorError::Failed(format!("output {what} is not bound"));
+    let range = |what: String, placed: Option<&Placed>, offset, length| {
+        let bytes = placed.ok_or_else(|| absent(&what))?.bytes();
+        select_range(&bytes, offset, length, &what).map_err(ExecutorError::Failed)
+    };
+    let region = |what: String, made, literal, origin, dimensions| match (made, literal) {
+        (Some(made), Some(literal)) => {
+            runtime_textures::read_back(made, literal, origin, dimensions, runtime_error)
+        }
+        _ => Err(absent(&what)),
+    };
+    match output {
+        FunctionOutput::None => Ok(Vec::new()),
+        FunctionOutput::Buffer {
+            binding,
+            offset,
+            length,
+        } => {
+            let what = format!("buffer {binding}");
+            range(what, buffers.get(&binding), offset, length)
+        }
+        FunctionOutput::ArgumentBufferBuffer {
+            owner,
+            field_offset,
+            offset,
+            length,
+        } => {
+            let what = format!("argument-buffer buffer {owner}+{field_offset}");
+            range(what, members.get(&(owner, field_offset)), offset, length)
+        }
+        FunctionOutput::Texture {
+            binding,
+            origin,
+            dimensions,
+        } => region(
+            format!("texture {binding}"),
+            bound.textures.get(&binding),
+            textures.get(&binding),
+            origin,
+            dimensions,
+        ),
+        FunctionOutput::ArgumentBufferTexture {
+            owner,
+            field_offset,
+            origin,
+            dimensions,
+        } => {
+            let key = (owner, field_offset);
+            region(
+                format!("argument-buffer texture {owner}+{field_offset}"),
+                bound.members.get(&key),
+                member_textures.get(&key),
+                origin,
+                dimensions,
+            )
+        }
+    }
+}
+
 /// Make `case`'s pipeline state on `device`, bind its buffers, dispatch it once, wait, and read
 /// its output back.
 fn run(
@@ -573,59 +650,11 @@ fn run(
     if levels > 0 {
         eprintln!("level fields: {case_id}: {levels} dispatches pushed a texture's level fields");
     }
-    // A texture output is read back as the oracle reads one; a run through the runtime binds no
-    // attachment.
-    let output = match case.output {
-        ComputeOutput::Texture {
-            binding,
-            origin,
-            dimensions,
-        } => {
-            let (Some(made), Some(texture)) =
-                (bound.textures.get(&binding), case.textures.get(&binding))
-            else {
-                return Err(ExecutorError::Failed(format!(
-                    "output texture {binding} is not bound"
-                )));
-            };
-            runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)?
-        }
-        ComputeOutput::ArgumentBufferTexture {
-            owner,
-            field_offset,
-            origin,
-            dimensions,
-        } => {
-            let key = (owner, field_offset);
-            let (Some(made), Some(texture)) = (
-                bound.members.get(&key),
-                case.argument_buffer_textures.get(&key),
-            ) else {
-                return Err(ExecutorError::Failed(format!(
-                    "output argument-buffer texture {owner}+{field_offset} is not made"
-                )));
-            };
-            runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)?
-        }
-        output => {
-            let finals = buffers
-                .iter()
-                .map(|(&index, placed)| (index, placed.bytes()))
-                .collect::<BTreeMap<u32, Vec<u8>>>();
-            let embedded = members
-                .iter()
-                .map(|(&key, placed)| (key, placed.bytes()))
-                .collect::<BTreeMap<FieldKey, Vec<u8>>>();
-            select_output(
-                output,
-                &finals,
-                &embedded,
-                &BTreeMap::new(),
-                &BTreeMap::new(),
-            )
-            .map_err(ExecutorError::Failed)?
-        }
-    };
+    let output = observed(
+        case.output,
+        (&buffers, &members, &bound),
+        (&case.textures, &case.argument_buffer_textures),
+    )?;
     // What the dispatch changed around each guarded target.
     let escaped: BTreeMap<OutOfBoundsResource, u64> = (buffers.iter())
         .filter_map(|(&index, placed)| {
@@ -714,7 +743,8 @@ pub(super) fn sampler_grant(device: &rt::Device) -> Result<rt::IndexGrant, Execu
 /// (`metal::platform::function_tables`): `newVisibleFunctionTableWithDescriptor:` of the table's
 /// size (`new_table`), and `setFunction:atIndex:` of each authored entry with the handle of its
 /// linked function (`function_handle`), a function of `linked_modules` made with `constants` as the
-/// state links it; an entry the case does not author stays null. Each linked module is decoded once.
+/// state links it; an entry the case does not author stays null. Each linked module is decoded
+/// once.
 pub(super) fn function_tables(
     tables: &[ResolvedFunctionTable],
     linked_modules: &[LinkedModule],

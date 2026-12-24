@@ -154,7 +154,7 @@ pub struct ComputeCase {
     /// sets none.
     pub imageblock: Option<[u32; 2]>,
     pub dispatch: Dispatch,
-    pub output: ComputeOutput,
+    pub output: FunctionOutput,
     /// The case's out-of-bounds targets: each buffer target is allocated inside a guard of its
     /// reach, and the run records how the compiled module contains each target
     /// (`executor_contract::out_of_bounds::OutOfBoundsRun`).
@@ -196,9 +196,9 @@ impl ComputeCase {
     }
 }
 
-/// Which bytes of the run are the observation.
+/// Which bytes of one function's resources are the observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ComputeOutput {
+pub enum FunctionOutput {
     /// The empty byte sequence.
     None,
     /// `length` bytes at `offset` of the buffer bound at Metal index `binding`.
@@ -207,8 +207,8 @@ pub enum ComputeOutput {
         offset: u64,
         length: u64,
     },
-    /// A region of the texture bound at Metal index `binding`, in the case's spelling
-    /// ([`resources::select_texture`]).
+    /// A region of the texture bound at Metal index `binding`, in the case's spelling (a
+    /// texture-array element's is the texture at its slot).
     Texture {
         binding: u32,
         origin: [u32; 3],
@@ -223,13 +223,87 @@ pub enum ComputeOutput {
         length: u64,
     },
     /// A region of the argument-buffer texture at `field_offset` of the buffer bound at Metal
-    /// index `owner`, in the case's spelling ([`resources::select_texture`]).
+    /// index `owner`, in the case's spelling.
     ArgumentBufferTexture {
         owner: u32,
         field_offset: u32,
         origin: [u32; 3],
         dimensions: [u32; 3],
     },
+}
+
+impl FunctionOutput {
+    /// The output `output` selects of the case's own function, `None` where it is one of the pass
+    /// the function draws in (a render target, the depth/stencil attachment, an imageblock).
+    pub fn of(output: &OutputSelection) -> Result<Option<FunctionOutput>, String> {
+        Ok(Some(match *output {
+            OutputSelection::None => FunctionOutput::None,
+            OutputSelection::Buffer {
+                binding,
+                offset,
+                length,
+            } => FunctionOutput::Buffer {
+                binding,
+                offset,
+                length,
+            },
+            OutputSelection::DeviceBufferArrayElement {
+                binding,
+                element,
+                offset,
+                length,
+            } => FunctionOutput::Buffer {
+                binding: array_element_slot(binding, element)
+                    .ok_or("a device-buffer-array element slot overflows")?,
+                offset,
+                length,
+            },
+            OutputSelection::Texture {
+                binding,
+                origin,
+                dimensions,
+            } => FunctionOutput::Texture {
+                binding,
+                origin,
+                dimensions,
+            },
+            // The element is the texture bound at its slot (`resources::bound_textures`).
+            OutputSelection::TextureArrayElement {
+                binding,
+                element,
+                origin,
+                dimensions,
+            } => FunctionOutput::Texture {
+                binding: resources::texture_array_slot(binding, element)
+                    .ok_or("a texture-array element slot overflows")?,
+                origin,
+                dimensions,
+            },
+            OutputSelection::ArgumentBufferBuffer {
+                buffer_binding,
+                field_offset,
+                offset,
+                length,
+            } => FunctionOutput::ArgumentBufferBuffer {
+                owner: buffer_binding,
+                field_offset,
+                offset,
+                length,
+            },
+            OutputSelection::ArgumentBufferTexture {
+                buffer_binding,
+                field_offset,
+                origin,
+                dimensions,
+            } => FunctionOutput::ArgumentBufferTexture {
+                owner: buffer_binding,
+                field_offset,
+                origin,
+                dimensions,
+            },
+            _ => return Ok(None),
+        }))
+    }
 }
 
 /// What one engine run produced on a device.
@@ -315,102 +389,20 @@ pub fn compute_case(
         .dispatch
         .as_ref()
         .ok_or_else(|| gap("a kernel case without a dispatch"))?;
-    let output =
-        match case.output {
-            OutputSelection::None => ComputeOutput::None,
-            OutputSelection::Buffer {
-                binding,
-                offset,
-                length,
-            } => ComputeOutput::Buffer {
-                binding,
-                offset,
-                length,
-            },
-            OutputSelection::Texture {
-                binding,
-                origin,
-                dimensions,
-            } => ComputeOutput::Texture {
-                binding,
-                origin,
-                dimensions,
-            },
-            // The element is the texture bound at its slot (`resources::bound_textures`).
-            OutputSelection::TextureArrayElement {
-                binding,
-                element,
-                origin,
-                dimensions,
-            } => ComputeOutput::Texture {
-                binding: resources::texture_array_slot(binding, element)
-                    .ok_or_else(|| gap("a texture-array element slot overflows"))?,
-                origin,
-                dimensions,
-            },
-            OutputSelection::DeviceBufferArrayElement {
-                binding,
-                element,
-                offset,
-                length,
-            } => ComputeOutput::Buffer {
-                binding: array_element_slot(binding, element)
-                    .ok_or_else(|| gap("a device-buffer-array element slot overflows"))?,
-                offset,
-                length,
-            },
-            OutputSelection::ArgumentBufferBuffer {
-                buffer_binding,
-                field_offset,
-                offset,
-                length,
-            } => ComputeOutput::ArgumentBufferBuffer {
-                owner: buffer_binding,
-                field_offset,
-                offset,
-                length,
-            },
-            OutputSelection::ArgumentBufferTexture {
-                buffer_binding,
-                field_offset,
-                origin,
-                dimensions,
-            } => ComputeOutput::ArgumentBufferTexture {
-                owner: buffer_binding,
-                field_offset,
-                origin,
-                dimensions,
-            },
-            _ => return Err(gap(
-                "an output other than a buffer range, an argument-buffer buffer range, a region \
-                 of a texture, a texture-array element, or an argument-buffer texture",
-            )),
-        };
+    let output = FunctionOutput::of(&case.output)
+        .map_err(|error| gap(&error))?
+        .ok_or_else(|| gap("an output that is no resource of a kernel's"))?;
     let resources =
         LiteralResources::prepare(case).map_err(|error| gap(&format!("resources: {error}")))?;
     let constants = function_constants(&resources)?;
-    let mut buffers = BTreeMap::new();
-    let elements = resources
-        .device_buffer_arrays
-        .into_iter()
-        .flat_map(|array| {
-            let binding = array.binding;
-            array
-                .elements
-                .into_iter()
-                .map(move |element| (array_element_slot(binding, element.index), element.bytes))
-        });
-    for (binding, bytes) in resources
-        .buffers
-        .into_iter()
-        .map(|buffer| (Some(buffer.binding), buffer.bytes))
-        .chain(elements)
-    {
-        let binding = binding.ok_or_else(|| gap("a device-buffer-array element slot overflows"))?;
-        if buffers.insert(binding, bytes).is_some() {
-            return Err(gap(&format!("buffer {binding} bound twice")));
-        }
-    }
+    let graphics::StageResources {
+        mut buffers,
+        argument_buffer_buffers,
+        argument_buffer_textures,
+        argument_buffer_samplers,
+        textures,
+        samplers,
+    } = graphics::stage_resources(case, &resources)?;
     let fetches = match case.kernel_stage_inputs.is_empty() {
         true => Vec::new(),
         false => stage_inputs::authored(&case.kernel_stage_inputs, interface)
@@ -432,23 +424,6 @@ pub fn compute_case(
     let stage_in_region = stage_input
         .is_some()
         .then(|| stage_inputs::region(dispatch.stage_in_region, dispatch.grid));
-    let argument_buffer_buffers =
-        argument_buffers::embed(&mut buffers, &resources.argument_buffer_buffers)
-            .map_err(|error| gap(&error))?;
-    let argument_buffer_textures =
-        argument_buffers::embed_textures(&mut buffers, &resources.argument_buffer_textures)
-            .map_err(|error| gap(&error))?;
-    let argument_buffer_samplers =
-        argument_buffers::embed_samplers(&mut buffers, &case.argument_buffer_samplers)
-            .map_err(|error| gap(&error))?;
-    let textures = resources::bound_textures(&resources.textures, &resources.texture_arrays)
-        .map_err(|error| gap(&error))?;
-    let mut samplers = BTreeMap::new();
-    for sampler in &case.samplers {
-        if samplers.insert(sampler.binding, sampler.clone()).is_some() {
-            return Err(gap(&format!("sampler {} bound twice", sampler.binding)));
-        }
-    }
     let mut threadgroup_lengths = BTreeMap::new();
     for memory in &case.threadgroup_memory {
         threadgroup_lengths.insert(memory.binding, memory.length);
@@ -782,7 +757,7 @@ pub fn runs_render_through_runtime(case: &graphics::RenderCase) -> bool {
         index_buffer: _,
         out_of_bounds,
         cull_mode: _,
-        output,
+        output: _,
         companion: _,
         raster_sample_count: _,
     } = case;
@@ -802,17 +777,6 @@ pub fn runs_render_through_runtime(case: &graphics::RenderCase) -> bool {
         && out_of_bounds
             .iter()
             .all(|target| matches!(target.resource, OutOfBoundsResource::AttributeBuffer { .. }))
-        && matches!(
-            output,
-            graphics::RenderOutput::None
-                | graphics::RenderOutput::Buffer { .. }
-                | graphics::RenderOutput::Texture { .. }
-                | graphics::RenderOutput::ArgumentBufferTexture { .. }
-                | graphics::RenderOutput::ArgumentBufferBuffer { .. }
-                | graphics::RenderOutput::RenderTarget { .. }
-                | graphics::RenderOutput::Depth { .. }
-                | graphics::RenderOutput::Stencil { .. }
-        )
 }
 
 /// A draw through the runtime ([`runs_render_through_runtime`]) of `prepared`'s render case
@@ -968,9 +932,9 @@ pub fn is_engine_slot(environment_id: &str) -> bool {
 
 /// How a compiled module contains each of `targets` (`out_of_bounds::containment`: its slot's
 /// form and `profile`'s encodings), or `None` for a case without targets: the run's
-/// out-of-bounds facts, before what its guards count (`TargetRun::escaped`). A target whose accesses the module checks nowhere
-/// (`out_of_bounds::Check::Unchecked`) refuses the run, so it is decided before anything is
-/// submitted, before the executor's context executes.
+/// out-of-bounds facts, before what its guards count (`TargetRun::escaped`). A target whose
+/// accesses the module checks nowhere (`out_of_bounds::Check::Unchecked`) refuses the run, so it is
+/// decided before anything is submitted, before the executor's context executes.
 pub(crate) fn out_of_bounds_run(
     profile: &DeviceProfile,
     module: &out_of_bounds::ModuleFacts<'_>,
@@ -1808,67 +1772,13 @@ pub fn difference_status(
     })
 }
 
-/// The bytes of `output` from the final buffer contents and the final texture contents, by Metal
-/// index, and the final argument-buffer buffer and texture contents, by `(owner, field offset)`.
-pub fn select_output(
-    output: ComputeOutput,
-    buffers: &BTreeMap<u32, Vec<u8>>,
-    embedded: &BTreeMap<(u32, u32), Vec<u8>>,
-    textures: &BTreeMap<u32, LiteralTexture>,
-    embedded_textures: &BTreeMap<(u32, u32), LiteralTexture>,
-) -> Result<Vec<u8>, String> {
-    match output {
-        ComputeOutput::None => Ok(Vec::new()),
-        ComputeOutput::Texture {
-            binding,
-            origin,
-            dimensions,
-        } => {
-            let texture = textures
-                .get(&binding)
-                .ok_or_else(|| format!("output texture {binding} is not bound"))?;
-            resources::select_texture(texture, origin, dimensions)
-        }
-        ComputeOutput::Buffer {
-            binding,
-            offset,
-            length,
-        } => {
-            let bytes = buffers
-                .get(&binding)
-                .ok_or_else(|| format!("output buffer {binding} is not bound"))?;
-            select_range(bytes, offset, length, &format!("buffer {binding}"))
-        }
-        ComputeOutput::ArgumentBufferBuffer {
-            owner,
-            field_offset,
-            offset,
-            length,
-        } => {
-            let what = format!("argument-buffer buffer {owner}+{field_offset}");
-            let bytes = embedded
-                .get(&(owner, field_offset))
-                .ok_or_else(|| format!("output {what} is not bound"))?;
-            select_range(bytes, offset, length, &what)
-        }
-        ComputeOutput::ArgumentBufferTexture {
-            owner,
-            field_offset,
-            origin,
-            dimensions,
-        } => {
-            let texture = embedded_textures
-                .get(&(owner, field_offset))
-                .ok_or_else(|| {
-                    format!("output argument-buffer texture {owner}+{field_offset} is not bound")
-                })?;
-            resources::select_texture(texture, origin, dimensions)
-        }
-    }
-}
-
 /// `length` bytes at `offset` of `bytes`, the final contents of `what`.
-fn select_range(bytes: &[u8], offset: u64, length: u64, what: &str) -> Result<Vec<u8>, String> {
+pub(super) fn select_range(
+    bytes: &[u8],
+    offset: u64,
+    length: u64,
+    what: &str,
+) -> Result<Vec<u8>, String> {
     let start = usize::try_from(offset).map_err(|_| "output offset overflows")?;
     let end = offset
         .checked_add(length)

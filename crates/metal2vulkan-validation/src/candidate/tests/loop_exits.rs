@@ -8,7 +8,7 @@
 //! prints the count and requires one. The loop whose threads leave a barrier loop early is walked
 //! predicated, so its module holds no such store. It times nothing.
 
-use crate::candidate::engine::{ComputeCase, ComputeOutput};
+use crate::candidate::engine::{ComputeCase, FunctionOutput};
 use metal2vulkan::bind::Dispatch;
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan_devtools::loop_kernels::{self, BOUNDS, LOOP_LEAVER, NESTED_EXITS, TRIP_EXITS};
@@ -87,7 +87,7 @@ fn run(entry: &str, bitcode: &[u8], n: u32, limits: [u32; 2]) -> (Vec<u32>, usiz
             threads: [n, 1, 1],
             threads_per_group: [n, 1, 1],
         },
-        output: ComputeOutput::Buffer {
+        output: FunctionOutput::Buffer {
             binding: 1,
             offset: 0,
             length,

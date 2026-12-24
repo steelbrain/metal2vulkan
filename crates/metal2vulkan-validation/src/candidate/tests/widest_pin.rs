@@ -7,7 +7,7 @@
 
 use super::engine_compute::case;
 use super::*;
-use crate::candidate::engine::{ComputeOutput, ComputeRun};
+use crate::candidate::engine::{ComputeRun, FunctionOutput};
 use crate::check::admission::ExecutorError;
 use metal2vulkan::bind::Dispatch;
 use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -68,7 +68,7 @@ fn run(entry: &str, bitcode: &[u8], input: &[u32]) -> Result<ComputeRun, Executo
         },
     );
     kernel.buffers.insert(1, vec![0; bytes.len()]);
-    kernel.output = ComputeOutput::Buffer {
+    kernel.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: bytes.len() as u64,
@@ -173,7 +173,7 @@ fn a_small_kernel_of_matrix_products_gives_its_exact_answers_through_the_runtime
         kernel.buffers.insert(1, halves.clone());
         let length = 16 * threads;
         kernel.buffers.insert(2, vec![0; length]);
-        kernel.output = ComputeOutput::Buffer {
+        kernel.output = FunctionOutput::Buffer {
             binding: 2,
             offset: 0,
             length: length as u64,

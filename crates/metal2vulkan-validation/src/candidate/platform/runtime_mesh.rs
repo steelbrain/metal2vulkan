@@ -25,7 +25,7 @@
 use super::runtime::{self, runtime_error, Identity};
 use super::runtime_render::{Stages, Targets};
 use super::runtime_textures::Indices;
-use crate::candidate::engine::graphics::{RenderFinals, RenderFunction};
+use crate::candidate::engine::graphics::{RenderFunction, RenderOutput};
 use crate::candidate::engine::mesh::{MeshCase, MeshTemplate};
 use crate::candidate::engine::{product_refusal, ComputeRun, RunAttempt, RuntimeDraw};
 use crate::case::{MeshGrid, Stage};
@@ -119,18 +119,12 @@ fn run(
             },
         )
     })?;
-    let output = stages.output(
-        case.output,
-        |stage| case.function(stage),
-        || {
-            Ok(RenderFinals {
-                buffers: stages.finals(),
-                argument_buffer_buffers: stages.member_finals(),
-                targets: targets.finals(device, device_type, &case.color_targets)?,
-                ..RenderFinals::default()
-            })
-        },
-    )?;
+    let output = match case.output {
+        RenderOutput::Function(stage, output) => {
+            stages.output(stage, output, case.function(stage))?
+        }
+        output => targets.output(device, device_type, &case.color_targets, output)?,
+    };
     Ok(runtime::ran(
         identity,
         environment,

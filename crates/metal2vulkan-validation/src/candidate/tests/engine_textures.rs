@@ -7,7 +7,7 @@
 //! these on lavapipe. Every kernel is loop-free.
 
 use super::engine_compute::run_through_runtime as run;
-use crate::candidate::engine::{resources, ComputeCase, ComputeOutput, ComputeRun};
+use crate::candidate::engine::{resources, ComputeCase, ComputeRun, FunctionOutput};
 use crate::case::mips::level_dimensions;
 use crate::case::{
     ArgumentBufferSamplerResource, ResourceRole, SamplerAddressMode, SamplerFilter,
@@ -55,7 +55,7 @@ fn kernel(
     textures: Vec<LiteralTexture>,
     out: Vec<u8>,
     threads: [u32; 3],
-    output: ComputeOutput,
+    output: FunctionOutput,
 ) -> ComputeCase {
     ComputeCase {
         out_of_bounds: Vec::new(),
@@ -89,8 +89,8 @@ fn kernel(
     }
 }
 
-fn buffer_output(length: u64) -> ComputeOutput {
-    ComputeOutput::Buffer {
+fn buffer_output(length: u64) -> FunctionOutput {
+    FunctionOutput::Buffer {
         binding: 0,
         offset: 0,
         length,
@@ -163,7 +163,7 @@ fn a_read_write_texture_sees_its_own_fenced_write() {
         )],
         Vec::new(),
         [2, 1, 1],
-        ComputeOutput::Texture {
+        FunctionOutput::Texture {
             binding: 0,
             origin: [0, 0, 0],
             dimensions: [2, 1, 1],
@@ -258,7 +258,7 @@ fn nearest_at_each_level(entry: &str, texture: LiteralTexture, stride: usize) ->
         vec![texture],
         Vec::new(),
         [levels, 1, 1],
-        ComputeOutput::Buffer {
+        FunctionOutput::Buffer {
             binding: 1,
             offset: 0,
             length: length as u64,
@@ -480,7 +480,7 @@ fn an_argument_buffer_texture_is_the_texture_at_its_field() {
         Vec::new(),
         Vec::new(),
         [8, 1, 1],
-        ComputeOutput::Buffer {
+        FunctionOutput::Buffer {
             binding: 1,
             offset: 0,
             length: 32,
@@ -530,7 +530,7 @@ fn an_argument_buffer_sampler_samples_its_member_texture() {
         Vec::new(),
         Vec::new(),
         [4, 1, 1],
-        ComputeOutput::Buffer {
+        FunctionOutput::Buffer {
             binding: 1,
             offset: 0,
             length: 64,
@@ -588,7 +588,7 @@ fn an_argument_buffer_buffer_is_the_buffer_at_its_field() {
         Vec::new(),
         Vec::new(),
         [8, 1, 1],
-        ComputeOutput::None,
+        FunctionOutput::None,
     );
     case.buffers = BTreeMap::from([(0, words(&indices)), (1, vec![0; 8]), (2, vec![0xab; 32])]);
     case.dispatch = Dispatch::Threads {
@@ -600,7 +600,7 @@ fn an_argument_buffer_buffer_is_the_buffer_at_its_field() {
     let stored: Vec<u32> = (100..108).chain((0..8).map(|t| 0xB000_0000 | t)).collect();
     let observations = [
         (
-            ComputeOutput::Buffer {
+            FunctionOutput::Buffer {
                 binding: 2,
                 offset: 0,
                 length: 32,
@@ -608,7 +608,7 @@ fn an_argument_buffer_buffer_is_the_buffer_at_its_field() {
             words(&pointee[..8]),
         ),
         (
-            ComputeOutput::ArgumentBufferBuffer {
+            FunctionOutput::ArgumentBufferBuffer {
                 owner: 1,
                 field_offset: 0,
                 offset: 0,

@@ -82,12 +82,8 @@ pub struct LiteralTexture {
 pub struct LiteralArgumentBufferTexture {
     pub buffer_binding: u32,
     pub field_offset: u32,
-    pub role: ResourceRole,
-    pub texture_type: TextureType,
-    pub format: TextureFormat,
-    pub dimensions: [u32; 3],
-    pub sample_count: u32,
-    pub bytes: Vec<u8>,
+    /// The texture, its `binding` its owner's index.
+    pub texture: LiteralTexture,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -316,47 +312,6 @@ impl LiteralTexture {
 }
 
 impl LiteralArgumentBufferTexture {
-    pub fn layout(&self) -> Result<TextureLayout, String> {
-        texture_layout(self.texture_type, self.dimensions, self.sample_count)
-    }
-
-    pub fn bytes_per_row(&self) -> Result<usize, String> {
-        (self.dimensions[0] as usize)
-            .checked_mul(self.sample_count as usize)
-            .and_then(|width| width.checked_mul(self.format.bytes_per_pixel()))
-            .ok_or_else(|| format!("{} row byte size overflows", self.label()))
-    }
-
-    pub fn bytes_per_image(&self) -> Result<usize, String> {
-        self.bytes_per_row()?
-            .checked_mul(self.dimensions[1] as usize)
-            .ok_or_else(|| format!("{} image byte size overflows", self.label()))
-    }
-
-    pub fn select(&self, origin: [u32; 3], dimensions: [u32; 3]) -> Result<Vec<u8>, String> {
-        let pixel_size = self.format.bytes_per_pixel();
-        let row_stride = self.bytes_per_row()?;
-        let image_stride = self.bytes_per_image()?;
-        let texel_size = pixel_size * self.sample_count as usize;
-        let selected_row = dimensions[0] as usize * texel_size;
-        let mut output =
-            Vec::with_capacity(selected_row * dimensions[1] as usize * dimensions[2] as usize);
-        for z in origin[2]..origin[2] + dimensions[2] {
-            for y in origin[1]..origin[1] + dimensions[1] {
-                let start = z as usize * image_stride
-                    + y as usize * row_stride
-                    + origin[0] as usize * texel_size;
-                let end = start + selected_row;
-                let row = self
-                    .bytes
-                    .get(start..end)
-                    .ok_or_else(|| format!("selected region exceeds {} bytes", self.label()))?;
-                output.extend_from_slice(row);
-            }
-        }
-        Ok(output)
-    }
-
     pub fn label(&self) -> String {
         format!(
             "argument-buffer texture {}+{}",
@@ -733,12 +688,17 @@ impl LiteralResources {
                 Ok(LiteralArgumentBufferTexture {
                     buffer_binding: resource.buffer_binding,
                     field_offset: resource.field_offset,
-                    role: resource.role,
-                    texture_type: resource.texture_type,
-                    format: resource.format,
-                    dimensions: resource.dimensions,
-                    sample_count: resource.sample_count,
-                    bytes: decode(encoded, &label)?,
+                    texture: LiteralTexture {
+                        binding: resource.buffer_binding,
+                        role: resource.role,
+                        texture_type: resource.texture_type,
+                        format: resource.format,
+                        dimensions: resource.dimensions,
+                        sample_count: resource.sample_count,
+                        bytes: decode(encoded, &label)?,
+                        sparse: None,
+                        mip_levels: 1,
+                    },
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -1001,6 +961,7 @@ impl LiteralResources {
                 .ok_or_else(|| {
                     format!("missing argument-buffer texture {buffer_binding}+{field_offset}")
                 })?
+                .texture
                 .select(*origin, *dimensions),
             OutputSelection::RenderTarget {
                 index,

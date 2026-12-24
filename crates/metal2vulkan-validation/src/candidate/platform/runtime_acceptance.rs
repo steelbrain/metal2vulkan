@@ -14,7 +14,7 @@
 //!
 //! The make is held to the per-attempt ceilings (`runtime::within_ceilings`), either past it a
 //! tooling error. The device's instance is made under `VK_LAYER_KHRONOS_validation`, whose
-//! variables are set only while it is made (`runtime::under_validation_variables`); the layer logs
+//! variables are set only while it is made (`runtime::LayerVariables`); the layer logs
 //! to the process's one log for the device's life. A row's messages are what the log gained while
 //! the row's state was made and dispatched and its objects dropped: any makes the row
 //! [`Acceptance::InvalidUsage`]. A message logged while the device opens stops the sweep before
@@ -65,14 +65,13 @@ impl RuntimeKernels {
                 Err(refused) => return Err(unavailable(refused.to_string())),
             };
         let log = Log::new();
-        let (instance, device) = runtime::under_validation_variables(&log.path, || {
-            layered.instance(|instance| {
-                let (device, _, _) =
-                    runtime::made_device(instance, device_type, EXECUTOR, &layered)?;
-                Ok((instance.clone(), device))
-            })
-        })
-        .map_err(unavailable)?;
+        let variables = runtime::LayerVariables::set(&log.path);
+        let made = layered.instance(|instance| {
+            let (device, _, _) = runtime::made_device(instance, device_type, EXECUTOR, &layered)?;
+            Ok((instance.clone(), device))
+        });
+        drop(variables);
+        let (instance, device) = made.map_err(unavailable)?;
         // A grant lasts as long as the device: every row's constexpr samplers are numbered in it.
         sampler_grant(&device).map_err(|error| unavailable(error.to_string()))?;
         let mut kernels = RuntimeKernels {

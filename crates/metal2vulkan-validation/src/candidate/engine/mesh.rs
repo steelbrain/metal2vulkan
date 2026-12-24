@@ -7,7 +7,7 @@
 //! observation or an object launch draws with the checker's generated stages in its partners'
 //! places (`companion::MeshStages`: a mesh case's observer fragment and payload object, an object
 //! case's launch observer and its observer fragment), as the oracle does. Its output is a resource of its own
-//! function ([`graphics::stage_output`]) or, where the draw rasterizes, a region of a render
+//! function ([`FunctionOutput::of`]) or, where the draw rasterizes, a region of a render
 //! target; its color targets are the case's, or the oracle's one-pixel sink where it does not
 //! ([`graphics::color_targets`]).
 //!
@@ -15,14 +15,14 @@
 //! ([`mesh_request`]): the oracle's descriptor ([`MeshTemplate`]) of its functions, each from the
 //! case's library or its companion's (`Device::compile_mesh_pipeline`).
 
-use super::graphics::{self, ColorTarget, RenderFunction, RenderOutput, StageResources};
-use super::{function_constants, require_case_families, resources};
+use super::graphics::{self, RenderFunction, RenderOutput, StageResources};
+use super::{function_constants, require_case_families, resources, FunctionOutput};
 use crate::acceptance::{MeshFunction, PipelineRequest, RequestFunction};
 use crate::case::{AuthoredCase, MeshGrid, OutputSelection, Stage};
 use crate::check::admission::{ExecutorError, NotSupported};
 use crate::companion::Companion;
 use crate::engine::RowSource;
-use crate::literal::LiteralResources;
+use crate::literal::{LiteralRenderTarget, LiteralResources};
 use metal2vulkan::error::{DescriptorError, Error, MetalAnswer};
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan::pipeline::Stage as ShaderStage;
@@ -46,7 +46,7 @@ pub struct MeshCase {
     /// The stages whose functions are the companion's.
     pub generated: BTreeSet<ShaderStage>,
     /// Color attachments by Metal index.
-    pub color_targets: BTreeMap<u32, ColorTarget>,
+    pub color_targets: BTreeMap<u32, LiteralRenderTarget>,
     /// The pipeline's `rasterizationEnabled`.
     pub rasterization: bool,
     pub grid: MeshGrid,
@@ -152,8 +152,8 @@ pub fn mesh_case(
     };
     let fragment = supplied(Stage::Fragment, ShaderStage::Fragment)?;
     let output =
-        match graphics::stage_output(&case.output, stage).map_err(|error| gap(&error))? {
-            Some(output) => output,
+        match FunctionOutput::of(&case.output).map_err(|error| gap(&error))? {
+            Some(output) => RenderOutput::Function(stage, output),
             None => match case.output {
                 OutputSelection::RenderTarget {
                     index,

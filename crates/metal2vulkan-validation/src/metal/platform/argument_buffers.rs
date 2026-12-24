@@ -208,13 +208,13 @@ pub(super) fn make_argument_buffer_textures(
                 queue,
                 MetalTextureLiteral {
                     label: &label,
-                    usage: texture_shader_usage(resource.role, Some(written)),
-                    texture_type: resource.texture_type,
-                    format: resource.format,
-                    dimensions: resource.dimensions,
-                    sample_count: resource.sample_count,
+                    usage: texture_shader_usage(resource.texture.role, Some(written)),
+                    texture_type: resource.texture.texture_type,
+                    format: resource.texture.format,
+                    dimensions: resource.texture.dimensions,
+                    sample_count: resource.texture.sample_count,
                     mip_levels: 1,
-                    bytes: &resource.bytes,
+                    bytes: &resource.texture.bytes,
                 },
             )?;
             Ok(((resource.buffer_binding, resource.field_offset), texture))

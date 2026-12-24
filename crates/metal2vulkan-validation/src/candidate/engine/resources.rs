@@ -193,71 +193,9 @@ pub fn argument_sampler_descriptor(sampler: &ArgumentBufferSamplerResource) -> S
     desc
 }
 
-/// The observed bytes of a texture output: the `(origin, dimensions)` selection, in the case's
-/// spelling, of `texture` whose `bytes` are its final contents packed like the authored literal
-/// (slice-major rows). A multisampled texture has no such packing on either executor.
-pub fn select_texture(
-    texture: &LiteralTexture,
-    origin: [u32; 3],
-    dimensions: [u32; 3],
-) -> Result<Vec<u8>, String> {
-    if texture.sample_count != 1 {
-        return Err(format!(
-            "texture {} is multisampled; its samples are not an observation",
-            texture.binding
-        ));
-    }
-    let layout = texture.layout()?;
-    // Metal reads the selection back through `subresource_span`; it must name a valid region of
-    // this texture's type before the packed bytes are sliced.
-    crate::literal::subresource_span(texture.texture_type, origin, dimensions, 1)?;
-    let planes = if texture.texture_type == TextureType::D3 {
-        layout.depth
-    } else {
-        layout.array_layers
-    };
-    let fits = |axis: usize, extent: u32| {
-        origin[axis]
-            .checked_add(dimensions[axis])
-            .is_some_and(|end| end <= extent)
-    };
-    let rows = if texture.texture_type == TextureType::D1Array {
-        layout.array_layers
-    } else {
-        layout.height
-    };
-    let third = if texture.texture_type == TextureType::D1Array {
-        1
-    } else {
-        planes
-    };
-    if !(fits(0, layout.width) && fits(1, rows) && fits(2, third)) {
-        return Err(format!(
-            "output selection {origin:?}+{dimensions:?} exceeds texture {}",
-            texture.binding
-        ));
-    }
-    texture.select(origin, dimensions)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::case::ResourceRole;
-
-    fn texture(texture_type: TextureType, dimensions: [u32; 3], bytes: Vec<u8>) -> LiteralTexture {
-        LiteralTexture {
-            binding: 3,
-            role: ResourceRole::InOut,
-            texture_type,
-            format: TextureFormat::R8Unorm,
-            dimensions,
-            sample_count: 1,
-            bytes,
-            sparse: None,
-            mip_levels: 1,
-        }
-    }
 
     /// A sampler is Metal's default descriptor with the authored modes, and with each authored
     /// LOD clamp; an absent clamp is Metal's default (0, `FLT_MAX`). The clamps it is bound with
@@ -291,27 +229,5 @@ mod tests {
         assert_eq!(sampler_descriptor(&sampler), expected);
         sampler.bind_lod_clamps = Some([crate::case::LodClamp(0.5), crate::case::LodClamp(2.0)]);
         assert_eq!(sampler_descriptor(&sampler), expected);
-    }
-
-    /// Selections read the final contents in the literal's packing: layers of a 2D array by
-    /// origin z, the layers of a 1D array by origin y, and nothing outside the texture.
-    #[test]
-    fn texture_outputs_select_the_final_contents() {
-        let array = texture(TextureType::D2Array, [2, 2, 2], (0..8).collect());
-        assert_eq!(select_texture(&array, [1, 0, 1], [1, 2, 1]), Ok(vec![5, 7]));
-        assert!(select_texture(&array, [0, 0, 1], [2, 2, 2]).is_err());
-        let rows = texture(TextureType::D1Array, [3, 2, 1], (0..6).collect());
-        assert_eq!(
-            select_texture(&rows, [0, 1, 0], [3, 1, 1]),
-            Ok(vec![3, 4, 5])
-        );
-        let buffer = texture(TextureType::Buffer, [4, 1, 1], vec![9, 8, 7, 6]);
-        assert_eq!(
-            select_texture(&buffer, [1, 0, 0], [2, 1, 1]),
-            Ok(vec![8, 7])
-        );
-        let mut multisampled = texture(TextureType::D2Multisample, [1, 1, 1], vec![0; 4]);
-        multisampled.sample_count = 4;
-        assert!(select_texture(&multisampled, [0, 0, 0], [1, 1, 1]).is_err());
     }
 }

@@ -73,18 +73,7 @@ pub fn embed_textures(
     for texture in literal {
         let key = (texture.buffer_binding, texture.field_offset);
         cover(buffers, key, "argument-buffer texture")?;
-        let bound = LiteralTexture {
-            binding: texture.buffer_binding,
-            role: texture.role,
-            texture_type: texture.texture_type,
-            format: texture.format,
-            dimensions: texture.dimensions,
-            sample_count: texture.sample_count,
-            bytes: texture.bytes.clone(),
-            sparse: None,
-            mip_levels: 1,
-        };
-        if embedded.insert(key, bound).is_some() {
+        if embedded.insert(key, texture.texture.clone()).is_some() {
             return Err(format!("{} bound twice", texture.label()));
         }
     }

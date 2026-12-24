@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::acceptance::LinkedLibrary;
-use crate::candidate::engine::{ComputeCase, ComputeOutput, ComputeRun, LinkedModule};
+use crate::candidate::engine::{ComputeCase, ComputeRun, FunctionOutput, LinkedModule};
 use crate::check::admission::ExecutorError;
 use metal2vulkan::bind::Dispatch;
 use metal2vulkan::library::FunctionConstantValues;
@@ -86,7 +86,7 @@ pub(crate) fn case(entry: &str, buffer: Vec<u8>, dispatch: Dispatch) -> ComputeC
         threadgroup_lengths: BTreeMap::new(),
         imageblock: None,
         dispatch,
-        output: ComputeOutput::Buffer {
+        output: FunctionOutput::Buffer {
             binding: 0,
             offset: 0,
             length,
@@ -158,7 +158,7 @@ fn a_kernel_runs_with_the_public_linked_modules() {
     kernel.buffers.insert(2, floats(&|tid| 1000.0 + 2.0 * tid));
     kernel.buffers.insert(3, vec![0xab; 16 * THREADS as usize]);
     kernel.buffers.insert(4, vec![0; 4]);
-    kernel.output = ComputeOutput::Buffer {
+    kernel.output = FunctionOutput::Buffer {
         binding: 3,
         offset: 0,
         length: 16 * u64::from(THREADS),
@@ -266,7 +266,7 @@ fn an_argument_buffer_pointer_reaches_its_pointee() {
     let out = walk.buffers.remove(&0).unwrap();
     walk.buffers = BTreeMap::from([(0, node(7)), (1, out), (2, 2u32.to_le_bytes().to_vec())]);
     walk.argument_buffer_buffers = BTreeMap::from([((0, 0), node(11))]);
-    walk.output = ComputeOutput::Buffer {
+    walk.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 16,
@@ -310,7 +310,7 @@ fn a_loaded_pointers_buffer_written_past_its_end_is_refused_uncontained() {
         reach_before: 0,
         reach_after: 256,
     }];
-    stores.output = ComputeOutput::ArgumentBufferBuffer {
+    stores.output = FunctionOutput::ArgumentBufferBuffer {
         owner: 1,
         field_offset: 0,
         offset: 0,
@@ -360,7 +360,7 @@ fn a_device_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
         reach_after: 256,
     };
     past.out_of_bounds = vec![target(1), target(2)];
-    past.output = ComputeOutput::Buffer {
+    past.output = FunctionOutput::Buffer {
         binding: 2,
         offset: 0,
         length: 64,
@@ -500,7 +500,7 @@ fn a_kernel_runs_through_the_runtime_with_its_linked_visible_functions() {
         .flat_map(|tid| (3 * tid + (tid & 7)).to_le_bytes())
         .collect::<Vec<_>>();
     assert_eq!(words, expected);
-    kernel.output = ComputeOutput::Buffer {
+    kernel.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: bytes.len() as u64,
@@ -531,7 +531,7 @@ fn a_seq_cst_fence_runs_through_the_runtime() {
         threads,
     );
     fence.buffers.insert(1, vec![0; 64]);
-    fence.output = ComputeOutput::Buffer {
+    fence.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 64,
@@ -565,7 +565,7 @@ fn a_fence_of_another_order_is_made_through_the_runtime() {
         threads,
     );
     fence.buffers.insert(1, vec![0; 64]);
-    fence.output = ComputeOutput::Buffer {
+    fence.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 64,
@@ -614,14 +614,14 @@ fn a_bound_texture_buffer_reads_and_writes_its_texels_through_the_runtime() {
         (0, texels(0, ResourceRole::Input, &[11, 22, 33, 44])),
         (1, texels(1, ResourceRole::InOut, &[0; 4])),
     ]);
-    texel.output = ComputeOutput::Buffer {
+    texel.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 32,
     };
     let run = run_through_runtime(&texel, &bitcode).unwrap();
     assert_eq!(run.output, words(&[11, 22, 33, 44, 0, 0, 0, 0]));
-    texel.output = ComputeOutput::Texture {
+    texel.output = FunctionOutput::Texture {
         binding: 1,
         origin: [0, 0, 0],
         dimensions: [4, 1, 1],
@@ -675,7 +675,7 @@ fn a_texture_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
         reach_after,
     };
     past.out_of_bounds = vec![target(0, 4000), target(1, 16384)];
-    past.output = ComputeOutput::Buffer {
+    past.output = FunctionOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 32,
@@ -732,7 +732,7 @@ fn a_texture_buffer_member_reads_as_a_2d_member_does_through_the_runtime() {
             mip_levels: 1,
         };
         member.argument_buffer_textures = BTreeMap::from([((0, 0), texture)]);
-        member.output = ComputeOutput::Buffer {
+        member.output = FunctionOutput::Buffer {
             binding: 1,
             offset: 0,
             length: texels.len() as u64,

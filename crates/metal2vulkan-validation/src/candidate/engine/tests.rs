@@ -687,84 +687,11 @@ fn function_constant_types_map_to_metal_data_types() {
 }
 
 #[test]
-fn outputs_are_exact_ranges_of_the_bound_buffer() {
-    let buffers = BTreeMap::from([(1, vec![1, 2, 3, 4, 5])]);
-    let none = BTreeMap::new();
-    let select = |output, textures: &BTreeMap<u32, crate::literal::LiteralTexture>| {
-        select_output(
-            output,
-            &buffers,
-            &BTreeMap::new(),
-            textures,
-            &BTreeMap::new(),
-        )
-    };
-    assert_eq!(select(ComputeOutput::None, &none), Ok(vec![]));
-    let range = |binding, offset, length| ComputeOutput::Buffer {
-        binding,
-        offset,
-        length,
-    };
-    assert_eq!(select(range(1, 1, 3), &none), Ok(vec![2, 3, 4]));
-    assert!(select(range(1, 3, 3), &none).is_err());
-    assert!(select(range(0, 0, 1), &none).is_err());
-    assert!(select(range(1, u64::MAX, 2), &none).is_err());
-    let region = ComputeOutput::Texture {
-        binding: 2,
-        origin: [1, 0, 0],
-        dimensions: [2, 1, 1],
-    };
-    assert!(select(region, &none).is_err());
-    let texture = crate::literal::LiteralTexture {
-        binding: 2,
-        role: crate::case::ResourceRole::Output,
-        texture_type: crate::case::TextureType::D2,
-        format: crate::case::TextureFormat::R8Unorm,
-        dimensions: [4, 1, 1],
-        sample_count: 1,
-        bytes: vec![1, 2, 3, 4],
-        sparse: None,
-        mip_levels: 1,
-    };
-    let textures = BTreeMap::from([(2, texture)]);
-    assert_eq!(select(region, &textures), Ok(vec![2, 3]));
-
-    // An argument-buffer buffer's range, by its owner and field offset.
-    let embedded = BTreeMap::from([((1, 8), vec![9, 8, 7, 6])]);
-    let pointee = |owner, field_offset, offset, length| ComputeOutput::ArgumentBufferBuffer {
-        owner,
-        field_offset,
-        offset,
-        length,
-    };
-    let selected = |output| select_output(output, &buffers, &embedded, &none, &BTreeMap::new());
-    assert_eq!(selected(pointee(1, 8, 1, 2)), Ok(vec![8, 7]));
-    assert!(selected(pointee(1, 0, 0, 1)).is_err());
-    assert!(selected(pointee(1, 8, 3, 2)).is_err());
-
-    // An argument-buffer texture's region, by its owner and field offset.
-    let texture = crate::literal::LiteralTexture {
-        binding: 1,
-        role: crate::case::ResourceRole::Output,
-        texture_type: crate::case::TextureType::D2,
-        format: crate::case::TextureFormat::R8Unorm,
-        dimensions: [2, 2, 1],
-        sample_count: 1,
-        bytes: vec![1, 2, 3, 4],
-        sparse: None,
-        mip_levels: 1,
-    };
-    let member = BTreeMap::from([((1, 16), texture)]);
-    let region = |field_offset, origin| ComputeOutput::ArgumentBufferTexture {
-        owner: 1,
-        field_offset,
-        origin,
-        dimensions: [1, 2, 1],
-    };
-    let selected = |output| select_output(output, &buffers, &embedded, &none, &member);
-    assert_eq!(selected(region(16, [1, 0, 0])), Ok(vec![2, 4]));
-    assert!(selected(region(8, [0, 0, 0])).is_err());
-    assert!(selected(region(16, [2, 0, 0])).is_err());
+fn a_buffer_output_is_an_exact_range() {
+    let range = |offset, length| select_range(&[1, 2, 3, 4, 5], offset, length, "buffer 1");
+    assert_eq!(range(1, 3), Ok(vec![2, 3, 4]));
+    assert!(range(3, 3).is_err());
+    assert!(range(u64::MAX, 2).is_err());
 }
 
 /// `bytes` as the base64 an authored case spells.
@@ -821,7 +748,7 @@ fn arrays_and_argument_buffers_map() {
     );
     assert_eq!(
         mapped.output,
-        ComputeOutput::Buffer {
+        FunctionOutput::Buffer {
             binding: 5,
             offset: 2,
             length: 4
@@ -847,7 +774,7 @@ fn arrays_and_argument_buffers_map() {
     };
     assert_eq!(
         map_kernel(&pointee).unwrap().output,
-        ComputeOutput::ArgumentBufferBuffer {
+        FunctionOutput::ArgumentBufferBuffer {
             owner: 0,
             field_offset: 8,
             offset: 0,
@@ -941,26 +868,12 @@ fn texture_arrays_bind_each_element_at_its_slot() {
     assert!(mapped.textures[&3].format == TextureFormat::R32Uint);
     assert_eq!(
         mapped.output,
-        ComputeOutput::Texture {
+        FunctionOutput::Texture {
             binding: 3,
             origin: [0, 0, 0],
             dimensions: [1, 1, 1],
         }
     );
-    // The final element texture is the observation.
-    let mut finals = mapped.textures.clone();
-    finals.get_mut(&3).unwrap().bytes = 99u32.to_le_bytes().to_vec();
-    assert_eq!(
-        select_output(
-            mapped.output,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            &finals,
-            &BTreeMap::new()
-        ),
-        Ok(99u32.to_le_bytes().to_vec())
-    );
-
     // The function-constant alternative: element 0 replaces the layered texture at the base.
     let mut alternative = kernel_case();
     alternative.textures.push(TextureResource {
@@ -1115,10 +1028,11 @@ fn committed_command_buffer_and_pipeline_state_cases_refuse_by_their_requirement
 #[test]
 fn a_plain_draw_and_only_one_runs_through_the_runtime() {
     use super::graphics::tests::two_stage_case;
-    use super::graphics::{ColorTarget, RenderCase, RenderOutput};
+    use super::graphics::{RenderCase, RenderOutput};
     use crate::case::TextureFormat;
-    use crate::literal::LiteralDepthStencil;
-    let target = ColorTarget {
+    use crate::literal::{LiteralDepthStencil, LiteralRenderTarget};
+    let target = LiteralRenderTarget {
+        index: 0,
         format: TextureFormat::Rgba8Unorm,
         dimensions: [2, 2],
         samples: 1,
@@ -1143,19 +1057,21 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
             base_instance: 0,
         },
         index_buffer: Some(vec![0; 6]),
-        output: RenderOutput::None,
+        output: RenderOutput::Function(ShaderStage::Fragment, FunctionOutput::None),
         ..plain.clone()
     };
     assert!(runs_render_through_runtime(&indexed));
     let unrasterized = RenderCase {
         fragment: None,
         color_targets: BTreeMap::new(),
-        output: RenderOutput::Buffer {
-            stage: ShaderStage::Vertex,
-            binding: 0,
-            offset: 0,
-            length: 4,
-        },
+        output: RenderOutput::Function(
+            ShaderStage::Vertex,
+            FunctionOutput::Buffer {
+                binding: 0,
+                offset: 0,
+                length: 4,
+            },
+        ),
         ..plain.clone()
     };
     assert!(runs_render_through_runtime(&unrasterized));
@@ -1218,20 +1134,24 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
     }
     assert!(runs_render_through_runtime(&member));
     for output in [
-        RenderOutput::ArgumentBufferBuffer {
-            stage: metal2vulkan::pipeline::Stage::Fragment,
-            owner: 0,
-            field_offset: 0,
-            offset: 0,
-            length: 16,
-        },
-        RenderOutput::ArgumentBufferTexture {
-            stage: metal2vulkan::pipeline::Stage::Fragment,
-            owner: 0,
-            field_offset: 8,
-            origin: [0, 0, 0],
-            dimensions: [1, 1, 1],
-        },
+        RenderOutput::Function(
+            metal2vulkan::pipeline::Stage::Fragment,
+            FunctionOutput::ArgumentBufferBuffer {
+                owner: 0,
+                field_offset: 0,
+                offset: 0,
+                length: 16,
+            },
+        ),
+        RenderOutput::Function(
+            metal2vulkan::pipeline::Stage::Fragment,
+            FunctionOutput::ArgumentBufferTexture {
+                owner: 0,
+                field_offset: 8,
+                origin: [0, 0, 0],
+                dimensions: [1, 1, 1],
+            },
+        ),
     ] {
         let observed = RenderCase {
             output,
@@ -1289,7 +1209,7 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
         raster_sample_count: Some(4),
         color_targets: BTreeMap::from([(
             0,
-            ColorTarget {
+            LiteralRenderTarget {
                 samples: 4,
                 bytes: vec![0; 64],
                 ..target.clone()
@@ -1302,7 +1222,7 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
     for raster_sample_count in [None, Some(4)] {
         let attachmentless = RenderCase {
             color_targets: BTreeMap::new(),
-            output: RenderOutput::None,
+            output: RenderOutput::Function(ShaderStage::Fragment, FunctionOutput::None),
             raster_sample_count,
             ..plain.clone()
         };

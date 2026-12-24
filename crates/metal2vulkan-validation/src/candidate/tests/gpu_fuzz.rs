@@ -35,7 +35,7 @@ pub(super) fn engine() -> device::Engine {
 /// The engine on the Vulkan device the test binary was built for.
 pub(super) mod device {
     use super::super::*;
-    use crate::candidate::engine::{ComputeCase, ComputeOutput};
+    use crate::candidate::engine::{ComputeCase, FunctionOutput};
     use crate::check::admission::ExecutorError;
     use metal2vulkan::bind::Dispatch;
     use metal2vulkan::library::FunctionConstantValues;
@@ -147,7 +147,7 @@ pub(super) mod device {
                 threads: [kernel.threads, 1, 1],
                 threads_per_group: [kernel.threads, 1, 1],
             },
-            output: ComputeOutput::Buffer {
+            output: FunctionOutput::Buffer {
                 binding: 0,
                 offset: 0,
                 length: kernel.output_init.len() as u64,

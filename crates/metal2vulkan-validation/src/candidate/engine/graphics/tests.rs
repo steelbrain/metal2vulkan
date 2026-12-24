@@ -1,5 +1,5 @@
 //! Device-free tests of the engine render candidate: case mapping, companion refusals, the
-//! oracle's vertex-buffer slots, output selection, and the owned and public graphics pipelines
+//! oracle's vertex-buffer slots, and the owned and public graphics pipelines
 //! compiled for committed profiles. No device is opened.
 
 use super::*;
@@ -121,36 +121,6 @@ fn a_fragment_cases_depth_stencil_attachment_and_state_are_the_oracles() {
         (None, Some(metal::PixelFormat::Stencil8))
     );
 
-    let finals = RenderFinals {
-        depth_stencil: Some(LiteralDepthStencil {
-            dimensions: [2, 1],
-            samples: 1,
-            depth: Some(
-                [0.25f32, 0.5]
-                    .iter()
-                    .flat_map(|d| d.to_le_bytes())
-                    .collect(),
-            ),
-            stencil: Some(vec![3, 7]),
-        }),
-        ..RenderFinals::default()
-    };
-    let second = |output| select_render_output(output, &finals).unwrap();
-    assert_eq!(
-        second(RenderOutput::Depth {
-            origin: [1, 0],
-            dimensions: [1, 1]
-        }),
-        0.5f32.to_le_bytes()
-    );
-    assert_eq!(
-        second(RenderOutput::Stencil {
-            origin: [1, 0],
-            dimensions: [1, 1]
-        }),
-        [7]
-    );
-
     let mut vertex = authored.clone();
     vertex.stage = Stage::Vertex;
     vertex.output = OutputSelection::None;
@@ -244,12 +214,14 @@ fn graphics_cases_map_onto_a_draw_with_their_companion() {
     );
     assert_eq!(
         render.output,
-        RenderOutput::Buffer {
-            stage: ShaderStage::Fragment,
-            binding: 3,
-            offset: 0,
-            length: 4
-        }
+        RenderOutput::Function(
+            ShaderStage::Fragment,
+            FunctionOutput::Buffer {
+                binding: 3,
+                offset: 0,
+                length: 4
+            }
+        )
     );
 
     let mut observed = case(
@@ -331,50 +303,15 @@ fn a_rasterization_disabled_vertex_case_maps_onto_the_oracles_draw() {
     );
     assert_eq!(
         render.output,
-        RenderOutput::Buffer {
-            stage: ShaderStage::Vertex,
-            binding: 0,
-            offset: 0,
-            length: 4
-        }
+        RenderOutput::Function(
+            ShaderStage::Vertex,
+            FunctionOutput::Buffer {
+                binding: 0,
+                offset: 0,
+                length: 4
+            }
+        )
     );
-}
-
-#[test]
-fn render_target_outputs_select_rows_of_the_final_contents() {
-    let target = ColorTarget {
-        format: TextureFormat::R8Unorm,
-        dimensions: [3, 2],
-        samples: 1,
-        bytes: (0..6).collect(),
-    };
-    assert_eq!(select_target(&target, [1, 0], [2, 2]), Ok(vec![1, 2, 4, 5]));
-    assert!(select_target(&target, [2, 1], [2, 1]).is_err());
-    let finals = RenderFinals {
-        targets: BTreeMap::from([(1, target)]),
-        buffers: BTreeMap::from([((ShaderStage::Fragment, 2), vec![7, 8, 9])]),
-        ..Default::default()
-    };
-    let region = RenderOutput::RenderTarget {
-        index: 1,
-        origin: [0, 1],
-        dimensions: [3, 1],
-    };
-    assert_eq!(select_render_output(region, &finals), Ok(vec![3, 4, 5]));
-    let buffer = RenderOutput::Buffer {
-        stage: ShaderStage::Fragment,
-        binding: 2,
-        offset: 1,
-        length: 2,
-    };
-    assert_eq!(select_render_output(buffer, &finals), Ok(vec![8, 9]));
-    let vertex_buffer = RenderOutput::Buffer {
-        stage: ShaderStage::Vertex,
-        binding: 2,
-        offset: 0,
-        length: 1,
-    };
-    assert!(select_render_output(vertex_buffer, &finals).is_err());
 }
 
 fn assembled(path: &Path) -> Vec<u8> {
@@ -442,7 +379,7 @@ pub(crate) fn two_stage_case(
     vertex: &str,
     fragment: &str,
     vertex_buffers: Vec<VertexBuffer>,
-    targets: BTreeMap<u32, ColorTarget>,
+    targets: BTreeMap<u32, LiteralRenderTarget>,
     vertex_count: u32,
 ) -> RenderCase {
     let function = |entry: &str| RenderFunction {
@@ -640,45 +577,21 @@ fn render_cases_map_argument_buffer_buffers_and_texture_arrays() {
     );
     assert!(own.resources.buffers[&key.0].len() >= key.1 as usize + 8);
     assert!(render.vertex.resources.argument_buffer_buffers.is_empty());
-    let pointee_length = own.resources.argument_buffer_buffers[&key].len();
     let OutputSelection::ArgumentBufferBuffer { offset, length, .. } = case.output else {
         panic!("{:?}", case.output);
     };
     assert_eq!(
         render.output,
-        RenderOutput::ArgumentBufferBuffer {
-            stage: ShaderStage::Fragment,
-            owner: key.0,
-            field_offset: key.1,
-            offset,
-            length,
-        }
+        RenderOutput::Function(
+            ShaderStage::Fragment,
+            FunctionOutput::ArgumentBufferBuffer {
+                owner: key.0,
+                field_offset: key.1,
+                offset,
+                length,
+            }
+        )
     );
-    let finals = RenderFinals {
-        argument_buffer_buffers: BTreeMap::from([(
-            (ShaderStage::Fragment, key.0, key.1),
-            (0..pointee_length).map(|byte| byte as u8).collect(),
-        )]),
-        ..RenderFinals::default()
-    };
-    let window = |offset: u64, length: u64| RenderOutput::ArgumentBufferBuffer {
-        stage: ShaderStage::Fragment,
-        owner: key.0,
-        field_offset: key.1,
-        offset,
-        length,
-    };
-    assert_eq!(
-        select_render_output(window(2, 3), &finals),
-        Ok(vec![2, 3, 4])
-    );
-    assert!(select_render_output(window(pointee_length as u64, 1), &finals).is_err());
-    let mut vertex_side = window(0, 1);
-    if let RenderOutput::ArgumentBufferBuffer { stage, .. } = &mut vertex_side {
-        *stage = ShaderStage::Vertex;
-    }
-    assert!(select_render_output(vertex_side, &finals).is_err());
-
     // A texture array's elements are the fragment stage's textures at their slots.
     let mut arrays = case.clone();
     arrays
@@ -717,12 +630,14 @@ fn render_cases_map_argument_buffer_buffers_and_texture_arrays() {
     assert!(render.vertex.resources.textures.is_empty());
     assert_eq!(
         render.output,
-        RenderOutput::Texture {
-            stage: ShaderStage::Fragment,
-            binding: 4,
-            origin: [0, 0, 0],
-            dimensions: [1, 1, 1],
-        }
+        RenderOutput::Function(
+            ShaderStage::Fragment,
+            FunctionOutput::Texture {
+                binding: 4,
+                origin: [0, 0, 0],
+                dimensions: [1, 1, 1],
+            }
+        )
     );
 
     // An argument-buffer texture and sampler of the fragment stage are its members at their fields;
@@ -780,15 +695,6 @@ fn render_cases_map_argument_buffer_buffers_and_texture_arrays() {
             .collect::<Vec<_>>(),
         [(key.0, texture_field)]
     );
-    let member = (ShaderStage::Fragment, key.0, texture_field);
-    let finals = RenderFinals {
-        argument_buffer_textures: BTreeMap::from([(
-            member,
-            fragment.argument_buffer_textures[&(key.0, texture_field)].clone(),
-        )]),
-        ..RenderFinals::default()
-    };
-    assert_eq!(select_render_output(render.output, &finals), Ok(vec![8]));
 }
 
 /// The public case whose vertex function chooses its render target slice
@@ -865,7 +771,8 @@ fn b64(bytes: &[u8]) -> String {
 /// bytes it always did). A multisampled case's template carries its count.
 #[test]
 fn a_render_case_of_one_sample_draws_as_it_always_did() {
-    let target = |samples: u32| ColorTarget {
+    let target = |samples: u32| LiteralRenderTarget {
+        index: 0,
         format: TextureFormat::R8Unorm,
         dimensions: [1, 1],
         samples,

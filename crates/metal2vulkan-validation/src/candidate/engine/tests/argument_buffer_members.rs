@@ -3,7 +3,7 @@
 
 use super::{b64, kernel_case, map_kernel};
 use crate::candidate::engine::argument_buffers::owner_bytes;
-use crate::candidate::engine::{require_case_families, ComputeOutput};
+use crate::candidate::engine::{require_case_families, FunctionOutput};
 use crate::case::{
     ArgumentBufferBufferResource, ArgumentBufferSamplerResource, ArgumentBufferTextureResource,
     AuthoredCase, BufferResource, OutputSelection, ResourceRole, SamplerAddressMode, SamplerFilter,
@@ -117,7 +117,7 @@ fn argument_buffer_members_are_written_into_their_owner() {
     );
     assert_eq!(
         mapped.output,
-        ComputeOutput::ArgumentBufferTexture {
+        FunctionOutput::ArgumentBufferTexture {
             owner: 0,
             field_offset: 24,
             origin: [0, 0, 0],

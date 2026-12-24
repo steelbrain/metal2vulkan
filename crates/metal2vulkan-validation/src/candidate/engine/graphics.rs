@@ -5,7 +5,7 @@
 //! ([`RenderTemplate`], compiled in the tools' compile worker as
 //! `acceptance::PipelineRequest::VertexDraw`, or as `PipelineRequest::Draw` with both stages'
 //! libraries), then drawn through the runtime. This module is the device-free half (case mapping,
-//! the descriptor, and output selection); the Vulkan half is `platform::runtime_render`.
+//! and the descriptor); the Vulkan half is `platform::runtime_render`.
 //!
 //! What an authored case maps to ([`render_case`]):
 //!
@@ -32,7 +32,7 @@
 //! functions of two libraries through one pipeline with derived expectations.
 
 use super::argument_buffers::{self, FieldKey};
-use super::{function_constants, require_case_families, resources, select_range};
+use super::{function_constants, require_case_families, resources, FunctionOutput};
 use crate::case::out_of_bounds::OutOfBoundsTarget;
 use crate::case::{
     ArgumentBufferSamplerResource, AttributeFormat, AuthoredCase, OutputSelection, Primitive,
@@ -45,7 +45,9 @@ use crate::executor_contract::buffer_slots::vertex_input_slots;
 use crate::executor_contract::render_target_array::render_target_array_length;
 use crate::executor_contract::tessellation as patches;
 use crate::executor_contract::{depth_stencil_test, DrawDepthStencil};
-use crate::literal::{LiteralDepthStencil, LiteralResources, LiteralStageInput, LiteralTexture};
+use crate::literal::{
+    LiteralDepthStencil, LiteralRenderTarget, LiteralResources, LiteralStageInput, LiteralTexture,
+};
 use metal2vulkan::bind::{DrawCall, IndexBufferRef};
 use metal2vulkan::error::{DescriptorError, Error, MetalAnswer};
 use metal2vulkan::library::FunctionConstantValues;
@@ -103,53 +105,11 @@ pub struct VertexBuffer {
     pub bytes: Vec<u8>,
 }
 
-/// A color attachment: its format, extent, and initial contents (row-major, tightly packed),
-/// loaded before the draw and stored after it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColorTarget {
-    pub format: TextureFormat,
-    pub dimensions: [u32; 2],
-    /// The samples of each pixel, in order in `bytes`.
-    pub samples: u32,
-    pub bytes: Vec<u8>,
-}
-
 /// The observed bytes of a render run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderOutput {
-    None,
-    Buffer {
-        stage: ShaderStage,
-        binding: u32,
-        offset: u64,
-        length: u64,
-    },
-    /// A region of a texture of `stage`, as [`resources::select_texture`] reads it (a
-    /// texture-array element's is the texture at its slot).
-    Texture {
-        stage: ShaderStage,
-        binding: u32,
-        origin: [u32; 3],
-        dimensions: [u32; 3],
-    },
-    /// A region of the argument-buffer texture at `field_offset` of the buffer bound at Metal
-    /// index `owner` of `stage`, as [`resources::select_texture`] reads it.
-    ArgumentBufferTexture {
-        stage: ShaderStage,
-        owner: u32,
-        field_offset: u32,
-        origin: [u32; 3],
-        dimensions: [u32; 3],
-    },
-    /// `length` bytes at `offset` of the argument-buffer buffer at `field_offset` of the buffer
-    /// bound at Metal index `owner` of `stage`.
-    ArgumentBufferBuffer {
-        stage: ShaderStage,
-        owner: u32,
-        field_offset: u32,
-        offset: u64,
-        length: u64,
-    },
+    /// An output of the function at a stage.
+    Function(ShaderStage, FunctionOutput),
     /// A region of color attachment `index`.
     RenderTarget {
         index: u32,
@@ -190,7 +150,7 @@ pub struct RenderCase {
     pub fragment: Option<RenderFunction>,
     pub vertex_buffers: Vec<VertexBuffer>,
     /// Color attachments by Metal index.
-    pub color_targets: BTreeMap<u32, ColorTarget>,
+    pub color_targets: BTreeMap<u32, LiteralRenderTarget>,
     /// The depth/stencil attachment of a fragment case: each authored aspect, loaded before the
     /// draw and stored after it (Metal's separate `Depth32Float` and `Stencil8` attachments).
     pub depth_stencil: Option<LiteralDepthStencil>,
@@ -405,8 +365,8 @@ pub fn render_case(
         }
         _ => return Err(gap("a render case without exactly one draw").into()),
     };
-    let output = match stage_output(&case.output, stage).map_err(|error| gap(&error))? {
-        Some(output) => output,
+    let output = match FunctionOutput::of(&case.output).map_err(|error| gap(&error))? {
+        Some(output) => RenderOutput::Function(stage, output),
         None => match case.output {
             OutputSelection::RenderTarget {
                 index,
@@ -491,11 +451,15 @@ pub fn render_case(
 /// The color attachments of a pass that rasterizes (`rasterizes`): the case's render targets, by
 /// Metal index; or, without rasterization, the oracle's private 1×1 `R8Unorm` sink, since Metal
 /// needs an attachment to encode a render pass and nothing rasterizes into it.
-pub fn color_targets(literal: &LiteralResources, rasterizes: bool) -> BTreeMap<u32, ColorTarget> {
+pub fn color_targets(
+    literal: &LiteralResources,
+    rasterizes: bool,
+) -> BTreeMap<u32, LiteralRenderTarget> {
     if !rasterizes {
         return BTreeMap::from([(
             0,
-            ColorTarget {
+            LiteralRenderTarget {
+                index: 0,
                 format: TextureFormat::R8Unorm,
                 dimensions: [1, 1],
                 samples: 1,
@@ -506,111 +470,36 @@ pub fn color_targets(literal: &LiteralResources, rasterizes: bool) -> BTreeMap<u
     literal
         .render_targets
         .iter()
-        .map(|target| {
-            (
-                target.index,
-                ColorTarget {
-                    format: target.format,
-                    dimensions: target.dimensions,
-                    samples: target.samples,
-                    bytes: target.bytes.clone(),
-                },
-            )
-        })
+        .map(|target| (target.index, target.clone()))
         .collect()
 }
 
-/// The output `output` selects of the case's own function at `stage`, when it is a resource of that
-/// function's (a buffer range, a region of a texture or a texture-array element, an argument
-/// buffer's buffer range or texture region) or no output; `None` for an output of the pass (a
-/// render target, the depth/stencil attachment). The one mapping a render case's
-/// and a mesh case's own stage share.
-pub fn stage_output(
-    output: &OutputSelection,
-    stage: ShaderStage,
-) -> Result<Option<RenderOutput>, String> {
-    Ok(Some(match *output {
-        OutputSelection::None => RenderOutput::None,
-        OutputSelection::Buffer {
-            binding,
-            offset,
-            length,
-        } => RenderOutput::Buffer {
-            stage,
-            binding,
-            offset,
-            length,
-        },
-        OutputSelection::Texture {
-            binding,
-            origin,
-            dimensions,
-        } => RenderOutput::Texture {
-            stage,
-            binding,
-            origin,
-            dimensions,
-        },
-        // The element is the texture bound at its slot (`resources::bound_textures`).
-        OutputSelection::TextureArrayElement {
-            binding,
-            element,
-            origin,
-            dimensions,
-        } => RenderOutput::Texture {
-            stage,
-            binding: resources::texture_array_slot(binding, element)
-                .ok_or("a texture-array element slot overflows")?,
-            origin,
-            dimensions,
-        },
-        OutputSelection::ArgumentBufferBuffer {
-            buffer_binding,
-            field_offset,
-            offset,
-            length,
-        } => RenderOutput::ArgumentBufferBuffer {
-            stage,
-            owner: buffer_binding,
-            field_offset,
-            offset,
-            length,
-        },
-        OutputSelection::ArgumentBufferTexture {
-            buffer_binding,
-            field_offset,
-            origin,
-            dimensions,
-        } => RenderOutput::ArgumentBufferTexture {
-            stage,
-            owner: buffer_binding,
-            field_offset,
-            origin,
-            dimensions,
-        },
-        _ => return Ok(None),
-    }))
-}
-
-/// What the case's own function binds, from its literals `literal`: its buffers (an argument
-/// buffer's owner covering each pointer field), its argument buffers' members, its textures
-/// (texture-array elements each at its own slot) and samplers. The one mapping a render case's and
-/// a mesh case's own stage share. A case with an indirect command buffer or a pipeline state in an
+/// What the case's own function binds, from its literals `literal`: its buffers (a device buffer
+/// array's elements each at its own slot, an argument buffer's owner covering each pointer field),
+/// its argument buffers' members, its textures (texture-array elements each at its own slot) and
+/// samplers. The one mapping every case's own function shares; a kernel's stage inputs come beside
+/// it ([`super::compute_case`]). A case with an indirect command buffer or a pipeline state in an
 /// argument buffer never reaches it: its requirements stop this executor first
 /// ([`require_case_families`]).
 pub fn stage_resources(
     case: &AuthoredCase,
     literal: &LiteralResources,
-) -> Result<StageResources, ExecutorError> {
+) -> Result<StageResources, NotSupported> {
     let gap = |what: &str| NotSupported::NotImplemented(format!("engine candidate: {what}"));
     let mut resources = StageResources::default();
-    for buffer in &literal.buffers {
-        if resources
-            .buffers
-            .insert(buffer.binding, buffer.bytes.clone())
-            .is_some()
-        {
-            return Err(gap(&format!("buffer {} bound twice", buffer.binding)).into());
+    let elements = (literal.device_buffer_arrays.iter()).flat_map(|array| {
+        (array.elements.iter()).map(|element| {
+            let slot = super::array_element_slot(array.binding, element.index);
+            (slot, &element.bytes)
+        })
+    });
+    for (slot, bytes) in (literal.buffers.iter())
+        .map(|buffer| (Some(buffer.binding), &buffer.bytes))
+        .chain(elements)
+    {
+        let slot = slot.ok_or_else(|| gap("a device-buffer-array element slot overflows"))?;
+        if resources.buffers.insert(slot, bytes.clone()).is_some() {
+            return Err(gap(&format!("buffer {slot} bound twice")));
         }
     }
     resources.argument_buffer_buffers =
@@ -630,7 +519,7 @@ pub fn stage_resources(
             .insert(sampler.binding, sampler.clone())
             .is_some()
         {
-            return Err(gap(&format!("sampler {} bound twice", sampler.binding)).into());
+            return Err(gap(&format!("sampler {} bound twice", sampler.binding)));
         }
     }
     Ok(resources)
@@ -862,143 +751,6 @@ pub fn pipeline_descriptor(
         StageSource::Function(vertex),
         fragment.map(StageSource::Function),
     )
-}
-
-/// The final contents of a render run, by stage and Metal index (color targets by index).
-#[derive(Debug, Default)]
-pub struct RenderFinals {
-    pub buffers: BTreeMap<(ShaderStage, u32), Vec<u8>>,
-    /// Each argument-buffer buffer's, by stage, owner, and field offset.
-    pub argument_buffer_buffers: BTreeMap<(ShaderStage, u32, u32), Vec<u8>>,
-    /// The observed argument-buffer texture's, by stage, owner, and field offset.
-    pub argument_buffer_textures: BTreeMap<(ShaderStage, u32, u32), LiteralTexture>,
-    pub textures: BTreeMap<(ShaderStage, u32), LiteralTexture>,
-    pub targets: BTreeMap<u32, ColorTarget>,
-    /// The depth/stencil attachment's final aspects.
-    pub depth_stencil: Option<LiteralDepthStencil>,
-}
-
-/// The bytes of `output` from a run's final contents.
-pub fn select_render_output(
-    output: RenderOutput,
-    finals: &RenderFinals,
-) -> Result<Vec<u8>, String> {
-    match output {
-        RenderOutput::None => Ok(Vec::new()),
-        RenderOutput::Buffer {
-            stage,
-            binding,
-            offset,
-            length,
-        } => {
-            let bytes = finals
-                .buffers
-                .get(&(stage, binding))
-                .ok_or_else(|| format!("output buffer {binding} of {stage:?} is not bound"))?;
-            select_range(bytes, offset, length, &format!("buffer {binding}"))
-        }
-        RenderOutput::ArgumentBufferBuffer {
-            stage,
-            owner,
-            field_offset,
-            offset,
-            length,
-        } => {
-            let what = format!("argument-buffer buffer {owner}+{field_offset}");
-            let bytes = finals
-                .argument_buffer_buffers
-                .get(&(stage, owner, field_offset))
-                .ok_or_else(|| format!("output {what} of {stage:?} is not bound"))?;
-            select_range(bytes, offset, length, &what)
-        }
-        RenderOutput::Texture {
-            stage,
-            binding,
-            origin,
-            dimensions,
-        } => {
-            let texture = finals
-                .textures
-                .get(&(stage, binding))
-                .ok_or_else(|| format!("output texture {binding} of {stage:?} is not bound"))?;
-            resources::select_texture(texture, origin, dimensions)
-        }
-        RenderOutput::ArgumentBufferTexture {
-            stage,
-            owner,
-            field_offset,
-            origin,
-            dimensions,
-        } => {
-            let texture = finals
-                .argument_buffer_textures
-                .get(&(stage, owner, field_offset))
-                .ok_or_else(|| {
-                    format!(
-                        "output argument-buffer texture {owner}+{field_offset} of {stage:?} is not \
-                         bound"
-                    )
-                })?;
-            resources::select_texture(texture, origin, dimensions)
-        }
-        RenderOutput::RenderTarget {
-            index,
-            origin,
-            dimensions,
-        } => {
-            let target = finals
-                .targets
-                .get(&index)
-                .ok_or_else(|| format!("output render target {index} is not attached"))?;
-            select_target(target, origin, dimensions)
-        }
-        RenderOutput::Depth { origin, dimensions }
-        | RenderOutput::Stencil { origin, dimensions } => {
-            let attachment = finals
-                .depth_stencil
-                .as_ref()
-                .ok_or("the output depth/stencil attachment is not attached")?;
-            attachment.select(
-                matches!(output, RenderOutput::Depth { .. }),
-                origin,
-                dimensions,
-            )
-        }
-    }
-}
-
-/// The `(origin, dimensions)` region of `target`, every sample of each pixel, rows in order,
-/// tightly packed.
-pub fn select_target(
-    target: &ColorTarget,
-    origin: [u32; 2],
-    dimensions: [u32; 2],
-) -> Result<Vec<u8>, String> {
-    let texel = target.format.bytes_per_pixel() * target.samples as usize;
-    let [width, height] = target.dimensions;
-    let fits = |axis: usize, extent: u32| {
-        origin[axis]
-            .checked_add(dimensions[axis])
-            .is_some_and(|end| end <= extent)
-    };
-    if !(fits(0, width) && fits(1, height)) {
-        return Err(format!(
-            "output selection {origin:?}+{dimensions:?} exceeds the {width}x{height} target"
-        ));
-    }
-    if target.bytes.len() != width as usize * height as usize * texel {
-        return Err(format!(
-            "the target holds {} bytes, not {width}x{height} texels of {texel} bytes",
-            target.bytes.len()
-        ));
-    }
-    let row = width as usize * texel;
-    let mut out = Vec::with_capacity(dimensions[0] as usize * dimensions[1] as usize * texel);
-    for y in origin[1]..origin[1] + dimensions[1] {
-        let start = y as usize * row + origin[0] as usize * texel;
-        out.extend_from_slice(&target.bytes[start..start + dimensions[0] as usize * texel]);
-    }
-    Ok(out)
 }
 
 /// The Metal stage whose function `module` runs in a render pipeline that is `tessellated` or

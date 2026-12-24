@@ -93,6 +93,7 @@ fn argument_buffer_textures_use_structural_identity_and_literal_output() {
     assert_eq!(resources.argument_buffer_textures.len(), 1);
     assert_eq!(
         resources.argument_buffer_textures[0]
+            .texture
             .select([0, 0, 0], [1, 1, 1])
             .unwrap(),
         [0xab; 4]

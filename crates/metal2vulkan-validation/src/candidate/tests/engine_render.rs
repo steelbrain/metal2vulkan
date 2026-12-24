@@ -7,13 +7,14 @@ use super::*;
 use crate::candidate::engine::graphics::tests::{
     checked_companion, two_stage_case, RenderLibraries, WITHOUT_SLICE,
 };
-use crate::candidate::engine::graphics::{render_case, ColorTarget, RenderCase};
+use crate::candidate::engine::graphics::{render_case, RenderCase};
 use crate::candidate::engine::ComputeRun;
 use crate::case::{
     AttributeFormat, AttributeInput, AuthoredCase, Draw, OutputSelection, Primitive, Stage,
     TextureFormat, VertexObservation,
 };
 use crate::check::admission::ExecutorError;
+use crate::literal::LiteralRenderTarget;
 use base64::Engine as _;
 use metal2vulkan::bind::DrawCall;
 use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
@@ -141,7 +142,8 @@ fn an_index_past_a_one_layer_pass_renders_the_pass_s_slice() {
     for (length, layers, word) in passes {
         let target = BTreeMap::from([(
             0,
-            ColorTarget {
+            LiteralRenderTarget {
+                index: 0,
                 format: TextureFormat::R32Uint,
                 dimensions: [1, 1],
                 samples: 1,
