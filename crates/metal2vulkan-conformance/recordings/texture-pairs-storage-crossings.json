@@ -6800,7 +6800,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "queried_texture_facts",
+          "message": "Texture Descriptor Validation\nMemoryless texture need to be of type Texture2D, Texture2DMultisample, Texture2DArray or Texture2DMultisampleArray."
+        }
+      }
     }
   ]
 }

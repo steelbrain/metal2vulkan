@@ -752,7 +752,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "nested_argument_encoder",
+          "message": "Argument Buffer Validation\nNo argument buffer at that index"
+        }
+      }
     }
   ]
 }

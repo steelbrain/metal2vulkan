@@ -16460,7 +16460,12 @@
           }
         }
       ],
-      "validated": "ran"
+      "validated": {
+        "stopped": {
+          "call": "queried_texture_facts",
+          "message": "Texture Descriptor Validation\nusage must be set\nTexture buffer usage must contain read or write"
+        }
+      }
     }
   ]
 }
