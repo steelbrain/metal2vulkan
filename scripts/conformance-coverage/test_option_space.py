@@ -97,8 +97,6 @@ def tree(
     table: str = TABLE,
     by_hand: str = "",
     unreachable: str = "",
-    crossings: str = "",
-    other: str = "",
 ) -> Path:
     """A repository-shaped tree of exactly these sources and recordings."""
     root = Path(tempfile.mkdtemp(prefix="option-space-selftest-"))
@@ -126,14 +124,6 @@ def tree(
         declared = root / option_space.UNREACHABLE
         declared.parent.mkdir(parents=True, exist_ok=True)
         declared.write_text(unreachable)
-    if crossings:
-        crossed = root / option_space.CROSSINGS
-        crossed.parent.mkdir(parents=True, exist_ok=True)
-        crossed.write_text(crossings)
-    if other:
-        held = root / option_space.OTHER
-        held.parent.mkdir(parents=True, exist_ok=True)
-        held.write_text(other)
     for data in recordings:
         (suite / "recordings" / f"{data['case']}.json").write_text(json.dumps(data))
     return root
@@ -154,18 +144,9 @@ def recording(case: str, value: str, provenance: str = option_space.RAN, where: 
     return {"format": 1, "case": case, "suite_version": 1, "answers": [answer]}
 
 
-def runs(ran: set[str]) -> dict[str, str]:
-    """One recorded case a module, which is the case-level form of "this module ran Metal".
-
-    The axis takes the cases, because a crossing is declared at one of them; a test about the
-    per-value columns states the modules, which is all those columns read.
-    """
-    return {f"{module}-case": module for module in ran}
-
-
 def axis(root: Path, ran: set[str]):
     """The axis over `root`, as the one row of `MTLThing`."""
-    held = option_space.inventory(root, runs(ran))
+    held = option_space.inventory(root, ran)
     return next(row for row in held["rows"] if row["metal"] == "MTLThing")
 
 
@@ -368,7 +349,7 @@ impl Thingy {
     def held(self, cases: dict[str, str], ran: set[str]):
         root = tree(cases)
         (root / option_space.BY_HAND[0] / "values.rs").write_text(self.SOURCE)
-        found = option_space.inventory(root, runs(ran))
+        found = option_space.inventory(root, ran)
         return next(row for row in found["by_hand"] if row["metal"] == "MTLThingy")
 
     def test_a_hand_modelled_type_is_found_with_its_own_variants(self):
@@ -682,7 +663,7 @@ pub enum Where {
             "}\n"
         )
         root = tree({"blends": "fn go() { ask(Keeping::Second); }"}, shared=held)
-        found = option_space.inventory(root, runs({"blends"}))
+        found = option_space.inventory(root, {"blends"})
         row = next(one for one in found["rows"] if one["metal"] == "MTLKept")
         self.assertEqual(row["in_effect"], ["MTLKeptSecond"])
 
@@ -706,7 +687,7 @@ class Table(unittest.TestCase):
 
     def row(self, root: Path, ran: set[str]):
         """`MTLKept`'s row of the per-type table."""
-        held = option_space.inventory(root, runs(ran))
+        held = option_space.inventory(root, ran)
         return next(row for row in held["rows"] if row["metal"] == "MTLKept")
 
     def test_the_table_is_the_denominator_and_leaves_the_hand_modelled_list(self):
@@ -812,7 +793,7 @@ class Unreachable(unittest.TestCase):
             unreachable="MTLThing\tMTLThingBeta\tclaimed unreachable\tcases/blends.rs\n",
         )
         with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, runs({"blends"}))
+            option_space.inventory(root, {"blends"})
         self.assertIn("but a case compared it", str(refused.exception))
 
     def test_declaring_a_value_the_type_does_not_have_is_refused(self):
@@ -835,404 +816,6 @@ class Unreachable(unittest.TestCase):
 
     def test_a_tree_declaring_none_settles_nothing(self):
         self.assertEqual([], axis(tree({}), set())["settled"])
-
-class Crossings(unittest.TestCase):
-    """A declared crossing of two types, and the five ways a row can be false of the tree.
-
-    This is the pairs axis, and it rests on a declaration, so what it is worth is what it refuses.
-    Four of the refusals catch a row that no longer matches the sources -- a renamed cell, a module
-    that ran nothing, an axis that is not a Metal type -- and the fifth is the one that bears on the
-    claim: a module whose own text states fewer than two values of an axis cannot vary it, so a
-    single value would falsify the row and the cross is not stateable there.
-    """
-
-    #: Two values of each type, which is what a cross of the two needs.
-    PAIR = "fn go() { let a = [Thing::Beta, Thing::Gamma]; let s = Spread::LEFT | Spread::RIGHT; }"
-
-    def declared(self, text: str = "", cell: str = "blends-case", axes: str = "MTLThing+MTLSpread"):
-        """The crossings of a tree whose `blends` module states `text` and declares one row."""
-        root = tree(
-            {"blends": text or self.PAIR},
-            crossings=f"# module\tcell\taxes\twhat only the cross decides\n"
-            f"blends\t{cell}\t{axes}\tthe pair alone says which\n",
-        )
-        return option_space.inventory(root, {"blends-case": "blends"})["crossings"]
-
-    def test_a_declared_crossing_is_counted_with_its_pair(self):
-        held = self.declared()
-        self.assertEqual(len(held), 1)
-        self.assertEqual(held[0]["module"], "blends")
-        self.assertEqual(held[0]["cell"], "blends-case")
-        self.assertEqual(held[0]["axes"], ["MTLThing", "MTLSpread"])
-        self.assertEqual(held[0]["pairs"], [("MTLSpread", "MTLThing")])
-        self.assertEqual(held[0]["why"], "the pair alone says which")
-
-    def test_a_pair_is_sorted_so_either_order_is_one_pair(self):
-        # Two rows crossing the same two types in either order must count one pair, not two.
-        held = self.declared(axes="MTLSpread+MTLThing")
-        self.assertEqual(held[0]["pairs"], [("MTLSpread", "MTLThing")])
-
-    def test_a_three_axis_row_holds_its_three_pairs(self):
-        text = (
-            "fn go() { let a = [Thing::Beta, Thing::Gamma]; let s = Spread::LEFT | Spread::RIGHT; "
-            "let k = [Kept::First, Kept::Second]; }"
-        )
-        root = tree(
-            {"blends": text},
-            by_hand=BY_HAND_KEPT,
-            crossings="blends\tblends-case\tMTLThing+MTLSpread+MTLKept\tonly the triple says\n",
-        )
-        held = option_space.inventory(root, {"blends-case": "blends"})["crossings"]
-        self.assertEqual(
-            held[0]["pairs"],
-            [
-                ("MTLKept", "MTLSpread"),
-                ("MTLKept", "MTLThing"),
-                ("MTLSpread", "MTLThing"),
-            ],
-        )
-
-    def test_the_cells_may_be_the_familys_own_cases(self):
-        root = tree({"blends": self.PAIR}, crossings="blends\tfamily\tMTLThing+MTLSpread\tthe cross is read across its cases\n")
-        held = option_space.inventory(
-            root, {"blends-one": "blends", "blends-two": "blends"}
-        )["crossings"]
-        self.assertEqual(held[0]["cell"], option_space.FAMILY)
-
-    def test_a_tree_declaring_none_crosses_nothing(self):
-        root = tree({"blends": self.PAIR})
-        self.assertEqual(option_space.inventory(root, {"blends-case": "blends"})["crossings"], [])
-
-    def test_a_cell_that_is_not_a_case_of_the_module_is_refused(self):
-        # The rot this catches: a case renamed or deleted, its row left behind.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(cell="blends-renamed")
-        self.assertIn("which is not a case of blends", str(refused.exception))
-
-    def test_a_module_that_ran_no_metal_is_refused(self):
-        root = tree(
-            {"blends": self.PAIR, "others": self.PAIR},
-            crossings="others\tothers-case\tMTLThing+MTLSpread\tthe pair alone says which\n",
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("no case of others has a recording", str(refused.exception))
-
-    def test_a_family_of_one_recorded_case_is_refused(self):
-        # A grid whose cells are the family's cases needs at least two of them.
-        root = tree({"blends": self.PAIR}, crossings="blends\tfamily\tMTLThing+MTLSpread\tacross its cases\n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("a cross across cases needs at least two", str(refused.exception))
-
-    def test_an_axis_with_no_generated_value_list_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLNotAType")
-        self.assertIn("MTLNotAType, which has no generated value list", str(refused.exception))
-
-    def test_an_axis_the_module_states_one_value_of_is_refused(self):
-        # The refusal that bears on the claim: one value is a sweep's worth of an axis, so nothing
-        # in the text tells the cross from a sweep of the other axis at a fixed cell.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(text="fn go() { let a = [Thing::Beta, Thing::Gamma]; let s = Spread::LEFT; }")
-        self.assertIn("states 1 of its values by name", str(refused.exception))
-
-    def test_an_axis_the_module_states_no_value_of_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(text="fn go() { let a = [Thing::Beta, Thing::Gamma]; }")
-        self.assertIn("states 0 of its values by name", str(refused.exception))
-
-    def test_a_value_only_the_shared_sources_name_does_not_vary_an_axis(self):
-        # A module that takes its value list from the suite's shared vocabulary states none of them
-        # itself, which is how the suite's widest cross product reads here.
-        root = tree(
-            {"blends": "fn go() { let a = [Thing::Beta, Thing::Gamma]; go(SPREADS); }"},
-            shared="const SPREADS: [Spread; 2] = [Spread::LEFT, Spread::RIGHT];",
-            crossings="blends\tblends-case\tMTLThing+MTLSpread\tthe pair alone says which\n",
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("states 0 of its values by name", str(refused.exception))
-
-    def test_a_row_of_one_axis_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing")
-        self.assertIn("which is one axis", str(refused.exception))
-
-    def test_a_row_naming_an_axis_twice_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLThing")
-        self.assertIn("names an axis twice", str(refused.exception))
-
-    def test_a_row_saying_nothing_about_the_cross_is_refused(self):
-        root = tree({"blends": self.PAIR}, crossings="blends\tblends-case\tMTLThing+MTLSpread\t \n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("says nothing about what only the cross decides", str(refused.exception))
-
-    def test_a_malformed_row_is_refused(self):
-        root = tree({"blends": self.PAIR}, crossings="blends\tblends-case\tMTLThing+MTLSpread\n")
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("is not `module", str(refused.exception))
-
-    def test_a_row_declared_twice_is_refused(self):
-        root = tree(
-            {"blends": self.PAIR},
-            crossings=(
-                "blends\tblends-case\tMTLThing+MTLSpread\tthe pair alone says which\n"
-                "blends\tblends-case\tMTLThing+MTLSpread\tthe same claim again\n"
-            ),
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("is declared twice", str(refused.exception))
-
-
-#: The Metal items a field axis of the synthetic trees may name, as `coverage.py` hands them over:
-#: two fields of one type that answer no Metal type, one field whose call answers `MTLThing` --
-#: which is an enum under another name -- a field of a type the `blends` module never touches, and
-#: one the `blends` module's leg reaches only behind a guard its own data never takes, which is the
-#: two-strength reading `coverage.py` derives from the guards in the leg.
-def items(reached: str = "blends") -> dict[tuple[str, str], option_space.Item]:
-    return {
-        ("MTLWidget", "spun"): option_space.Item({reached}, ""),
-        ("MTLWidget", "setSpread:atIndex:"): option_space.Item({reached}, ""),
-        ("MTLWidget", "thing"): option_space.Item({reached}, "MTLThing"),
-        ("MTLGadget", "whirred"): option_space.Item({"others"}, ""),
-        # Reached by `blends`, stated by nobody: the shape of a field one shared encoder sets
-        # under a guard, which every case that calls the encoder reaches and only the cases whose
-        # own data asks for it ever put a value to.
-        ("MTLWidget", "counted"): option_space.Item(set(), "", {reached}),
-    }
-
-
-class OtherCrossings(unittest.TestCase):
-    """A declared crossing that is no pair of the option space, and what that second file refuses.
-
-    It holds what `crossings.tsv` cannot say -- a Metal enum crossed with a boolean or numeric
-    field, and a type crossed with itself in two slots -- so its rows are the weaker declaration
-    of the two, and its worth is again what it refuses. Three refusals are its own: a row that is
-    really a pair of the option space, a field axis that is not a Metal item this module's leg
-    reaches, and a field axis whose call answers a Metal type with a value list, which is an enum
-    under another name.
-    """
-
-    #: Two values of each type, which is what a cross naming either of them needs.
-    PAIR = "fn go() { let a = [Thing::Beta, Thing::Gamma]; let s = Spread::LEFT | Spread::RIGHT; }"
-
-    def declared(
-        self,
-        text: str = "",
-        cell: str = "blends-case",
-        axes: str = "MTLThing+MTLWidget.spun",
-        reached: str = "blends",
-        ran: dict[str, str] | None = None,
-    ):
-        """The other crossings of a tree whose `blends` module states `text` and declares one row."""
-        root = tree(
-            {"blends": text or self.PAIR},
-            other=f"# module\tcell\taxes\twhat only the cross decides\n"
-            f"blends\t{cell}\t{axes}\tonly the two together say which\n",
-        )
-        held = option_space.inventory(
-            root, ran or {"blends-case": "blends"}, items(reached)
-        )
-        return held["other_crossings"]
-
-    def test_an_enum_crossed_with_a_field_is_counted_apart_from_the_pairs(self):
-        held = self.declared()
-        self.assertEqual(len(held), 1)
-        self.assertEqual(held[0]["axes"], ["MTLThing", "MTLWidget.spun"])
-        self.assertEqual(held[0]["fields"], [("MTLWidget", "spun")])
-        self.assertEqual(held[0]["slots"], [])
-        # No pair of two Metal enums, so it adds nothing to the option space's own count.
-        self.assertEqual(held[0]["pairs"], [])
-
-    def test_the_pairs_count_does_not_hold_these_rows(self):
-        root = tree(
-            {"blends": self.PAIR},
-            other="blends\tblends-case\tMTLThing+MTLWidget.spun\tonly the two together\n",
-        )
-        held = option_space.inventory(root, {"blends-case": "blends"}, items())
-        self.assertEqual(held["crossings"], [])
-        self.assertEqual(len(held["other_crossings"]), 1)
-
-    def test_a_type_crossed_with_itself_names_its_slots(self):
-        held = self.declared(axes="MTLThing+MTLThing")
-        self.assertEqual(held[0]["slots"], ["MTLThing"])
-        self.assertEqual(held[0]["fields"], [])
-        # `(A, A)` is no pair of two types, so the pair count stays empty here too.
-        self.assertEqual(held[0]["pairs"], [])
-
-    def test_three_slots_of_one_type_are_one_row(self):
-        held = self.declared(axes="MTLThing+MTLThing+MTLThing")
-        self.assertEqual(held[0]["axes"], ["MTLThing"] * 3)
-        self.assertEqual(held[0]["slots"], ["MTLThing"])
-
-    def test_two_fields_and_no_enum_at_all_is_a_row(self):
-        held = self.declared(axes="MTLWidget.spun+MTLWidget.setSpread:atIndex:")
-        self.assertEqual(
-            held[0]["fields"], [("MTLWidget", "spun"), ("MTLWidget", "setSpread:atIndex:")]
-        )
-
-    def test_a_row_of_distinct_enums_also_holds_its_pair(self):
-        # A row that crosses two enums **and** a field is no pair-only row, and the two enums it
-        # names are still a pair of the option space: the shape is reported rather than dropped.
-        held = self.declared(axes="MTLThing+MTLSpread+MTLWidget.spun")
-        self.assertEqual(held[0]["pairs"], [("MTLSpread", "MTLThing")])
-
-    def test_a_tree_declaring_none_holds_none(self):
-        root = tree({"blends": self.PAIR})
-        held = option_space.inventory(root, {"blends-case": "blends"}, items())
-        self.assertEqual(held["other_crossings"], [])
-
-    def test_a_row_that_is_really_a_pair_of_the_option_space_is_refused(self):
-        # The refusal that keeps the two counts from overlapping, and keeps a pair from being
-        # declared here to dodge the pairs file's two-values check.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLSpread")
-        self.assertIn("that is a pair of the option space", str(refused.exception))
-
-    def test_a_field_objc2_metal_binds_nothing_for_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLWidget.spunn")
-        self.assertIn("binds no spunn on MTLWidget", str(refused.exception))
-
-    def test_a_field_of_a_type_outside_the_api_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLNotAType.spun")
-        self.assertIn("binds no spun on MTLNotAType", str(refused.exception))
-
-    def test_a_field_whose_call_answers_an_enum_is_refused(self):
-        # An enum under another name: declaring it as a field would carry none of the two-values
-        # check that the enum's own spelling carries.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLSpread+MTLWidget.thing")
-        self.assertIn("whose call answers MTLThing", str(refused.exception))
-
-    def test_a_field_this_modules_metal_leg_does_not_reach_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLGadget.whirred")
-        self.assertIn("reaches no call of it", str(refused.exception))
-
-    def test_a_field_no_module_reaches_is_refused_by_name(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(reached="others")
-        self.assertIn("attributes spun to others", str(refused.exception))
-
-    def test_a_field_reached_only_behind_a_guard_the_module_never_states_is_refused(self):
-        # The hole this closes: reachability alone is per shared encoder, so a field the leg sets
-        # under `if let Some(x) = pass.field` is reached by every case that opens a pass. A row
-        # whose module never states the field is a claim about the Metal **type** wearing a
-        # field's spelling, and is refused.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLWidget.counted")
-        held = str(refused.exception)
-        self.assertIn("sits behind a guard", held)
-        self.assertIn("ever put a value to it", held)
-
-    def test_a_field_reached_under_no_guard_at_all_is_taken(self):
-        # The other direction: a field the leg sets unconditionally has no guard to satisfy, so
-        # the stronger reading is the same as reachability and the row stands.
-        held = self.declared(axes="MTLThing+MTLWidget.spun")
-        self.assertEqual(held[0]["fields"], [("MTLWidget", "spun")])
-
-    def test_a_field_neither_reached_nor_stated_is_refused_as_unreached(self):
-        # A field of a type this module never touches is refused by the other message, which names
-        # who does reach it: the two refusals say different things and neither is the other's
-        # wording.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+MTLGadget.whirred")
-        held = str(refused.exception)
-        self.assertIn("reaches no call of it", held)
-        self.assertNotIn("sits behind a guard", held)
-
-    def test_an_axis_that_is_no_metal_item_is_refused(self):
-        # The one kind of axis neither file can hold: a grouping that is no Metal item, so there is
-        # nothing to check it against.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLThing+the fragment's own sample mask")
-        self.assertIn("neither a Metal type with a generated value list", str(refused.exception))
-
-    def test_an_enum_axis_the_module_states_one_value_of_is_refused(self):
-        # The pairs file's own check, applied here to the enum half of a row: a field axis carries
-        # no such check, and an enum axis must not lose it by sharing a row with one.
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(text="fn go() { let a = [Thing::Beta]; }")
-        self.assertIn("states 1 of its values by name", str(refused.exception))
-
-    def test_a_slot_crossing_of_an_axis_with_one_value_stated_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(text="fn go() { let a = [Thing::Beta]; }", axes="MTLThing+MTLThing")
-        self.assertIn("states 1 of its values by name", str(refused.exception))
-
-    def test_a_cell_that_is_not_a_case_of_the_module_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(cell="blends-renamed")
-        self.assertIn("which is not a case of blends", str(refused.exception))
-
-    def test_a_module_that_ran_no_metal_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(ran={"others-case": "others"})
-        self.assertIn("no case of blends has a recording", str(refused.exception))
-
-    def test_a_family_of_one_recorded_case_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(cell="family")
-        self.assertIn("a cross across cases needs at least two", str(refused.exception))
-
-    def test_the_cells_may_be_the_familys_own_cases(self):
-        held = self.declared(
-            cell="family", ran={"blends-one": "blends", "blends-two": "blends"}
-        )
-        self.assertEqual(held[0]["cell"], option_space.FAMILY)
-
-    def test_a_row_of_one_axis_is_refused(self):
-        with self.assertRaises(SystemExit) as refused:
-            self.declared(axes="MTLWidget.spun")
-        self.assertIn("which is one axis", str(refused.exception))
-
-    def test_a_row_saying_nothing_about_the_cross_is_refused(self):
-        root = tree(
-            {"blends": self.PAIR},
-            other="blends\tblends-case\tMTLThing+MTLWidget.spun\t \n",
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"}, items())
-        self.assertIn("says nothing about what only the cross decides", str(refused.exception))
-
-    def test_a_malformed_row_is_refused(self):
-        root = tree(
-            {"blends": self.PAIR}, other="blends\tblends-case\tMTLThing+MTLWidget.spun\n"
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"}, items())
-        self.assertIn("is not `module", str(refused.exception))
-
-    def test_a_row_declared_twice_is_refused(self):
-        root = tree(
-            {"blends": self.PAIR},
-            other=(
-                "blends\tblends-case\tMTLThing+MTLWidget.spun\tonly the two together\n"
-                "blends\tblends-case\tMTLThing+MTLWidget.spun\tthe same claim again\n"
-            ),
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"}, items())
-        self.assertIn("is declared twice", str(refused.exception))
-
-    def test_a_tree_handed_no_items_can_declare_no_field_axis(self):
-        # The default: a tree that passes no items has nothing to check a field against, so a
-        # field axis is refused rather than taken on trust.
-        root = tree(
-            {"blends": self.PAIR},
-            other="blends\tblends-case\tMTLThing+MTLWidget.spun\tonly the two together\n",
-        )
-        with self.assertRaises(SystemExit) as refused:
-            option_space.inventory(root, {"blends-case": "blends"})
-        self.assertIn("binds no spun on MTLWidget", str(refused.exception))
-
 
 if __name__ == "__main__":
     unittest.main()

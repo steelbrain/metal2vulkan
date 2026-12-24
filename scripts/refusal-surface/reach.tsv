@@ -1,7 +1,7 @@
 # Reach marks of docs/REFUSALS.md: section<TAB>variant<TAB>mark<TAB>why. Marks: system (a guest's
 # CoreAnimation, CoreImage or VideoToolbox plausibly reaches it), app (a typical Metal app from
 # public API), rare (specialized public API), none (no public API path). A judgment, kept by hand;
-# refusal_surface.py lists every variant that has none (--missing-reach).
+# refusal_surface.py --check names every variant that has none.
 feature	LibraryKind	none	a metallib file type Apple's toolchain is not seen to write
 feature	Stage	none	a stage outside AIR's public stages
 feature	AddressSpace	none	Apple's AGX library address spaces

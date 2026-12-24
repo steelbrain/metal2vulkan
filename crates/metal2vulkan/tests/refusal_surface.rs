@@ -9,8 +9,8 @@
 //! site can state.
 //!
 //! The runtime's refusal enums (each variant of its `Error` whose whole payload is one enum it
-//! declares) are such claims, so every variant of them carries a declared basis, and this test is
-//! what makes an absent or malformed one fail. A refusal whose basis is not settled says
+//! declares) are such claims, so every variant of them carries a declared basis, and the script's
+//! `--check` is what makes an absent or malformed one fail. A refusal whose basis is not settled says
 //! `Basis: unknown (why)`: the project's rule is that unknown stays visible, not that every row gets
 //! a green word.
 //!
@@ -30,12 +30,12 @@
 //!   which states the device axis and not Metal's answer; a declared `Basis:` line there is read and
 //!   held to the vocabulary, and is not yet required.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// The repository root.
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    metal2vulkan_devtools::workspace_dir()
 }
 
 /// The generator run with `verb`, as its own words and its exit status.
@@ -59,26 +59,12 @@ fn surface(verb: &str) -> (bool, String) {
     (run.status.success(), out)
 }
 
-/// Every refusal that claims Metal stops an input carries the basis of that claim.
-///
-/// The failure names each variant and what is wrong with its `Basis:` line. Add the line to the
-/// variant's doc comment, as its last paragraph, and regenerate
-/// `docs/REFUSALS.md`; `--missing-basis` lists them all.
-#[test]
-fn every_metal_refusal_states_its_basis() {
-    let (ok, out) = surface("--missing-basis");
-    assert!(ok, "{out}");
-    assert!(
-        out.trim().is_empty(),
-        "refusals whose basis is absent or malformed:\n{out}\n\
-         Each variant of the runtime's refusal enums ends its doc comment with \
-         `Basis: <value> (the evidence)`; a basis that is not settled is `Basis: unknown (why)`, \
-         never nothing. The values are in scripts/refusal-surface/refusal_surface.py."
-    );
-}
-
 /// `docs/REFUSALS.md` is the surface the sources state, row for row, basis included, and the
 /// runtime's generated `error/basis.rs` answers each refusal's basis from the same lines.
+///
+/// It fails first on a refusal that claims Metal stops an input and carries no basis of that claim,
+/// and names each with what is wrong with its `Basis:` line, the last paragraph of the variant's doc
+/// comment.
 ///
 /// Regenerate it with `python3 scripts/refusal-surface/refusal_surface.py`; never edit the tables.
 #[test]

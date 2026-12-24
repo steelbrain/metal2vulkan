@@ -39,18 +39,15 @@ The same lines are the runtime's `basis()` of those enums, which it writes into 
                                                                # stale (the site lists may drift),
                                                                # has no doc comment, or basis.rs
                                                                # is stale
-    scripts/refusal-surface/refusal_surface.py --table         # print the plain table only
-    scripts/refusal-surface/refusal_surface.py --missing-basis # list refusals whose basis is
-                                                               # absent or malformed
     scripts/refusal-surface/refusal_surface.py --selftest      # the basis marker's own cases
 
 It reads source text only (no build), so it runs anywhere.
 """
 import argparse
 import re
-import subprocess
 import sys
 from collections import Counter, OrderedDict, defaultdict
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -298,13 +295,17 @@ def blank_test_items(text):
     return "".join(out)
 
 
+@cache
 def source_files():
+    """`(tree, path, text)` of each source file outside the tests, its text lexed."""
+    out = []
     for tree, base in TREES:
         for p in sorted(base.rglob("*.rs")):
             rel = p.relative_to(ROOT).as_posix()
             if "/tests/" in rel or rel.endswith("/tests.rs") or rel.endswith("_tests.rs"):
                 continue
-            yield tree, rel, blank_test_items(lex(p.read_text()))
+            out.append((tree, rel, blank_test_items(lex(p.read_text()))))
+    return out
 
 
 def fn_spans(text):
@@ -679,20 +680,9 @@ def basis_rs(enums, values):
     return "\n".join(out) + "\n", faults
 
 
-# A citation of the design record, a work package or an open item, which a reader of this
-# file cannot follow: dropped from the summaries.
-REF = r"(?:refining |DESIGN )?D\d+(?:\.\d+)?(?: (?:items?|part) \d+(?:(?:, | and )\d+)*)?|WP-[A-Z0-9]+[a-z]?|U\d+"
-
-
-def strip_refs(text):
-    text = re.sub(rf"\s*\((?:{REF})(?:[,;] (?:{REF}))*\)", "", text)
-    text = re.sub(rf"[,;] (?:{REF})(?=[,;)])", "", text)
-    return re.sub(rf"\((?:{REF})[,;] ", "(", text)
-
-
 def summary(doc):
     # A rustdoc link `[text](path)` reads as its text: the path is the crate's, not this file's.
-    doc = re.sub(r"\[([^\]]+)\]\([^)\s]*\)", r"\1", strip_refs(doc.strip()))
+    doc = re.sub(r"\[([^\]]+)\]\([^)\s]*\)", r"\1", doc.strip())
     if not doc:
         return ""
     m = re.match(r"(.+?[.:])(\s|$)", doc)
@@ -739,15 +729,6 @@ def sites_cell(sites):
     shown = ", ".join(f"`{s}`" for s in first[:2])
     more = f" (+{len(first) - 2})" if len(first) > 2 else ""
     return f"{len(set(sites))}: {shown}{more}"
-
-
-def head_sha():
-    """HEAD's short sha, for the `--table` print. A tracked file carries no such stamp: it would
-    differ on every regeneration without a refusal having changed."""
-    try:
-        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"], text=True).strip()
-    except Exception:
-        return "unknown"
 
 
 def build(rt_enums):
@@ -972,45 +953,6 @@ def render(tables):
     return "\n".join(lines) + "\n"
 
 
-def plain_table(tables):
-    """One Markdown table of every refusal, most reachable first, with short device conditions."""
-    order = {k: i for i, k in enumerate(REACH_MARKS)}
-
-    def short(c):
-        parts = []
-        for p in c.split("; "):
-            p = p.replace("devices without one of ", "lacking one of ").replace("devices without ", "lacking ")
-            p = p.replace("every device (not implemented)", "all devices: not built")
-            p = p.replace("every device (no Vulkan mechanism)", "all devices: no Vulkan form")
-            p = re.sub(r"Vk(Feature|Extension|Limit|Property)::", "", p)
-            parts.append(p)
-        # Every device's refusal (not built, no Vulkan form) first, so a long list of device
-        # conditions never cuts it off.
-        parts.sort(key=lambda p: not p.startswith("all devices"))
-        s = "; ".join(parts)
-        return s if len(s) < 160 else s[:157] + "..."
-
-    rows = [(order.get(x["reach"], len(order)), sec, x) for sec, (_, rs) in tables.items() for x in rs]
-    rows.sort(key=lambda t: (t[0], t[1], t[2]["name"]))
-    out = [
-        f"# The refusal surface at `{head_sha()}`",
-        "",
-        "Reach: " + "; ".join(f"{k} = {v}" for k, v in REACH_MARKS.items()) + ".",
-        "",
-        "Basis: " + "; ".join(f"{k} = {v}" for k, v in BASIS.items()) + ".",
-        "",
-        "| Reach | Basis | Kind | Refusal | Blocks | Where | Sites |",
-        "|---|---|---|---|---|---|---|",
-    ]
-    for _, sec, x in rows:
-        n = x["sites"].split(" ")[0].rstrip(":")
-        if x["sites"].startswith("via"):
-            n = "via a helper"
-        what = x["what"] if len(x["what"]) < 110 else x["what"][:107] + "..."
-        out.append(f"| {x['reach']} | {x['basis']} | {sec} | {x['name']} | {what} | {short(x['cond'])} | {n} |")
-    return "\n".join(out) + "\n"
-
-
 def selftest():
     """The basis marker's parse, over markers written here, both ways.
 
@@ -1108,31 +1050,28 @@ def unsettled(tables):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="fail when docs/REFUSALS.md or basis.rs is stale")
-    ap.add_argument("--table", action="store_true", help="print one plain Markdown table, most reachable first")
-    ap.add_argument("--missing-reach", action="store_true", help="list variants without a reach mark")
-    ap.add_argument("--missing-basis", action="store_true", help="list refusals whose basis is absent or malformed")
     ap.add_argument("--selftest", action="store_true", help="run the basis marker's own cases")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     rt_enums = rt_refusal_enums()
     tables, missing, faults = build(rt_enums)
-    if a.missing_reach:
-        for s, n in missing:
-            print(f"{s}\t{n}")
-        return 0
-    if a.missing_basis:
-        for s, n, why in faults:
-            print(f"{s}\t{n}\t{why}")
-        return 0
-    if a.table:
-        sys.stdout.write(plain_table(tables))
-        return 0
     text = render(tables)
     enums = [(enum, enum_arms(file, enum)) for _, enum, file in rt_enums]
     code, code_faults = basis_rs(enums, {name for name, _ in enum_variants(ERROR_RS, "RefusalBasis")})
     print("".join(f"{fault}\n" for fault in code_faults), end="", file=sys.stderr)
     if a.check:
+        if faults:
+            for s, n, why in faults:
+                print(f"{s}::{n}: its `Basis:` {why}", file=sys.stderr)
+            print(
+                f"{len(faults)} refusals whose basis is absent or malformed. Every "
+                "variant of the runtime's refusal enums carries a last doc-comment line `Basis: <value> (the "
+                "evidence)`; a refusal whose basis is not settled says `Basis: unknown (why)` rather "
+                "than nothing.",
+                file=sys.stderr,
+            )
+            return 1
         # Structural: the variants, what each blocks, where, and its reach, and the totals, which
         # count variants alone (a union of two branches' rows keeps every row and one side's
         # totals). Sites and line numbers drift with every edit and are not checked.
@@ -1160,23 +1099,13 @@ def main():
             print(f"no doc comment says what it blocks: {', '.join(blank)}", file=sys.stderr)
             return 1
         if missing:
-            print(f"{len(missing)} variants without a reach mark (--missing-reach)", file=sys.stderr)
+            for s, n in missing:
+                print(f"{s}\t{n}: no reach mark in {REACH.relative_to(ROOT)}", file=sys.stderr)
             return 1
         if unsettled(tables):
             for name, sites in unsettled(tables):
                 print(f"feature::{name}: built at {sites}, with no basis this follows", file=sys.stderr)
             print("a translator refusal whose helper is not followed: settle it in follow()", file=sys.stderr)
-            return 1
-        if faults:
-            for s, n, why in faults[:20]:
-                print(f"{s}::{n}: its `Basis:` {why}", file=sys.stderr)
-            print(
-                f"{len(faults)} refusals whose basis is absent or malformed (--missing-basis). Every "
-                "variant of the runtime's refusal enums carries a last doc-comment line `Basis: <value> (the "
-                "evidence)`; a refusal whose basis is not settled says `Basis: unknown (why)` rather "
-                "than nothing.",
-                file=sys.stderr,
-            )
             return 1
         if code_faults or (BASIS_RS.read_text() if BASIS_RS.exists() else "") != code:
             print(f"{BASIS_RS.relative_to(ROOT)} is stale: rerun the script", file=sys.stderr)

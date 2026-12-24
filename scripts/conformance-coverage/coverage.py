@@ -9,13 +9,10 @@ answer is compared with it.
 Two axes, because one of them alone reads as more than it is. The **items** axis is reachability:
 one call of a selector is enough, so a selector that takes an enum counts as exercised whatever
 value reached it. The **option space** axis (`option_space.py`) is depth: of each Metal enum's and
-option set's values, which ones the suite actually compared, and — because a type whose values are
-all compared says nothing about the pairs of them — how many pairs of the option space a case puts
-to Metal at once, from the declarations in `crossings.tsv`, and, counted apart, how much
-interaction it holds that is no pair of that space, from `other_crossings.tsv`.
+option set's values, which ones the suite actually compared.
 
-Nothing here is a maintained list. Every number is derived, at the moment this runs, from four
-things already in the tree:
+Nothing here is a maintained list. Every number is derived, at the moment this runs, from what
+is already in the tree:
 
 1. `scripts/metal-coverage/coverage.tsv` — the SDK's items and whether we implement each. This
    does not re-derive that; it joins onto it.
@@ -300,10 +297,8 @@ def gated_items(leg: metal_leg.Leg, entry_points: set[str], keyed, messaged, fre
     """For each entry point, the items it reaches and the gates each reaching needs.
 
     One walk of the leg's own call graph. A call inside `Step::GetBytes =>` is reached only by a
-    case that encodes that step, and one inside `if let Some(b) = pass.visibility` only by a case
-    that states that field, so the gates around a call travel with it; a call under no gate is
-    reached by every case that calls the entry point at all. A gate set holds both kinds
-    (`metal_leg.GATE_FIELD` tells them apart) and a reaching needs every gate in it.
+    case that encodes that step, so the gates around a call travel with it; a call under no gate is reached by every
+    case that calls the entry point at all. A reaching needs every gate in its set.
 
     Three things a call reaches, and the same gate over all three: the SDK item its selector
     resolves to (`keyed`), the containers' own rows its receiver messages (`messaged`), and, on an
@@ -347,64 +342,12 @@ def gated_items(leg: metal_leg.Leg, entry_points: set[str], keyed, messaged, fre
 # The case set
 
 
-def field_setters() -> dict[str, set[str]]:
-    """Each method of the suite's own vocabulary that assigns a field, to the fields it assigns.
-
-    A case states a field either in the struct literal or through the builder the vocabulary
-    offers for it — `RenderPass::counting_into(buffer)` is how a case attaches a visibility-result
-    buffer — so without this map a case that used the builder would read as stating nothing. The
-    same shape `variant_constructors` reads for an enum's helpers, over `self.field = ..` instead.
-
-    Keyed by the method's name alone, like the guards it answers: two structs with a setter of one
-    name credit each other's field, which is generous in the direction that cannot refuse a true
-    declaration.
-    """
-    out: dict[str, set[str]] = {}
-    for path in sorted(SRC.rglob("*.rs")):
-        text = metal_leg.blanked(path.read_text())
-        for fn in metal_leg.functions(text, str(path)):
-            assigned = {
-                match.group(1)
-                for match in re.finditer(
-                    r"\bself\s*\.\s*([a-z_][a-z0-9_]*)\s*=[^=]", text[fn.start : fn.end]
-                )
-            }
-            if assigned:
-                out.setdefault(fn.name, set()).update(assigned)
-    return out
-
-
-def stated_fields(text: str, setters: dict[str, set[str]]) -> set[str]:
-    """The vocabulary fields a case module's text states, as a guard in the leg reads them.
-
-    Three spellings, all of them the module's own text: a struct literal's `field: value`, an
-    assignment onto a value (`pass.size = cell.b_area`), and a call of a builder that assigns the
-    field (`setters`).
-
-    Read generously, and deliberately so. A `let size: u32` reads as stating `size`, and a field a
-    module states as `None` or `false` reads the same as one it states a value for — the two
-    values of a boolean are nowhere in this text, which is the limit a field axis already carries.
-    What the reading is exact about is the only thing the check turns on: a module that never
-    mentions the field at all states none of it.
-    """
-    out = {match.group(1) for match in re.finditer(r"\b([a-z_][a-z0-9_]*)\s*:", text)}
-    out |= {
-        match.group(1)
-        for match in re.finditer(r"\.\s*([a-z_][a-z0-9_]*)\s*=[^=]", text)
-    }
-    for match in re.finditer(r"\.\s*([a-z_][a-z0-9_]*)\s*\(", text):
-        out |= setters.get(match.group(1), set())
-    return out
-
-
-def case_families(
-    side: list[str], enums: set[str], constructors, setters: dict[str, set[str]]
-) -> dict[str, dict]:
+def case_families(side: list[str], enums: set[str], constructors) -> dict[str, dict]:
     """Each case module, with the vocabulary its cases use and what it loosens.
 
     A module's cases share one `run`, so the module is the unit a call site can be attributed to
-    without running anything: which `Side` methods its text calls, which variants of the
-    vocabulary its text builds, and which of its fields its text states.
+    without running anything: which `Side` methods its text calls, and which variants of the
+    vocabulary its text builds.
     """
     out: dict[str, dict] = {}
     for path in sorted((SRC / "cases").glob("*.rs")):
@@ -425,10 +368,6 @@ def case_families(
         out[path.stem] = {
             "calls": calls,
             "variants": variants,
-            # The vocabulary fields the module's text states, which is what a guard in the leg
-            # (`metal_leg.guards_of`) is satisfied by: a field written in a struct literal, one
-            # assigned onto a value, and one a builder of the vocabulary assigns for it.
-            "states": stated_fields(text, setters),
             # What the module loosens, and what it names as the justification. Comparison is
             # exact by default, so a module with no tolerance compares every measured field.
             #
@@ -542,21 +481,6 @@ def recordings(families: dict[str, dict]) -> list[dict]:
     return out
 
 
-def known_gaps() -> list[tuple[str, str]]:
-    """The ledger's rows, as `(case, what it is waiting on)`."""
-    out = []
-    for name in ("known-gaps-rt.tsv",):
-        path = SUITE / name
-        if not path.exists():
-            continue
-        for line in path.read_text().splitlines():
-            if not line.strip() or line.startswith("#"):
-                continue
-            fields = line.split("\t")
-            out.append((fields[0], fields[-1]))
-    return out
-
-
 #: A facts type's struct, and one field of it.
 STRUCT = re.compile(r"\npub struct (\w+) \{\n(.*?)\n\}", re.S)
 FIELD = re.compile(r"^    pub (\w+): (.+),$", re.M)
@@ -637,56 +561,6 @@ def field_facts(families: dict[str, dict]) -> list[dict]:
 # The join
 
 
-def metal_items(
-    index: dict[tuple[str, str], dict[str, str]],
-    by_item: dict[tuple[str, str], dict[str, set[str]]],
-    stated: dict[tuple[str, str], dict[str, set[str]]],
-    api: metal_leg.Api,
-) -> dict[tuple[str, str], option_space.Item]:
-    """Every Metal item a crossing may name as a field axis, from the sources already read.
-
-    The key is the items axis's own -- `(container, item name)` of `scripts/metal-coverage`'s map
-    -- so a field axis names an item this document already has a row for rather than a word a
-    row's author chose. Each carries the Metal type its call answers, which is what tells a boolean
-    or numeric field from an enum-valued one, and the case modules that reach it, in the two
-    strengths the sources can say apart:
-
-    * `by_item` -- reached at all, which is the items axis's own join and what that axis counts;
-    * `stated` -- reached through a call site whose guards the module's own data can take. The leg
-      sets fifty fields of a pass descriptor in one function, each under `if let Some(x) =
-      pass.field`, so every case that opens a pass reaches all fifty by the first reading and only
-      the ones it states by the second. A crossing's field axis is checked against the second, so
-      a row says the module put a value to **that field** and not merely to that Metal type.
-
-    The answered type is `objc2-metal`'s, keyed by the selector it binds for the item: a property
-    is bound under its own name, and an Objective-C `BOOL` property under `isName` as well, so
-    both spellings are looked for and a property bound under neither answers nothing here. That is
-    sound in the one direction this is used: an item whose answered type is unknown is **not**
-    refused as an enum under another name, so the check can read short of the truth and never over
-    it.
-    """
-    answered: dict[tuple[str, str], str] = {}
-    for (metal, rust), one in api.answers.items():
-        selector = api.selector.get((metal, rust), rust)
-        for spelling in (selector, rust):
-            answered.setdefault((metal, spelling), one)
-            if spelling.startswith("is") and len(spelling) > 2:
-                tail = spelling[2].lower() + spelling[3:]
-                answered.setdefault((metal, tail), one)
-    out: dict[tuple[str, str], option_space.Item] = {}
-    for key, row in index.items():
-        if not key[0] or key[1] == key[0]:
-            # A free function's empty container, and a container's own row, which names the type
-            # and not a field of it.
-            continue
-        out[key] = option_space.Item(
-            set(stated.get(key, {})),
-            answered.get(key, ""),
-            set(by_item.get(key, {})),
-        )
-    return out
-
-
 def inventory():
     """Everything the document states, derived."""
     api = metal_leg.Api.read(API)
@@ -717,40 +591,23 @@ def inventory():
     messaged = messaged_rows(leg, api, selves)
     side = side_methods()
     constructors = variant_constructors(enums)
-    setters = field_setters()
-    families = case_families(side, enums, constructors, setters)
+    families = case_families(side, enums, constructors)
     records = recordings(families)
 
     # The call graph, from each `Side` method the Metal leg implements.
     entries = {fn for fn in leg.calls_function} | {call.function for call in leg.calls}
     gated = gated_items(leg, entries & set(side), keyed, messaged, frees)
 
-    # An item to the families that reach it, and how. And, apart from it, the stronger reading: the
-    # families whose own data can take the guards around the call site they reach it through.
-    # Only a crossing's field axis is checked against that second reading; the items axis counts
-    # reachability, which is what it has always claimed and what its own prose says.
+    # An item to the families that reach it, and how.
     by_item: dict[tuple[str, str], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
-    stated: dict[tuple[str, str], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     for module, family in families.items():
         if not family["ran"]:
             # Nothing of this module's Metal is ever executed.
             continue
         for method in family["calls"]:
             for item, gates in gated.get(method, {}).items():
-                for gate in gates:
-                    named = {
-                        one for one in gate if not one.startswith(metal_leg.GATE_FIELD)
-                    }
-                    if not named <= family["variants"]:
-                        continue
+                if any(gate <= family["variants"] for gate in gates):
                     by_item[item][module].add(method)
-                    fields = {
-                        one.removeprefix(metal_leg.GATE_FIELD)
-                        for one in gate
-                        if one.startswith(metal_leg.GATE_FIELD)
-                    }
-                    if fields <= family["states"]:
-                        stated[item][module].add(method)
 
     # Calls the leg makes that no family was found to reach: a call site this cannot attribute.
     reached = {item for method in gated.values() for item in method}
@@ -769,7 +626,6 @@ def inventory():
         "records": records,
         "gated": gated,
         "by_item": by_item,
-        "stated": stated,
         "called": sorted(called),
         "unattributed": sorted(called - set(by_item)),
         "unreachable": sorted(called - reached),
@@ -779,23 +635,11 @@ def inventory():
         "messaged": messaged,
         "unbound": unbound(rows, index, api),
         "unlisted": unlisted,
-        "gaps": known_gaps(),
         "field_facts": field_facts(families),
-        # The second axis. A case whose answer Metal never ran puts no value to Metal, which is
-        # the same gate the items axis applies to a call; the axis reads the values a module states
-        # and the crossings a case declares, so it is handed the cases and joins them itself.
-        #
-        # `metal_items` is what a crossing over a Metal **field** is checked against: the items
-        # axis's own join of item to the modules reaching it, and what each call answers. One
-        # vocabulary, so a field axis names a call this document already reports as exercised.
+        # The second axis. A module no answer of which Metal ran puts no value to Metal, which is the
+        # same gate the items axis applies to a call.
         "option_space": option_space.inventory(
-            ROOT,
-            {
-                case: module
-                for module, family in families.items()
-                for case in family["ran"]
-            },
-            metal_items(index, by_item, stated, api),
+            ROOT, {module for module, family in families.items() if family["ran"]}
         ),
     }
 
@@ -817,240 +661,6 @@ def families_line(modules: dict[str, set[str]]) -> str:
 def names_line(names: list[str]) -> str:
     """Enumerator names as the document prints them."""
     return ", ".join(f"`{name}`" for name in names)
-
-
-def write_crossings(w, space) -> None:
-    """The third axis: the crossings a case declares, in two counts that are never added.
-
-    *The pairs of the option space* is `crossings.tsv`: every axis a Metal enum, so the number is
-    comparable with the per-value columns above. *The crossings that are not pairs* is
-    `other_crossings.tsv`: a Metal enum crossed with a boolean or numeric Metal field, or one type
-    crossed with itself in two slots. Both are declarations and both are floors; they measure
-    different things and one headline of the two would measure neither.
-    """
-    rows = space["rows"]
-    held = space["crossings"]
-    other = space["other_crossings"]
-    pairs = sorted({pair for row in held for pair in row["pairs"]})
-    crossed = sorted({axis for row in held for axis in row["axes"]})
-    # An enum a row of the second file names is crossed too, so the work list below is read
-    # against both. A field axis is no Metal enum and names none.
-    crossed_at_all = set(crossed) | {
-        axis for row in other for axis in row["axes"] if "." not in axis
-    }
-    slots = sorted({axis for row in other for axis in row["slots"]})
-    fields = sorted({f"{ty}.{name}" for row in other for ty, name in row["fields"]})
-    with_slots = sum(1 for row in other if row["slots"])
-    with_fields = sum(1 for row in other if row["fields"])
-    # The work list: a type the suite has real per-value depth in and crosses with nothing, in
-    # either file. One compared value is not depth, so the floor is two.
-    thin = sorted(
-        (row for row in rows if len(row["compared"]) >= 2 and row["metal"] not in crossed_at_all),
-        key=lambda r: (-len(r["compared"]), r["metal"]),
-    )
-
-    w("### By crossing, which is depth in the combinations")
-    w("")
-    w(
-        "Every column above is per value, and the pairs are where most of the behaviour an "
-        "implementation can get wrong lives: a side can be right about each value of two types "
-        "alone and wrong about a cell of the two together. This counts the crossings, which is a "
-        "third thing again — not reach, not per-value depth, but how many **pairs of the option "
-        "space** a case puts to Metal at once."
-    )
-    w("")
-    w(
-        "A crossing is **declared**, in `scripts/conformance-coverage/crossings.tsv`: one row a "
-        "crossing, naming the case module, the cell its falsification is read at (one of the "
-        "module's recorded cases, or `family` where the cross is read across the family's cases "
-        "rather than inside one of them), the Metal types crossed, and what only the cross decides. The count is therefore of "
-        "crossings **declared**, never of crossings proved, and what makes the list worth reading "
-        "is what the derivation refuses. **This document is not written** if a row names a module "
-        "no case of which ran Metal, a cell that is not one of that module's recorded cases, an "
-        "axis with no generated value list, fewer than two axes or one axis twice, or an axis of "
-        "which the module's own text states **fewer than two values by name** — a module that "
-        "cannot vary an axis cannot cross it, so one value would falsify the row."
-    )
-    w("")
-    w("What this axis cannot see, stated rather than implied:")
-    w("")
-    w(
-        "- **Whether the expected answer needs both axes.** No reading of the text can say that: it "
-        "is a property of the case's reasoning. The last column says it in words, for a reader to "
-        "check against the case, and the refusals above check only that the claim is **stateable** "
-        "— that the module varies both axes and the cell ran Metal."
-    )
-    w(
-        "- **A crossing nobody declared.** Every number here is a floor by exactly that. A family "
-        "that crosses two types and carries no row counts for nothing, so this axis grows by "
-        "declaration and not by discovery."
-    )
-    w(
-        "- **An axis that is not a Metal enum or option set.** A crossing of a type with a boolean "
-        "or numeric Metal field — `alphaToCoverageEnabled`, a LOD clamp, an extent, a reset range "
-        "— and a type crossed with **itself in two slots**, which the two stencil faces are, are "
-        "real depth and are no pair of this option space. They are **not** uncounted: they are "
-        "declared in `other_crossings.tsv` and counted in their own table below, apart from these "
-        "numbers and never added into them."
-    )
-    w(
-        "- **An axis that is no Metal item at all.** A pixel format's class, the shape of a "
-        "shader's output, whether a fragment writes its own sample mask: neither file can name "
-        "one, because neither has anything to check such an axis against. That depth is in the "
-        "suite and in no count here."
-    )
-    w(
-        "- **A module that takes its value list from the suite's shared vocabulary** states none of "
-        "those values itself, so its cross cannot be declared until the module names them. The "
-        "per-value columns above hold such values in their own *shared only* column for the same "
-        "reason."
-    )
-    w(
-        "- **Which cell varies which axis.** The values are read from the **module's** text while "
-        "the claim is about a cell of it, so a module whose cases each fix one axis reads as "
-        "varying both. `family` says outright that the cross is read across the cases; a named "
-        "cell is the one case the row's reasoning is read at."
-    )
-    w(
-        "- **A triple told apart from three pairs.** A row of three axes counts as its three "
-        "pairs, and an interaction no pair of its axes can see is not distinguished from them."
-    )
-    w("")
-    w("| | |")
-    w("|---|---|")
-    w(f"| pairs of the option space declared | {len(held)} |")
-    w(f"| distinct pairs of Metal types crossed | {len(pairs)} |")
-    w(f"| types in at least one such pair | {len(crossed)} |")
-    w(
-        "| types with two or more values compared and in no crossing of **either** table | "
-        f"{len(thin)} |"
-    )
-    w("")
-    if not held:
-        w(
-            "None are declared, so the pairs of this option space are measured at nothing and "
-            "every per-value column above stands alone."
-        )
-        w("")
-        return
-    w("| case module | cell | crossed | what only the cross decides |")
-    w("|---|---|---|---|")
-    for row in sorted(held, key=lambda r: (r["module"], r["cell"], r["axes"])):
-        axes = " x ".join(f"`{axis}`" for axis in row["axes"])
-        cell = "its cases" if row["cell"] == option_space.FAMILY else f"`{row['cell']}`"
-        w(f"| `{row['module']}` | {cell} | {axes} | {row['why']} |")
-    w("")
-    write_other_crossings(w, other, slots, fields, with_slots, with_fields)
-    w("#### Types with per-value depth and no crossing")
-    w("")
-    w(
-        "The work list of this axis, and the shape of the answer to *is the depth sufficient?*: "
-        "each of these is a type the suite compared two or more values of and crossed with "
-        "nothing in **either** table. The number is the values compared. A row is a question and "
-        "not a verdict — the type may be crossed by a family that declared no row, and a type "
-        "whose values cannot interact with anything has nothing to answer — but a type deep on "
-        "the per-value axis and absent here is where a cell of a pair is least likely to have "
-        "been looked at."
-    )
-    w("")
-    for row in thin:
-        w(f"- **`{row['metal']}`**, {len(row['compared'])} of {len(row['values'])} compared")
-    w("")
-
-
-def write_other_crossings(w, other, slots, fields, with_slots, with_fields) -> None:
-    """The crossings that are not pairs of the option space, counted apart from the pairs."""
-    w("#### Crossings that are not pairs of the option space")
-    w("")
-    w(
-        "The table above counts pairs of two Metal **enums**, because that is what the per-value "
-        "columns measure the depth of. A crossing of an enum with a Metal field that is a "
-        "**boolean** or a **number**, and a crossing of one type with **itself in two or more "
-        "slots**, is depth of the same kind and is no pair of that space. These are declared in "
-        "`scripts/conformance-coverage/other_crossings.tsv`, in rows of the same four fields, and "
-        "counted here. **The two counts are never added together**: one says how much of the "
-        "option space's own grid a case puts to Metal, the other how much interaction the suite "
-        "holds that the option space cannot express, and a sum of them would say neither."
-    )
-    w("")
-    w(
-        "An axis there is a Metal enum with a generated value list, which **may** be named more "
-        "than once — that repetition is the type-in-two-slots crossing and the count of names is "
-        "the count of slots — or one Metal item of one Metal type, spelled as the items axis keys "
-        "it (`MTLRenderPipelineDescriptor.alphaToCoverageEnabled`, "
-        "`MTLArgumentEncoder.setArgumentBuffer:offset:`)."
-    )
-    w("")
-    w(
-        "**This document is not written** if such a row names a module no case of which ran Metal, "
-        "a cell that is not one of that module's recorded cases, fewer than two axes, nothing that "
-        "the cross decides, or an **enum** axis of which the module's own text states fewer than "
-        "two values by name. Three refusals are this table's own:"
-    )
-    w("")
-    w(
-        "- **a row every axis of which is a Metal enum named once.** That is a pair of the option "
-        "space: it belongs in the table above, under the check that the module states two values "
-        "of each axis, and a row parked here would be the same claim under a weaker rule;"
-    )
-    w(
-        "- **a field axis `objc2-metal` binds no such item for, or one this module's own data "
-        "never reaches.** The leg must hold a call of that field at a site whose guards this "
-        "module's text satisfies. Reachability is the items axis's own join, so a field axis names "
-        "a call this document already reports as exercised rather than a word a row's author "
-        "chose; the guards are what make the row a claim about that **field** and not about any "
-        "field of its Metal type. One shared encoder sets a pass descriptor's fields in one "
-        "function, each under `if let Some(x) = pass.field`, so by reachability alone every case "
-        "that opens a pass reaches them all — which would let a case attaching no visibility "
-        "buffer declare a crossing on `visibilityResultBuffer`;"
-    )
-    w(
-        "- **a field axis whose call answers a Metal type with a generated value list.** Such a "
-        "field is an enum under another name — `MTLTextureDescriptor.storageMode` is one — and "
-        "naming it as a field would dodge the two-values check the enum spelling carries."
-    )
-    w("")
-    w(
-        "What **cannot** be checked for a field axis, and is therefore what only a reader can "
-        "check: that the module put **two values** of the field to Metal. A boolean's two values "
-        "and a number's range are nowhere in the text this reads and in no recording's "
-        "transcript, so a field axis carries the field being Metal's and this module stating it, "
-        "and nothing about variation — and a field a module states as `None` or `false` reads "
-        "here exactly like one it states a value for. For the same reason a **bare boolean** "
-        "guard in the leg (`if descriptor.read_only {`) is no guard here: its body is reached on "
-        "one of the field's two values, and which one a case states is what this cannot see. An "
-        "enum axis carries the two-values check here exactly as it does above, which is why a "
-        "row's enum axes are the stronger half of it. The last column, as above, is for a reader "
-        "against the case."
-    )
-    w("")
-    w("| | |")
-    w("|---|---|")
-    w(f"| crossings declared that are not pairs of the option space | {len(other)} |")
-    w(f"| of those, naming a type in two or more slots | {with_slots} |")
-    w(f"| of those, naming a Metal field that is a boolean or a number | {with_fields} |")
-    w(f"| distinct Metal fields crossed | {len(fields)} |")
-    w(f"| distinct Metal types crossed with themselves | {len(slots)} |")
-    w("")
-    w(
-        "The two *of those* rows are not a partition and do not sum to the first: a row may name "
-        "both, as the sampler row crossing its two filter slots with a LOD clamp does."
-    )
-    w("")
-    if not other:
-        w(
-            "None are declared, so how much interaction the suite holds outside the option "
-            "space's own pairs is measured at nothing."
-        )
-        w("")
-        return
-    w("| case module | cell | crossed | what only the cross decides |")
-    w("|---|---|---|---|")
-    for row in sorted(other, key=lambda r: (r["module"], r["cell"], r["axes"])):
-        axes = " x ".join(f"`{axis}`" for axis in row["axes"])
-        cell = "its cases" if row["cell"] == option_space.FAMILY else f"`{row['cell']}`"
-        w(f"| `{row['module']}` | {cell} | {axes} | {row['why']} |")
-    w("")
 
 
 def write_option_space(w, space) -> None:
@@ -1163,10 +773,7 @@ def write_option_space(w, space) -> None:
     w(
         "- **Combinations.** Every column here is per value. A type whose values are all compared "
         "says nothing about the pairs and triples of them, which is where most of the behaviour "
-        "an implementation can get wrong lives. *By crossing* below counts what a case states "
-        "together, in two numbers kept apart: the pairs of this option space, and the crossings "
-        "that are no pair of it — an enum with a boolean or numeric field, a type with itself in "
-        "two slots. Each is a floor by every crossing nobody declared."
+        "an implementation can get wrong lives."
     )
     w(
         "- **Metal's API validation is excluded.** Its complaints name enumerators, and the suite "
@@ -1250,7 +857,6 @@ def write_option_space(w, space) -> None:
             w(f"- **`{metal}`**, {len(named)} of {len(next(r for r in rows if r['metal'] == metal)['values'])}: {why}.")
             w(f"  Held by `{finding}`: " + ", ".join(f"`{value}`" for value in named))
         w("")
-    write_crossings(w, space)
     unreadable = [row for row in rows if row["named_no_value"]]
     if unreadable:
         w("### Types a case is about, whose values this axis cannot read")
@@ -1395,10 +1001,7 @@ def write(data) -> str:
     w(
         "Both are **per value**, which is the limit the suite's own blind spot sits in: a side can "
         "be right about every value of two types alone and wrong about a cell of the two together. "
-        "*By crossing* inside the option-space axis counts what a case puts to Metal at once, "
-        "from declarations the generator checks: the pairs of the option space, and — counted "
-        "apart and never added in — the crossings that are no pair of it. They are the only "
-        "numbers here about interactions, and each is a floor by every crossing nobody declared."
+        "No number here is about interactions."
     )
     w("")
 
@@ -1558,22 +1161,13 @@ def write(data) -> str:
         f"| of those, reached only where this cannot name the family | "
         f"{len(data['unattributed'])} |"
     )
-    w(f"| ledger rows (a case whose gap is recorded) | {len(data['gaps'])} |")
-    space = data["option_space"]
-    w(
-        "| declared crossings of the option space (pairs put to Metal at once) | "
-        f"{len(space['crossings'])} |"
-    )
-    w(
-        "| declared crossings that are no pair of it (a boolean or numeric field, or one type in "
-        f"two slots) | {len(space['other_crossings'])} |"
-    )
     w("")
     w(
-        "A tolerance names a **site of a transcript**, not an item, so the last two rows are read "
-        "as written: a case that loosens one site of its own transcript may compare every other "
-        "field of it exactly, and this derivation cannot tell which of a case's fields came from "
-        "which Metal call. Where the distinction matters, read the case."
+        "A tolerance names a **site of a transcript**, not an item, so the two rows of cases that "
+        "loosen nothing and something are read as written: a case that loosens one site of its own "
+        "transcript may compare every other field of it exactly, and this derivation cannot tell "
+        "which of a case's fields came from which Metal call. Where the distinction matters, read "
+        "the case."
     )
     w("")
     w(
@@ -1846,17 +1440,10 @@ def write(data) -> str:
     w("## The ledger")
     w("")
     w(
-        "A case whose difference from Metal is recorded rather than compared away. The ledger "
+        "A case whose difference from Metal is recorded rather than compared away has a row in "
+        "[known-gaps-rt.tsv](../crates/metal2vulkan-conformance/known-gaps-rt.tsv). The ledger "
         "fails a run in both directions, so a row that no longer holds is a report of its own."
     )
-    w("")
-    if data["gaps"]:
-        w("| case | waiting on |")
-        w("|---|---|")
-        for case, waiting in data["gaps"]:
-            w(f"| `{case}` | {waiting[:160]}{'…' if len(waiting) > 160 else ''} |")
-    else:
-        w("No rows.")
     w("")
     return "\n".join(out) + "\n"
 

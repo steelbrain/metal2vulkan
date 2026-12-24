@@ -774,9 +774,7 @@ impl Case for ResolvedSample {
 mod tests {
     use super::*;
 
-    /// The case states **every** `MTLMultisampleStencilResolveFilter` by name, which is what
-    /// licenses the crossing row in `scripts/conformance-coverage/crossings.tsv`: a module that
-    /// cannot vary an axis cannot cross it.
+    /// The case states **every** `MTLMultisampleStencilResolveFilter` by name.
     #[test]
     fn the_swept_stencil_filters_are_every_value_metal_defines() {
         let mut swept: Vec<u64> = STENCIL_FILTERS.iter().map(|f| f.raw()).collect();
