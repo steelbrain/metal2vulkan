@@ -55,15 +55,14 @@
 
 use crate::cache::{self, Key, Lowerings};
 use crate::constants::Constants;
-use crate::counters::{
-    Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall, OWN,
-};
+use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
 use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
+use crate::fault::{Held, PipelinePart};
 use crate::hazard::Access;
 use crate::kernel_map::{under_bindings, Aliases, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
 use crate::last_used::LastUsed;
@@ -3178,7 +3177,7 @@ impl RenderCompiled {
         }
         Ok(RenderCompiled {
             core: Arc::clone(core),
-            origin: OWN,
+            origin: Origin::unnamed(),
             own,
             bare: no_inputs,
             fixed,
@@ -4124,7 +4123,8 @@ impl RenderCompiled {
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {
+        let of = (&self.origin, PipelinePart::Library);
+        created_through_cache(core, of, key, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`floor::Capabilities::pipeline_libraries`), whose subset this is.
@@ -5073,6 +5073,14 @@ impl RenderInner {
 impl Drop for RenderInner {
     fn drop(&mut self) {
         self.numbered.release(&self.compiled.core);
+    }
+}
+
+impl RenderCompiled {
+    /// The content's functions, and the last driver calls that made its pipelines and their
+    /// libraries, for a loss ([`crate::HeldPipeline`]).
+    pub(crate) fn held(&self) -> Held {
+        (self.origin.functions, self.origin.creations())
     }
 }
 

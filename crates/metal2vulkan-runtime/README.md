@@ -11416,8 +11416,9 @@ to the loss. Lavapipe (Mesa 26.2.4) lists none.
 
 On every device, `Device::loss_timing` names when the first loss came against the last time the
 completion thread saw the GPU complete the device's work, how long the failing call was inside the
-driver, and what the runtime was freeing and had freed just before the loss (`LossTiming`, one line
-by its `Display`). The line has four parts, joined by "; ":
+driver, what the runtime was freeing and had freed, each command buffer in flight with the pipelines
+it holds, and when pipelines were last destroyed (`LossTiming`, one line by its `Display`). The line
+has six parts, joined by "; ":
 
 - "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
   flight then", or "the completion thread saw no completion before the loss";
@@ -11426,9 +11427,29 @@ by its `Display`). The line has four parts, joined by "; ":
   `vkQueueSubmit2` (`LossTiming::call_met_free`), or "the runtime did not time the failing call";
 - "1 frees in flight at the loss" (`LossTiming::frees_in_flight`: `Gauges::frees_in_flight` as the
   loss came);
-- "2 ranges freed in the 1 s before the loss, oldest first: " and each range as a fault report
-  names it, its ages counted back from the loss (`LossTiming::freed`), or "no range freed in the
-  1 s before the loss".
+- "2 ranges freed from 1 s before the last completion on, oldest first: " and each range as a fault
+  report names it, its ages counted back from the loss (`LossTiming::freed`), or "no range freed from
+  1 s before the last completion on"; from 1 s before the loss, where the completion thread saw no
+  completion;
+- "1 command buffers in flight at the loss, oldest first: 0x13 of queue 2, committed 10.900 s before,
+  3 pipelines, last made: render 0x2a (link 11.000 s before in 0.000020 s, compiled, beside 0 others, on worker-1;
+  library 11.020 s before in 0.017400 s, compiled, beside 2 others, on worker-1)", or "no command buffer in flight at
+  the loss" (`LossTiming::unfinished`);
+- "the last pipelines destroyed 12.000 s, 11.500 s before", or "no pipeline destroyed"
+  (`LossTiming::pipelines_destroyed`: the last 8 `vkDestroyPipeline` calls).
+
+`LossTiming::unfinished` names the oldest 64 command buffers in flight at the loss, each submitted by a
+`vkQueueSubmit2` that succeeded and not seen complete, however many committed after it have finished;
+those of a failing `vkQueueSubmit2` itself are only among `Device::recent_command_buffers`. Each has
+its tag, its queue, its commit's host time, and every pipeline state its encoders set and every
+variant of a kernel its dispatches ran (`HeldPipeline`), each with its functions' hashes and the
+driver calls that made its pipelines (`PipelineCreation`): what the call made (a whole pipeline, a
+library, a link of two), when, for how long, on which thread, whether the pipeline cache answered it,
+and how many other such calls the driver was running as it began. The line names of each command buffer its 4 most recently made pipelines, each with its last 4
+calls. A translated kernel module and a render state's content each keep their last 16 such calls,
+written as each returns; each `vkDestroyPipeline` on the reaper thread notes its time. The list of
+command buffers is read at the loss from what the completion side holds to retire them, so a commit, a
+draw and a dispatch do nothing for it.
 
 The runtime times two calls. One is a `vkQueueSubmit2` of the submit thread's, timed by the clock
 reads around each call that `Metrics::submit_call_nanos` already sums; whether a free ran beside it

@@ -11,8 +11,9 @@
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
+use crate::UnfinishedCommandBuffer;
 use crate::{BlockId, BoundState, CommandBufferError, LossTiming};
-use crate::{FaultRange, RangeFreed};
+use crate::{FaultRange, HeldPipeline, PipelineCreation, PipelinePart, RangeFreed};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -328,6 +329,19 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
             waited_for,
         }),
     };
+    let held = |state, creations| HeldPipeline {
+        state: Some(state),
+        functions: [None; 3],
+        creations,
+    };
+    let made = |part, began, cache_hit: Option<bool>| PipelineCreation {
+        part,
+        began,
+        nanos: 17_400_000,
+        in_flight: 2,
+        cache_hit,
+        thread: cache_hit.map(|_| "worker-1".to_owned()),
+    };
     let seen = LossTiming {
         at: 7_000_000_000,
         last_completion: Some(4_655_000_000),
@@ -351,29 +365,60 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
                 Some(17),
             ),
         ],
+        unfinished: vec![
+            UnfinishedCommandBuffer {
+                tag: 0x13,
+                queue: 2,
+                committed: 6_000_000_000,
+                pipelines: vec![
+                    held(BoundState::Compute(0x7), Vec::new()),
+                    held(
+                        BoundState::Render(0x2a),
+                        vec![
+                            made(PipelinePart::Library, 5_900_000_000, Some(false)),
+                            made(PipelinePart::Link, 5_950_000_000, None),
+                        ],
+                    ),
+                ],
+            },
+            UnfinishedCommandBuffer {
+                tag: 0,
+                queue: 1,
+                committed: 6_250_000_000,
+                pipelines: Vec::new(),
+            },
+        ],
+        pipelines_destroyed: vec![5_000_000_000, 6_500_000_000],
     };
     assert_eq!(
         seen.to_string(),
         "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
          buffers in flight then; the failing call returned it after 0.000125 s in the driver, \
-         while a free of the runtime's ran; 1 frees in flight at the loss; 2 ranges freed in the \
-         1 s before the loss, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
+         while a free of the runtime's ran; 1 frees in flight at the loss; 2 ranges freed from \
+         1 s before the last completion on, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
          freed 0.500 s before with 2 command buffers in flight; export block 4 [0x50000000, \
          +0x10000) made 6.000 s before, freed 0.120 s before with 2 command buffers \
-         in flight, after command buffer 17 retired"
+         in flight, after command buffer 17 retired; 2 command buffers in flight at the loss, \
+         oldest first: 0x13 of queue 2, committed 1.000 s before, 2 pipelines, last made: render \
+         0x2a (link 1.050 s before in 0.017400 s, beside 2 others, on a thread without a name; library 1.100 s \
+         before in 0.017400 s, compiled, beside 2 others, on worker-1); 0x0 of queue 1, committed 0.750 s before, \
+         0 pipelines; the last pipelines destroyed 2.000 s, 0.500 s before"
     );
     let waited = LossTiming {
         call_nanos: Some(2_000_100_000),
         call_met_free: None,
         frees_in_flight: 0,
         freed: Vec::new(),
+        unfinished: Vec::new(),
+        pipelines_destroyed: Vec::new(),
         ..seen.clone()
     };
     assert_eq!(
         waited.to_string(),
         "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
          buffers in flight then; the failing call returned it after 2.000100 s in the driver; 0 \
-         frees in flight at the loss; no range freed in the 1 s before the loss"
+         frees in flight at the loss; no range freed from 1 s before the last completion on; no \
+         command buffer in flight at the loss; no pipeline destroyed"
     );
     let none = LossTiming {
         at: 7_000_000_000,
@@ -383,11 +428,14 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
         call_met_free: None,
         frees_in_flight: 0,
         freed: Vec::new(),
+        unfinished: Vec::new(),
+        pipelines_destroyed: Vec::new(),
     };
     assert_eq!(
         none.to_string(),
         "the completion thread saw no completion before the loss; the runtime did not time the \
-         failing call; 0 frees in flight at the loss; no range freed in the 1 s before the loss"
+         failing call; 0 frees in flight at the loss; no range freed from 1 s before the loss on; \
+         no command buffer in flight at the loss; no pipeline destroyed"
     );
 }
 
@@ -416,7 +464,7 @@ fn the_ranges_freed_since_a_time_are_the_newest_freed() {
 /// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT};
+    use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT, TRAIL};
     use crate::memory::GateAt;
     use crate::tests::allocation_retries::HeldFrees;
     use crate::tests::command::on_device::{
@@ -427,8 +475,9 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::skips::skipped;
     use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
-    use crate::{CommandBuffer, PixelFormat, RecentCommandBuffer};
+    use crate::{CommandBuffer, ComputePipelineState, PipelinePart};
     use crate::{Device, TextureUsage};
+    use crate::{PixelFormat, RecentCommandBuffer};
     use ash::vk;
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     use std::sync::mpsc;
@@ -927,6 +976,177 @@ mod on_device {
         });
     }
 
+    /// A loss names every command buffer in flight at it, however many were committed on its queue
+    /// since: here more than a queue's record keeps. They are of two queues, oldest first, each by its tag, its queue and its commit's time,
+    /// with each pipeline it holds: the state's tag, and the driver calls that made it, each by
+    /// its time and its thread. The one that completed before the loss is not among them. With
+    /// them, when pipelines were last destroyed.
+    #[test]
+    fn a_lost_device_names_each_command_buffer_in_flight_and_how_its_pipelines_were_made() {
+        each_device(|name, _, device| {
+            const COMMITTED: u64 = RECENT as u64 + 4;
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let queues = [(); 2].map(|()| device.new_command_queue(64).expect("a queue"));
+            let dispatched = |of: usize, tag: u64, state: &ComputePipelineState| {
+                let command_buffer = queues[of].command_buffer().expect("a command buffer");
+                command_buffer.set_tag(tag);
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
+                (encoder.set_compute_pipeline_state(state)).expect("a state");
+                (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+                encoder.end_encoding();
+                command_buffer
+            };
+            // One pipeline destroyed.
+            let before = host_time();
+            let gone = step(&device);
+            ran(name, &dispatched(0, 0x800, &gone));
+            drop(gone);
+            waited(name, &device, "a pipeline's free", || {
+                !device.core().reaper.pipelines_destroyed().is_empty()
+            });
+            let destroyed = host_time();
+            // One state made on a thread of its own, one on this one.
+            let compute = thread::Builder::new()
+                .name("the maker".to_owned())
+                .spawn({
+                    let (device, x) = (device.clone(), x.clone());
+                    let queue = queues[0].clone();
+                    move || {
+                        let state = step(&device);
+                        state.set_tag(0xc0);
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder = (command_buffer
+                            .compute_command_encoder(DispatchType::Serial))
+                        .expect("an encoder");
+                        encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
+                        (encoder.set_compute_pipeline_state(&state)).expect("a state");
+                        (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+                        encoder.end_encoding();
+                        command_buffer.commit().expect("a commit");
+                        (command_buffer.wait_until_completed()).expect("a wait");
+                        state
+                    }
+                })
+                .expect("a thread")
+                .join()
+                .expect("the maker");
+            let library = examples();
+            let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+            let drawn = state(name, &device, &d);
+            drawn.set_tag(0xd0);
+            drawn
+                .finish_pipeline()
+                .expect("the render state's pipeline");
+            let made = host_time();
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            waited(name, &device, "every one complete", || {
+                device.core().done.command_buffers_in_flight() == 0
+            });
+
+            let gate = Busy::new(&device);
+            let held: Vec<_> = (0..COMMITTED)
+                .map(|n| {
+                    // The oldest on a queue of its own, then the rest on the other: past a
+                    // queue's record.
+                    let command_buffer = dispatched(usize::from(n > 0), 0x900 + n, &compute);
+                    if n == 0 {
+                        let mut encoder = (command_buffer
+                            .render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        (encoder.set_render_pipeline_state(&drawn)).expect("a state");
+                        encoder.end_encoding();
+                    }
+                    command_buffer.commit().expect("a commit");
+                    // A queue has room for two at the least; the later ones wait for room.
+                    if n < 3 {
+                        waited(name, &device, "a submission", || {
+                            device.core().done.command_buffers_in_flight() == n + 1
+                        });
+                    }
+                    command_buffer
+                })
+                .collect();
+            let committed = host_time();
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let timing = device.loss_timing().expect("the loss's timing");
+            println!("{name}: {timing}");
+            let recorded = device.recent_command_buffers();
+            assert!(
+                !recorded.iter().any(|cb| cb.tag == 0x901),
+                "{name}: the queue's record keeps its last {RECENT}: {recorded:?}"
+            );
+            let tags: Vec<u64> = timing.unfinished.iter().map(|cb| cb.tag).collect();
+            let oldest = (0..tags.len() as u64)
+                .map(|n| 0x900 + n)
+                .collect::<Vec<_>>();
+            assert!(
+                tags.len() >= 3 && tags == oldest,
+                "{name}: each in flight, oldest first: {tags:x?}"
+            );
+            let numbers = [0, 1].map(|n: usize| timing.unfinished[n].queue);
+            assert_ne!(numbers[0], numbers[1], "{name}: two queues");
+            for cb in &timing.unfinished {
+                assert!(
+                    (made..=committed).contains(&cb.committed),
+                    "{name}: {cb:?} committed within {made}..={committed}"
+                );
+                let kernel = (cb.pipelines.iter())
+                    .find(|held| held.state == Some(BoundState::Compute(0xc0)))
+                    .unwrap_or_else(|| panic!("{name}: the kernel's state: {cb:?}"));
+                assert!(!kernel.creations.is_empty(), "{name}: {cb:?}");
+                for call in &kernel.creations {
+                    assert_eq!(
+                        call.thread.as_deref(),
+                        Some("the maker"),
+                        "{name}: {call:?}"
+                    );
+                    assert_eq!(call.part, PipelinePart::Whole, "{name}: {call:?}");
+                    assert!(
+                        call.began >= destroyed && call.began + call.nanos <= made,
+                        "{name}: {call:?} within {destroyed}..={made}"
+                    );
+                }
+            }
+            let render = (timing.unfinished[0].pipelines.iter())
+                .find(|held| held.state == Some(BoundState::Render(0xd0)))
+                .unwrap_or_else(|| panic!("{name}: the render state: {:?}", timing.unfinished[0]));
+            assert!(render.functions[0].is_some(), "{name}: {render:?}");
+            let libraries = device.core().capabilities.pipeline_libraries;
+            let last = render.creations.last().expect("a creation");
+            assert_eq!(
+                last.part,
+                match libraries {
+                    true => PipelinePart::Link,
+                    false => PipelinePart::Whole,
+                },
+                "{name}: {render:?}"
+            );
+            assert_eq!(timing.unfinished[1].pipelines.len(), 1, "{name}: one state");
+            assert!(
+                (timing.pipelines_destroyed.iter()).any(|at| (before..=destroyed).contains(at)),
+                "{name}: {:?} within {before}..={destroyed}",
+                timing.pipelines_destroyed
+            );
+
+            gate.open();
+            for command_buffer in &held {
+                finished(name, command_buffer);
+            }
+            drop((held, gate, compute, drawn, color, x, arena, queues, device));
+        });
+    }
+
     /// The seconds a lost device's timing line says its failing call was in the driver, where
     /// it says so.
     fn call_seconds(line: &str) -> Option<f64> {
@@ -972,6 +1192,10 @@ mod on_device {
                 core.submit_calls.freeing()
                     && (core.spans.freed_kept().iter()).any(|range| range.address == address)
             });
+
+            // A loss that comes later than the ranges' window after the free, which came after the
+            // last completion.
+            thread::sleep(Duration::from_nanos(TRAIL) + Duration::from_millis(50));
 
             let unknown = vk::Result::ERROR_UNKNOWN;
             core.stands.submit_result.store(unknown.as_raw(), Relaxed);

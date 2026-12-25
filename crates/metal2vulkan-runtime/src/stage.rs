@@ -80,6 +80,7 @@ use crate::cache::{
 use crate::counters::{Gauge, Metric, Origin};
 use crate::device::{Core, Device, DeviceOptions};
 use crate::error::{Error, Gap, StageGap};
+use crate::fault::PipelinePart;
 use crate::instance::Instance;
 use crate::pipeline::{timed_creation, Created};
 use crate::times::host_time;
@@ -665,7 +666,9 @@ pub(crate) fn made(
         }
     };
     crate::first_compile::before(core);
-    let (created, ..) = timed_creation(core, origin, |feedback| make(cache, module, feedback));
+    let (created, ..) = timed_creation(core, (origin, PipelinePart::Whole), |feedback| {
+        make(cache, module, feedback)
+    });
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.
     unsafe {

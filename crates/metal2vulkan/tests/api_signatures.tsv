@@ -620,6 +620,7 @@ enum	metal2vulkan-runtime::OverCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)
 enum	metal2vulkan-runtime::PartialThreadgroupsCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsCause
 enum	metal2vulkan-runtime::PartialThreadgroupsSite	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsSite
 enum	metal2vulkan-runtime::PassCut	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PassCut
+enum	metal2vulkan-runtime::PipelinePart	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum PipelinePart
 enum	metal2vulkan-runtime::PlaneLayoutCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlaneLayoutCause
 enum	metal2vulkan-runtime::PlannedMemory	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlannedMemory
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
@@ -1378,6 +1379,9 @@ field	metal2vulkan-runtime::FunctionDescriptor.specialized	pub specialized: bool
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
+field	metal2vulkan-runtime::HeldPipeline.creations	pub creations: Vec<PipelineCreation>
+field	metal2vulkan-runtime::HeldPipeline.functions	pub functions: [Option<Hash256>; 3]
+field	metal2vulkan-runtime::HeldPipeline.state	pub state: Option<BoundState>
 field	metal2vulkan-runtime::IdleFrees.over_bound	pub over_bound: u64
 field	metal2vulkan-runtime::IdleFrees.passed_over	pub passed_over: u64
 field	metal2vulkan-runtime::IdleFrees.quiet	pub quiet: u64
@@ -1410,6 +1414,8 @@ field	metal2vulkan-runtime::LossTiming.freed	pub freed: Vec<FaultRange>
 field	metal2vulkan-runtime::LossTiming.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::LossTiming.in_flight	pub in_flight: u64
 field	metal2vulkan-runtime::LossTiming.last_completion	pub last_completion: Option<u64>
+field	metal2vulkan-runtime::LossTiming.pipelines_destroyed	pub pipelines_destroyed: Vec<u64>
+field	metal2vulkan-runtime::LossTiming.unfinished	pub unfinished: Vec<UnfinishedCommandBuffer>
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
 field	metal2vulkan-runtime::MeshPipelineDescriptor.color_attachments	pub color_attachments: [Option<ColorAttachmentDescriptor>; 8]
@@ -1442,6 +1448,12 @@ field	metal2vulkan-runtime::OverCopyKind.usage	pub usage: TextureUsage
 field	metal2vulkan-runtime::OverCopyKind.width	pub width: u32
 field	metal2vulkan-runtime::PatchIndexBuffers.control_points	pub control_points: (&'a Buffer, u64)
 field	metal2vulkan-runtime::PatchIndexBuffers.patches	pub patches: Option<(&'a Buffer, u64)>
+field	metal2vulkan-runtime::PipelineCreation.began	pub began: u64
+field	metal2vulkan-runtime::PipelineCreation.cache_hit	pub cache_hit: Option<bool>
+field	metal2vulkan-runtime::PipelineCreation.in_flight	pub in_flight: u32
+field	metal2vulkan-runtime::PipelineCreation.nanos	pub nanos: u64
+field	metal2vulkan-runtime::PipelineCreation.part	pub part: PipelinePart
+field	metal2vulkan-runtime::PipelineCreation.thread	pub thread: Option<String>
 field	metal2vulkan-runtime::PixelFormatInfo.cast_class	pub cast_class: u64
 field	metal2vulkan-runtime::PixelFormatInfo.flags	pub flags: u64
 field	metal2vulkan-runtime::PixelFormatInfo.name	pub name: &'static str
@@ -1648,6 +1660,10 @@ field	metal2vulkan-runtime::Timed.over_1_ms	pub over_1_ms: u64
 field	metal2vulkan-runtime::Timed.over_20_ms	pub over_20_ms: u64
 field	metal2vulkan-runtime::Timed.over_5_ms	pub over_5_ms: u64
 field	metal2vulkan-runtime::Timed.total_nanos	pub total_nanos: u64
+field	metal2vulkan-runtime::UnfinishedCommandBuffer.committed	pub committed: u64
+field	metal2vulkan-runtime::UnfinishedCommandBuffer.pipelines	pub pipelines: Vec<HeldPipeline>
+field	metal2vulkan-runtime::UnfinishedCommandBuffer.queue	pub queue: u64
+field	metal2vulkan-runtime::UnfinishedCommandBuffer.tag	pub tag: u64
 field	metal2vulkan-runtime::VariantMake.began	pub began: u64
 field	metal2vulkan-runtime::VariantMake.ended	pub ended: u64
 field	metal2vulkan-runtime::VariantMake.first_wait	pub first_wait: u64
@@ -7215,6 +7231,7 @@ struct	metal2vulkan-runtime::Fence	#[derive(Clone)] pub struct Fence
 struct	metal2vulkan-runtime::FunctionDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct FunctionDescriptor
 struct	metal2vulkan-runtime::FunctionHandle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct FunctionHandle(u32)
 struct	metal2vulkan-runtime::HeapRange	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct HeapRange
+struct	metal2vulkan-runtime::HeldPipeline	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct HeldPipeline
 struct	metal2vulkan-runtime::HostBytes	#[derive(Clone, Copy, Debug)] pub struct HostBytes<'a>
 struct	metal2vulkan-runtime::IdleFrees	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IdleFrees
 struct	metal2vulkan-runtime::IndexBuffer	#[derive(Clone, Copy)] pub struct IndexBuffer<'a>
@@ -7236,6 +7253,7 @@ struct	metal2vulkan-runtime::PassNotes	#[derive(Clone, Copy, Debug, Default, Par
 struct	metal2vulkan-runtime::PassNotesIter	#[derive(Clone, Debug)] pub struct PassNotesIter
 struct	metal2vulkan-runtime::PatchIndexBuffers	#[derive(Clone, Copy)] pub struct PatchIndexBuffers<'a>
 struct	metal2vulkan-runtime::PhysicalDevice	#[derive(Clone)] pub struct PhysicalDevice
+struct	metal2vulkan-runtime::PipelineCreation	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct PipelineCreation
 struct	metal2vulkan-runtime::PixelFormatInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PixelFormatInfo
 struct	metal2vulkan-runtime::PlaneLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct PlaneLayout
 struct	metal2vulkan-runtime::PlaneSpec	#[derive(Clone, Copy, Debug)] pub struct PlaneSpec
@@ -7276,6 +7294,7 @@ struct	metal2vulkan-runtime::TextureLevelQuery	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan-runtime::TexturePlace	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct TexturePlace
 struct	metal2vulkan-runtime::TextureSwizzleChannels	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureSwizzleChannels
 struct	metal2vulkan-runtime::Timed	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Timed
+struct	metal2vulkan-runtime::UnfinishedCommandBuffer	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct UnfinishedCommandBuffer
 struct	metal2vulkan-runtime::VariantMake	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct VariantMake
 struct	metal2vulkan-runtime::VertexDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexDescriptor
 struct	metal2vulkan-runtime::Viewport	#[derive(Clone, Copy, Debug, PartialEq)] pub struct Viewport
@@ -9074,6 +9093,9 @@ variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
 variant	metal2vulkan-runtime::PassCut::Cut	Cut
 variant	metal2vulkan-runtime::PassCut::Whole	Whole(KeptWhole)
+variant	metal2vulkan-runtime::PipelinePart::Library	Library
+variant	metal2vulkan-runtime::PipelinePart::Link	Link
+variant	metal2vulkan-runtime::PipelinePart::Whole	Whole
 variant	metal2vulkan-runtime::PlaneLayoutCause::Misread	Misread
 variant	metal2vulkan-runtime::PlaneLayoutCause::Moved	Moved
 variant	metal2vulkan-runtime::PlaneLayoutCause::PastDmaBuf	PastDmaBuf

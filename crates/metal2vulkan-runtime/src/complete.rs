@@ -85,7 +85,7 @@ use crate::counters::{os_thread_id, Counters, Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{EventInner, Listener};
-use crate::fault::{self, FaultRange, LossTiming, Timed};
+use crate::fault::{self, FaultRange, LossTiming, Timed, UnfinishedCommandBuffer};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Unsignalled, Upload, UPLOADS_KEPT};
@@ -322,6 +322,7 @@ impl Retiree {
             gpu,
             handlers,
             stamps,
+            committed,
             ..
         } = pending;
         Retiree {
@@ -335,6 +336,7 @@ impl Retiree {
                 error,
                 stamps: stamps.map(|pair| (pair, written)),
                 reaches,
+                committed,
             },
         }
     }
@@ -377,6 +379,8 @@ enum Item {
         stamps: Option<(Pair, u32)>,
         /// Its place where it may reach past what it keeps ([`Pending::reaches`]).
         reaches: Option<u64>,
+        /// The host time at its commit, for a loss ([`UnfinishedCommandBuffer::committed`]).
+        committed: u64,
     },
     Upload(Box<Upload>),
     /// A Managed buffer's copy-in the submission took (`crate::capture`).
@@ -651,6 +655,8 @@ impl Done {
             call_met_free: loss.call.and_then(|call| call.met_free),
             frees_in_flight: loss.frees_in_flight,
             freed: loss.freed.clone(),
+            unfinished: loss.unfinished.clone(),
+            pipelines_destroyed: loss.pipelines_destroyed.clone(),
         })
     }
 
@@ -1227,23 +1233,47 @@ struct AtLoss {
     call: Option<Timed>,
     /// `Gauges::frees_in_flight` then.
     frees_in_flight: u64,
-    /// The ranges freed in the [`fault::TRAIL`] before it, oldest first.
+    /// The ranges freed from [`fault::TRAIL`] before the last completion on, oldest first.
     freed: Vec<FaultRange>,
+    /// The oldest [`fault::UNFINISHED`] command buffers in flight then, oldest first.
+    unfinished: Vec<UnfinishedCommandBuffer>,
+    /// When the reaper last destroyed pipelines before it (`Reaper::pipelines_destroyed`).
+    pipelines_destroyed: Vec<u64>,
 }
 
 impl DoneState {
     /// A loss came, its failing call timed as `call` where the runtime timed it: for the first,
-    /// its host time is read once, with the frees in flight and the ranges freed in the
-    /// [`fault::TRAIL`] before it. The device's book of ranges takes its own lock under this
-    /// one, as nothing that holds that lock takes this one.
+    /// its host time is read once, with the frees in flight, the ranges freed from
+    /// [`fault::TRAIL`] before the last completion on (before the loss, where the completion
+    /// thread saw none), the command buffers in flight with what each holds, and the
+    /// last pipelines destroyed. The device's book of ranges, the contents' creations and the
+    /// reaper's times take their own locks under this one, as nothing that holds one of those
+    /// takes this one.
     fn loss_seen(&mut self, core: &Core, call: Option<Timed>) {
         if self.loss.is_none() {
             let at = times::host_time();
+            let stopped = self.last_reached.map_or(at, |(seen, _)| seen.min(at));
+            let unfinished = self
+                .flight
+                .iter()
+                .filter_map(|retiree| match &retiree.item {
+                    Item::Command {
+                        cb, gpu, committed, ..
+                    } => Some(UnfinishedCommandBuffer {
+                        tag: cb.tag(),
+                        queue: cb.queue.number,
+                        committed: *committed,
+                        pipelines: gpu.kept.held_pipelines(),
+                    }),
+                    Item::Upload(_) | Item::CopyIn(_) | Item::Part => None,
+                });
             self.loss = Some(AtLoss {
                 at,
                 call,
                 frees_in_flight: core.counters.live(Gauge::FreesInFlight),
-                freed: core.spans.freed_since(at.saturating_sub(fault::TRAIL)),
+                freed: core.spans.freed_since(stopped.saturating_sub(fault::TRAIL)),
+                unfinished: unfinished.take(fault::UNFINISHED).collect(),
+                pipelines_destroyed: core.reaper.pipelines_destroyed(),
             });
         }
     }
@@ -1295,6 +1325,7 @@ impl Retiree {
                 error,
                 stamps,
                 reaches: _,
+                committed: _,
             } => {
                 return Some(command::retire(
                     core, cb, gpu, handlers, error, stamps, completion,

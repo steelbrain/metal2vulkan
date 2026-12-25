@@ -4427,6 +4427,11 @@ impl Building {
 }
 
 impl CbInner {
+    /// Its tag ([`CommandBuffer::set_tag`]).
+    pub(crate) fn tag(&self) -> u64 {
+        self.tag.load(Relaxed)
+    }
+
     /// The last segment joined a submission at `now`: passed to `vkQueueSubmit2` at once, or held
     /// in its queue's group; or for one that presents a drawable, went in the calls begun at `now`,
     /// which returned. With `told`, the completion side makes its status `Scheduled` and runs its

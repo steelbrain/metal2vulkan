@@ -37,7 +37,13 @@ pub(crate) struct Reaper {
     /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until the reaper has done
     /// it.
     counters: Counters,
+    /// The host times the last [`DESTROYED`] pipelines and pipeline libraries were destroyed, the
+    /// oldest first, which a loss names ([`Reaper::pipelines_destroyed`]).
+    destroyed: Mutex<VecDeque<u64>>,
 }
+
+/// The pipelines destroyed whose times the reaper keeps.
+const DESTROYED: usize = 8;
 
 struct State {
     jobs: VecDeque<Job>,
@@ -165,7 +171,23 @@ impl Reaper {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             wakes: std::sync::atomic::AtomicU64::new(0),
             counters,
+            destroyed: Mutex::new(VecDeque::with_capacity(DESTROYED)),
         }
+    }
+
+    /// A pipeline or a pipeline library goes to `vkDestroyPipeline` now.
+    fn destroys_pipeline(&self) {
+        let mut destroyed = lock(&self.destroyed);
+        if destroyed.len() == DESTROYED {
+            destroyed.pop_front();
+        }
+        destroyed.push_back(host_time());
+    }
+
+    /// The host times of the last [`DESTROYED`] calls that destroyed a pipeline or a pipeline
+    /// library, the oldest first ([`LossTiming::pipelines_destroyed`](crate::LossTiming)).
+    pub(crate) fn pipelines_destroyed(&self) -> Vec<u64> {
+        lock(&self.destroyed).iter().copied().collect()
     }
 
     /// Queues a job. A free or a released image counts as a release waiting until it is done
@@ -276,11 +298,13 @@ pub(crate) fn free(core: &Core, object: Free) {
         // SAFETY: no command buffer of the pool is pending: its work retired, or never ran.
         Free::CommandPool(pool) => unsafe { device.destroy_command_pool(pool, None) },
         Free::Pipeline(pipeline) => {
+            core.reaper.destroys_pipeline();
             // SAFETY: every command buffer that used it retired: each kept its state until then.
             unsafe { device.destroy_pipeline(pipeline, None) };
             core.counters.fall(Gauge::Pipelines);
         }
         Free::Library(library) => {
+            core.reaper.destroys_pipeline();
             // SAFETY: every pipeline linked from it is freed: its content gave them first, and
             // the reaper frees in order. No command buffer binds a library.
             unsafe { device.destroy_pipeline(library, None) };

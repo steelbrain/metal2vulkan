@@ -873,7 +873,7 @@ mod on_device {
     #[test]
     fn every_device_names_its_slowest_pipelines_by_their_functions() {
         use crate::counters::{OWN, SLOW_PIPELINES};
-        use crate::Dispatch;
+        use crate::{Dispatch, PipelinePart};
 
         let (tiling, observing) = (
             descriptor("a1_bool_from_float"),
@@ -948,10 +948,11 @@ mod on_device {
             // The ninth: a sleep in place of a driver's call, since no pipeline can be made to take
             // longer than the slowest at will.
             let longer = std::time::Duration::from_nanos(full[0].driver_nanos + 1);
-            let (made, compiled, _) = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
-                std::thread::sleep(longer);
-                Err((Vec::new(), ash::vk::Result::ERROR_UNKNOWN))
-            });
+            let (made, compiled, _) =
+                crate::pipeline::timed_creation(device.core(), (&OWN, PipelinePart::Whole), |_| {
+                    std::thread::sleep(longer);
+                    Err((Vec::new(), ash::vk::Result::ERROR_UNKNOWN))
+                });
             assert!(made.is_err(), "{name}");
             assert_eq!(
                 compiled, 0,

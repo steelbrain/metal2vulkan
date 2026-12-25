@@ -3,6 +3,7 @@
 //! variant makes of compute kernels under a lock taken once a make. Each part of the runtime adds
 //! to its own; nothing turns them on or off.
 
+use crate::fault::{PipelineCreation, PipelinePart};
 use crate::pipeline::DispatchVariant;
 use crate::shadow::Copied;
 use crate::unsubmitted::UnsubmittedCause;
@@ -265,22 +266,54 @@ pub struct SlowPipeline {
 }
 
 /// What a pipeline is made from, for its [`SlowPipeline`] row: the hashes of its functions,
-/// its colour formats and the time its content's make took.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// its colour formats and the time its content's make took. With it, the driver calls that made
+/// the content's pipelines, which a loss names ([`crate::HeldPipeline`]).
 pub(crate) struct Origin {
     pub(crate) functions: [Option<Hash256>; 3],
     pub(crate) colors: [Option<PixelFormat>; 8],
     pub(crate) nanos: u64,
+    /// The last [`CREATIONS_KEPT`] calls that made a pipeline of the content, in the order they
+    /// returned.
+    pub(crate) creations: Mutex<Vec<PipelineCreation>>,
 }
 
+/// The driver calls a content keeps ([`Origin::creations`]): those of its first uses are its
+/// main pipelines' few, and a kernel dispatched at many sizes makes one more for each.
+pub(crate) const CREATIONS_KEPT: usize = 16;
+
 /// The runtime's own pipelines' [`Origin`].
-pub(crate) const OWN: Origin = Origin {
-    functions: [None; 3],
-    colors: [None; 8],
-    nanos: 0,
-};
+pub(crate) static OWN: Origin = Origin::unnamed();
 
 impl Origin {
+    /// Of no function: the runtime's own pipelines', and a content's until its maker names it.
+    pub(crate) const fn unnamed() -> Origin {
+        Origin {
+            functions: [None; 3],
+            colors: [None; 8],
+            nanos: 0,
+            creations: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// A driver call made a pipeline of the content.
+    fn created(&self, creation: PipelineCreation) {
+        let mut creations = self
+            .creations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if creations.len() == CREATIONS_KEPT {
+            creations.remove(0);
+        }
+        creations.push(creation);
+    }
+
+    /// The last [`CREATIONS_KEPT`] driver calls that made a pipeline of the content.
+    pub(crate) fn creations(&self) -> Vec<PipelineCreation> {
+        (self.creations.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Of `kernel`, whose content's make began at `began` and ends now.
     pub(crate) fn kernel(kernel: &StageSource, began: u64) -> Origin {
         Origin::of([Some(kernel), None, None], &[None; 8], began)
@@ -314,6 +347,7 @@ impl Origin {
             }),
             colors: (colors.each_ref()).map(|color| color.as_ref().map(|c| c.pixel_format)),
             nanos: crate::host_time().saturating_sub(began),
+            ..Origin::unnamed()
         }
     }
 }
@@ -1176,16 +1210,28 @@ impl Counters {
     /// ([`Counters::slow_pipelines`]); its creation feedback's flags `feedback`
     /// ([`Metrics::pipeline_cache_hits`], [`Metrics::pipeline_cache_misses`]): empty for a call
     /// that made no pipeline, and without the valid bit where the driver left the feedback
-    /// invalid, each of which counts neither a hit nor a miss.
+    /// invalid, each of which counts neither a hit nor a miss. `made` is what the call made, none
+    /// where it failed: `origin` keeps the call ([`Origin::creations`]).
     pub(crate) fn pipeline_creation(
         &self,
         origin: &Origin,
         (began, nanos, in_flight): (u64, u64, u32),
         feedback: ash::vk::PipelineCreationFeedbackFlags,
+        made: Option<PipelinePart>,
     ) {
         use ash::vk::PipelineCreationFeedbackFlags as Flags;
         let hit = (feedback.contains(Flags::VALID))
             .then(|| feedback.contains(Flags::APPLICATION_PIPELINE_CACHE_HIT));
+        if let Some(part) = made {
+            origin.created(PipelineCreation {
+                part,
+                began,
+                nanos,
+                in_flight,
+                cache_hit: hit,
+                thread: std::thread::current().name().map(str::to_owned),
+            });
+        }
         let slow = &self.atomics.slow_pipelines;
         slow.in_flight.fetch_sub(1, Relaxed);
         if nanos > slow.least.load(Relaxed) {

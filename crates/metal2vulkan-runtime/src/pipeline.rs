@@ -69,6 +69,7 @@ use crate::encoder::{
     Sizes, BUFFER_SLOTS,
 };
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
+use crate::fault::{Held, PipelinePart};
 use crate::hazard::Access;
 use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
 use crate::last_used::{take_idle, LastUsed};
@@ -1968,17 +1969,22 @@ pub(crate) fn made_through_cache(
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Result<vk::Pipeline, Error> {
-    let pipeline = created_through_cache(core, origin, key, call, create)?;
+    // A link of libraries has no key: the libraries hold what the driver compiled.
+    let part = match key {
+        Some(_) => PipelinePart::Whole,
+        None => PipelinePart::Link,
+    };
+    let pipeline = created_through_cache(core, (origin, part), key, call, create)?;
     core.counters.count(Metric::PipelinesCreated);
     core.counters.rise(Gauge::Pipelines);
     Ok(pipeline)
 }
 
 /// As [`made_through_cache`], counting only its call's time and feedback: for a graphics pipeline
-/// library, which its caller counts as one.
+/// library, which its caller counts as one. `part` is what the call makes.
 pub(crate) fn created_through_cache(
     core: &Core,
-    origin: &Origin,
+    (origin, part): (&Origin, PipelinePart),
     key: Option<Key>,
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
@@ -1989,7 +1995,8 @@ pub(crate) fn created_through_cache(
     if key.is_some_and(Key::takes_a_shader) {
         crate::first_compile::before(core);
     }
-    let (made, compiled, missed) = timed_creation(core, origin, |feedback| create(cache, feedback));
+    let (made, compiled, missed) =
+        timed_creation(core, (origin, part), |feedback| create(cache, feedback));
     creation.end(compiled, missed);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
@@ -2002,11 +2009,12 @@ pub(crate) fn created_through_cache(
 /// where it is among the device's slowest (`Counters::slow_pipelines`), and where it
 /// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
 /// `Metrics::pipeline_cache_misses`), which count nothing where the driver left them invalid.
+/// `origin` keeps a call that made its pipeline, which is `part` (`Origin::creations`).
 /// Beside what the call made, its time in nanoseconds where it made the pipeline and no feedback
 /// says the cache answered it, else none; and whether its feedback says the cache did not.
 pub(crate) fn timed_creation(
     core: &Core,
-    origin: &Origin,
+    (origin, part): (&Origin, PipelinePart),
     create: impl FnOnce(&mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> (Created, u64, bool) {
     let mut feedback = vk::PipelineCreationFeedback::default();
@@ -2020,8 +2028,9 @@ pub(crate) fn timed_creation(
         Ok(_) => feedback.flags,
         Err(_) => vk::PipelineCreationFeedbackFlags::empty(),
     };
+    let part = made.is_ok().then_some(part);
     core.counters
-        .pipeline_creation(origin, (began, nanos, in_flight), flags);
+        .pipeline_creation(origin, (began, nanos, in_flight), flags, part);
     let valid = flags.contains(vk::PipelineCreationFeedbackFlags::VALID);
     let hit = flags.contains(vk::PipelineCreationFeedbackFlags::APPLICATION_PIPELINE_CACHE_HIT);
     let compiled = match made.is_ok() && !(valid && hit) {
@@ -3059,7 +3068,7 @@ impl ComputePipelineState {
             code: Code::Module(words.into()),
             entry: c"main",
             interface,
-            origin: crate::counters::OWN,
+            origin: Origin::unnamed(),
             variants: Variants::default(),
         };
         let answers = Answers::default();
@@ -3224,6 +3233,18 @@ impl Compiled {
     pub(crate) fn variant(&self, module: Module) -> Option<&Lowered> {
         let (lazy, _) = self.later.as_ref()?.of(module)?;
         lazy.get()
+    }
+
+    /// The content's functions, and the last driver calls that made pipelines of each of its
+    /// modules, for a loss ([`crate::HeldPipeline`]).
+    pub(crate) fn held(&self) -> Held {
+        let whole = &self.whole.origin;
+        let later = self.variants_made().map(|(kernel, _)| &kernel.origin);
+        let creations = std::iter::once(whole).chain(later);
+        (
+            whole.functions,
+            creations.flat_map(Origin::creations).collect(),
+        )
     }
 
     /// The modules of the variants lowered so far, each with the translator's notes of it.

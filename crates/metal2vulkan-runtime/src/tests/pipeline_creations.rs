@@ -4,14 +4,14 @@
 //! nothing where the driver left it invalid or the call made no pipeline. The slowest calls are
 //! kept a row each, with what the pipeline was made from and who waited for it.
 
-use crate::counters::{Counters, Origin, OWN, SLOW_PIPELINES};
-use crate::{PixelFormat, SlowPipeline};
+use crate::counters::{Counters, Origin, CREATIONS_KEPT, OWN, SLOW_PIPELINES};
+use crate::{PipelinePart, PixelFormat, SlowPipeline};
 use ash::vk::PipelineCreationFeedbackFlags as Flags;
 
 /// One driver call of a pipeline of `origin`, from `began` for `nanos`, none other running.
 fn made(counters: &Counters, origin: &Origin, (began, nanos): (u64, u64), flags: Flags) {
     let in_flight = counters.pipeline_creation_begins();
-    counters.pipeline_creation(origin, (began, nanos, in_flight), flags);
+    counters.pipeline_creation(origin, (began, nanos, in_flight), flags, None);
 }
 
 /// One colour, whose format is one of two by `hash`.
@@ -29,6 +29,7 @@ fn origin(hash: u8) -> Origin {
         functions: [Some([hash; 32]), None, None],
         colors: colors(hash),
         nanos: u64::from(hash),
+        ..Origin::unnamed()
     }
 }
 
@@ -127,10 +128,10 @@ fn a_slow_pipeline_s_row_counts_the_calls_already_in_flight() {
     let counters = Counters::new();
     let first = counters.pipeline_creation_begins();
     let second = counters.pipeline_creation_begins();
-    counters.pipeline_creation(&origin(2), (10, 20, second), Flags::VALID);
+    counters.pipeline_creation(&origin(2), (10, 20, second), Flags::VALID, None);
     let third = counters.pipeline_creation_begins();
-    counters.pipeline_creation(&origin(3), (40, 10, third), Flags::VALID);
-    counters.pipeline_creation(&origin(1), (0, 100, first), Flags::VALID);
+    counters.pipeline_creation(&origin(3), (40, 10, third), Flags::VALID, None);
+    counters.pipeline_creation(&origin(1), (0, 100, first), Flags::VALID, None);
     made(&counters, &origin(4), (200, 5), Flags::VALID);
     let flights: Vec<_> = (counters.slow_pipelines().iter())
         .map(|row| (row.content_nanos, row.began, row.in_flight))
@@ -178,4 +179,38 @@ fn a_first_use_wait_marks_the_calls_it_waited_for() {
     assert_eq!(waits(), [(60, 0), (50, 30), (40, 0), (30, 30)]);
     counters.pipeline_waited(&origin(1), 140, 185);
     assert_eq!(waits(), [(60, 0), (50, 30), (40, 0), (30, 30)], "shorter");
+}
+
+/// A content keeps the calls that made its pipelines, for a loss to name: the last
+/// [`CREATIONS_KEPT`], in order, each with whether the cache answered it and its thread. A call
+/// that made nothing is none of them.
+#[test]
+fn a_content_keeps_the_last_calls_that_made_its_pipelines() {
+    let (counters, content) = (Counters::new(), Origin::unnamed());
+    let hit = Flags::VALID | Flags::APPLICATION_PIPELINE_CACHE_HIT;
+    let calls = CREATIONS_KEPT as u64 + 4;
+    for n in 0..calls {
+        let in_flight = counters.pipeline_creation_begins();
+        let (flags, part) = match n % 2 {
+            0 => (Flags::VALID, PipelinePart::Library),
+            _ => (hit, PipelinePart::Link),
+        };
+        counters.pipeline_creation(&content, (n, 7, in_flight), flags, Some(part));
+    }
+    made(&counters, &content, (calls, 7), Flags::empty());
+    let kept = content.creations();
+    assert_eq!(
+        kept.iter().map(|call| call.began).collect::<Vec<_>>(),
+        (4..calls).collect::<Vec<_>>()
+    );
+    let thread = std::thread::current().name().map(str::to_owned);
+    for call in kept {
+        let link = call.began % 2 == 1;
+        let part = match link {
+            true => PipelinePart::Link,
+            false => PipelinePart::Library,
+        };
+        assert_eq!((call.part, call.cache_hit), (part, Some(link)));
+        assert_eq!((call.nanos, &call.thread), (7, &thread));
+    }
 }

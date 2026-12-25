@@ -18,6 +18,7 @@
 
 use crate::buffer::Buffer;
 use crate::encoder::Parameters;
+use crate::fault::{BoundState, Held, HeldPipeline};
 use crate::handed::Noted;
 use crate::joined::Ranges;
 use crate::memory::Block;
@@ -32,6 +33,7 @@ use crate::texture::{AttachmentView, Texture};
 use std::hash::Hasher;
 use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 /// A handle to a shared object: its `Arc`, and, where the object is one that holds its device
@@ -452,6 +454,27 @@ pub(crate) struct ByKind {
 }
 
 impl ByKind {
+    /// The pipeline states the recording set, in the order first set, render states first, then
+    /// the variants its dispatches ran, each with the driver calls that made its pipelines: what
+    /// a loss names of a command buffer in flight.
+    pub(crate) fn held_pipelines(&self) -> Vec<HeldPipeline> {
+        let held = |state, (functions, creations): Held| HeldPipeline {
+            state,
+            functions,
+            creations,
+        };
+        let render = (self.render_pipelines.iter()).map(|state| {
+            let bound = BoundState::Render(state.inner.tag.load(Relaxed));
+            held(Some(bound), state.inner.compiled.held())
+        });
+        let compute = (self.pipelines.iter()).map(|state| {
+            let bound = BoundState::Compute(state.inner.tag.load(Relaxed));
+            held(Some(bound), state.inner.compiled.held())
+        });
+        let variants = (self.contents.iter()).map(|content| held(None, content.held()));
+        render.chain(compute).chain(variants).collect()
+    }
+
     /// Releases every object, keeping each list's capacity, within [`KEPT_BOUND`], for the next
     /// recording.
     pub(crate) fn clear(&mut self) {
