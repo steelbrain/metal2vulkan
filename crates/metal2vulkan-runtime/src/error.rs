@@ -3053,7 +3053,7 @@ pub enum YCbCrPlanesGap {
     /// and not hold it.
     SecondPlaneArray,
     /// A render pass into a texture held as its planes that has no image of floats, refused at
-    /// the pass's start: one whose usage has no `RenderTarget` (Metal's unknown usage has it),
+    /// the pass's start: a view of one; one whose usage has no `RenderTarget` (Metal's unknown usage has it),
     /// which Metal's validation refuses too, and a converted 4:2:0 one (`YCBCR8_420_2P`,
     /// `YCBCR10_420_2P`) of an odd width or height, which Metal makes and whose pass's answer is
     /// not recorded. Also any `RGB10_420_2P` one, whose store is not built; Metal makes it of an
@@ -3061,7 +3061,8 @@ pub enum YCbCrPlanesGap {
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,
-    /// A view of the texture, of any format, type or range.
+    /// A view of the texture in another format or of another type than its own, and any that
+    /// [`Texture::retarget_views`](crate::Texture::retarget_views) would move onto it.
     View,
     /// A render pass into a two-plane RGB or converted texture whose index a later texture took
     /// ([`Device::grant_indices`](crate::Device::grant_indices)): the pass's own draws read the

@@ -403,14 +403,14 @@ mod on_device {
     /// a 512 x 512 `444f` surface and `YCBCR8_444_2P` over a 3840 x 2160 `444f` surface.
     /// Each plane stays in place where the plane's own format does, with nothing copied at
     /// creation. The texture answers its format and its word carries the surface's range
-    /// and matrix. Bytes and views are refused, as is creation on a device whose limits
-    /// hold no second-plane array.
+    /// and matrix, as a view's in its own format does, over the same planes. Bytes and a view of
+    /// another type are refused, as is creation on a device whose limits hold no second-plane array.
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 12)).expect("a grant");
             let luma = Plane {
                 what: "4K x420 luma",
                 format: PixelFormat::R16Unorm,
@@ -533,7 +533,22 @@ mod on_device {
             }))
         );
         assert!(refused, "{name}: its bytes: {read:?}");
-        let view = texture.new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, None);
+        let view = |ty| texture.new_texture_view(pf, ty, 0..1, 0..1, Some(at + 6));
+        let own = view(TextureType::Type2D);
+        let own = own.unwrap_or_else(|error| panic!("{name}: {pf:?}: its view: {error}"));
+        assert_eq!(
+            own.descriptor().pixel_format,
+            pf,
+            "{name}: its view's format"
+        );
+        let ids = [&texture, &own].map(|texture| texture.gpu_resource_id());
+        assert_eq!(ids[0].word, ids[1].word, "{name}: {pf:?}: its view's word");
+        assert_eq!(ids[0].index + 6, ids[1].index, "{name}: its view's index");
+        let same = (own.object().plane_texture())
+            .is_some_and(|plane| std::sync::Arc::ptr_eq(plane, chroma_texture));
+        assert!(same, "{name}: {pf:?}: its view's chroma plane");
+        drop(own);
+        let view = view(TextureType::Type2DArray);
         let refused = matches!(
             view,
             Err(Error::Unsupported(Gap::YCbCrPlanes {

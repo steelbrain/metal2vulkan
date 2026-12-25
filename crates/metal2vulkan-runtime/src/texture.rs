@@ -1010,6 +1010,16 @@ struct Named {
 }
 
 impl Named {
+    /// The same bytes, for a view of the texture.
+    fn again(&self) -> Named {
+        Named {
+            buffer: Arc::clone(&self.buffer),
+            place: self.place,
+            form: self.form,
+            owed: self.owed.clone(),
+        }
+    }
+
     /// Of a texture over a buffer of `d` and `unit`: the `VkBuffer` of the bytes shaders reach
     /// (the block's, or a Managed buffer's device copy's), and the copy between them and an image
     /// of the texture's whole level at its pitch; `None` where the pitch is past a `u32` of texels.
@@ -7836,10 +7846,10 @@ impl TextureInner {
     }
 
     /// Whether it is a two-plane YCbCr texture held as its planes ([`Buffer::new_ycbcr_texture`]),
-    /// whose texels its two planes hold: a texture over a surface's two planes without an alpha
-    /// plane of its own.
+    /// whose texels its two planes hold, or a view of one: a texture over a surface's two planes
+    /// without an alpha plane of its own.
     pub(crate) fn held_as_planes(&self) -> bool {
-        self.planes.is_some() && self.alpha_plane().is_none()
+        self.surface_plane().is_some() && self.alpha_plane().is_none()
     }
 
     /// Whether it is a converted texture of unknown usage whose planes take no store
@@ -9019,6 +9029,9 @@ impl Texture {
     ) -> Result<Texture, Error> {
         self.view_range(&levels, &slices)?;
         let inner = &self.inner;
+        if inner.held_as_planes() {
+            return self.planes_view((pixel_format, texture_type), swizzle, index);
+        }
         if let Body::Texels(_) = inner.body {
             return self.texel_view(pixel_format, texture_type, swizzle, index);
         }
@@ -9037,14 +9050,6 @@ impl Texture {
         // Metal answers nil for every view of a memoryless texture.
         if p.storage_mode == StorageMode::Memoryless {
             return Err(Error::Refused(Refusal::MemorylessView));
-        }
-        // A YCbCr texture held as its planes has no view. An alpha plane over a surface
-        // takes the same view checks as one held by the image below.
-        if self.inner.held_as_planes() {
-            return Err(Error::Unsupported(Gap::YCbCrPlanes {
-                pixel_format: p.pixel_format,
-                cause: YCbCrPlanesGap::View,
-            }));
         }
         let level_count = levels.end.saturating_sub(levels.start);
         let slice_count = slices.end.saturating_sub(slices.start);
@@ -9079,6 +9084,13 @@ impl Texture {
         let inner = &self.inner;
         let p = &inner.descriptor;
         let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
+        // A YCbCr texture held as its planes takes no view of one image ([`Self::planes_view`]).
+        if inner.held_as_planes() {
+            return Err(Error::Unsupported(Gap::YCbCrPlanes {
+                pixel_format: p.pixel_format,
+                cause: YCbCrPlanesGap::View,
+            }));
+        }
         let (level_count, slice_count) = (levels.end - levels.start, slices.end - slices.start);
         if let Body::Texels(_) = inner.body {
             return gap(TextureViewKind::TextureBuffer);
@@ -9336,12 +9348,7 @@ impl Texture {
             None => Arc::clone(&self.inner),
         };
         // A view names its parent's bytes: a texture over a buffer's, of one level and slice.
-        let named = (inner.named.as_ref()).map(|named| Named {
-            buffer: named.buffer.clone(),
-            place: named.place,
-            form: named.form,
-            owed: named.owed.clone(),
-        });
+        let named = (inner.named.as_ref()).map(Named::again);
         let clear_converted = formats::clear_converted(d.pixel_format);
         let (core, image) = (Arc::clone(core), Arc::clone(image));
         let (id, heap, place) = (inner.id, inner.heap.clone(), inner.place.clone());
@@ -9401,6 +9408,118 @@ impl Texture {
             }
         };
         Ok(MadeView { at, finish })
+    }
+
+    /// The view [`Texture::view`] makes of a two-plane YCbCr texture held as its planes, its one
+    /// level and slice in range: in its own format and type, over the same two planes, whose own
+    /// views are the elements of its index too, and with the same word, so that the functions
+    /// lowered for the texture read it alike; nothing is copied. It has no image of floats: a pass
+    /// into it is refused at its start ([`YCbCrPlanesGap::RenderTarget`]).
+    ///
+    /// Err: [`Refusal::TextureViewFormat`] for a pixel format Metal views it in under no usage;
+    /// [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::View`] for any other format or texture type but
+    /// its own, and of [`YCbCrPlanesGap::Swizzle`] for a swizzle other than each channel's own;
+    /// [`Refusal::TextureIndex`]; what placing it at `index` answers.
+    fn planes_view(
+        &self,
+        (pixel_format, texture_type): (PixelFormat, TextureType),
+        swizzle: Option<TextureSwizzleChannels>,
+        index: Option<u32>,
+    ) -> Result<Texture, Error> {
+        let inner = &self.inner;
+        let d = inner.descriptor;
+        if !formats::views_with_usage(d.pixel_format, pixel_format) {
+            return Err(Error::Refused(Refusal::TextureViewFormat {
+                texture: d.pixel_format,
+                view: pixel_format,
+            }));
+        }
+        let gap = |cause| {
+            Err(Error::Unsupported(Gap::YCbCrPlanes {
+                pixel_format: d.pixel_format,
+                cause,
+            }))
+        };
+        if swizzle.is_some_and(|swizzle| swizzle != TextureSwizzleChannels::DEFAULT) {
+            return gap(YCbCrPlanesGap::Swizzle);
+        }
+        let chroma = (inner.surface_plane())
+            .filter(|_| (pixel_format, texture_type) == (d.pixel_format, d.texture_type));
+        let Some(chroma) = chroma else {
+            return gap(YCbCrPlanesGap::View);
+        };
+        if reached(d.pixel_format, usage_taken(&d)) != index.is_some() {
+            return Err(Error::Refused(Refusal::TextureIndex { index }));
+        }
+        let core = Arc::clone(&inner.core);
+        let element = |image: &Arc<Image>| image.sampled.map(|view| (view, image.home));
+        let image = inner.imaged();
+        let at = ViewElements {
+            index,
+            elements: (element(image), None, element(chroma.imaged())),
+            looped: image.sampled.filter(|_| image.looped()),
+        };
+        let index = at.place(&core)?;
+        // The textures gauge counts the view from here; the reaper's free of its views, of which
+        // it has none of its own, lowers it.
+        core.counters.rise(Gauge::Textures);
+        let two_plane = index.is_some();
+        if two_plane && inner.unasked.is_none() {
+            core.counters.rise(Gauge::TwoPlaneTextures);
+        }
+        let view = View {
+            parent: (inner.view.as_ref())
+                .map_or_else(|| Arc::clone(inner), |view| Arc::clone(&view.parent)),
+            base: inner.base(),
+            reads: TextureSwizzleChannels::DEFAULT,
+            over: TextureSwizzleChannels::DEFAULT,
+            views: Views {
+                core: Arc::clone(&core),
+                sampled: None,
+                storage: None,
+                plane: None,
+            },
+            unextended: false,
+            extended: false,
+        };
+        let mut made = TextureInner {
+            descriptor: d,
+            body: Body::Image(Arc::clone(image)),
+            format: inner.format,
+            storage_reads: inner.storage_reads,
+            alias: None,
+            views_usage: inner.views_usage,
+            attachment_word: None,
+            unit: inner.unit,
+            index,
+            word: inner.word,
+            id: inner.id,
+            heap: inner.heap.clone(),
+            place: inner.place.clone(),
+            named: (inner.named.as_ref()).map(Named::again),
+            view: Some(view),
+            emulation: inner.emulation,
+            unasked: inner.unasked,
+            declared: AtomicBool::new(false),
+            attachments: Mutex::default(),
+            shadow: None,
+            levels: Made::default(),
+            two_plane,
+            clear_converted: inner.clear_converted,
+            plain: false,
+            planes: None,
+            rows: None,
+            transient_fetch: None,
+            stencil: Made::default(),
+            units: PlacedView::default(),
+            core,
+        };
+        made.plain = made.reads_plain();
+        made.note_extended();
+        Ok(Texture {
+            inner: Arc::new(made),
+            device: self.device.clone(),
+        })
     }
 
     /// The view [`Texture::view`] makes of a texture buffer, its one level and slice in range: a
@@ -12235,8 +12354,9 @@ impl Buffer {
     /// without storage, as those of a texture that never renders are, so they lie in place for its
     /// reads where that tiling takes them, and a pass into it is refused
     /// ([`YCbCrPlanesGap::LinearStorage`]). A copy of its bytes ([`Texture::get_bytes`],
-    /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
-    /// [`Gap::YCbCrPlanes`].
+    /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`]. A view of it in its own
+    /// format and type reads the same planes, and a pass into the view is [`Gap::YCbCrPlanes`]; so is
+    /// any other view.
     ///
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
     /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, into a converted 4:2:0 one of
