@@ -176,7 +176,7 @@ impl CensusProfile {
 
 /// The key a profile's cells are recorded under: SHA-256 over a domain tag, the plain census's key
 /// for the profile (`census`), the executor's ABI, the checker that admits a case (this build of
-/// this crate, `METAL2VULKAN_VALIDATION_FINGERPRINT`), each length-prefixed.
+/// this crate, `built!(validation)`), each length-prefixed.
 pub fn profile_key(census: &CensusKey) -> String {
     profile_key_under(census, CHECKER)
 }
@@ -185,7 +185,7 @@ pub fn profile_key(census: &CensusKey) -> String {
 /// since the check reaches through most of this crate. Only a case that checks is compiled, and a cached cell is not
 /// checked again, so a cell one checker recorded is not read under another, which may refuse the
 /// case.
-const CHECKER: &str = env!("METAL2VULKAN_VALIDATION_FINGERPRINT");
+const CHECKER: &str = built!(validation);
 
 /// [`profile_key`] with the checker `checker` in place of this build's ([`CHECKER`]).
 fn profile_key_under(census: &CensusKey, checker: &str) -> String {

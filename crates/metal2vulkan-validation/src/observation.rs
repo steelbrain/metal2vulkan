@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 /// then the dev-tools crate's, which assemble the public cases' bitcode).
 /// Every candidate row's translator fingerprint is derived from it
 /// (`candidate::engine::engine_fingerprint`), so a row is current only for this product.
-pub const TRANSLATOR_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
+pub const TRANSLATOR_FINGERPRINT: &str = built!(product);
 
 /// The runtime crate's source fingerprint (`metal2vulkan-runtime`'s manifest and the files its
 /// module tree compiles, `build.rs`): with [`TRANSLATOR_FINGERPRINT`], what a row the runtime ran
 /// is current for (`candidate::engine::runtime_fingerprint`).
-pub const RUNTIME_CRATE_FINGERPRINT: &str = env!("METAL2VULKAN_RUNTIME_CRATE_FINGERPRINT");
+pub const RUNTIME_CRATE_FINGERPRINT: &str = built!(runtime_crate);
 
 /// `VK_LAYER_KHRONOS_profiles`, as an active tool's `layer` names it in a candidate environment's
 /// `tools`.

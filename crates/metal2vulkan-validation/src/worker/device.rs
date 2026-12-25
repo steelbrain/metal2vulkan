@@ -68,7 +68,7 @@ pub const WORKER_ARG: &str = "--engine-device-worker";
 /// `src/`): with the product's [`TRANSLATOR_FINGERPRINT`], the build identity a device worker
 /// reports. An executable rebuilt since its parent started may run another executor, and its run
 /// would be stored under the parent's executor ABI.
-pub const VALIDATION_FINGERPRINT: &str = env!("METAL2VULKAN_VALIDATION_FINGERPRINT");
+pub const VALIDATION_FINGERPRINT: &str = built!(validation);
 
 /// What the parent hands a device worker.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

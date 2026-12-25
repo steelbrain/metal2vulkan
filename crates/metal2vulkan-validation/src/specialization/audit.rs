@@ -45,7 +45,7 @@ use std::path::Path;
 /// holds resident.
 pub const SPECIALIZATION_AUDIT_VERSION: u32 = 7;
 
-const PRODUCT_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
+const PRODUCT_FINGERPRINT: &str = built!(product);
 
 fn field(bytes: &mut Vec<u8>, value: &[u8]) {
     bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());

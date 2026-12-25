@@ -6,13 +6,13 @@ use product_fingerprint::{
 };
 
 fn main() {
+    // What this script works out, by the name `built!` gives it ([`write_built`]).
+    let mut built: Vec<(&str, String)> = Vec::new();
+
     // The product fingerprint (`product_fingerprint.rs`): the translator's, the AIR front end's and
     // the dev-tools crate's sources beside this crate in the workspace's crates/, and nothing of
     // this crate.
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_PRODUCT_FINGERPRINT={}",
-        product_fingerprint(Path::new(".."))
-    );
+    built.push(("product", product_fingerprint(Path::new(".."))));
 
     // This crate's own sources (its manifest, this script and its fingerprint modules, and every
     // file under src/): the build
@@ -22,10 +22,7 @@ fn main() {
     let validation = PathBuf::from(".");
     let mut validation_hash = Sha256::new();
     hash_files(&mut validation_hash, &validation, &crate_files(&validation));
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_VALIDATION_FINGERPRINT={}",
-        hex(&validation_hash.finalize())
-    );
+    built.push(("validation", hex(&validation_hash.finalize())));
 
     // The runtime crate's sources (`metal2vulkan-runtime`), through which the engine candidate runs
     // a case: a row it ran is current only for this build of them
@@ -37,10 +34,7 @@ fn main() {
         Path::new(".."),
         &runtime_crate_files,
     );
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_RUNTIME_CRATE_FINGERPRINT={}",
-        hex(&runtime_crate_hash.finalize())
-    );
+    built.push(("runtime_crate", hex(&runtime_crate_hash.finalize())));
 
     // Authoring-capability classification (`triage::ANALYZER_ABI`) reads exactly these files of
     // this crate beside the product: its manifest (which selects the product's features) and the
@@ -94,14 +88,8 @@ fn main() {
         .collect::<Vec<_>>();
     let mut classifier_hash = Sha256::new();
     hash_files(&mut classifier_hash, &validation, &classifier_files);
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_CLASSIFIER_INPUTS={}",
-        classifier_inputs.join(":")
-    );
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_CLASSIFIER_FINGERPRINT={}",
-        hex(&classifier_hash.finalize())
-    );
+    built.push(("classifier_inputs", classifier_inputs.join(":")));
+    built.push(("classifier", hex(&classifier_hash.finalize())));
 
     // The product's runtime: the modules that act on a compiled pipeline after the compile, whose
     // behaviour `metal2vulkan::cache::RUNTIME_VERSION` versions. That is `src/bind` (argument-buffer layouts, the texel decoders, rate maps,
@@ -188,14 +176,25 @@ fn main() {
         .collect::<Vec<_>>();
     let mut runtime_hash = Sha256::new();
     hash_files(&mut runtime_hash, &product, &runtime_files);
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_RUNTIME_INPUTS={}",
-        runtime_inputs.join(":")
-    );
-    println!(
-        "cargo:rustc-env=METAL2VULKAN_RUNTIME_FINGERPRINT={}",
-        hex(&runtime_hash.finalize())
-    );
+    built.push(("runtime_inputs", runtime_inputs.join(":")));
+    built.push(("runtime", hex(&runtime_hash.finalize())));
+
+    write_built(&built);
+}
+
+/// Writes `built` to `OUT_DIR/built.rs` as the arms of the macro `built!`, which `src/lib.rs`
+/// includes: a string literal each, so `concat!` takes them. A source file and not variables
+/// (`cargo:rustc-env`): an edit to any source here or in the runtime moves one of the
+/// fingerprints, and a compiler cache in front of rustc reads a crate's variables as it reads
+/// its flags, so with one of them changed it hands the compile no incremental state.
+fn write_built(built: &[(&str, String)]) {
+    let mut text = String::from("macro_rules! built {\n");
+    for (name, value) in built {
+        text.push_str(&format!("    ({name}) => {{ {value:?} }};\n"));
+    }
+    text.push_str("}\n");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    std::fs::write(out.join("built.rs"), text).expect("write built.rs");
 }
 
 /// This crate's manifest, build script and its fingerprint module, and every file under its `src/`,

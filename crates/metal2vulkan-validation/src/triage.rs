@@ -22,15 +22,15 @@ macro_rules! analyzer_version {
 /// Cache validity follows semantics (AGENTS.md): the key covers exactly what classification reads.
 /// That is the product it calls (`inspect` reflection, the intrinsic and command-encoder
 /// contracts) and this crate's classifier sources, each fingerprinted by the build: the product's
-/// sources, and the validation files named by `METAL2VULKAN_CLASSIFIER_INPUTS`
+/// sources, and the validation files named by `built!(classifier_inputs)`
 /// (`validation/build.rs`). An edit to either invalidates every cached fact with no hand bump to
 /// forget; an edit to any other validation code leaves them current.
 pub const ANALYZER_ABI: &str = concat!(
     analyzer_version!(),
     ":",
-    env!("METAL2VULKAN_PRODUCT_FINGERPRINT"),
+    built!(product),
     ":",
-    env!("METAL2VULKAN_CLASSIFIER_FINGERPRINT")
+    built!(classifier)
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1834,19 +1834,13 @@ entry:
         };
         assert_eq!(
             ANALYZER_ABI,
-            analyzer_abi(
-                analyzer_version!(),
-                env!("METAL2VULKAN_PRODUCT_FINGERPRINT"),
-                env!("METAL2VULKAN_CLASSIFIER_FINGERPRINT")
-            )
+            analyzer_abi(analyzer_version!(), built!(product), built!(classifier))
         );
         // The build's fingerprints are the product's and the classifier's own sources, hashed as
         // below.
         let crate_root = metal2vulkan_devtools::validation_dir();
 
-        let inputs = env!("METAL2VULKAN_CLASSIFIER_INPUTS")
-            .split(':')
-            .collect::<Vec<_>>();
+        let inputs = built!(classifier_inputs).split(':').collect::<Vec<_>>();
         let product = crate::product_fingerprint::product_fingerprint;
         let classifier = |validation: &Path| {
             let files = inputs
@@ -1857,13 +1851,10 @@ entry:
             crate::product_fingerprint::hash_files(&mut hash, validation, &files);
             crate::hash::hex_encode(hash.finalize())
         };
-        assert_eq!(
-            product(&crate_root.join("..")),
-            env!("METAL2VULKAN_PRODUCT_FINGERPRINT")
-        );
+        assert_eq!(product(&crate_root.join("..")), built!(product));
         assert_eq!(
             classifier(&crate_root),
-            env!("METAL2VULKAN_CLASSIFIER_FINGERPRINT"),
+            built!(classifier),
             "the test hashes the classifier's sources the way the build does"
         );
 

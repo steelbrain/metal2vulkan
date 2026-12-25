@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 /// translator's and the AIR front end's sources but their tests, then the dev-tools crate's
 /// sources, whose `llvm-as` assembler gives a public row its bitcode. No file
 /// under `validation/` feeds it.
-const PRODUCT_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
+const PRODUCT_FINGERPRINT: &str = built!(product);
 
 /// The engine census lane's own version. It stands for everything under `validation/` that can
 /// change a recorded engine row (outcome class and key, detail, cost): how a row's bitcode is

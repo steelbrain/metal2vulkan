@@ -1,6 +1,6 @@
 //! The validation files a set of classifier inputs depends on, resolved from their syntax.
 //!
-//! The analyzer key fingerprints the classifier's own files (`METAL2VULKAN_CLASSIFIER_INPUTS`,
+//! The analyzer key fingerprints the classifier's own files (`built!(classifier_inputs)`,
 //! `validation/build.rs`). This resolver holds that list closed: every module file an input's
 //! non-test code can reach by a path (`crate::`, `super::`, `self::`, or a child module's name, in
 //! `use` trees including groups and renames, in expressions and types, and in macro tokens) or

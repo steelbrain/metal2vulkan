@@ -16,9 +16,7 @@ const RUNTIME_SOURCES: &str = include_str!("../../../runtime-sources.sha256");
 fn the_runtime_sources_are_the_committed_ones() {
     use sha2::{Digest, Sha256};
     let product = metal2vulkan_devtools::workspace_dir().join("crates");
-    let inputs = env!("METAL2VULKAN_RUNTIME_INPUTS")
-        .split(':')
-        .collect::<Vec<_>>();
+    let inputs = built!(runtime_inputs).split(':').collect::<Vec<_>>();
     let files = inputs
         .iter()
         .map(|path| product.join(path))
@@ -28,7 +26,7 @@ fn the_runtime_sources_are_the_committed_ones() {
     let now = crate::hash::hex_encode(hash.finalize());
     assert_eq!(
         now,
-        env!("METAL2VULKAN_RUNTIME_FINGERPRINT"),
+        built!(runtime),
         "the test hashes the runtime's sources the way the build does"
     );
     assert_eq!(

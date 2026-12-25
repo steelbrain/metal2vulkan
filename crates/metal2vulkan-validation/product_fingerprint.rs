@@ -1,8 +1,7 @@
 //! The source fingerprints of the product's crates, for validation's caches: the dependency of
 //! candidate observations, of both translation-census keys, and of the structural-triage analyzer
-//! key, which add only versioned validation semantics to it. `build.rs` sets
-//! `METAL2VULKAN_PRODUCT_FINGERPRINT` from [`product_fingerprint`], and the crate's tests take the
-//! same function over synthetic repositories: one definition, so the build and the tests cannot
+//! key, which add only versioned validation semantics to it. `build.rs` gives it to the crate as
+//! `built!(product)` from [`product_fingerprint`], and the crate's tests take the same function over synthetic repositories: one definition, so the build and the tests cannot
 //! walk different trees.
 
 use sha2::{Digest, Sha256};

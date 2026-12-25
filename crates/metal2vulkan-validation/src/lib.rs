@@ -7,6 +7,10 @@
 //! without its compile deadline. Every other module (the cases, the corpus and its worker, the
 //! audits and the Vulkan batch) is absent there.
 
+// `built!`: the source fingerprints and input lists `build.rs` works out (its `write_built`).
+#[cfg(not(windows))]
+include!(concat!(env!("OUT_DIR"), "/built.rs"));
+
 #[cfg(not(windows))]
 pub mod acceptance;
 #[cfg(not(windows))]
