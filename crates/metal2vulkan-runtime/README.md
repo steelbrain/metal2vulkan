@@ -6839,13 +6839,14 @@ every device. They were measured with `sf_two_levels` of the validation crate's
 `shader_programs/shared_functions` fixture, which is just past the bound (136,164 instructions
 inlined), made both ways and run over 65,536 threads in groups of 64, the two forms' answers equal.
 With one body of each shared function a dispatch's median over the runs is 2.9 to 3.6 ms against 3.7
-to 5.2 on a Radeon 780M (RADV, Mesa 26.3.2) and 8.3 to 8.7 against 18.7 to 23.2 on an RTX 5080
-Laptop (NVIDIA 615.71.09), and its pipeline is made in 0.5 s at most against 2.6 at least; on the
-Iris Xe of RPL-P (ANV, Mesa 26.3.2) it runs in 3.3 ms, made in 0.15 s, where the copies' pipeline is
-not made in 60 s. No card measured is slower for it. With a call counted as 128 instructions one
-more function keeps its copies, and the dispatch takes 4.1 ms against 3.5 in the same runs on the
-Radeon 780M, the one card that count was tried on. The sharing changes no harvested shader of the
-private corpus and no pipeline of two recorded programs: each keeps every word it had.
+to 5.2 on a Radeon 780M (RADV, Mesa 26.3.2), 8.3 to 8.7 against 18.7 to 23.2 on an RTX 5080 Laptop
+(NVIDIA 615.71.09) and 3.9 to 4.4 against 8.3 on an RTX 2080 (NVIDIA 620.85.02), and its pipeline is
+made in 0.5 s at most against 2.6 at least; on the Iris Xe of RPL-P (ANV, Mesa 26.3.2) it runs in
+3.3 ms, made in 0.15 s, where the copies' pipeline is not made in 60 s. No card measured is slower
+for it. With a call counted as 128 instructions one more function keeps its copies, and the dispatch
+takes 4.1 ms against 3.5 in the same runs on the Radeon 780M, the one card that count was tried on.
+The sharing changes no harvested shader of the private corpus and no pipeline of two recorded
+programs: each keeps every word it had.
 
 Render stages have a bound of their own, 99,109, as no helper compiles a render stage: a render
 pipeline with a stage past it is refused (Known gaps of render pipeline states), and one at or
