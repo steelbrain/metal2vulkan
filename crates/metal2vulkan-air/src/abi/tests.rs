@@ -2613,6 +2613,14 @@ fn layout_module(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> Modul
 
 /// The builder of [`layout_module`].
 fn layout_builder(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> ModuleBuilder {
+    argument_buffers_builder(1, layouts)
+}
+
+/// [`layout_builder`], the first `indirect` of the two layouts an argument buffer's.
+fn argument_buffers_builder(
+    indirect: u64,
+    layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2],
+) -> ModuleBuilder {
     let mut b = ModuleBuilder::new();
     let params = kernel_params(&mut b);
     let void = b.void();
@@ -2621,7 +2629,7 @@ fn layout_builder(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> Modu
     let buffer = |i: u64, layout: MdId| {
         vec![
             I(i),
-            S(if i == 0 {
+            S(if i < indirect {
                 "air.indirect_buffer"
             } else {
                 "air.buffer"
@@ -2803,11 +2811,30 @@ use Names::{Holds, Points};
 /// The ABI of a kernel whose argument buffer's layout is the first of `layouts`, each its members,
 /// which name any of them: decoded within five seconds, so a walk that never ends fails.
 fn graph_kernel(layouts: &[Vec<Names>]) -> Result<AirAbi, Error> {
+    graph_kernel_spelled(layouts, None, false)
+}
+
+/// [`graph_kernel`], its second parameter's layout `second` of `layouts` (`None` for a leaf), with
+/// the struct types its first two parameters point to stated, as typed-pointer bitcode does, where
+/// `stated`.
+fn graph_kernel_spelled(
+    layouts: &[Vec<Names>],
+    second: Option<usize>,
+    stated: bool,
+) -> Result<AirAbi, Error> {
     // Each layout names a leaf until all of them have a node.
     let mut names: Vec<(MdId, usize, usize)> = Vec::new();
     let mut nodes = Vec::new();
-    let mut parts = layout_builder(|b| {
+    let mut pointees = [None; 4];
+    let indirect = 1 + u64::from(second.is_some());
+    let mut parts = argument_buffers_builder(indirect, |b| {
         let leaf = leaf_layout(b);
+        let pointer = b.ptr(AddrSpace::Device);
+        let mut holder = |at: usize| b.struct_ty(&vec![pointer; layouts[at].len()]);
+        if stated {
+            pointees[0] = Some(holder(0));
+            pointees[1] = second.map(&mut holder);
+        }
         for (at, members) in layouts.iter().enumerate() {
             let tags: Vec<String> = (0..members.len()).map(|i| format!("m{at}_{i}")).collect();
             let mut ops = Vec::new();
@@ -2845,7 +2872,7 @@ fn graph_kernel(layouts: &[Vec<Names>]) -> Result<AirAbi, Error> {
             names.extend(held.into_iter().map(|(op, to)| (layout, op, to)));
             nodes.push(layout);
         }
-        [nodes[0], leaf]
+        [nodes[0], second.map_or(leaf, |at| nodes[at])]
     })
     .finish_parts()
     .unwrap();
@@ -2858,7 +2885,11 @@ fn graph_kernel(layouts: &[Vec<Names>]) -> Result<AirAbi, Error> {
     let module = Module::new(parts, &mut meter()).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut meter = Meter::new(&Budget::with_deadline(Some(deadline)));
-    decode(&module, &PointeeTable::default(), &mut meter)
+    let pointees = match stated {
+        true => PointeeTable::from_params(&[&pointees]),
+        false => PointeeTable::default(),
+    };
+    decode(&module, &pointees, &mut meter)
 }
 
 /// The layout the pointer member `member` of layout `of` leads to.
@@ -2913,6 +2944,35 @@ fn a_layout_that_points_back_to_itself_is_one_entry() {
     let back = pointee(&from_held, root(&from_held), 0);
     let back = from_held.struct_info(back).unwrap().members[0].layout;
     assert_eq!(back, Some(root(&from_held)));
+}
+
+/// Typed-pointer bitcode states the struct type a parameter points to, and opaque-pointer bitcode
+/// does not: a struct that points back to itself, to one that points back to it or to its holder is
+/// the same table of layouts either way, from one parameter and from two.
+#[test]
+fn layouts_that_point_back_decode_alike_in_both_spellings() {
+    let graphs: [&[Vec<Names>]; 7] = [
+        &[vec![Points(0)]],
+        &[vec![Points(0), Points(0)]],
+        &[vec![Points(1)], vec![Points(0)]],
+        &[vec![Holds(1)], vec![Points(0)]],
+        &[vec![Points(1)], vec![Holds(0)]],
+        &[vec![Points(1), Points(2)], vec![Points(1)], vec![Points(2)]],
+        &[
+            vec![Points(1), Points(2), Points(0)],
+            vec![Points(2)],
+            vec![Points(1)],
+        ],
+    ];
+    for (at, graph) in graphs.into_iter().enumerate() {
+        for second in [None].into_iter().chain((0..graph.len()).map(Some)) {
+            let spelled = |stated| {
+                graph_kernel_spelled(graph, second, stated)
+                    .unwrap_or_else(|error| panic!("graph {at}, {second:?}: {error:?}"))
+            };
+            assert_eq!(spelled(true), spelled(false), "graph {at}, {second:?}");
+        }
+    }
 }
 
 /// Structs that all point to one another decode to one layout each: the decoder visits each once,

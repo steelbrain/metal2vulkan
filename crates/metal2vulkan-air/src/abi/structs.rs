@@ -33,8 +33,17 @@ use crate::ir::{MdId, TypeId};
 
 /// A layout node together with the IR struct type whose fields its members describe (`None`
 /// where the module does not state one). Both decide what the layout decodes to, so both key
-/// [`Structs::memo`]: a member with no `air.address_space` takes it from its field.
+/// [`Structs::memo`]: a member with no `air.address_space` takes it from its field. A field that is
+/// a pointer states no struct for the layout it leads to: the module's types do not hold a
+/// pointer's pointee.
 type LayoutKey = (MdId, Option<TypeId>);
+
+/// Whether the layout `key` names is the one of `frame`, which is being decoded: the same node, of
+/// the same struct type or of one the module does not state there. So a struct a parameter points
+/// to, whose type typed-pointer bitcode states, is the one a pointer inside it leads back to.
+fn is_frame(frame: &Frame, key: LayoutKey) -> bool {
+    frame.key.0 == key.0 && (frame.key.1 == key.1 || key.1.is_none())
+}
 
 /// Ledger charge for one [`Structs::memo`] entry.
 const MEMO_ENTRY: usize = 2 * std::mem::size_of::<(LayoutKey, StructRef)>();
@@ -58,7 +67,8 @@ pub(super) struct Structs {
     /// What each layout of `list` holds.
     held: Vec<Held>,
     memo: BTreeMap<LayoutKey, StructRef>,
-    /// The places of layouts still being decoded that a pointer member led back to.
+    /// The places of layouts still being decoded that a pointer member led back to, each by its
+    /// frame's key and by those its members name it by ([`is_frame`]).
     places: BTreeMap<LayoutKey, StructRef>,
     /// Each built layout of `list` by the hash of its members: a layout whose members equal an
     /// earlier one's is that layout. Two keys of `memo` can decode alike (one layout node held by
@@ -152,8 +162,8 @@ impl Structs {
                     top.done += 1;
                 } else {
                     let (key, child_site, pointed) = (child.key, child.site.clone(), child.pointed);
-                    if let Some(from) = stack.iter().position(|frame| frame.key == key) {
-                        place(cx, &stack, from, pointed, &child_site)?;
+                    if let Some(from) = stack.iter().position(|frame| is_frame(frame, key)) {
+                        place(cx, &stack, from, (key, pointed), &child_site)?;
                         led_back = true;
                         if let Some(top) = stack.get_mut(at) {
                             top.done += 1;
@@ -192,13 +202,13 @@ impl Structs {
 }
 
 /// The place in the table of the layout of frame `from` of `stack`, which the top frame's member
-/// leads back to, `pointed` where that member is a pointer: refused where every step from the
-/// frame back to it is by value, a struct that would hold itself.
+/// leads back to by `named`, `pointed` where that member is a pointer: refused where every step from
+/// the frame back to it is by value, a struct that would hold itself.
 fn place(
     cx: &mut Cx<'_, '_>,
     stack: &[Frame],
     from: usize,
-    pointed: bool,
+    (named, pointed): (LayoutKey, bool),
     site: &Site,
 ) -> Result<(), Error> {
     let key = Some(Key::StructTypeInfo.name());
@@ -209,7 +219,10 @@ fn place(
     if !pointed && !between.iter().any(|frame| frame.pointed) {
         return Err(site.err(AbiError::BadValue, key));
     }
-    if cx.structs.places.contains_key(&frame.key) {
+    if let Some(&r) = cx.structs.places.get(&frame.key) {
+        if cx.structs.places.insert(named, r).is_none() {
+            cx.meter.charge(MEMO_ENTRY)?;
+        }
         return Ok(());
     }
     let r = u32::try_from(cx.structs.list.len())
@@ -225,8 +238,9 @@ fn place(
         height: 0,
         indirect: true,
     });
-    cx.meter.charge(MEMO_ENTRY)?;
+    cx.meter.charge(2 * MEMO_ENTRY)?;
     cx.structs.places.insert(frame.key, r);
+    cx.structs.places.insert(named, r);
     Ok(())
 }
 
@@ -326,9 +340,8 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
             ReadKind::Plain => MemberKind::Plain,
             ReadKind::IndirectStruct { first_id } => MemberKind::IndirectStruct { first_id },
             ReadKind::Indirect(node) => {
-                // A layout the member's own node names is keyed by the member's field, the type
-                // its members are fields of, as `read` pushed it.
-                let field = read.field;
+                // A layout the member's own node names is keyed as `read` pushed it.
+                let field = pointee(&node, read.field);
                 let layouts = node.layouts(|id, _| decoded(cx, (id, field)))?;
                 let arg = cx.indirect(&node, layouts, read.space)?;
                 cx.meter.release(NODE);
@@ -349,6 +362,9 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
         });
     }
     let info = StructInfo { members };
+    let mut hasher = DefaultHasher::new();
+    info.hash(&mut hasher);
+    let hash = hasher.finish();
     if let Some(r) = cx.structs.places.remove(&frame.key) {
         // A pointer led back to it, so its place is taken: it is an entry of its own, whatever
         // layout it equals.
@@ -360,11 +376,14 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
         *built = info;
         held.height = height;
         cx.structs.memo.insert(frame.key, r);
+        let unstated = (frame.key.0, None);
+        if cx.structs.places.get(&unstated) == Some(&r) {
+            cx.structs.places.remove(&unstated);
+            cx.structs.memo.insert(unstated, r);
+        }
+        by_content(cx, hash, r)?;
         return Ok((r, height));
     }
-    let mut hasher = DefaultHasher::new();
-    info.hash(&mut hasher);
-    let hash = hasher.finish();
     if let Some(&same) = cx.structs.by_content.get(&hash) {
         if cx.structs.list.get(same.0 as usize) == Some(&info) {
             // Its nested layouts are the same layouts, so its height is the same.
@@ -389,12 +408,24 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
     cx.structs.held.push(Held { height, indirect });
     cx.meter.charge(MEMO_ENTRY)?;
     cx.structs.memo.insert(frame.key, r);
-    // A hash shared by two unequal layouts keeps the first: the later one is its own entry.
+    by_content(cx, hash, r)?;
+    Ok((r, height))
+}
+
+/// Note that built layout `r`'s members hash to `hash`. A hash shared by two unequal layouts keeps
+/// the first: the later one is its own entry.
+fn by_content(cx: &mut Cx<'_, '_>, hash: u64, r: StructRef) -> Result<(), Error> {
     if let std::collections::btree_map::Entry::Vacant(slot) = cx.structs.by_content.entry(hash) {
         cx.meter.charge(CONTENT_ENTRY)?;
         slot.insert(r);
     }
-    Ok((r, height))
+    Ok(())
+}
+
+/// The struct type, where the module states one, whose fields the members of the layout `node` names
+/// describe: that of the member's own field `field`, and none where the member is a pointer.
+fn pointee(node: &Node, field: Option<TypeId>) -> Option<TypeId> {
+    field.filter(|_| !node.points())
 }
 
 /// Read the members of a layout, noting the layout nodes they name and, for each member, what
@@ -460,7 +491,7 @@ fn read(
             for child in node.nested() {
                 cx.meter.reserve(&mut nested, 1)?;
                 nested.push(Nested {
-                    key: (child, field),
+                    key: (child, pointee(node, field)),
                     site: node.site().clone(),
                     pointed: node.points(),
                 });
