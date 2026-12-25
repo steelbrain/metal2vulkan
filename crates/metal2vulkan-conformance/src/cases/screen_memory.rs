@@ -48,7 +48,7 @@ pub fn all() -> Vec<Scene> {
 }
 
 /// The pipeline that draws boxes over `format` and `depth`, of `samples`.
-fn boxes_over(
+pub(super) fn boxes_over(
     b: &mut Bench<'_>,
     format: PixelFormat,
     depth: Option<PixelFormat>,
