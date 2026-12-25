@@ -40,6 +40,7 @@ pub mod alpha_to_one_formats;
 pub mod api_probes;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
+pub mod argument_slices;
 pub mod argument_turns;
 pub mod asked_again;
 pub mod asked_more;
@@ -854,6 +855,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
         boxed(nil_layers::all()),
+        boxed(argument_slices::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
