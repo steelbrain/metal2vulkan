@@ -48,31 +48,31 @@ pub fn all() -> Vec<Scene> {
     ]
 }
 
-const FIXTURE: &str = "screen_feeds";
-const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
-const SCREEN: [u32; 2] = [1600, 900];
+pub(super) const FIXTURE: &str = "screen_feeds";
+pub(super) const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
+pub(super) const SCREEN: [u32; 2] = [1600, 900];
 /// The sides of a tile, and how many there are across and down.
 const TILE: u32 = 100;
 const TILES: [u32; 2] = [SCREEN[0] / TILE, SCREEN[1] / TILE];
 const SUMS: usize = 4 * (TILES[0] * TILES[1]) as usize;
 
 /// A colour whose channels are the codes `r`, `g` and `b`.
-fn codes(r: u32, g: u32, b: u32) -> [f64; 4] {
+pub(super) fn codes(r: u32, g: u32, b: u32) -> [f64; 4] {
     [r, g, b, 255].map(|code| f64::from(code) / 255.0)
 }
 
 /// What draws boxes, draws a texture and folds one into its tiles' words, and the work so far.
-struct Large {
-    boxes: Handle,
-    reads: Handle,
+pub(super) struct Large {
+    pub(super) boxes: Handle,
+    pub(super) reads: Handle,
     sums: Handle,
     tiles: Handle,
-    work: Vec<RenderWork>,
+    pub(super) work: Vec<RenderWork>,
     left: Vec<(String, Handle)>,
 }
 
 impl Large {
-    fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
+    pub(super) fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
         Ok(Self {
             boxes: drawn_by(b, ("scd_box", "scd_color"), None, 1)?,
             reads: drawn_by(b, ("scd_whole", "scd_read"), None, 1)?,
@@ -84,21 +84,37 @@ impl Large {
     }
 
     /// Folds `texture` as the work so far leaves it, to be shown as `name`.
-    fn look(&mut self, b: &mut Bench<'_>, name: String, texture: Handle) -> Result<(), Abort> {
+    pub(super) fn look(
+        &mut self,
+        b: &mut Bench<'_>,
+        name: String,
+        texture: Handle,
+    ) -> Result<(), Abort> {
+        self.look_at(b, name, texture, SCREEN)
+    }
+
+    /// [`Large::look`] at a texture of `size` texels.
+    pub(super) fn look_at(
+        &mut self,
+        b: &mut Bench<'_>,
+        name: String,
+        texture: Handle,
+        size: [u32; 2],
+    ) -> Result<(), Abort> {
         let into = b.zeroed(SUMS)?;
         self.work.push(RenderWork::Dispatch(Dispatch {
             pipeline: self.sums,
             buffers: vec![(into, 0), (self.tiles, 0)],
             textures: vec![texture],
-            grid: [SCREEN[0], SCREEN[1], 1],
-            threads: [16, 16, 1],
+            grid: [size[0], size[1], 1],
+            threads: [size[0].min(16), size[1].min(16), 1],
         }));
         self.left.push((name, into));
         Ok(())
     }
 
     /// Ends the command buffer the work so far is of.
-    fn commit(self, queued: &mut Vec<Queued>) -> Self {
+    pub(super) fn commit(self, queued: &mut Vec<Queued>) -> Self {
         queued.push(Queued {
             other: false,
             work: self.work,
@@ -110,7 +126,7 @@ impl Large {
     }
 
     /// Commits every command buffer, one behind another, and shows each look.
-    fn shows(self, b: &mut Bench<'_>, queued: &[Queued]) -> Result<(), Abort> {
+    pub(super) fn shows(self, b: &mut Bench<'_>, queued: &[Queued]) -> Result<(), Abort> {
         b.render_on_queues(queued)?;
         for (name, into) in self.left {
             let bytes = b.read(into, SUMS)?;
@@ -136,14 +152,14 @@ fn drawn_by(
 
 /// Which boxes a draw takes: their seed, how many, and whether the last is first.
 #[derive(Clone, Copy)]
-struct Boxes {
+pub(super) struct Boxes {
     seed: u32,
     count: u32,
     turned: bool,
 }
 
 impl Boxes {
-    const fn of(seed: u32, count: u32) -> Self {
+    pub(super) const fn of(seed: u32, count: u32) -> Self {
         Self {
             seed,
             count,
@@ -151,14 +167,27 @@ impl Boxes {
         }
     }
 
-    const fn turned(mut self) -> Self {
+    pub(super) const fn turned(mut self) -> Self {
         self.turned = true;
         self
     }
 
     /// The steps that draw them through `pipeline`.
-    fn steps(self, b: &mut Bench<'_>, pipeline: Handle) -> Result<[RenderStep; 3], Abort> {
-        let [width, height] = SCREEN;
+    pub(super) fn steps(
+        self,
+        b: &mut Bench<'_>,
+        pipeline: Handle,
+    ) -> Result<[RenderStep; 3], Abort> {
+        self.steps_over(b, pipeline, SCREEN)
+    }
+
+    /// The steps that draw them over a target of `size` pixels.
+    pub(super) fn steps_over(
+        self,
+        b: &mut Bench<'_>,
+        pipeline: Handle,
+        [width, height]: [u32; 2],
+    ) -> Result<[RenderStep; 3], Abort> {
         let turned = u32::from(self.turned);
         let look = b.words(&[self.seed, 0, self.count, turned, width, height, 400, 300])?;
         Ok([
@@ -170,13 +199,18 @@ impl Boxes {
 }
 
 /// The scissor of the `size` pixels at `at`.
-fn cut([x, y]: [u32; 2], [width, height]: [u32; 2]) -> RenderStep {
+pub(super) fn cut([x, y]: [u32; 2], [width, height]: [u32; 2]) -> RenderStep {
     let box_ = ScissorBox::new(x.into(), y.into(), width.into(), height.into());
     RenderStep::Scissor(box_)
 }
 
 /// The steps that draw what `texture` holds of the `size` pixels at `at`.
-fn laid(pipeline: Handle, texture: Handle, at: [u32; 2], size: [u32; 2]) -> [RenderStep; 4] {
+pub(super) fn laid(
+    pipeline: Handle,
+    texture: Handle,
+    at: [u32; 2],
+    size: [u32; 2],
+) -> [RenderStep; 4] {
     [
         RenderStep::Pipeline(pipeline),
         RenderStep::FragmentTexture { texture, index: 0 },
