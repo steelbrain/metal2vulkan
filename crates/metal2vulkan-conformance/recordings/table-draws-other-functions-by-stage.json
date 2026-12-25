@@ -1,0 +1,368 @@
+{
+  "format": 1,
+  "case": "table-draws-other-functions-by-stage",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/table_draws.ll",
+      "entry": "table_draw_vertex",
+      "source_sha256": "7fd31420ef0201cbb0e2acb7ee98b02aa2b41c7d32761c5a73bc5a8dc3b81d40"
+    },
+    {
+      "fixture": "engine/table_draws.air.ll",
+      "entry": "table_draw_vertex",
+      "source_sha256": "b113197e0a2edd82abd6771082e9d5447f109dfb86bccf77b1a894a4815423a0"
+    },
+    {
+      "fixture": "engine/table_draws.ll",
+      "entry": "table_draw_fragment",
+      "source_sha256": "7fd31420ef0201cbb0e2acb7ee98b02aa2b41c7d32761c5a73bc5a8dc3b81d40"
+    },
+    {
+      "fixture": "engine/table_draws.air.ll",
+      "entry": "table_draw_fragment",
+      "source_sha256": "b113197e0a2edd82abd6771082e9d5447f109dfb86bccf77b1a894a4815423a0"
+    },
+    {
+      "fixture": "engine/visible_table_functions.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+    },
+    {
+      "fixture": "engine/visible_table_functions.air.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fd31420ef0201cbb0e2acb7ee98b02aa2b41c7d32761c5a73bc5a8dc3b81d40"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b113197e0a2edd82abd6771082e9d5447f109dfb86bccf77b1a894a4815423a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+                        }
+                      }
+                    },
+                    {
+                      "name": "table-draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5fb16f2d9f600945f1eaaf52976377f46f0e552aecf7fed2fb846abbeae7d04"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "caller",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "passes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/0",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 4294967294
+                            },
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 4294967293
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/1",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/2",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/3",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/4",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/5",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/6",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            },
+                            {
+                              "uint": 0
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "column/7",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 21
+                            },
+                            {
+                              "uint": 4294967294
+                            },
+                            {
+                              "uint": 10
+                            },
+                            {
+                              "uint": 4
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

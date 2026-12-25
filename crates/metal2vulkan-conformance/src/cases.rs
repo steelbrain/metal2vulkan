@@ -303,6 +303,7 @@ pub mod surface_targets;
 pub mod surface_textures;
 pub mod surface_turns;
 pub mod swizzled_storage;
+pub mod table_draws;
 pub mod target_views;
 pub mod tessellation_crossings;
 pub mod tessellation_rendered;
@@ -407,6 +408,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(pipeline_facts::all()),
         boxed(pipeline_options::all()),
         boxed(visible_tables::all()),
+        boxed(table_draws::all()),
         boxed(pipeline_functions::all()),
         boxed(pipeline_descriptors::all()),
         boxed(pipeline_handlers::all()),

@@ -20,6 +20,7 @@ mod reflected_programs;
 mod refusals;
 mod stitched;
 mod surface_turns;
+mod table_draws;
 
 use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
@@ -3107,6 +3108,15 @@ impl Side for MetalSide {
             words,
             status,
         })
+    }
+
+    fn table_draws(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        spec: &crate::table_draws::TableDraws,
+    ) -> Answer<Vec<crate::table_draws::TablePass>> {
+        self.answer_table_draws(caller, functions, spec)
     }
 
     fn stitched_library(

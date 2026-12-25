@@ -114,6 +114,7 @@ pub mod stability;
 pub mod steps;
 pub mod surface;
 pub mod surface_turns;
+pub mod table_draws;
 pub mod texture;
 pub mod texture_query;
 pub mod texture_views;

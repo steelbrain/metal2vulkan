@@ -64,6 +64,7 @@ mod render;
 mod state_facts;
 mod states;
 mod surface_turns;
+mod table_draws;
 mod tables;
 mod tiled_textures;
 mod work;
@@ -2058,6 +2059,15 @@ impl Side for RtSide<'_> {
         spec: &crate::visible_tables::TableSpec<'_>,
     ) -> Answer<crate::visible_tables::TableOutcome> {
         self.table(caller, functions, spec)
+    }
+
+    fn table_draws(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        spec: &crate::table_draws::TableDraws,
+    ) -> Answer<Vec<crate::table_draws::TablePass>> {
+        self.answer_table_draws(caller, functions, spec)
     }
 
     fn stitched_library(

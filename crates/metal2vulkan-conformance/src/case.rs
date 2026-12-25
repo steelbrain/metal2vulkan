@@ -2508,6 +2508,18 @@ side! { pub trait Side {
         spec: &crate::visible_tables::TableSpec<'_>,
     ) -> Answer<crate::visible_tables::TableOutcome>;
 
+    /// Render passes whose draws call visible functions through a table of each stage
+    /// ([`crate::table_draws`]): `spec`'s pipeline states of `caller`'s two functions, each stage
+    /// linking functions of `functions`, their tables, and one waited-for command buffer a pass,
+    /// under which tables, entries and states change as its steps say. The answer is each pass's
+    /// status and target.
+    fn table_draws(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        spec: &crate::table_draws::TableDraws,
+    ) -> Answer<Vec<crate::table_draws::TablePass>>;
+
     /// The compute state of `run`'s kernel of `caller`, with the functions it links of `caller`
     /// and of `functions`, the first library and the second a case has, and what one dispatch of it wrote ([`crate::linked_runs`]). A creation
     /// Metal refuses is an answer, not an error.
