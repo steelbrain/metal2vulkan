@@ -39,6 +39,7 @@
 
 use crate::alias::{Homed, Moved, Placement};
 use crate::arrays::{Owner, ResourceId, Sampled};
+use crate::blit::TexturePlace;
 use crate::buffer::{check_length, check_place, Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
 use crate::copy_out;
@@ -9665,6 +9666,12 @@ impl Texture {
     /// after the call takes the whole buffer again, as after [`Texture::did_modify_data`]. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
+    /// Of a multisample texture a row is the samples of each of its texels, one after another, as a
+    /// blit's copy lays them out
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)): the
+    /// call is that copy, in a command buffer of its own that it waits for, with its notes and
+    /// refusals.
+    ///
     /// Err: [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
     /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
@@ -9685,6 +9692,15 @@ impl Texture {
         bytes_per_image: u64,
     ) -> Result<(), Error> {
         let inner = &self.inner;
+        if inner.descriptor.sample_count > 1 {
+            let (origin, strides) = (region.origin, [bytes_per_row, bytes_per_image]);
+            let at = TexturePlace {
+                slice,
+                level,
+                origin,
+            };
+            return self.replace_samples(&self.device, (region, at), bytes, strides);
+        }
         let len = bytes.len() as u64;
         let Some(copy) = inner.copy(region, level, slice, len, bytes_per_row, bytes_per_image)?
         else {
@@ -9832,6 +9848,15 @@ impl Texture {
         slice: u32,
     ) -> Result<(), Error> {
         let inner = &self.inner;
+        if inner.descriptor.sample_count > 1 {
+            let (origin, strides) = (region.origin, [bytes_per_row, bytes_per_image]);
+            let at = TexturePlace {
+                slice,
+                level,
+                origin,
+            };
+            return self.sample_bytes(&self.device, (region, at), bytes, strides);
+        }
         let len = bytes.len() as u64;
         let Some(copy) = inner.copy(region, level, slice, len, bytes_per_row, bytes_per_image)?
         else {

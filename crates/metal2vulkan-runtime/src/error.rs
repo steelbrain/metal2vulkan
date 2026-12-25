@@ -2245,12 +2245,11 @@ pub enum TextureBytesCause {
     /// The depth of `Depth24Unorm_Stencil8` where the device holds it in a 24-bit depth, whose
     /// bytes no copy is built for.
     PackedDepth,
-    /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region) or
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes), as Vulkan's copies between bytes and an
-    /// image are single-sample; or by a blit copy of a colour format held in two planes, as the
-    /// runtime's own copies move a texel of one plain block of 1, 2, 4, 8 or 16 bytes.
+    /// A multisample texture of a colour format held in two planes: Vulkan's copies between bytes
+    /// and an image are single-sample, and the runtime's own copies move a texel of one plain block
+    /// of 1, 2, 4, 8 or 16 bytes.
     Multisample,
-    /// A blit copy out of a multisample texture with no usable element of set 1's sampled-image
+    /// A copy out of a multisample texture with no usable element of set 1's sampled-image
     /// array: a depth or stencil made without `ShaderRead` usage, a swizzled texture, or a
     /// colour that is not held in the unsigned integer format of its texel's bytes, where the
     /// device has no fetch tail or it is full. The runtime's own kernel reads the samples through

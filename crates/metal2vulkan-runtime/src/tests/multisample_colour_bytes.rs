@@ -13,6 +13,8 @@
 //!   texture. A kernel reads the samples too, through another texture they are copied into.
 //! - [`every_device_copies_a_slice_s_colours_through_a_view_of_it`]: an array's slices.
 //! - [`every_device_copies_a_colour_under_a_plane_option_as_under_none`].
+//! - [`every_device_copies_the_hosts_bytes_into_and_out_of_each_sample`]: `replaceRegion:` and
+//!   `getBytes:` of a Shared texture, in the same layout.
 //! - [`every_device_draws_through_its_state_after_a_colour_sample_copy`]: the copies leave a render
 //!   encoder's state its own.
 //! - [`a_device_with_no_fetch_tail_reads_a_colour_through_its_own_element_alone`].
@@ -392,6 +394,96 @@ fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_colour_texture() {
             .filter(|&(row, samples)| runs(name, &device, &library, row, samples))
             .count();
         println!("{name}: {ran} rows ran");
+    });
+}
+
+#[test]
+fn every_device_copies_the_hosts_bytes_into_and_out_of_each_sample() {
+    use crate::{HostBytes, Refusal, Region};
+    each_device(|name, _, device| {
+        if !device.supports_texture_sample_count(4) {
+            skipped(name, "the device makes no texture of 4 samples");
+            return;
+        }
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        for (format, unit) in [
+            (Pf::RGBA8Unorm, 4),
+            (Pf::RGBA32Uint, 16),
+            (Pf::Depth32Float, 4),
+            (Pf::Stencil8, 1),
+        ] {
+            let what = &format!("{name}: {format:?}");
+            let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            let mut d = of(format, 4, usage);
+            d.storage_mode = StorageMode::Shared;
+            d.texture_type = TextureType::Type2DMultisampleArray;
+            d.array_length = 2;
+            let texture = (device.new_texture(&d, Some(4096)))
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let of_units = |units: usize, seed: usize| -> Vec<u8> {
+                match format {
+                    // Depths within `[0, 1]`, each its own.
+                    Pf::Depth32Float => (0..units)
+                        .flat_map(|i| (((i + seed) % 1000) as f32 / 1000.0).to_le_bytes())
+                        .collect(),
+                    _ => values(format, units, unit, seed),
+                }
+            };
+            let texel = (unit * 4) as usize;
+            let row = SIZE[0] as usize * texel;
+            let whole = of_units(TEXELS as usize * 4, 5);
+            let all = Region {
+                origin: [0; 3],
+                size: [SIZE[0], SIZE[1], 1],
+            };
+            let replace = |region, slice, bytes: &[u8], bytes_per_row| {
+                let bytes = HostBytes::from(bytes);
+                texture.replace_region(region, 0, slice, bytes, bytes_per_row, 0)
+            };
+            for slice in [0, 1] {
+                (replace(all, slice, &whole, row as u64))
+                    .unwrap_or_else(|error| panic!("{what}: the whole in: {error}"));
+            }
+            // A part of slice 1, its rows apart by more than they hold.
+            let ([x, y], [w, h]) = PART;
+            let part = Region {
+                origin: [x, y, 0],
+                size: [w, h, 1],
+            };
+            let spaced = layout(PART.1, 4, unit, GAP);
+            let laid = BufferLayout {
+                offset: 0,
+                ..spaced
+            };
+            let len = ((h - 1) as usize) * spaced.bytes_per_row as usize + w as usize * texel;
+            let input = of_units(len.div_ceil(unit as usize), 611);
+            (replace(part, 1, &input[..len], spaced.bytes_per_row))
+                .unwrap_or_else(|error| panic!("{what}: a part in: {error}"));
+            let want = replaced(whole.clone(), PART, (&input, laid), texel);
+            for (slice, want) in [(0, &whole), (1, &want)] {
+                let mut got = vec![UNWRITTEN; whole.len()];
+                (texture.get_bytes(&mut got, row as u64, 0, all, 0, slice))
+                    .unwrap_or_else(|error| panic!("{what}: slice {slice} out: {error}"));
+                exact(&format!("{what}: slice {slice}"), &got, want, unit);
+            }
+            let mut got = vec![UNWRITTEN; len];
+            (texture.get_bytes(&mut got, spaced.bytes_per_row, 0, part, 0, 1))
+                .unwrap_or_else(|error| panic!("{what}: a part out: {error}"));
+            let mut out = vec![UNWRITTEN; len];
+            for start in (0..h as usize).map(|at| at * spaced.bytes_per_row as usize) {
+                let row = start..start + w as usize * texel;
+                out[row.clone()].copy_from_slice(&input[row]);
+            }
+            exact(&format!("{what}: a part"), &got, &out, unit);
+            assert!(
+                matches!(
+                    replace(all, 0, &whole, row as u64 - 1),
+                    Err(Error::Refused(Refusal::TextureBytesLayout { .. }))
+                ),
+                "{what}: rows too close"
+            );
+        }
     });
 }
 

@@ -3,6 +3,7 @@
 
 use crate::alias::Placement;
 use crate::capture::Modified;
+use crate::command::CommandBuffer;
 use crate::counters::{Gauge, Metric, Part};
 use crate::device::{Core, Device};
 use crate::error::{Error, Refusal};
@@ -549,6 +550,14 @@ impl Device {
         command_buffer.read_managed(&owing)?;
         command_buffer.commit()?;
         command_buffer.wait_until_completed()?;
+        self.ran(&command_buffer)
+    }
+
+    /// Whether `command_buffer`, one of the runtime's own that completed or ended, ran.
+    ///
+    /// Err: [`Error::Vulkan`] with the loss's call and result where the device is lost, and
+    /// where its submission failed for want of memory.
+    pub(crate) fn ran(&self, command_buffer: &CommandBuffer) -> Result<(), Error> {
         match (command_buffer.error(), self.loss()) {
             (None, _) => Ok(()),
             (Some(_), Some(loss)) => Err(Error::Vulkan {

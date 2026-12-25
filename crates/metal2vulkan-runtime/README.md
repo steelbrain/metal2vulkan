@@ -4283,9 +4283,11 @@ same colour with the larger mantissas.
   docs/API.md, section 9, has the measured answers.
 - Their bytes are not copied (`Gap::TextureBytes`, its `TextureBytesCause` naming why) for a
   format of depth and stencil both in a copy of both (`replace_region`, `get_bytes`, a blit's
-  copy without a plane option), for the depth of `Depth24Unorm_Stencil8` held in a 24-bit depth,
-  and for a multisample texture by `replace_region` or `get_bytes`; what a blit's copy of a
-  multisample texture refuses is in the known gaps of blit encoders.
+  copy without a plane option), and for the depth of `Depth24Unorm_Stencil8` held in a 24-bit depth.
+  `replace_region` and `get_bytes` of a multisample texture are a blit's copy, in a command buffer
+  of the call's own that it waits for, where Metal's CPU copies the bytes: a call submits once and
+  takes a block for them. What a copy of a multisample texture's bytes refuses is in the known gaps of
+  blit encoders.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, not yet re-taken on
   27.3 (the known gaps of the macOS release), which describes none of the values from 630 to 645
   (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms, `R10UintX6`, `RG10UintX12` and the rest); an
@@ -6377,7 +6379,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   read through: a texture of its own format, on every device. A depth image that took both usages
   beside its own would need no copy, but Metal's usage says which the program needs, and on some
   devices a sampled depth is compressed less.
-- A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
+- A copy between bytes and a multisample texture is refused (`Gap::TextureBytes`,
   its cause each): of a colour held in two planes (`Multisample`); and out of a texture whose
   samples pass through one between, or a swizzled one, where the device has no fetch tail for the
   kernel's element, or it is full (`MultisampleUnread`).
