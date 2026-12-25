@@ -1,5 +1,5 @@
-//! Atomics on memory: `air.atomic.{global,local,private}.<op>[.<s|u>].<type>`, and coherent plain
-//! accesses `air.{load,store}.{device,system}_coherent[.volatile].<type>.p<space><...>`.
+//! Atomics on memory: `air.atomic.{global,local,private,generic}.<op>[.<s|u>].<type>`, and
+//! coherent plain accesses `air.{load,store}.{device,system}_coherent[.volatile].<type>.p<space><...>`.
 //!
 //! Operand layout (Metal's atomic functions): read-modify-write `T (ptr, T, i32 order, i32 scope,
 //! i1 volatile)`; load `T (ptr, i32 order, i32 scope, i1 volatile)`; store `void (ptr, T, i32
@@ -36,6 +36,10 @@
 //! scope `thread_scope_thread`. MSL 4.1 declares thread atomics of 32-bit integers and `float`
 //! (`bool` is an `i32`), not of 64-bit integers, and `float` ones without a minimum or maximum; no
 //! other private name is decoded.
+//!
+//! **A generic pointer** (MSL 4.1): `air.atomic.generic.<op>` is an atomic through a pointer of no
+//! named space, of the operations and types of a thread one, in the AIR 2.9 layout.
+//! Canonicalization makes it the atomic of the space its pointer is in (`canon::generic`).
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
 use super::sync::MemFlags;
@@ -182,8 +186,12 @@ impl Atomic {
     /// Parse the part of a name after `air.atomic.`.
     pub(super) fn parse(rest: &str) -> Option<Atomic> {
         let (space, rest) = rest.split_once('.')?;
-        let space = ty::space(space).filter(|&s| s != AddrSpace::Constant)?;
-        let private = space == AddrSpace::Thread;
+        let space = match space {
+            "generic" => AddrSpace::Generic,
+            named => ty::space(named).filter(|&s| s != AddrSpace::Constant)?,
+        };
+        // The spaces MSL 4.1 brought atomics of.
+        let late = matches!(space, AddrSpace::Thread | AddrSpace::Generic);
         let (op, rest) = OPS.iter().find_map(|&(name, op)| {
             let r = rest.strip_prefix(name)?.strip_prefix('.')?;
             Some((op, r))
@@ -195,7 +203,7 @@ impl Atomic {
         let ty = NumTy::parse(ty)?;
         let scalar_ok = match ty.elem {
             Elem::I32 => true,
-            Elem::I64 => !private,
+            Elem::I64 => !late,
             Elem::F32 => {
                 sign.is_none()
                     && match op {
@@ -205,7 +213,7 @@ impl Atomic {
                         | AtomicOp::Load
                         | AtomicOp::Store
                         | AtomicOp::CmpXchgWeak => true,
-                        AtomicOp::Min | AtomicOp::Max => !private,
+                        AtomicOp::Min | AtomicOp::Max => !late,
                         AtomicOp::And | AtomicOp::Or | AtomicOp::Xor => false,
                     }
             }
@@ -228,8 +236,8 @@ impl Atomic {
             scope: ThreadScope::Device,
             volatile: false,
             fetch: op != AtomicOp::Store,
-            // A thread atomic exists in the AIR 2.9 form only.
-            flags: private.then(MemFlags::default),
+            // A thread or generic atomic exists in the AIR 2.9 form only.
+            flags: late.then(MemFlags::default),
             stated_volatile: true,
         })
     }
@@ -238,7 +246,7 @@ impl Atomic {
     /// `mem_flags` operand), then Metal's result-less 64-bit `atomic_{min,max}_explicit` on a
     /// `device atomic_ulong` (MSL §6.16.4.6) in either form. No other operation, type, sign, or
     /// memory is declared without its result (none is observed), so each has the two forms of its
-    /// fetching declaration; a thread atomic has the AIR 2.9 form alone.
+    /// fetching declaration; a thread or generic atomic has the AIR 2.9 form alone.
     pub(super) fn alternative(self) -> Option<Atomic> {
         if self.flags.is_none() && self.stated_volatile {
             return Some(Atomic {

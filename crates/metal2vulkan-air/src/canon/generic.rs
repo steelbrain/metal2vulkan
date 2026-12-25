@@ -26,8 +26,8 @@
 //! a pointer of each ([`split`]). A group that pointers of two spaces still enter, or one a space
 //! only the run knows, is `Unsupported{GenericPointer(..)}` at the instruction where it does,
 //! naming how ([`GenericPointer`]): no Vulkan pointer holds either. So is a generic pointer passed
-//! to a call other than a query (the callee's type names the generic space) or returned, alone or
-//! in an aggregate (`Call`).
+//! to a call other than a query or an atomic (the callee's type names the generic space) or
+//! returned, alone or in an aggregate (`Call`).
 //!
 //! Each generic pointer then is its group's pointer type, and a group that no space enters a
 //! thread pointer (it addresses nothing); an aggregate or a vector value's type is its type with
@@ -42,16 +42,19 @@
 //! variable's or a global's address, a cast of one or an in-bounds step from one is not null, a
 //! null constant is, and a `select` between two such pointers is not null where its condition
 //! picks the one that is not. Else it is a comparison with the null pointer of the group's space.
-//! A generic pointer that only answered queries read goes, with what only it reads. Aggregate
+//! A generic pointer that only answered queries read goes, with what only it reads. An atomic
+//! through a generic pointer (`air.atomic.generic.*`) is that of its group's space. Aggregate
 //! types that hold generic pointers in memory (an `alloca`'s or a `getelementptr`'s source type)
 //! keep them: they lay out bytes, and a pointer of every space is 64 bits.
 
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, GenericPointer, Location, Unsupported};
-use crate::intrinsics::AirIntrinsic;
+use crate::intrinsics::{AirIntrinsic, Atomic};
 use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant};
 use crate::ir::{FuncId, Idx, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
+use super::devirt::declare_once;
+use super::inline::declared;
 use super::rewrite::{entry_params, filled, invariant, rebuilt, scoped, BodyEdit};
 
 mod cells;
@@ -357,21 +360,57 @@ pub(super) fn resolve(
     Ok((edited, plan.folds || apart))
 }
 
-/// Whether `kind` is a query or a comparison of generic pointers, whose space is its pointer's,
-/// or a store of a generic pointer, whose space is its value's.
+/// The atomic through a generic pointer, its first operand, that `kind` is, with its declaration.
+fn atomic(kind: &InstKind) -> Option<(FuncId, Atomic, Value)> {
+    match kind.air_call()? {
+        (decl, AirIntrinsic::Atomic(a), call) if a.space == AddrSpace::Generic => {
+            Some((decl, a, *call.args.first()?))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `kind` is a query of or an atomic through a generic pointer or a comparison of two,
+/// whose space is its pointer's, or a store of a generic pointer, whose space is its value's.
 fn shares(cx: &Cx<'_>, kind: &InstKind) -> bool {
     match kind {
-        InstKind::Call(call) => matches!(
-            call.callee,
-            Callee::Air {
-                op: AirIntrinsic::PointerSpace(_),
-                ..
-            }
-        ),
+        InstKind::Call(call) => {
+            matches!(
+                call.callee,
+                Callee::Air {
+                    op: AirIntrinsic::PointerSpace(_),
+                    ..
+                }
+            ) || atomic(kind).is_some()
+        }
         InstKind::ICmp { a, b, .. } => cx.is_generic(*a) && cx.is_generic(*b),
         InstKind::Store { val, .. } => cx.is_generic(*val),
         _ => false,
     }
+}
+
+/// Atomic `a` of declaration `decl` as the callee that is it in space `s`.
+fn atomic_in(
+    parts: &mut ModuleParts,
+    (decl, a): (FuncId, Atomic),
+    s: AddrSpace,
+    m: &mut Meter,
+) -> Result<Callee, Error> {
+    let word = match s {
+        AddrSpace::Device => ".global.",
+        AddrSpace::Threadgroup => ".local.",
+        _ => ".private.",
+    };
+    let (name, _, ret, mut params) = declared(parts, decl)?;
+    let name = name.replacen(".generic.", word, 1);
+    let ptr = parts.types.intern(Type::Ptr { space: s }, m)?;
+    if let Some(first) = params.first_mut() {
+        *first = ptr;
+    }
+    let ty = parts.types.function(ret, &params, m)?;
+    let decl = declare_once(parts, (name.as_bytes(), ty), m)?;
+    let op = AirIntrinsic::Atomic(Atomic { space: s, ..a });
+    Ok(Callee::Air { decl, op })
 }
 
 /// The interned pointer types and constants the rewrite names.
@@ -598,6 +637,23 @@ fn rewrite(
                 }
                 continue;
             }
+        }
+        // An atomic: its group's space's.
+        if let Some((decl, a, p)) = atomic(&inst.kind) {
+            let s = match p {
+                Value::Inst(_) => own,
+                Value::Const(c) => entry.of(parts).constant(c, 0)?.0,
+                Value::Arg(_) => return Err(refused(GenericPointer::Call)),
+            };
+            let mut kind = inst.kind.clone();
+            if let InstKind::Call(call) = &mut kind {
+                call.callee = atomic_in(parts, (decl, a), taken(s), m)?;
+                if let (Value::Const(c), Some(first)) = (p, call.args.first_mut()) {
+                    *first = Value::Const(retyped(parts, &mut interned, c, taken(s), 0, m)?);
+                }
+            }
+            edit.rewrite.insert(i, kind);
+            continue;
         }
         // Every other instruction: its generic result its group's type, its generic constants
         // that type's, and each aggregate constant holding generic pointers each the space its

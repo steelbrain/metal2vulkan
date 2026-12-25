@@ -11,12 +11,13 @@
 //! - a `phi` or `select` chooses the tag, and each part from the sides that have one (a side
 //!   without one gives a constant of that space, or null, which nothing reads);
 //! - a `getelementptr` steps each part;
-//! - a load or a store branches on the tag to one access of the part it names, never both;
+//! - a load, a store or an atomic branches on the tag to one access of the part it names, never
+//!   both;
 //! - a query asks the tag, and whether the part it names is null; `==` asks whether both tags name
 //!   one space and its parts are equal, or both pointers are null;
 //! - a cast to a named space is that space's part.
 //!
-//! A mixed pointer met anywhere else (stored, in an aggregate, passed to a call or an atomic, made
+//! A mixed pointer met anywhere else (stored, in an aggregate, passed to a call, made
 //! an integer, ordered) leaves the body as it was, refused as it was.
 //!
 //! [`plan()`]: super::plan::plan
@@ -33,7 +34,7 @@ use crate::ir::{Inst, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId,
 use super::super::out::Blocks;
 use super::super::rewrite::{filled, invariant, Renamed, UNBUILT};
 use super::plan::linked;
-use super::{Cx, Space};
+use super::{atomic, Cx, Space};
 
 /// The spaces a part may have, by its number; the tag of the part numbered `k` is `k + 1`.
 const SPACES: [AddrSpace; 3] = [AddrSpace::Device, AddrSpace::Thread, AddrSpace::Threadgroup];
@@ -156,6 +157,38 @@ impl Words {
     }
 }
 
+/// A threadgroup pointer the whole body can name, a global's address or an argument: what a side
+/// with no threadgroup part gives where no constant enters a mixed pointer, since threadgroup
+/// memory has no null address a `phi` can hold.
+fn threadgroup(cx: &Cx<'_>, m: &mut Meter) -> Result<Option<Value>, Error> {
+    let mut found = None;
+    for inst in cx.body.insts.values() {
+        m.tick(1)?;
+        inst.kind.for_each_value(|v| {
+            let named = match v {
+                Value::Inst(_) => false,
+                Value::Arg(_) => true,
+                Value::Const(c) => matches!(
+                    cx.parts.consts.get(c).map(|k| &k.value),
+                    Some(Const::GlobalAddr(_))
+                ),
+            };
+            let space = cx.ty(v).and_then(|t| cx.parts.types.get(t));
+            if let (
+                None,
+                true,
+                Some(Type::Ptr {
+                    space: AddrSpace::Threadgroup,
+                }),
+            ) = (found, named, space)
+            {
+                found = Some(v);
+            }
+        });
+    }
+    Ok(found)
+}
+
 /// The body under construction.
 struct Split<'a> {
     cx: Cx<'a>,
@@ -168,8 +201,8 @@ struct Split<'a> {
     /// The `phi`s built for a mixed `phi`: the new one, the old one, and the part it chooses (its
     /// tag where none).
     phis: Vec<(InstId, InstId, Option<usize>)>,
-    /// What a side without a part of each space gives: a constant that enters a mixed pointer, or
-    /// null.
+    /// What a side without a part of each space gives: a constant that enters a mixed pointer, a
+    /// threadgroup pointer the body names ([`threadgroup`]), or null.
     missing: [Value; SPACES.len()],
 }
 
@@ -298,13 +331,18 @@ impl Split<'_> {
             if let InstKind::Load { ptr, .. } | InstKind::Store { ptr, .. } = &mut kind {
                 *ptr = part;
             }
+            if let (InstKind::Call(call), Some(_)) = (&mut kind, atomic(&inst.kind)) {
+                if let Some(ptr) = call.args.first_mut() {
+                    *ptr = part;
+                }
+            }
             let value = self.out.push(inst.ty, kind, m)?;
             let jump = InstKind::Br { dest: join, hints };
             self.out.push(self.words.void, jump, m)?;
             incoming.push((value, self.out.close(m)?));
             self.out.open(None)?;
         }
-        if matches!(inst.kind, InstKind::Store { .. }) {
+        if inst.ty == self.words.void {
             return Ok(self.words.null);
         }
         let phi = InstKind::Phi {
@@ -436,6 +474,13 @@ impl Split<'_> {
                     _ => return Ok(false),
                 }
             }
+            InstKind::Call(_) if atomic(&inst.kind).is_some() => {
+                let p = atomic(&inst.kind).map(|(_, _, p)| self.pointer(p));
+                match p.transpose()?.flatten() {
+                    Some(p) if mixed == 1 => self.access(inst, &p, m)?,
+                    _ => return Ok(false),
+                }
+            }
             InstKind::Call(call) => match (&call.callee, &*call.args) {
                 (Callee::Air { op: AirIntrinsic::PointerSpace(q), .. }, &[v]) => {
                     let (Some(p), Some(k)) = (self.pointer(v)?, part_of(q.space)) else {
@@ -491,6 +536,7 @@ pub(super) fn split(
     };
     let sets = flow(&cx, m, held)?;
     let mut missing = [words.null; SPACES.len()];
+    let mut met = 0;
     for (inst, set) in body.insts.values().zip(&sets) {
         m.tick(1)?;
         if set.count_ones() < 2 {
@@ -499,6 +545,7 @@ pub(super) fn split(
         if set & OTHER != 0 {
             return Ok(None);
         }
+        met |= set;
         for v in linked(&inst.kind) {
             let own = spaces(&cx, &sets, v)?;
             for (k, slot) in missing.iter_mut().enumerate() {
@@ -508,6 +555,12 @@ pub(super) fn split(
             }
         }
     }
+    let mut shared = match missing {
+        [.., given] if given == words.null && met & set_of(AddrSpace::Threadgroup) != 0 => {
+            threadgroup(&cx, m)?
+        }
+        _ => None,
+    };
     let mut s = Split {
         renamed: Renamed::new(body, m, held)?,
         cx,
@@ -526,6 +579,11 @@ pub(super) fn split(
     for b in cfg.rpo() {
         let block = (body.blocks.get(b)).ok_or_else(|| invariant("block out of range"))?;
         let first = s.out.open(block.name)?;
+        // In the entry block, which is the first.
+        if let (Some(v), [.., given]) = (shared.take(), &mut s.missing) {
+            let cast = InstKind::cast(CastOp::AddrSpaceCast, v);
+            *given = s.out.push(s.words.generic, cast, m)?;
+        }
         for i in block.inst_ids() {
             m.tick(1)?;
             let inst = (body.insts.get(i)).ok_or_else(|| invariant("instruction out of range"))?;

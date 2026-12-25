@@ -7272,16 +7272,13 @@ cache is answered compile-required on both.
   (`Feature::StencilExport`).
 - Some pointers a kernel makes are refused on every device, as `Error::Translation`. A generic
   pointer (MSL 4.1's, of no address space) that points into one of two or three spaces as the run
-  decides is read, written, stepped, compared for equality, asked its space and cast to a named one;
-  one that is stored, held in an aggregate, passed to a function the compiler keeps, made an integer
-  or ordered against another is `Unsupported{GenericPointer(TwoSpaces)}`. An atomic through any
-  generic pointer (`air.atomic.generic.*`) is an intrinsic the translator does not know; Metal
-  compiles one and adds where the pointer points, in threadgroup or device memory as the run decides
-  (`crates/metal2vulkan-conformance/probes/generic_pointer_atomic.m`, an Apple M3 Max). A thread
-  pointer's bits pass through an integer (`PrecisionNote::ThreadPointerBits`: the number is not
-  Metal's; the round trip, equality, distances inside an object and its alignment are), but not a
-  threadgroup pointer's, nor a thread pointer's in a kernel whose recursion keeps its variables on a
-  call stack (`AccessCause::PointerInteger`).
+  decides is read, written, stepped, compared for equality, asked its space, cast to a named one and
+  used by atomics; one that is stored, held in an aggregate, passed to a function the compiler
+  keeps, made an integer or ordered against another is `Unsupported{GenericPointer(TwoSpaces)}`. A
+  thread pointer's bits pass through an integer (`PrecisionNote::ThreadPointerBits`: the number is
+  not Metal's; the round trip, equality, distances inside an object and its alignment are), but not
+  a threadgroup pointer's, nor a thread pointer's in a kernel whose recursion keeps its variables on
+  a call stack (`AccessCause::PointerInteger`).
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),

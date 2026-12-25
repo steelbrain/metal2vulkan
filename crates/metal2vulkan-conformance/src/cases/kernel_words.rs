@@ -177,6 +177,15 @@ fn mixed_pointer_rows() -> Vec<Row> {
         .collect()
 }
 
+/// Atomics through generic pointers: the third buffer holds the device words they reach.
+fn generic_atomic_rows() -> Vec<Row> {
+    let row = |entry, a_thread, device: usize| {
+        let inputs = counts_up().into_iter().chain([vec![0; 4 * device]]);
+        Row::new(entry, 8, Element::U32, a_thread, inputs.collect())
+    };
+    vec![row("mixed_atomic", 2, 1), row("atomic_operations", 8, 8)]
+}
+
 /// `in[i] = i + 0.5`, as both thread-pointer fixtures read it.
 fn halves_up() -> Vec<u8> {
     floats((0..16u8).map(|i| f32::from(i) + 0.5))
@@ -345,6 +354,11 @@ pub fn all() -> Vec<KernelWords> {
             "kernel-words-mixed-pointers",
             "mixed_pointers",
             mixed_pointer_rows,
+        ),
+        case(
+            "kernel-words-generic-atomics",
+            "generic_atomics",
+            generic_atomic_rows,
         ),
         case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
         bits(

@@ -18,7 +18,7 @@ use crate::ir::{Callee, CastOp, Const, Idx, InstId, InstKind, Type, Value};
 use super::super::rewrite::{filled, invariant};
 use super::cells::{self, Cells};
 use super::leaves::{constant_leaf, Leaves};
-use super::{shares, Cx, Space};
+use super::{atomic, shares, Cx, Space};
 
 /// Each generic instruction's group space and nullness, and each leaf's space.
 pub(super) struct Plan {
@@ -231,7 +231,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                 for &a in call.args.iter() {
                     crossing |= cx.is_generic(a) || holds(cx, cx.ty(a))?;
                 }
-                if crossing && !query {
+                if crossing && !query && atomic(&inst.kind).is_none() {
                     return Err(cx.refuse(GenericPointer::Call, i));
                 }
                 folds |= query;
@@ -417,7 +417,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
             continue;
         }
         let r = match &inst.kind {
-            // A query's or a comparison's group is its pointer's.
+            // A query's, an atomic's or a comparison's group is its pointer's.
             InstKind::Call(call) if !cx.generic(inst.ty) => match call.args.first() {
                 Some(Value::Inst(p)) => g.find(p.index()),
                 _ => continue,

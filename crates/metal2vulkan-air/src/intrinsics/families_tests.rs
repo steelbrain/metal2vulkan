@@ -733,6 +733,40 @@ const OBSERVED: &[(&str, &str)] = &[
         "air.atomic.private.sub.f32",
         "f32 (p0, f32, i32, i32, i32, i1)",
     ),
+    // MSL 4.1's atomics through a generic pointer (AIR 2.9 only).
+    (
+        "air.atomic.generic.store.i32",
+        "void (p8, i32, i32, i32, i32, i1)",
+    ),
+    ("air.atomic.generic.load.i32", "i32 (p8, i32, i32, i32, i1)"),
+    (
+        "air.atomic.generic.xchg.i32",
+        "i32 (p8, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.cmpxchg.weak.i32",
+        "i32 (p8, p0, i32, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.add.u.i32",
+        "i32 (p8, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.sub.u.i32",
+        "i32 (p8, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.max.u.i32",
+        "i32 (p8, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.or.u.i32",
+        "i32 (p8, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.generic.add.f32",
+        "f32 (p8, f32, i32, i32, i32, i1)",
+    ),
     // Simdgroup and quad.
     ("air.simd_shuffle_down.u.v4i16", "v4i16 (v4i16, i16)"),
     (
@@ -2931,6 +2965,39 @@ fn air_2_9_atomics_read_their_flags() {
         ),
         DeclClass::Mismatch
     );
+}
+
+/// MSL 4.1's atomics through a generic pointer (`air.atomic.generic.*`) are a thread atomic's
+/// operations and types, in the AIR 2.9 layout alone, on a generic pointer.
+#[test]
+fn generic_atomics_have_a_thread_atomic_s_forms() {
+    let name = "air.atomic.generic.add.u.i32";
+    let AirIntrinsic::Atomic(a) = declared_air(name, "i32 (p8, i32, i32, i32, i32, i1)") else {
+        panic!("{name}");
+    };
+    assert_eq!(
+        (a.space, a.flags),
+        (AddrSpace::Generic, Some(MemFlags::default()))
+    );
+    for decl in [
+        "i32 (p8, i32, i32, i32, i1)",
+        "i32 (p0, i32, i32, i32, i32, i1)",
+        "i32 (p1, i32, i32, i32, i32, i1)",
+    ] {
+        assert_eq!(declared(name, decl), DeclClass::Mismatch, "{decl}");
+    }
+    for (name, decl) in [
+        (
+            "air.atomic.generic.max.u.i64",
+            "i64 (p8, i64, i32, i32, i32, i1)",
+        ),
+        (
+            "air.atomic.generic.min.f32",
+            "f32 (p8, f32, i32, i32, i32, i1)",
+        ),
+    ] {
+        assert_eq!(declared(name, decl), DeclClass::Unknown, "{name}");
+    }
 }
 
 /// MSL 4.1's atomics on thread memory (`air.atomic.private.*`) exist in the AIR 2.9 layout alone,
