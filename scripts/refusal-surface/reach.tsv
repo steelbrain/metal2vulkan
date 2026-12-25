@@ -10,7 +10,7 @@ feature	Instruction	none	LLVM instructions AIR does not emit
 feature	Type	none	LLVM types AIR does not emit
 feature	CallingConvention	none	LLVM calling conventions AIR does not use
 feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9), Metal 4.1 block reads of 1D, buffer, cube and depth array textures among it
-feature	AgxUnmodeled	rare	Apple's own libraries' AGX intrinsics
+feature	AgxUnmodeled	none	AGX intrinsics in Apple's own libraries, which no MSL source can name
 feature	StaticInitializer	rare	a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, `frem`, or a comparison of a subnormal float
 feature	Recursion	rare	recursion through visible functions
 feature	DynamicCall	rare	a function pointer stored to a buffer or merged with a data pointer, a table or function pointer that changes between a recursion's activations
@@ -19,8 +19,8 @@ feature	Linking	rare	dynamic libraries and linked functions
 feature	SimdWidth	app	simdgroup functions on a device whose subgroups cannot run 32 wide for the use
 feature	PartialThreadgroups	app	a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made
 feature	IrreducibleConvergent	rare	irreducible loops around barriers or simd operations
-feature	ComputeDerivativesWithSimd	rare	derivatives in a kernel
-feature	ComputeDerivatives	rare	derivatives in a kernel
+feature	ComputeDerivativesWithSimd	none	derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1)
+feature	ComputeDerivatives	none	derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1)
 feature	QuadOperations	app	quad shuffles in kernels on devices without quad operations there
 feature	SimdgroupMatrix	rare	simdgroup matrix kernels
 feature	SimdgroupMatrix16x16x16	rare	16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later)

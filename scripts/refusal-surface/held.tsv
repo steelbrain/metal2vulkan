@@ -1,0 +1,299 @@
+# What holds each refusal of docs/REFUSALS.md that a Metal program can reach, one line each:
+# section<TAB>refusal[:kind]<TAB>`case NAME`, a word why no case can hold it, or `owed`[<TAB>why]. `held.py` beside
+# this file defines the words and checks the lines; `WORD ?` is one read once and not yet checked.
+feature	UnknownIntrinsic	case shader-patch-control-point-count
+feature	StaticInitializer	owed
+feature	Recursion	owed
+feature	DynamicCall	owed
+feature	Linking	owed
+feature	SimdWidth	host ?
+feature	PartialThreadgroups	owed
+feature	IrreducibleConvergent	owed
+feature	QuadOperations	host ?
+feature	SimdgroupMatrix	owed
+feature	SimdgroupMatrix16x16x16	host
+feature	ArgumentBufferTextures	host ?
+feature	ArgumentBufferObjects	owed
+feature	DereferenceLoadedPointer	owed
+feature	HandleAsPointer	no-oracle
+feature	ConstantGlobalEscaping	owed
+feature	ThreadgroupMemorySize	host ?
+feature	ZeroedThreadgroupMemory	host ?
+feature	CoherentMemory	host ?
+feature	Int64Atomics	host ?
+feature	ImageAtomics	case program-unk-ulong-atomics
+feature	DescriptorCount	host ?
+feature	Float64Arithmetic	host ?
+feature	Format	case argb8-targets-destination-alpha
+feature	DivergentImplicitLod	owed
+feature	ImplicitLodOutsideFragment	owed
+feature	MinLodClamp	host ?
+feature	TexelOffset	host ?
+feature	GatherExtended	host ?
+feature	TwoPlaneBicubic	owed
+feature	StorageImageMultisample	none
+feature	StorageTextureInVertexStage	host ?
+feature	CubeArray	host ?
+feature	SamplerAnisotropy	host ?
+feature	SamplerLodBias	host ?
+feature	SamplerCompare	host ?
+feature	RasterOrderGroups	host ?
+feature	FramebufferFetch	host ?
+feature	PrimitiveId	host
+feature	VertexAmplification	case shader-mesh-amplification-inputs
+feature	LayeredRendering	host ?
+feature	ClipDistance	host ?
+feature	DualSourceBlending	host ?
+feature	Barycentrics	host ?
+feature	StencilExport	host ?
+feature	SampleRateShading	host ?
+feature	PullModelInterpolation	case drawn-pull-model-selected
+feature	DivergentInterpolation	case drawn-pull-model-interpolants
+feature	PixelCoverageAtSampleRate	case drawn-coverage-loop
+feature	InterfaceComponents	host ?
+feature	UnmatchedVarying	none
+feature	VertexStepRate	host ?
+feature	VertexInputLayout	metal
+feature	Tessellation	host ?
+feature	MeshShading	host ?
+feature	TileShading	case drawn-cfit-fragment-tile-memory
+feature	Imageblocks	case drawn-fragment-imageblock-views
+feature	RayTracing	owed
+feature	Tensors	case fixture-tensor-operations
+feature	RasterizationRateMap	owed
+feature	GpuEncodedIndirectCommands	case kernel-commands-beside-their-states
+feature	IdentityDomains	case fixture-xr-bicubic
+feature	SubgroupOperations	case discard-quad-sum-placement
+feature	DirectCall	none
+feature	WideSwitchLiteral	owed
+feature	Lowering	case fixture-parked-heap-handles
+feature	SamplerAddressMode	host ?
+feature	AlphaToOne	host ?
+feature	StageStoresAndAtomics	host ?
+feature	FunctionConstantArgument	no-oracle
+feature	SamplerBicubicFilter	owed
+feature	IntersectionFunctionTable	owed
+feature	IndependentBlending	host ?
+feature	RasterSampleCount	host ?
+feature	TriangleFillLines	host ?
+feature	TriangleFillPoints	host ?
+feature	DepthClipClamp	host ?
+feature	ConstantAlphaBlendFactor	host ?
+feature	PrivateMemory	host ?
+feature	Reflection	owed
+feature	IndirectRenderState	owed
+feature	GlobalBuiltinInFragment	metal
+feature	ProgramScopeResource	case resources-bound-at-program-scope
+feature	ProgramScopeSharedSlot	owed
+feature	ProgramScopeLinked	owed
+feature	GenericPointer	owed
+feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
+limit	InlinedInstructions	owed
+limit	OutputBlocks	owed
+limit	SpirvWords	owed
+limit	WorkUnits	owed
+limit	LedgerBytes	owed
+limit	InstructionCount	owed
+limit	CallStackBytes	metal
+ratemap	ScreenExtent	consumer
+ratemap	DenseSamples	consumer
+ratemap	SampleOutOfRange	consumer
+ratemap	SampleCount	consumer
+rt:Refusal	BufferTooLong	consumer
+rt:Refusal	PlacedBlock	consumer
+rt:Refusal	PlacedAlignment	consumer
+rt:Refusal	IndirectCommandZeros	consumer
+rt:Refusal	ManagedCopyMissing	consumer
+rt:Refusal	ManagedCopyOnUnified	consumer
+rt:Refusal	ManagedCopyNotPrivate	consumer
+rt:Refusal	ManagedCopyExported	consumer
+rt:Refusal	ZeroRangePastBlock	consumer
+rt:Refusal	ZeroRangeShared	consumer
+rt:Refusal	NotExported	consumer
+rt:Refusal	SurfacePlanes	consumer
+rt:Refusal	SurfaceModifiers	consumer
+rt:Refusal	ModifiedRange	no-oracle
+rt:Refusal	InScheduledHandler	consumer
+rt:Refusal	WaitOnOwnThread	no-oracle ?
+rt:Refusal	OtherDevice	host
+rt:Refusal	ReplayIdentity	consumer
+rt:Refusal	ReplayRange	consumer
+rt:Refusal	ReplayKind	consumer
+rt:Refusal	ReplayLength	consumer
+rt:Refusal	ImportLength	consumer
+rt:Refusal	BlockMove	consumer
+rt:Refusal	Unreplayable	consumer
+rt:Refusal	NoCommandBuffers	consumer ?
+rt:Refusal	MeshDraw	no-oracle ?
+rt:Refusal	FunctionTableIndex	no-oracle
+rt:Refusal	SamplerIds	consumer
+rt:Refusal	NoBufferAtIndex	no-oracle
+rt:Refusal	IndirectArgumentsPastEnd	no-oracle
+rt:Refusal	IndicesGranted	consumer
+rt:Refusal	IndicesNotGranted	consumer
+rt:Refusal	TextureIndex	consumer
+rt:Refusal	TextureWithoutIndex	consumer
+rt:Refusal	NotATextureView	consumer
+rt:Refusal	TextureRegion	no-oracle
+rt:Refusal	TextureBytesLayout	no-oracle
+rt:Refusal	NoTextureContents	consumer
+rt:Refusal	TextureContentsDiffer	case buffer-colour-samples-r8u-2
+rt:Refusal	TextureContentsPiece	consumer
+rt:Refusal	ContentsInFlight	consumer
+rt:Refusal	BufferTextureLayout	case buffer-tails-blits
+rt:Refusal	TextureNotInPlace	consumer
+rt:Refusal	RestoreFenceRefused	consumer
+rt:Refusal	TextureBufferNotOverBuffer	case format-footprints-plain-stragglers
+rt:Refusal	HeapTexturePlace	case two-plane-heap-blits
+rt:Refusal	DrawableDescriptor	consumer
+rt:Refusal	DrawableFormat	consumer
+rt:Refusal	DrawableUsage	consumer
+rt:Refusal	NotDrawable	consumer
+rt:Refusal	DrawableAcquired	consumer
+rt:Refusal	DrawableNotAcquired	consumer
+rt:Refusal	DrawableSemaphoreRepeated	consumer
+rt:Refusal	ArgumentPlace	consumer
+rt:Limit	BlockLen	host ?
+rt:Limit	ThreadgroupMemory	host ?
+rt:Limit	ThreadgroupThreads	host ?
+rt:Limit	MeshThreadgroupThreads	host ?
+rt:Limit	MeshOutputLayers	host ?
+rt:Limit	DispatchPieces	owed
+rt:Limit	ObjectThreadgroups	no-oracle
+rt:Limit	IndexRange	consumer
+rt:Limit	TextureSize	host ?
+rt:Limit	DeviceSamplers	host ?
+rt:Limit	LodClampVariants	owed
+rt:Limit	LevelElements	owed
+rt:Limit	OverlappingCopy	no-oracle
+rt:Limit	MemoryAllocations	host ?
+rt:Limit	HostMemory	consumer
+rt:Limit	AllocationNotMapped	consumer
+rt:Limit	AllocationAddress	host ?
+rt:Limit	NoImport	host ?
+rt:Limit	ImportType	host ?
+rt:Limit	ImportCoherence	host ?
+rt:Limit	ImportAlignment	host ?
+rt:Limit	SparseAddressSpace	host ?
+rt:Limit	NoExport	case surface-textures-420v-chroma-rg8
+rt:Limit	ExportType	host ?
+rt:Limit	TextureSamples	case buffer-colour-samples-r8u-2
+rt:Limit	TextureContentsSamples	host ?
+rt:Limit	NoCaptureReplay	host ?
+rt:Limit	ReplayAddress	consumer
+rt:Gap	IndirectCommandBuffers:Extension	host ?
+rt:Gap	IndirectCommandBuffers:CommandTypes	case blit-copy-indirect-command-buffer
+rt:Gap	IndirectCommandBuffers:TessellationStages	case indirect-commands-copied-by-a-blit-indexed-patch-draws
+rt:Gap	IndirectCommandBuffers:StateAfterExecution	owed
+rt:Gap	IndirectCommandBuffers:CommandCopies	owed
+rt:Gap	IndirectCommandBuffers:WrittenByFunction	owed
+rt:Gap	IndirectCommandBuffers:BindCount	no-oracle ?
+rt:Gap	IndirectCommandBuffers:Capacity	no-oracle ?
+rt:Gap	IndirectCommandBuffers:UnflaggedState	no-oracle ?
+rt:Gap	IndirectCommandBuffers:Tokens	host ?
+rt:Gap	IndirectCommandBuffers:DrawInput	owed
+rt:Gap	KernelInput:DescriptorSet	none ?
+rt:Gap	KernelInput:StageFlags	none ?
+rt:Gap	KernelInput:RuntimeFact	none ?
+rt:Gap	KernelInput:Slot	owed
+rt:Gap	KernelInput:PushField	none ?
+rt:Gap	KernelInput:ConstexprSampler	none ?
+rt:Gap	KernelInput:ArgumentBlock	none ?
+rt:Gap	KernelInput:PushBytes	none ?
+rt:Gap	KernelInput:Specialization	none ?
+rt:Gap	KernelInput:Workgroup	none ?
+rt:Gap	KernelInput:UniformConstantBuffer	consumer
+rt:Gap	StageIn:IndirectRegion	case stage-in-region-clamps
+rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
+rt:Gap	PartialSimdgroups	owed
+rt:Gap	PartialThreadgroups	case ragged-grid-over-full-threadgroup-memory
+rt:Gap	NoStageInRegion	no-oracle ?
+rt:Gap	IndirectPrivateArena	case private-array-past-the-floor-counted-in-a-buffer
+rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
+rt:Gap	TextureFormat	case astc-10x10-hdr
+rt:Gap	ChromaPairsUse:ShaderWrite	owed
+rt:Gap	ChromaPairsUse:RenderTarget	owed
+rt:Gap	ChromaPairsUse:Swizzle	owed
+rt:Gap	ChromaPairsUse:CompiledFunction	consumer
+rt:Gap	ChromaPairsUse:CloseRows	case chroma-pair-copies-bgrg422
+rt:Gap	TwoPlaneUse:CompiledFunction	consumer
+rt:Gap	TwoPlaneUse:Swizzle	owed
+rt:Gap	TwoPlaneUse:TexelPitch	case heap-sizes-two-plane-extended-range
+rt:Gap	YCbCrPlanes:SecondPlaneArray	host ?
+rt:Gap	YCbCrPlanes:RenderTarget	no-oracle ?
+rt:Gap	YCbCrPlanes:Swizzle	owed
+rt:Gap	YCbCrPlanes:View	owed
+rt:Gap	YCbCrPlanes:Displaced	consumer
+rt:Gap	YCbCrPlanes:LinearStorage	host ?
+rt:Gap	MipmapFilter	owed
+rt:Gap	TextureBytes:BothAspects	metal
+rt:Gap	TextureBytes:NoSuchAspect	no-oracle ?
+rt:Gap	TextureBytes:PackedDepth	host ?
+rt:Gap	TextureBytes:Multisample	owed
+rt:Gap	TextureBytes:MultisampleUnrendered	owed
+rt:Gap	TextureBytes:MultisampleUnread	owed
+rt:Gap	TextureBytes:YCbCrPlanes	owed
+rt:Gap	TextureCopy	owed
+rt:Gap	OverlappingCopy	owed
+rt:Gap	TextureOverBuffer	owed
+rt:Gap	HeapTexture	consumer
+rt:Gap	SurfaceUsage	host ?
+rt:Gap	RenderPipeline:DepthStencilFormats	case depthstencil-depth-slot
+rt:Gap	RenderPipeline:SampleCount	no-oracle ?
+rt:Gap	RenderPipeline:VertexAmplification	owed
+rt:Gap	RenderPipeline:Tessellation	owed
+rt:Gap	RenderPipeline:SynthesizedStages	none ?
+rt:Gap	RenderPipeline:Specialization	none ?
+rt:Gap	RenderPipeline:DynamicState	none ?
+rt:Gap	RenderPipeline:DeviceFeature	host ?
+rt:Gap	RenderPipeline:DrawInput	case indirect-mesh-commands-object-threadgroup-lengths
+rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
+rt:Gap	OpenClLineTexture	no-oracle
+rt:Gap	StorageElement	case read-write-tier-round-trip-float
+rt:Gap	BicubicTexels	case bicubic-texel-classes
+rt:Gap	TextureView:PixelFormat	owed
+rt:Gap	TextureView:SurfacePixelFormat	owed
+rt:Gap	TextureView:TextureType	owed
+rt:Gap	TextureView:CubeOfArray	host ?
+rt:Gap	TextureView:TextureBuffer	metal
+rt:Gap	TextureView:SecondPlane	owed
+rt:Gap	RenderPass:DepthStencilViews	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "the texture bound to the depth and stencil render pass attachments must be the same depth and stencil texture"
+rt:Gap	RenderPass:ClearDepth	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "clear depth (1.500000) is outside of the range [0..1]"
+rt:Gap	RenderPass:SampleCounts	no-oracle ?
+rt:Gap	RenderPass:Resolve	no-oracle ?
+rt:Gap	RenderPass:ResolveUsage	case depth-resolved-into-textures-no-pass-renders
+rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
+rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
+rt:Gap	RenderPass:SamplePositions	owed
+rt:Gap	RenderPass:TextureType	owed
+rt:Gap	RenderPass:StoreAction	owed
+rt:Gap	RenderPass:ClearFormat	owed
+rt:Gap	RenderPass:NoAttachment	host ?
+rt:Gap	RenderPass:SecondPlane	owed
+rt:Gap	RenderPass:ArrayLength	host ?
+rt:Gap	RenderPass:ColorAttachments	owed
+rt:Gap	Draw:FillMode	case depth-bias-of-edges
+rt:Gap	Draw:ProvokingVertex	host ?
+rt:Gap	Draw:Viewports	no-oracle ?
+rt:Gap	Draw:PrimitiveRestartIndex	owed
+rt:Gap	Draw:PrimitiveRestartInLists	owed
+rt:Gap	Draw:Viewport	owed
+rt:Gap	Draw:AttachmentFormats	case pass-pipeline-color-unattached-between
+rt:Gap	Draw:FetchedAttachment	owed
+rt:Gap	Draw:DividedBaseInstance	case vertex-step-rate-instances
+rt:Gap	Draw:StencilOutput	case stencil-output
+rt:Gap	Draw:SamplePositions	owed
+rt:Gap	Draw:IndirectObjectGrid	case mesh-barrier-indirect-object-reader
+rt:Gap	Draw:VertexStride	consumer
+rt:Gap	Draw:AttachmentRead/StandIn	owed
+rt:Gap	Draw:AttachmentRead/StoredPlane	owed
+rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "uses Texture binding at index 0 ... which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled"
+rt:Gap	Draw:AttachmentRead/ImageWithoutReads	host ?
+rt:Gap	Draw:AttachmentRead/NoShadowView	owed
+rt:Gap	Draw:AttachmentRead/Written	owed
+rt:Gap	Draw:AttachmentRead/ObjectRead	owed
+rt:Gap	Draw:AttachmentRead/MeshRead	owed
+rt:Gap	Draw:AttachmentRead/SharedImage	case attached-slices-read
+rt:Gap	Draw:AttachmentRead/LayeredShadow	case layered-read-whole-images
+rt:Gap	Draw:AttachmentRead/DepthPlaneShadow	owed
+rt:Gap	StageSize	owed

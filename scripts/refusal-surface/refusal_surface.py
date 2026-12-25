@@ -903,6 +903,12 @@ def render(tables):
         "call."
     )
     lines.append("")
+    lines.append(
+        "Each refusal a Metal program can reach and Metal does not make itself has a line in "
+        "`scripts/refusal-surface/held.tsv`: the conformance case that meets it, the word why none "
+        "can, or `owed`. `held.py` beside it holds the list to the suite's recorded refusals."
+    )
+    lines.append("")
     # totals
     lines.append("## Totals")
     lines.append("")
