@@ -197,7 +197,8 @@ pub(crate) struct Chroma {
 /// (`LoweringInputs::two_plane_handles`), and there or at a slot one of an `_sRGB` format
 /// (`LoweringInputs::two_plane_srgb`), one of `BGR10_XR_sRGB`
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
-/// (`LoweringInputs::padded_handles`); and the state the `BGR10_XR_sRGB` textures at each
+/// (`LoweringInputs::padded_handles`); one the encoder declared written that is stored through a view
+/// of another format (`LoweringInputs::alias_handles`); and the state the `BGR10_XR_sRGB` textures at each
 /// function's slots are sampled under (`LoweringInputs::xr_srgb_state`), the default where it has
 /// none. And whether its functions map the codes of a texture of `BGRA10_XR`, `BGR10_XR` or
 /// `RGB10A8_2P_XR10`'s first plane at their other `float` texture slots and through their handles
@@ -224,6 +225,9 @@ impl Kinds {
     /// A texture held as its planes, at a slot or reached through a handle, may be of an `_sRGB`
     /// format (`LoweringInputs::two_plane_srgb`).
     const SRGB_PLANES: u16 = 1 << 14;
+    /// A texture written through its storage alias is declared written, which the functions may
+    /// write through a handle (`LoweringInputs::alias_handles`).
+    const ALIASED: u16 = 1 << 15;
 
     /// The kinds reached through a handle, of no slot.
     pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
@@ -237,9 +241,10 @@ impl Kinds {
 
     /// The kinds of texture that live on the device of `counters` now and that functions may reach
     /// through a handle, where they may read a `float` colour texture so (`reads`) and where they
-    /// may write one so (`writes`), with the map where one whose codes need it lives.
+    /// may write one so (`writes`), with the map where one whose codes need it lives. `aliased` is
+    /// whether the encoder declared written one stored through its storage alias.
     #[inline]
-    pub(crate) fn reached(counters: &Counters, reads: bool, writes: bool) -> Kinds {
+    pub(crate) fn reached(counters: &Counters, reads: bool, writes: bool, aliased: bool) -> Kinds {
         if !(reads || writes) {
             return Kinds::default();
         }
@@ -253,16 +258,17 @@ impl Kinds {
         )
         .extended(live(Gauge::CodedTextures))
         .srgb_planes(live(Gauge::SrgbPlaneTextures))
+        .stored(writes && aliased)
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
-    /// does and is made for no other its functions reach through a handle; the map and the
-    /// `_sRGB` planes' curve it may hold for none, as it reads every texture right.
+    /// does and is made for no other its functions reach through a handle; the map, the `_sRGB`
+    /// planes' curve and the storage aliases' forms it may hold for none, as it reads and writes
+    /// every texture right.
     #[inline]
     pub(crate) fn reads_under(self, held: Kinds) -> bool {
-        self.handles() == held.handles()
-            && (held.maps() || !self.maps())
-            && (held.has_srgb_planes() || !self.has_srgb_planes())
+        const SPARE: u16 = Kinds::EXTENDED | Kinds::SRGB_PLANES | Kinds::ALIASED;
+        self.handles() == held.handles() && self.0 & !held.0 & SPARE == 0
     }
 
     /// Its kinds reached through a handle alone.
@@ -320,6 +326,18 @@ impl Kinds {
     /// Its kinds, with those of the `_sRGB` formats held as their planes too where `held`.
     pub(crate) fn srgb_planes(self, held: bool) -> Kinds {
         Kinds(self.0 | u16::from(held) << Kinds::SRGB_PLANES.trailing_zeros())
+    }
+
+    /// Its kinds, with a texture written through its storage alias that the functions may write
+    /// through a handle where `held`.
+    pub(crate) fn stored(self, held: bool) -> Kinds {
+        Kinds(self.0 | u16::from(held) << Kinds::ALIASED.trailing_zeros())
+    }
+
+    /// Whether the functions store the texels of a texture written through its storage alias
+    /// through a handle.
+    pub(crate) fn aliased(self) -> bool {
+        self.0 & Kinds::ALIASED != 0
     }
 
     /// Whether a texture held as its planes may be of an `_sRGB` format.
@@ -437,6 +455,7 @@ pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for
     inputs.xr_srgb_state = kinds.state(of);
     inputs.xr_srgb_handles = kinds.srgb();
     inputs.padded_handles = kinds.padded();
+    inputs.alias_handles = kinds.aliased();
     inputs.no_extended_slots = !kinds.maps();
     inputs.no_extended_handles = !kinds.maps();
 }

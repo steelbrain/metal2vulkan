@@ -245,7 +245,17 @@ pub(super) fn select(
         ImageRef::Heap { .. } => None,
     };
     let (conv, class) = match conv {
-        Some(c) => (c, TexelClass::Float),
+        Some(c) => {
+            // A slice through a handle stores no texture held through a view of another format, so
+            // the function has no form under `LoweringInputs::alias_handles`.
+            if image.heap() {
+                cx.families.texture.handle_float_writes = true;
+                if cx.inputs.alias_handles {
+                    return Err(imageblocks());
+                }
+            }
+            (c, TexelClass::Float)
+        }
         None => {
             let class = match (slot, image) {
                 (Some(slot), _) => integer_class(cx, slot)?,

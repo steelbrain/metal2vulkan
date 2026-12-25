@@ -201,6 +201,7 @@
 //! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads and writes of a heap
 //! storage image at a level other than the constant 0.
 
+pub(crate) mod alias;
 mod alpha;
 mod atomic;
 pub(crate) mod chroma;
@@ -537,6 +538,9 @@ pub struct Write {
     /// The handle may name a padded plane ([`padded_shape`]), whose codes one arm of the access
     /// reaches.
     pub padded: bool,
+    /// The handle may name a texture stored through a view of another format ([`alias`]), each form
+    /// of which one arm of the access reaches.
+    pub aliased: bool,
     /// The slot's storage class ([`storage_class`]): a converting one moves or encodes the
     /// written channels (`RotateArgb`'s rotation, `SrgbEncode`'s codes).
     pub class: StorageImageClass,
@@ -881,6 +885,7 @@ impl TextureStrategy {
                     } else {
                         0
                     }
+                    + if w.aliased { alias::WRITE_WORDS } else { 0 }
                     // A two-plane 3D texture's first-slice coordinate and its test.
                     + if matches!(
                         w.extended,
@@ -952,9 +957,15 @@ pub struct TexturePlan {
     /// The slots whose first level's size is pushed (`PushField::TextureSize`), set by
     /// [`push_sizes`].
     pub sizes: BTreeSet<u32>,
-    /// The function writes a plain 2D `float` texture through a handle, which may be a padded
-    /// plane (`StageInterface::handle_float_writes`).
+    /// The function writes a `float` texture through a handle, which may be a padded plane, or one
+    /// stored through a view of another format (`StageInterface::handle_float_writes`).
     pub handle_float_writes: bool,
+    /// Under `LoweringInputs::alias_handles`, the forms such a texture is stored in, each with its
+    /// pixel formats ([`alias`]), set by [`finish`].
+    pub aliases: Vec<(
+        crate::metal::format::StoredForm,
+        Vec<crate::metal::PixelFormat>,
+    )>,
     /// The texture of a slot held as its planes may be of an `_sRGB` format
     /// (`LoweringInputs::two_plane_srgb`).
     pub srgb_planes: bool,
@@ -1081,6 +1092,7 @@ pub fn declare(
         for (class, decl) in std::iter::once((class, decl))
             .chain(h.atomic)
             .chain(h.padded)
+            .chain(h.aliased)
         {
             if d.heap.contains_key(&class) {
                 continue;
@@ -2406,11 +2418,12 @@ fn select_write(
         storage_level(cx, ops, image)?
     };
     slot::stage_stores(cx)?;
-    // A write a padded plane may take, whichever inputs the function is lowered under
-    // (`StageInterface::handle_float_writes`).
-    let plane =
-        image.heap() && matches!(texel.conv, TexelConv::F16 | TexelConv::F32) && plain_2d(shape);
-    cx.families.texture.handle_float_writes |= plane;
+    // A write a padded plane, or a texture stored through a view of another format, may take,
+    // whichever inputs the function is lowered under (`StageInterface::handle_float_writes`).
+    let float = matches!(texel.conv, TexelConv::F16 | TexelConv::F32);
+    let plane = image.heap() && float && plain_2d(shape);
+    cx.families.texture.handle_float_writes |=
+        image.heap() && float && shape.dim != ImageDim::Buffer;
     let value = ops
         .get(TexRole::Value)
         .ok_or_else(|| cx.invariant("a texture write without a value"))?;
@@ -2448,6 +2461,7 @@ fn select_write(
         guard,
         extended,
         padded: plane && cx.inputs.padded_handles,
+        aliased: float && alias::reached(cx.inputs, image, shape),
         class,
         saturate,
         half_up,

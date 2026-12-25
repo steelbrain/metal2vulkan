@@ -2641,6 +2641,50 @@ pub fn storage_image_choice(
     storage_choice(pf, StorageUse::READ_WRITE_TEXTURE, profile)
 }
 
+/// How a texture's storage image holds its texels where its storage element is a view of another
+/// format than its own ([`stored_forms`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoredForm {
+    /// The class of the format's storage choice, and whether it is an RGBX format ([`x_channel`]).
+    Choice(StorageImageClass, bool),
+    /// The raw codes of a format held as the UNORM codes of its bits ([`ExtendedRange::of_codes`]).
+    Codes(ExtendedRange),
+}
+
+impl StoredForm {
+    /// Whether the view is of an unsigned integer format, which holds the texel's words.
+    pub(crate) fn words(self) -> bool {
+        matches!(
+            self,
+            StoredForm::Codes(_) | StoredForm::Choice(StorageImageClass::SharedExponentBits, _)
+        )
+    }
+}
+
+/// The pixel formats of `float` texels a texture of which is stored through a view of another
+/// format on a device of `profile`, or converted by the shader, by how: what a write through a
+/// resource ID makes of them (`LoweringInputs::alias_handles`).
+pub(crate) fn stored_forms(profile: &DeviceProfile) -> Vec<(StoredForm, Vec<PixelFormat>)> {
+    let mut forms: Vec<(StoredForm, Vec<PixelFormat>)> = Vec::new();
+    for &pf in PixelFormat::ALL {
+        let form = match (ExtendedRange::of_codes(pf), sampled_type(pf)) {
+            (Some(codes), _) => StoredForm::Codes(codes),
+            (None, Some(SampledType::Float)) => match storage_image_choice(pf, profile) {
+                Ok(choice) if choice.through_alias() => {
+                    StoredForm::Choice(choice.class, choice.x_channel)
+                }
+                _ => continue,
+            },
+            _ => continue,
+        };
+        match forms.iter_mut().find(|(held, _)| *held == form) {
+            Some((_, formats)) => formats.push(pf),
+            None => forms.push((form, vec![pf])),
+        }
+    }
+    forms
+}
+
 /// How a storage texture or texture buffer of format `pf` is declared in the shader and viewed
 /// for `use_`.
 ///

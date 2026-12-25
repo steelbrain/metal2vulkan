@@ -293,10 +293,15 @@ the runtime's, the command line's, the compile worker's and every validation too
   `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word
   (docs/RESOURCE-ID.md says what an ID without it does).
   `StageInterface::handle_float_images` says whether the function may read or sample a plain
-  `float` texture so and `StageInterface::handle_float_writes` whether it may write one; one that
-  does neither compiles as without the input. The handle selects the unsigned image at the same
+  `float` texture so and `StageInterface::handle_float_writes` whether it may write a `float`
+  texture; one that does neither compiles as without the input. The handle selects the unsigned image at the same
   index. A write needs storage writes without a format for that view. The runtime sets the input
   while a plane that shaders may reach lives on the device.
+  For a function that may write, through a handle, a texture whose storage image is a view of
+  another format (`StorageImageChoice::through_alias`, `ExtendedRange::of_codes`), set
+  `LoweringInputs::alias_handles` and put that view at the texture's element: each `float` or
+  `half` write then converts the texel as a slot's variant does, by the format the resource ID's
+  word names. The runtime sets it in an encoder that declared a write of such a texture.
   A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's

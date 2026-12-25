@@ -19,17 +19,16 @@
 //! shader-write usage, and on every device:
 //!
 //! - after `use_resource` with a write usage, the writing kernel's dispatch is
-//!   `Gap::StorageElement` with no slot and the texture's format, exactly where the texture has
-//!   no storage element at its resource ID's index (`StorageElementCase::SlotAlias` where it is
-//!   written through its storage alias, `StorageElementCase::Absent` elsewhere), and dispatches
-//!   where it has one; the reading kernel's dispatch in the same encoder runs either way;
+//!   `Gap::StorageElement` (`StorageElementCase::Absent`) with no slot and the texture's format,
+//!   exactly where the texture has neither a storage element of its own nor a storage alias, and
+//!   dispatches elsewhere; the reading kernel's dispatch in the same encoder runs either way;
 //! - the same texture placed in a heap and reached after `use_heap` alone is not refused.
 //!
 //! And the same textures reached by a draw, through `colored_vertex` and an owned fragment function
 //! that writes an argument buffer's `texture2d<float, write>`, on every device: after the render
 //! encoder's `use_resource` with a write usage, the encoder's next draw is `Gap::StorageElement`
-//! with no slot and the texture's format exactly where the texture has no storage element, though
-//! the same draw before the declaration drew; a draw of `colored_fragment`, which reaches no
+//! with no slot and the texture's format exactly where the texture has neither, though the same
+//! draw before the declaration drew; a draw of `colored_fragment`, which reaches no
 //! texture beyond its slots, draws after it.
 //!
 //! And an `RGBA8Unorm` view of the first texture, made plainly and over a Shared buffer, written by
@@ -416,7 +415,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             let mut refused = Vec::new();
             for (case, texture) in &cases {
                 place_id(&argument, texture);
-                let unstored = texture.unstored();
+                let unstored = texture.unstored().filter(|_| texture.alias().is_none());
                 let answered = encoded(&device, |encoder| {
                     encoder.use_resource(Resource::Texture(texture), ResourceUsage::WRITE)?;
                     encoder.set_buffer(Some(&argument), 0, 0)?;
@@ -598,7 +597,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             );
             let mut refused = Vec::new();
             for (case, texture) in &cases {
-                let unstored = texture.unstored();
+                let unstored = texture.unstored().filter(|_| texture.alias().is_none());
                 let answered = rendered(name, &device, &color, |encoder| {
                     encoder.use_resource(Resource::Texture(&written), ResourceUsage::WRITE)?;
                     encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
@@ -655,7 +654,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     });
                     assert_eq!(
                         answered.is_err(),
-                        texture.unstored().is_some(),
+                        unstored.is_some(),
                         "{name}: {case}, declared after its parent: {answered:?}"
                     );
                 }

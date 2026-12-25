@@ -79,7 +79,7 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
-    /// Some stage's function may write a plain 2D texture as `float` or `half` through a handle
+    /// Some stage's function may write a texture as `float` or `half` through a handle
     /// (`StageInterface::handle_float_writes`); `false` is proven of every function of the
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -458,11 +458,12 @@ pub struct StageInterface {
     /// under [`LoweringInputs::padded_handles`](crate::pipeline::LoweringInputs::padded_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
-    /// The function may write a plain 2D texture (no array, multisampled or depth one) as `float`
-    /// or `half` through a handle; `false` only where it provably does not. A linear
-    /// `R10Unorm_X6` or `RG10Unorm_X12` texture written so stores its codes only in the function
-    /// lowered under
-    /// [`LoweringInputs::padded_handles`](crate::pipeline::LoweringInputs::padded_handles).
+    /// The function may write a texture (no texture buffer) as `float` or `half` through a handle;
+    /// `false` only where it provably does not. A linear `R10Unorm_X6` or `RG10Unorm_X12` texture
+    /// written so stores its codes only in the function lowered under
+    /// [`LoweringInputs::padded_handles`](crate::pipeline::LoweringInputs::padded_handles), and one
+    /// stored through a view of another format its texels only in the function lowered under
+    /// [`LoweringInputs::alias_handles`](crate::pipeline::LoweringInputs::alias_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_writes: bool,
 }

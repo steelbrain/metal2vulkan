@@ -676,6 +676,17 @@ pub struct LoweringInputs {
     /// sampler's filters by fetches (`PrecisionNote::BicubicFilterArithmetic`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub padded_handles: bool,
+    /// Whether the function may write, through a handle, a texture whose storage element is a view
+    /// of its format's storage alias: a format whose storage choice converts or views another
+    /// (`metal::format::storage_image_choice`, [`StorageImageChoice::through_alias`]), or one held as
+    /// the UNORM codes of its bits (`metal::format::ExtendedRange::of_codes`). Its `float` and
+    /// `half` writes through handles then store each texel as a slot under
+    /// [`storage_images`](Self::storage_images) or [`extended_range`](Self::extended_range) does,
+    /// where the handle's word names such a format (`docs/RESOURCE-ID.md`). A consumer sets it for a
+    /// function that makes such a write (`StageInterface::handle_float_writes`) where the program
+    /// declares one of such a texture; a function that makes none compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub alias_handles: bool,
     /// No texture slot of the function, but those [`two_plane_slots`](Self::two_plane_slots) and
     /// [`xr_srgb_slots`](Self::xr_srgb_slots) name, is bound to a texture of an extended-range
     /// format held as the UNORM codes of its bits (`BGR10_XR`, `BGRA10_XR` and

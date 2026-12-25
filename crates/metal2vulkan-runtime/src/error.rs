@@ -2070,8 +2070,8 @@ pub enum Gap {
     /// vertex or fragment function, may reach a texture through its storage image beyond its
     /// slots (an argument buffer's `access::write` or `access::read_write` texture, a resource
     /// ID), in an encoder where `use_resource` declared a write of a texture with no storage
-    /// element (`StorageElementCase::SlotAlias` for one written through its alias, which no
-    /// resource ID reaches), or with one the device cannot write without a format. A texture reached by its
+    /// element (`StorageElementCase::SlotAlias` for one written through its alias by a function the
+    /// consumer compiled), or with one the device cannot write without a format. A texture reached by its
     /// resource ID with no such declaration is not found: Metal documents no write to it
     /// (`useHeap:` declares its heap's resources read only); its writes are dropped, but a texture
     /// buffer's that the device cannot write without a format, which are outside Vulkan's valid
@@ -3136,9 +3136,10 @@ pub enum StorageElementCase {
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a function reads as storage
     /// without a format (`access::read_write`).
     ReadWithoutFormat,
-    /// A texture written through a view of its format's storage alias, which a function's slot
-    /// alone reaches: no resource ID reaches it, so an argument buffer's or a handle's write the
-    /// consumer declares (`use_resource` with a write usage) has no element to land in.
+    /// A texture written through a view of its format's storage alias, by a function that converts
+    /// no write through a resource ID: one the consumer compiled. Or a padded 10-bit plane
+    /// (`R10Unorm_X6`, `RG10Unorm_X12`) on a device that does not write its unsigned format
+    /// without a format, which a slot alone reaches.
     SlotAlias,
 }
 

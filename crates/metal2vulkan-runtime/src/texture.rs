@@ -562,9 +562,12 @@ struct Answered {
 /// level; none where the texture has no storage element, whose run stays null, and none for a
 /// converted texture's store run, whose elements hold its planes' own storage views
 /// ([`Texture::ycbcr_store_run`]), which go with their images.
-struct LevelRun {
+pub(crate) struct LevelRun {
     first: u32,
     views: Vec<vk::ImageView>,
+    /// Of a texture written through its storage alias, whether its storage element names the
+    /// first of the views ([`TextureObject::stores_by_handle`]).
+    stored: Made<()>,
 }
 
 /// What holds a texture's texels ([`TextureInner`]'s `body`).
@@ -2373,7 +2376,7 @@ impl Drop for TextureInner {
         // A converted texture's store run likewise, whose elements hold its planes' own storage
         // views: those go with the images, the chroma plane's, which the planes keep, after them.
         let store = (self.planes.as_mut()).and_then(|planes| planes.store_run.take());
-        for LevelRun { first, views } in levels.into_iter().chain(store) {
+        for LevelRun { first, views, .. } in levels.into_iter().chain(store) {
             core.pool.release(core, Free::LevelElements(first));
             if !views.is_empty() {
                 core.pool.release(core, Free::LevelViews(views));
@@ -8949,6 +8952,7 @@ impl Texture {
             Ok(LevelRun {
                 first,
                 views: Vec::new(),
+                stored: Made::default(),
             })
         });
         run.map(|run| run.first)
@@ -11667,11 +11671,45 @@ pub(crate) trait TextureObject {
     /// whose last element stays null (`crate::arrays::STORAGE_NULL`);
     /// [`Error::Vulkan`] where a view cannot be made.
     fn hold_levels(&self) -> Result<(), Error> {
+        self.level_run().map(drop)
+    }
+
+    /// Whether a function lowered under `LoweringInputs::alias_handles` writes it through its
+    /// resource ID: it is written through its storage alias and shaders reach it at an index. Its
+    /// storage element, null until the first ask, then names the alias's view of its first level,
+    /// for the texture's life. A padded plane's codes go through its own element
+    /// (`LoweringInputs::padded_handles`).
+    ///
+    /// Err: as [`hold_levels`](Self::hold_levels).
+    fn stores_by_handle(&self) -> Result<bool, Error> {
+        let inner = self.object();
+        let (Some(_), Some(at), None) = (inner.alias, inner.index, self.sampled_codes()) else {
+            return Ok(false);
+        };
+        let Some(run) = self.level_run()? else {
+            return Ok(false);
+        };
+        run.stored.ensure(|| {
+            let core = &inner.core;
+            // SAFETY: the view is the run's, which lives until the texture's drop vacates the
+            // index, and is of the texture's image, in the general layout whenever work uses its
+            // storage views; the element is null until here, so no pending work uses it but by a
+            // resource ID of a write no program declared.
+            unsafe { (core.arrays).place_stored(&core.device, at, run.views[0]) };
+            Ok::<_, Error>(())
+        })?;
+        Ok(true)
+    }
+
+    /// Its run of level elements ([`hold_levels`](Self::hold_levels)), `None` where it takes none.
+    ///
+    /// Err: as [`hold_levels`](Self::hold_levels).
+    fn level_run(&self) -> Result<Option<&LevelRun>, Error> {
         let inner = self.object();
         let levels = inner.descriptor.mipmap_level_count;
         let aliased = inner.alias.is_some();
         if (levels < 2 && !aliased) || inner.index.is_none() {
-            return Ok(());
+            return Ok(None);
         }
         let run = inner.levels.ensure(|| {
             if levels >= crate::floor::LEVEL_RUN {
@@ -11688,7 +11726,11 @@ pub(crate) trait TextureObject {
             // general layout whenever work uses its storage views, until the texture's drop gives
             // back the run before its views.
             match unsafe { (core.arrays).place_levels(&core.device, &core.counters, &views) } {
-                Ok(first) => Ok(LevelRun { first, views }),
+                Ok(first) => Ok(LevelRun {
+                    first,
+                    views,
+                    stored: Made::default(),
+                }),
                 Err(error) => {
                     // SAFETY: nothing used the views.
                     unsafe { destroy_views(&core.device, views) };
@@ -11696,7 +11738,7 @@ pub(crate) trait TextureObject {
                 }
             }
         });
-        run.map(drop)
+        run.map(Some)
     }
 
     /// How Metal's bicubic filter treats its texels, under the swizzle it is sampled through

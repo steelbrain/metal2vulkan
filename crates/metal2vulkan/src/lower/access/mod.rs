@@ -884,6 +884,14 @@ pub struct AccessPlan {
     /// heap handle carries the marks [`heap_extended`](Self::heap_extended)'s do
     /// (`lower::texture::PADDED_MARK`).
     pub heap_padded: bool,
+    /// A `float` write of a storage image through a handle stores the texel as its texture's format
+    /// is held (`LoweringInputs::alias_handles`): each handle of [`stored_handles`] carries which
+    /// where its word names such a format (`lower::texture::alias`).
+    ///
+    /// [`stored_handles`]: Self::stored_handles
+    pub heap_aliased: bool,
+    /// Under `LoweringInputs::alias_handles`, the loads that define a storage image's handle.
+    pub stored_handles: BTreeSet<ValueId>,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
     /// `LoweringInputs::chroma_handles`: each heap handle carries whether its texture is of a
     /// 4:2:2 format (`lower::texture::chroma::HANDLE_CHROMA`), and each such access through a

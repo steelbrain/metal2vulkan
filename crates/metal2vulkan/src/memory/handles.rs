@@ -1319,6 +1319,26 @@ impl HeapGroups {
         self.group.get(&at).copied()
     }
 
+    /// The heap array access of the texture whose resource ID load `at` of `body` reads: as a
+    /// handle, or as an integer an `inttoptr` makes one of ([`member_load`]).
+    pub fn loaded(&self, body: &Body, at: InstId) -> Option<ImageAccess> {
+        let made = |id: InstId| {
+            matches!(
+                body.insts.get(id).map(|inst| &inst.kind),
+                Some(InstKind::Cast {
+                    op: crate::air::ir::CastOp::IntToPtr,
+                    v: Value::Inst(l),
+                }) if *l == at
+            )
+        };
+        let group = self.group(at).or_else(|| {
+            (self.group.iter())
+                .find(|(id, _)| made(**id))
+                .map(|(_, group)| *group)
+        })?;
+        self.access(group)
+    }
+
     /// The heap array access of group `g`.
     pub fn access(&self, g: u32) -> Option<ImageAccess> {
         self.access.get(g as usize).map(|(access, _)| *access)

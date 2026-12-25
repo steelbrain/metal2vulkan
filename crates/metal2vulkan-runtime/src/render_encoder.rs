@@ -2444,7 +2444,8 @@ impl RenderCommandEncoder {
             }
         }
         let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
-        let reached = Kinds::reached(&self.core.counters, reads, writes);
+        let aliased = self.declared.all.alias_write.is_some();
+        let reached = Kinds::reached(&self.core.counters, reads, writes, aliased);
         chroma.kinds = match srgb {
             true => reached.sampled(self.xr_srgb_states(chroma)),
             false => reached,
@@ -2463,6 +2464,9 @@ impl RenderCommandEncoder {
             }
             if let Some(pixel_format) = live_padded_plane(&self.core.counters) {
                 return Err(crate::texture::unconverted(pixel_format));
+            }
+            if let (true, Some(gap)) = (reached.aliased(), self.declared.all.alias_write) {
+                return Err(gap.refused(None));
             }
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
@@ -5627,12 +5631,14 @@ impl RenderCommandEncoder {
         // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
         // padded 10-bit plane: a change of any binds its content again. But the last extended-range
         // one's end leaves a content with their map, which reads every texture right, until
-        // something else binds one again. A draw whose content is bound again anyway asks it there.
+        // something else binds one again. So does a declared write of a texture written through its
+        // storage alias. A draw whose content is bound again anyway asks it there.
         if let (true, Some(base)) = (self.facts.held, &self.base) {
             let draws = &base.inner.compiled.draws;
             let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
+            let aliased = self.declared.all.alias_write.is_some();
             if (reads || writes)
-                && !Kinds::reached(&self.core.counters, reads, writes)
+                && !Kinds::reached(&self.core.counters, reads, writes, aliased)
                     .reads_under(self.chroma.kinds)
             {
                 self.facts.held = false;

@@ -186,6 +186,7 @@ test. The marks are the translator's own, formed in the shader from the word; no
 | `BGR10_XR`, `BGRA10_XR` | 30; 28 is the word's bit 12 | the word's bits 0-13 in bits 16-29 |
 | `RGB10A8_2P_XR10` | 29 and 30 | the word's bits 0-12 in bits 16-28 |
 | `R10UnormX6`, `RG10UnormX12` (`LoweringInputs::padded_handles`) | 30, 28 as in the word | 21 for the two-channel form, bits 22-24 hold `010` |
+| a storage image's, stored through a view of another format (`LoweringInputs::alias_handles`) | 29 | 16-19: which way it is stored, a number of the module's own; the rest 0 |
 | `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_handles`) | 28, 29 and 30 | the word's bits 0-11 in bits 16-27 |
 | two-plane, held as its planes (`LoweringInputs::two_plane_handles`) | 28 and 29 | 16: full range; 17-18: the matrix as the word's bits 14-15; 19-23: the shape |
 

@@ -325,6 +325,10 @@ pub struct HeapPlan {
     /// Under `LoweringInputs::padded_handles`, the unsigned class and declaration a padded plane's
     /// texels are reached through, set by [`finish`]: the same binding's.
     pub padded: Option<(ImageHandleClass, ImageDecl)>,
+    /// Under `LoweringInputs::alias_handles`, the unsigned class and declaration through which a
+    /// write stores the words of a texture held through a view of another format
+    /// (`super::alias`), set by [`finish`]: the same binding's.
+    pub aliased: Option<(ImageHandleClass, ImageDecl)>,
     /// A `read_write` storage group whose level count is queried: the sampled class of its shape
     /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
     /// the count is the level count of the sampled view the set-1 sampled array holds at the same
@@ -347,6 +351,7 @@ impl HeapPlan {
             decl: None,
             atomic: None,
             padded: None,
+            aliased: None,
             levels: None,
             volatile: false,
         }
@@ -1336,9 +1341,37 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         } else {
             None
         };
-        heap.push((*group, declared, atomic, levels, padded));
+        let aliased = match super::alias::declares(cx.inputs, h, shape) {
+            true => {
+                let mut raw = h.clone();
+                raw.texel = Some(TexelClass::Uint);
+                // No format stored so is one of Metal's `read_write` formats.
+                raw.uses.read = false;
+                Some(declare_heap_as(cx, &raw, shape, false)?)
+            }
+            false => None,
+        };
+        heap.push((*group, declared, atomic, levels, (padded, aliased)));
     }
-    if heap.iter().any(|(_, _, _, _, p)| p.is_some()) {
+    if heap
+        .iter()
+        .any(|(_, _, _, _, (_, aliased))| aliased.is_some())
+    {
+        let forms = crate::metal::format::stored_forms(cx.profile);
+        // The encodings are the device's arithmetic, as a slot's are.
+        cx.precision.insert(PrecisionNote::DevicePackConversion);
+        for (form, _) in &forms {
+            if let crate::metal::format::StoredForm::Codes(codes) = form {
+                cx.families.arith.converts(*codes);
+            }
+        }
+        cx.families.texture.aliases = forms;
+        cx.families.access.heap_aliased = true;
+    }
+    if heap
+        .iter()
+        .any(|(_, _, _, _, (padded, _))| padded.is_some())
+    {
         // Both planes' conversion is the two-channel form's, with its precision note.
         cx.families
             .arith
@@ -1352,10 +1385,12 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // store through any other at the same element, whichever of the array's classes each goes
     // through (a group's atomic its `R32` class, its reads and writes the formatless one).
     let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    // A padded plane's accesses go through the unsigned class's array too.
-    for (group, (class, _), _, _, padded) in &heap {
+    // A padded plane's accesses, and a write of an alias's words, go through the unsigned class's
+    // array too.
+    for (group, (class, _), _, _, (padded, aliased)) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
-            for class in std::iter::once(*class).chain(padded.map(|(c, _)| c)) {
+            let words = padded.iter().chain(aliased).map(|(c, _)| *c);
+            for class in std::iter::once(*class).chain(words) {
                 let u = array_uses.entry(array_of(class)).or_default();
                 u.read |= h.uses.read;
                 u.write |= h.uses.write;
@@ -1381,14 +1416,15 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         .map(|(array, _)| *array)
         .collect();
     let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
-    for (group, (class, decl), atomic, levels, padded) in heap {
+    for (group, (class, decl), atomic, levels, (padded, aliased)) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
             h.decl = Some(decl);
             h.atomic = atomic;
             h.padded = padded;
+            h.aliased = aliased;
             h.levels = levels;
-            h.volatile =
-                in_volatile_array(class) || padded.is_some_and(|(c, _)| in_volatile_array(c));
+            h.volatile = in_volatile_array(class)
+                || (padded.iter().chain(&aliased)).any(|(c, _)| in_volatile_array(*c));
         }
     }
     for (index, d) in decls {

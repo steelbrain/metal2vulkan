@@ -1479,12 +1479,14 @@ impl ComputeCommandEncoder {
         // one lives on the device, and so for a texture held in two planes, one of
         // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
         // padded 10-bit plane: a change of any decides the content again, but for the last
-        // extended-range one's end, as a draw's does.
+        // extended-range one's end, as a draw's does. One that may write a texture through a handle
+        // runs its content for one written through its storage alias once one is declared written.
         let interface = &inner.whole.interface;
         let (reads, writes) = (interface.handle_float_images, interface.handle_float_writes);
         let mut kinds = Kinds::default();
         if reads || writes {
-            kinds = Kinds::reached(&self.core.counters, reads, writes);
+            let aliased = self.declared.alias_write.is_some();
+            kinds = Kinds::reached(&self.core.counters, reads, writes, aliased);
             if !kinds.reads_under(self.facts.chroma.kinds) {
                 self.facts.aligned = false;
                 self.facts.moved = 0;
@@ -1660,6 +1662,9 @@ impl ComputeCommandEncoder {
                         }
                         if chroma.xr_srgb() {
                             return Err(crate::texture::undecoded_xr_srgb());
+                        }
+                        if let (true, Some(gap)) = (kinds.aliased(), self.declared.alias_write) {
+                            return Err(gap.refused(None));
                         }
                         match first {
                             Some(error) => return Err(error),

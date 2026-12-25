@@ -1,6 +1,7 @@
 //! A texture an argument buffer holds: a `half` read, sample or gather of it rounds its texel
 //! through the device's conversion. Under padded_handles each may read a
-//! single-level 10-bit plane through the same argument.
+//! single-level 10-bit plane through the same argument, and under alias_handles a write stores a
+//! texture held through a view of another format as a slot's write does.
 
 use super::*;
 use crate::pipeline::testing::llvm_assemble;
@@ -247,6 +248,58 @@ fn padded_handles_change_only_the_functions_that_reach_textures_through_handles(
             assert!(!plain.precision.contains(&filters), "{what}");
             assert_eq!(padded.precision.contains(&filters), reads, "{what}");
             ran += 1;
+        }
+    }
+    assert!(ran > 0);
+}
+
+/// Under `LoweringInputs::alias_handles` a function that writes textures through handles
+/// (`pph_accesses`) holds one more store for each form a texture is held in through a view of
+/// another format, and one that writes none compiles as without it, on every committed profile.
+#[test]
+fn alias_handles_change_only_the_functions_that_write_through_handles() {
+    use crate::pipeline::testing::count_op;
+    use crate::spv::Op;
+    let path = metal2vulkan_devtools::engine_dir().join("pph_accesses.ll");
+    let bc = llvm_assemble(&path);
+    let consts = FunctionConstantValues::defaults();
+    let mut ran = 0;
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
+        for (entry, writes) in [
+            ("pph_handle", false),
+            ("pph_fragment", false),
+            ("pph_write", true),
+            ("pph_slot", false),
+            ("pph_vertex", false),
+        ] {
+            for padded in [false, true] {
+                let what = format!("{entry} on {stem}, padded handles {padded}");
+                let compiled = |aliased| {
+                    let mut inputs = LowerInputs::new();
+                    inputs.padded_handles = padded;
+                    inputs.alias_handles = aliased;
+                    let entry = EntryRef::Name(entry);
+                    compile_bitcode(&bc, entry, &consts, &p, &inputs, &mut meter(), SPIRV_WORDS)
+                };
+                let Ok(plain) = compiled(false) else {
+                    continue;
+                };
+                let aliased = compiled(true).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(aliased.interface.handle_float_writes, writes, "{what}");
+                link_and_validate(&aliased, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let same = plain.module.words == aliased.module.words;
+                assert_eq!(same, !writes, "{what}");
+                let stores = |words: &[u32]| count_op(words, Op::ImageWrite);
+                let forms = crate::metal::format::stored_forms(&p).len();
+                let more = if writes { forms } else { 0 };
+                assert_eq!(
+                    stores(&aliased.module.words),
+                    stores(&plain.module.words) + more,
+                    "{what}"
+                );
+                assert!(forms >= 4, "{what}: {forms} forms");
+                ran += 1;
+            }
         }
     }
     assert!(ran > 0);

@@ -1061,6 +1061,27 @@ impl Arrays {
         Ok(first)
     }
 
+    /// Writes the storage element of the texture of `owner` at `index` with `view`, where the
+    /// texture still owns the index. It goes as the texture vacates the index.
+    ///
+    /// # Safety
+    ///
+    /// `view` is live and of the device, of an image in the general layout whenever work uses it,
+    /// until the index is vacated ([`Arrays::vacate_texture`]), and no pending work uses the
+    /// element.
+    pub(crate) unsafe fn place_stored(
+        &self,
+        device: &ash::Device,
+        (index, owner): (u32, Owner),
+        view: vk::ImageView,
+    ) {
+        let grants = lock(&self.grants);
+        if grants.owns(IndexClass::Texture, index, owner) {
+            // SAFETY: the caller's contract; the lock is held.
+            unsafe { self.write_storage(device, index, &[view]) };
+        }
+    }
+
     /// The texture of the run at `first` goes: each of the run's elements is null again, the run
     /// is free, and the level-elements gauge falls.
     ///

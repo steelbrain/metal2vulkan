@@ -1312,6 +1312,9 @@ pub fn select(
         } if loaded_class(cx, here, result)?.is_some() => {
             let class =
                 loaded_class(cx, here, result)?.ok_or_else(|| refuse(AccessCause::HandleUse))?;
+            if cx.inputs.alias_handles && class == HandleClass::Texture {
+                note_stored(cx, at, m)?;
+            }
             HandleStrategy::Lookup(class, Box::new(lookup(cx, *ptr, *align, class, m)?))
         }
         // A handle loaded through a buffer pointer that can only be null, or the integer round
@@ -1352,6 +1355,22 @@ pub fn select(
             return Ok(None);
         }
     }))
+}
+
+/// Note the texture handle load `at` reads where it is a storage image's
+/// (`AccessPlan::stored_handles`), under `LoweringInputs::alias_handles`. `StaticAndHeap` where no
+/// group of handles is the load's, whose texture's format the function then could not tell.
+fn note_stored(cx: &mut SelectCx<'_>, at: InstId, m: &mut Meter) -> Result<(), Error> {
+    let body = cx.body;
+    let groups = crate::lower::texture::heap_groups(cx, m)?;
+    let access = groups.loaded(body, at).ok_or_else(static_and_heap)?;
+    if access == crate::pipeline::sym::ImageAccess::Storage {
+        let id = (cx.values.id(Value::Inst(at)))
+            .ok_or_else(|| cx.invariant("a handle load out of range"))?;
+        m.charge(tree_bytes(1, std::mem::size_of::<ValueId>()))?;
+        cx.families.access.stored_handles.insert(id);
+    }
+    Ok(())
 }
 
 /// The resource-id load of a heap handle of class `class` through buffer pointer `ptr` (the
@@ -1413,7 +1432,14 @@ pub fn emit(
             let id = dynamic::emit_word(cx, fb, a)?;
             match class {
                 HandleClass::Sampler => identity_sampler_id(fb, id)?,
-                _ => identity_handle(cx, fb, id)?,
+                _ => {
+                    let h = identity_handle(cx, fb, id)?;
+                    let access = &cx.plan.families.access;
+                    match access.heap_aliased && access.stored_handles.contains(&vid) {
+                        true => crate::lower::texture::alias::marked(cx, fb, id, h)?,
+                        false => h,
+                    }
+                }
             }
         }
     };

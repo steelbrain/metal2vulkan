@@ -52,6 +52,11 @@ pub(crate) struct DeclaredResources {
     /// What the first texture a declaration writes lacks for it: no storage element, or one the
     /// device cannot write without a format ([`TextureObject::handle_write_gap`]).
     pub(crate) unstored_write: Option<StorageGap>,
+    /// What the first texture a declaration writes lacks for a function not lowered for it, where
+    /// it is written through its storage alias, whose view its storage element holds
+    /// ([`TextureObject::stores_by_handle`]): a function that writes `float` textures through
+    /// handles runs a content lowered under `LoweringInputs::alias_handles`.
+    pub(crate) alias_write: Option<StorageGap>,
     /// A texture declared is over a buffer in an image of its own (`crate::over`).
     pub(crate) copied: bool,
     /// The image of a texture declared is one a command that samples it moves from home first
@@ -310,9 +315,17 @@ impl DeclaredResources {
             }
             changed |= host && !self.host_write;
             self.host_write |= host;
-            if self.unstored_write.is_none() {
-                changed |= unstored.is_some();
-                self.unstored_write = unstored;
+            if let Some(gap) = unstored {
+                let by_handle = match resource {
+                    Resource::Texture(texture) => texture.stores_by_handle()?,
+                    _ => false,
+                };
+                let first = match by_handle {
+                    true => &mut self.alias_write,
+                    false => &mut self.unstored_write,
+                };
+                changed |= first.is_none();
+                first.get_or_insert(gap);
             }
         }
         let (more, managed) = self.declare((id, access, texture, buffer, place), changed);

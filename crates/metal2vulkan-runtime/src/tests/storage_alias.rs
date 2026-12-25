@@ -46,9 +46,9 @@
 //! (`tests::storage_element`'s `argument_write`), with the stand-in, for each format of [`CASES`]
 //! and `RGBA8Unorm_sRGB`: the kernel's write of a texture no declaration names is dropped, its
 //! bytes unchanged and the validation layer silent; after `use_resource` with a write usage the
-//! dispatch is `Gap::StorageElement` with no slot and `StorageElementCase::SlotAlias` (`Absent`
-//! where the texture has no alias); the same texture's write at `fpv_srgb_write`'s slot runs, or
-//! is refused where it has none.
+//! dispatch stores Metal's bytes, or is `Gap::StorageElement` with no slot and
+//! `StorageElementCase::Absent` where the texture has no alias; the same texture's write at
+//! `fpv_srgb_write`'s slot runs, or is refused where it has none.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -764,9 +764,14 @@ mod on_device {
     }
 
     #[test]
-    fn every_device_drops_an_undeclared_write_of_an_aliased_texture_and_refuses_a_declared_one() {
-        let library =
-            Library::from_air(&llvm_assemble_text(ARGUMENT_KERNELS)).expect("the library");
+    fn every_device_drops_an_undeclared_write_of_an_aliased_texture_and_converts_a_declared_one() {
+        // No format here holds one of these channels halfway between two of its codes, where the
+        // code stored would be the device's own choice, as 0.5 in 8 bits is.
+        const WRITTEN: [f32; 4] = [1.0, 0.625, 0.3125, 1.0];
+        let kernels =
+            ARGUMENT_KERNELS.replace("float 0.5, float 0.25,", "float 0.625, float 0.3125,");
+        assert_ne!(kernels, ARGUMENT_KERNELS, "the kernel's value");
+        let library = Library::from_air(&llvm_assemble_text(&kernels)).expect("the library");
         let kernels = fixture("fpv_srgb_storage");
         let case = |name: &str, device: &Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -794,10 +799,6 @@ mod on_device {
                 put(&texture, 0, 0, &before);
                 place_id(&argument, &texture);
                 let extended = extends(name, device, &texture, alias);
-                let want = match extended {
-                    true => StorageElementCase::SlotAlias,
-                    false => StorageElementCase::Absent,
-                };
                 let encoded = |declared: bool| {
                     let queue = device.new_command_queue(1).expect("a queue");
                     let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -826,12 +827,27 @@ mod on_device {
                     "{name}: {format:?}: an undeclared write through the resource ID landed"
                 );
                 match encoded(true) {
+                    // The kernel's two threads write its one texel's value at `(0, 0)` and `(1, 0)`.
+                    Ok(()) if extended => {
+                        let texel = match format {
+                            PixelFormat::RGBA8UnormSRGB => vec![255, 207, 152, 255],
+                            PixelFormat::BGRA8UnormSRGB => vec![152, 207, 255, 255],
+                            _ => stored(format, WRITTEN),
+                        };
+                        let mut want = before.clone();
+                        want[..2 * len].copy_from_slice(&texel.repeat(2));
+                        assert_eq!(
+                            bytes_of(&texture, len),
+                            want,
+                            "{name}: {format:?}: the declared write"
+                        );
+                    }
                     Err(Error::Unsupported(Gap::StorageElement {
                         slot: None,
                         pixel_format,
-                        case,
+                        case: StorageElementCase::Absent,
                         backing: TextureBacking::Texture,
-                    })) if pixel_format == format && case == want => {}
+                    })) if pixel_format == format && !extended => {}
                     other => panic!("{name}: {format:?}: the declared write: {other:?}"),
                 }
                 let values = buffers.of(device, &vec![0; WIDTH as usize * 16]);
@@ -851,8 +867,8 @@ mod on_device {
             }
             println!(
                 "{name}: an undeclared write through a resource ID dropped and a declared one \
-                     refused for every aliased format; each written at a slot, but where it has no \
-                     storage element: {absent:?}"
+                     stored for every aliased format, and each written at a slot, but where it has \
+                     no storage element: {absent:?}"
             );
         };
         each_device_with(described(aliased), |name, _, device| case(name, &device));

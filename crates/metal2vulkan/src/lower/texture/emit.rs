@@ -298,13 +298,25 @@ fn f32s(fb: &mut FunctionBuilder<'_>, n: u8, v: f32) -> BResult<SValue> {
 }
 
 /// A loaded image.
-struct Loaded {
-    decl: ImageDecl,
+pub(super) struct Loaded {
+    pub(super) decl: ImageDecl,
     img: SValue,
     /// The level of a slot's level views is one of the bound texture's.
     within: Option<SValue>,
     /// A heap element's flags, where its handle carries the out-of-bounds-alpha flag.
     flagged: Option<HeapFlags>,
+}
+
+impl Loaded {
+    /// Image `img` of declaration `decl`, a heap element with no flags.
+    pub(super) fn plain(decl: ImageDecl, img: SValue) -> Loaded {
+        Loaded {
+            decl,
+            img,
+            within: None,
+            flagged: None,
+        }
+    }
 }
 
 /// The declaration of `image`.
@@ -547,8 +559,10 @@ pub(crate) fn heap_element_index(
     let access = &cx.plan.families.access;
     // Every handle carries its word's low bits where the function reads a heap texture's border
     // texels (`AccessPlan::heap_border`) or maps an extended-range texture's codes
-    // (`AccessPlan::marks_handles`, beside `extended_unorm::HANDLE_EXTENDED`).
-    if access.heap_border || access.marks_handles() {
+    // (`AccessPlan::marks_handles`, beside `extended_unorm::HANDLE_EXTENDED`), and a storage image's
+    // its form's mark where the function stores the texels of other formats' views
+    // (`AccessPlan::heap_aliased`).
+    if access.heap_border || access.marks_handles() || access.heap_aliased {
         let element = u32s(fb, 1, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
         return fb.binary(BinOp::BitwiseAnd, h, element);
     }
@@ -695,6 +709,17 @@ pub(crate) fn padded_image(
     let Some(declared) = heap.and_then(|h| h.padded) else {
         return Err(cx.fail(format!("heap group {group} declares no unsigned planes")));
     };
+    raw_heap_image(cx, fb, declared, h)
+}
+
+/// The unsigned image `declared` at the element heap handle `h` (a `u32`) names, and its
+/// declaration.
+pub(super) fn raw_heap_image(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    declared: (crate::pipeline::sym::ImageHandleClass, ImageDecl),
+    h: SValue,
+) -> BResult<(ImageDecl, SValue)> {
     let element = heap_element_index(cx, fb, h)?;
     let e = heap_element_at(cx, fb, declared, (element, h))?;
     Ok((e.decl, e.img))
@@ -1874,9 +1899,27 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     }
 }
 
+/// Write `w`: where its handle names a texture stored through a view of another format
+/// (`super::alias`), the texel as that stores it, else as [`write_plain`] does.
+fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+    let Some((h, test)) = super::alias::test(cx, fb, w)? else {
+        return write_plain(cx, fb, w);
+    };
+    let aliased: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        super::alias::write(cx, fb, w, h)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    let plain: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        write_plain(cx, fb, w)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(cx, test, aliased, Some(plain))?;
+    Ok(())
+}
+
 /// Write `w`: a padded plane's codes through its unsigned image where its handle names one
 /// ([`padded_test`]), else the texel as any other texture stores it.
-fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+fn write_plain<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
     let Some(test) = padded_test(cx, fb, w.image)? else {
         return write_as(cx, fb, w);
     };
@@ -1896,9 +1939,29 @@ fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BR
 
 /// Write `w` through the image it names: under `w.extended`, a heap handle's unsigned image.
 fn write_as(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+    let loaded = image_as(cx, fb, &w.image, w.level, w.extended.is_some())?;
+    write_texel(cx, fb, w, loaded)
+}
+
+/// Heap image `image` as its group declares it.
+pub(super) fn image_loaded(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    image_ref: &ImageRef,
+) -> BResult<Loaded> {
+    image(cx, fb, image_ref, None)
+}
+
+/// Write `w` through image `loaded`, whose declaration converts the texel.
+pub(super) fn write_texel(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    w: &Write,
+    loaded: Loaded,
+) -> BResult<()> {
     let Loaded {
         decl, img, within, ..
-    } = image_as(cx, fb, &w.image, w.level, w.extended.is_some())?;
+    } = loaded;
     let coord = coordinate(cx, fb, &decl, &w.at)?;
     // A two-plane 3D texture's write stores level 0's texel `(x, y)` of its first slice, and
     // nothing past the level's width or height or at another level ([`planes_volume`]).

@@ -4168,8 +4168,14 @@ same colour with the larger mantissas.
   dispatch whose kernel, or a draw whose vertex or fragment function, may reach a texture through
   its storage image beyond its slots (an argument buffer's `access::write` or `access::read_write`
   texture, a resource ID) after the compute or render encoder's `use_resource` declared a write of
-  such a texture in its encoder: `StorageElementCase::SlotAlias` for one written through its
-  alias, whose views no resource ID reaches. A write through a resource ID with no such
+  such a texture in its encoder, but for one written through its alias: the function then runs a
+  content that tells such a texture by its resource ID's word and converts the texel as a slot's
+  variant does (`LoweringInputs::alias_handles`), and the texture's storage element holds the
+  alias's view. `StorageElementCase::SlotAlias` stays for a function the consumer compiled, for a
+  slice of an imageblock written so, and for a padded 10-bit plane the device does not write
+  without a format. The commands of an indirect command buffer run their states' own contents, so
+  their writes of such a texture by resource ID store the texel unconverted, or nothing where no
+  encoder declared one before. A write through a resource ID with no such
   declaration is dropped, an 8-bit sRGB texture's among them, and a storage read there answers
   zeros. Where the program declares nothing, or calls `useHeap:` alone, that write is outside
   documented Metal: Apple's page for `useHeap:` says it ignores a texture with render target or
