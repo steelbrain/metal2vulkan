@@ -210,6 +210,7 @@ pub mod opencl_arguments;
 pub mod opencl_functions;
 pub mod opencl_kernels;
 pub mod opencl_types;
+pub mod order_probes;
 pub mod padded_blends;
 pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
@@ -236,6 +237,7 @@ pub mod plane_textures;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod private_render_state;
+pub mod program_probes;
 pub mod programs;
 pub mod pull_model_reads;
 pub mod pvrtc_cpu_order;
@@ -262,6 +264,7 @@ pub mod resolve_one_aspect;
 pub mod resolve_read_only;
 pub mod resolve_then_load;
 pub mod resource_facts;
+pub mod resource_probes;
 pub mod rgb10a2_srgb;
 pub mod rotated_planes;
 pub mod rotated_targets;
@@ -589,6 +592,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(api_probes::all()),
         boxed(consumers_calls::all()),
         boxed(handler_probes::all()),
+        boxed(resource_probes::all()),
+        boxed(order_probes::all()),
+        boxed(program_probes::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

@@ -14,11 +14,15 @@
 mod api_probes;
 mod consumers_calls;
 mod consumers_objects;
+mod form_probes;
 mod handler_probes;
 mod memory_probes;
 mod open_cl;
+mod order_probes;
+mod program_probes;
 mod reflected_programs;
 mod refusals;
+mod resource_probes;
 mod stitched;
 mod surface_turns;
 mod table_draws;
@@ -3649,6 +3653,30 @@ impl Side for MetalSide {
         probe: crate::handler_probes::HandlerProbe,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_handlers(probe)
+    }
+
+    fn resource_probe(
+        &mut self,
+        probe: crate::resource_probes::ResourceProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_resource_probe(probe, library)
+    }
+
+    fn order_probe(
+        &mut self,
+        probe: crate::order_probes::OrderProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_order_probe(probe, library)
+    }
+
+    fn program_probe(
+        &mut self,
+        probe: crate::program_probes::ProgramProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_program_probe(probe, library)
     }
 
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {
@@ -13739,11 +13767,16 @@ fn settled(
     completion: &Completion,
     command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
 ) -> crate::event_orders::Status {
-    if completion
-        .done
-        .recv_timeout(crate::event_orders::COMPLETION)
-        .is_err()
-    {
+    settled_within(crate::event_orders::COMPLETION, completion, command_buffer)
+}
+
+/// [`settled`], of a wait that ends after `bound`.
+fn settled_within(
+    bound: std::time::Duration,
+    completion: &Completion,
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+) -> crate::event_orders::Status {
+    if completion.done.recv_timeout(bound).is_err() {
         crate::event_orders::Status::NeverSettled
     } else {
         stop_on_a_fault(command_buffer);

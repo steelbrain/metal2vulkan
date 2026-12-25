@@ -52,6 +52,8 @@
 //!   while recording: the gated attribute is in both attribute lists either way, so what the pair
 //!   pins is the dictionary rather than the attribute — a gate turned on does not add an
 //!   attribute Metal was already listing.
+//! - **an intersection function** (`api_triangle`, `api_box`): the function type of a function no
+//!   pipeline of ours runs, one with a constant it asks for.
 //!
 //! # `MTLFunctionConstantValues`, all three setters
 //!
@@ -233,6 +235,19 @@ pub fn all() -> Vec<FunctionFactsCase> {
             fixture: "function_constant_interface",
             entry: "fc_vertex_gated_outputs",
             constants: || vec![ConstantValue::bools_from(0, &[true, true])],
+        },
+        // An intersection function of a triangle, and one of a bounding box with a constant.
+        FunctionFactsCase {
+            name: "function-facts-intersection-triangle",
+            fixture: "linked/api_intersections",
+            entry: "api_triangle",
+            constants: plain,
+        },
+        FunctionFactsCase {
+            name: "function-facts-intersection-box",
+            fixture: "linked/api_intersections",
+            entry: "api_box",
+            constants: plain,
         },
     ]
 }

@@ -104,7 +104,7 @@ impl RtSide<'_> {
     }
 
     /// The compute pipeline of a stage.
-    fn state_of(&self, stage: rt::StageSource) -> Answer<rt::ComputePipelineState> {
+    pub(super) fn state_of(&self, stage: rt::StageSource) -> Answer<rt::ComputePipelineState> {
         let on = self.on;
         (on.device)
             .new_compute_pipeline_state(&rt::ComputePipelineDescriptor::new(stage), |samplers| {

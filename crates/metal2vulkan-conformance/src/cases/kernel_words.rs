@@ -2,7 +2,8 @@
 //! of no named space, pointers held in a thread's memory, a table of constexpr samplers, a
 //! program-scope constant made from a function constant, a buffer's last bytes, rows of four words
 //! of a constant table behind tables of other lengths, zeros whose sign the arithmetic decides,
-//! integers a compiler may read with the wrong sign, and a kernel's own memory.
+//! integers a compiler may read with the wrong sign, a kernel's own memory, and the width of a
+//! SIMD-group under the attribute an older language version has for it.
 //!
 //! One case a fixture, one row a kernel. A row states its buffers' bytes, its function constants,
 //! its grid and the buffers it reads back, and its site is each such buffer whole, one row of
@@ -385,6 +386,13 @@ fn own_memory_rows() -> Vec<Row> {
     ]
 }
 
+/// `[[thread_execution_width]]` as a language version up to 2.4 states it, whole and as a `ushort`.
+fn width_rows() -> Vec<Row> {
+    ["wm_width_uint", "wm_width_ushort"]
+        .map(|entry| Row::new(entry, 64, Element::U32, 1, Vec::new()))
+        .into()
+}
+
 /// Every row of four words of the last constant table, over the tables before it.
 fn table_rows() -> Vec<Row> {
     let which: Vec<u8> = (0..9u32).rev().flat_map(u32::to_le_bytes).collect();
@@ -490,6 +498,7 @@ pub fn all() -> Vec<KernelWords> {
             "kernel_private_and_static_memory",
             own_memory_rows,
         ),
+        case("kernel-words-width-metal-2-4", "width_metal24", width_rows),
     ]
 }
 

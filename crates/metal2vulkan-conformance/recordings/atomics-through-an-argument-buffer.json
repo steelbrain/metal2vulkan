@@ -1,0 +1,215 @@
+{
+  "format": 1,
+  "case": "atomics-through-an-argument-buffer",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_programs.ll",
+      "entry": "apg_fill",
+      "source_sha256": "345e016d5585a7a77d8a305655f747af0f42f59b729563958c5fb03e57e0658c"
+    },
+    {
+      "fixture": "api_programs.air.ll",
+      "entry": "apg_fill",
+      "source_sha256": "d2548dc0640727cdcbcdbaf3c22112aef77be4248dd27c12e8086c4cf9537b09"
+    },
+    {
+      "fixture": "api_programs.ll",
+      "entry": "apg_counted",
+      "source_sha256": "345e016d5585a7a77d8a305655f747af0f42f59b729563958c5fb03e57e0658c"
+    },
+    {
+      "fixture": "api_programs.air.ll",
+      "entry": "apg_counted",
+      "source_sha256": "d2548dc0640727cdcbcdbaf3c22112aef77be4248dd27c12e8086c4cf9537b09"
+    },
+    {
+      "fixture": "api_programs.ll",
+      "entry": "apg_texels",
+      "source_sha256": "345e016d5585a7a77d8a305655f747af0f42f59b729563958c5fb03e57e0658c"
+    },
+    {
+      "fixture": "api_programs.air.ll",
+      "entry": "apg_texels",
+      "source_sha256": "d2548dc0640727cdcbcdbaf3c22112aef77be4248dd27c12e8086c4cf9537b09"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "345e016d5585a7a77d8a305655f747af0f42f59b729563958c5fb03e57e0658c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2548dc0640727cdcbcdbaf3c22112aef77be4248dd27c12e8086c4cf9537b09"
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "595a2f4ed8402273a66af41190a8b32edb6927c68df7843ea731b3736dfd11b5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "probe",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "6QAAAPEAAAD5AAAAAQEAAAkBAAARAQAAGQEAACEBAAA/AAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "levels",
+                      "observed": {
+                        "value": {
+                          "bytes": "HKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAABykAAAcpAAAHKQAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "program_probe",
+          "message": "redundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatR32Uint\n    width = 8\n    height = 8\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageShaderWrite\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 0\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>."
+        }
+      }
+    }
+  ]
+}

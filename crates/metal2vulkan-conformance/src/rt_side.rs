@@ -50,6 +50,7 @@ mod descriptors;
 mod events;
 mod fences;
 pub(crate) mod fields;
+mod form_probes;
 mod functions;
 mod handler_probes;
 mod heap_sizes;
@@ -58,10 +59,13 @@ mod managed_naming;
 mod memory_probes;
 mod mesh;
 mod open_cl;
+mod order_probes;
+mod program_probes;
 mod queue_orders;
 mod reflection;
 mod refusals;
 mod render;
+mod resource_probes;
 mod state_facts;
 mod states;
 mod surface_turns;
@@ -2167,6 +2171,30 @@ impl Side for RtSide<'_> {
         probe: crate::handler_probes::HandlerProbe,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_handlers(probe)
+    }
+
+    fn resource_probe(
+        &mut self,
+        probe: crate::resource_probes::ResourceProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_resource_probe(probe, library)
+    }
+
+    fn order_probe(
+        &mut self,
+        probe: crate::order_probes::OrderProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_order_probe(probe, library)
+    }
+
+    fn program_probe(
+        &mut self,
+        probe: crate::program_probes::ProgramProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_program_probe(probe, library)
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {

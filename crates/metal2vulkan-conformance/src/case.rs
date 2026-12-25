@@ -2610,6 +2610,29 @@ side! { pub trait Side {
         probe: crate::handler_probes::HandlerProbe,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// One of [`crate::resource_probes`]' programs over heaps, argument buffers and a compute
+    /// encoder's state, its kernels of `library`.
+    fn resource_probe(
+        &mut self,
+        probe: crate::resource_probes::ResourceProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
+    /// One of [`crate::order_probes`]' programs over queues, events and indirect commands, its
+    /// functions of `library`.
+    fn order_probe(
+        &mut self,
+        probe: crate::order_probes::OrderProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
+    /// One of [`crate::program_probes`]' programs, its functions of `library`.
+    fn program_probe(
+        &mut self,
+        probe: crate::program_probes::ProgramProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

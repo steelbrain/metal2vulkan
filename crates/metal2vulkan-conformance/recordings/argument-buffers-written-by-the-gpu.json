@@ -1,0 +1,351 @@
+{
+  "format": 1,
+  "case": "argument-buffers-written-by-the-gpu",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_resources.ll",
+      "entry": "arp_fill",
+      "source_sha256": "96072df4be201bf049263dbd3118955d2fd989222d9661f5a1436b4143e1cc66"
+    },
+    {
+      "fixture": "api_resources.air.ll",
+      "entry": "arp_fill",
+      "source_sha256": "96f243fde2d631c22a103d7e5f0f03dea15ace7600f0d25ef4309a8e18b0bd6b"
+    },
+    {
+      "fixture": "api_resources.ll",
+      "entry": "arp_texels",
+      "source_sha256": "96072df4be201bf049263dbd3118955d2fd989222d9661f5a1436b4143e1cc66"
+    },
+    {
+      "fixture": "api_resources.air.ll",
+      "entry": "arp_texels",
+      "source_sha256": "96f243fde2d631c22a103d7e5f0f03dea15ace7600f0d25ef4309a8e18b0bd6b"
+    },
+    {
+      "fixture": "api_resources.ll",
+      "entry": "arp_held",
+      "source_sha256": "96072df4be201bf049263dbd3118955d2fd989222d9661f5a1436b4143e1cc66"
+    },
+    {
+      "fixture": "api_resources.air.ll",
+      "entry": "arp_held",
+      "source_sha256": "96f243fde2d631c22a103d7e5f0f03dea15ace7600f0d25ef4309a8e18b0bd6b"
+    },
+    {
+      "fixture": "api_resources.ll",
+      "entry": "arp_hand_on",
+      "source_sha256": "96072df4be201bf049263dbd3118955d2fd989222d9661f5a1436b4143e1cc66"
+    },
+    {
+      "fixture": "api_resources.air.ll",
+      "entry": "arp_hand_on",
+      "source_sha256": "96f243fde2d631c22a103d7e5f0f03dea15ace7600f0d25ef4309a8e18b0bd6b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96072df4be201bf049263dbd3118955d2fd989222d9661f5a1436b4143e1cc66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96f243fde2d631c22a103d7e5f0f03dea15ace7600f0d25ef4309a8e18b0bd6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9be07e9236630521be95775364c48d5a12292718ac2e49ae9d8d7c3c1b1602c3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "probe",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "by-the-host/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-host/words",
+                      "observed": {
+                        "value": {
+                          "bytes": "igAAAIwAAACOAAAAkAAAAJIAAACUAAAAlgAAAJgAAACaAAAAnAAAAJ4AAACgAAAAogAAAKQAAACmAAAAqAAAAKoAAACsAAAArgAAALAAAACyAAAAtAAAALYAAAC4AAAAugAAALwAAAC+AAAAwAAAAMIAAADEAAAAxgAAAMgAAADKAAAAzAAAAM4AAADQAAAA0gAAANQAAADWAAAA2AAAANoAAADcAAAA3gAAAOAAAADiAAAA5AAAAOYAAADoAAAA6gAAAOwAAADuAAAA8AAAAPIAAAD0AAAA9gAAAPgAAAD6AAAA/AAAAP4AAAAAAQAAAgEAAAQBAAAGAQAACAEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-the-host/texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "FAEAABgBAAAcAQAAIAEAACQBAAAoAQAALAEAADABAAA0AQAAOAEAADwBAABAAQAARAEAAEgBAABMAQAAUAEAAFQBAABYAQAAXAEAAGABAABkAQAAaAEAAGwBAABwAQAAdAEAAHgBAAB8AQAAgAEAAIQBAACIAQAAjAEAAJABAACUAQAAmAEAAJwBAACgAQAApAEAAKgBAACsAQAAsAEAALQBAAC4AQAAvAEAAMABAADEAQAAyAEAAMwBAADQAQAA1AEAANgBAADcAQAA4AEAAOQBAADoAQAA7AEAAPABAAD0AQAA+AEAAPwBAAAAAgAABAIAAAgCAAAMAgAAEAIAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-kernel/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-kernel/words",
+                      "observed": {
+                        "value": {
+                          "bytes": "7wAAAPEAAADzAAAA9QAAAPcAAAD5AAAA+wAAAP0AAAD/AAAAAQEAAAMBAAAFAQAABwEAAAkBAAALAQAADQEAAA8BAAARAQAAEwEAABUBAAAXAQAAGQEAABsBAAAdAQAAHwEAACEBAAAjAQAAJQEAACcBAAApAQAAKwEAAC0BAAAvAQAAMQEAADMBAAA1AQAANwEAADkBAAA7AQAAPQEAAD8BAABBAQAAQwEAAEUBAABHAQAASQEAAEsBAABNAQAATwEAAFEBAABTAQAAVQEAAFcBAABZAQAAWwEAAF0BAABfAQAAYQEAAGMBAABlAQAAZwEAAGkBAABrAQAAbQEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-kernel/texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "3gEAAOIBAADmAQAA6gEAAO4BAADyAQAA9gEAAPoBAAD+AQAAAgIAAAYCAAAKAgAADgIAABICAAAWAgAAGgIAAB4CAAAiAgAAJgIAACoCAAAuAgAAMgIAADYCAAA6AgAAPgIAAEICAABGAgAASgIAAE4CAABSAgAAVgIAAFoCAABeAgAAYgIAAGYCAABqAgAAbgIAAHICAAB2AgAAegIAAH4CAACCAgAAhgIAAIoCAACOAgAAkgIAAJYCAACaAgAAngIAAKICAACmAgAAqgIAAK4CAACyAgAAtgIAALoCAAC+AgAAwgIAAMYCAADKAgAAzgIAANICAADWAgAA2gIAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-blit/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-blit/words",
+                      "observed": {
+                        "value": {
+                          "bytes": "UgEAAFQBAABWAQAAWAEAAFoBAABcAQAAXgEAAGABAABiAQAAZAEAAGYBAABoAQAAagEAAGwBAABuAQAAcAEAAHIBAAB0AQAAdgEAAHgBAAB6AQAAfAEAAH4BAACAAQAAggEAAIQBAACGAQAAiAEAAIoBAACMAQAAjgEAAJABAACSAQAAlAEAAJYBAACYAQAAmgEAAJwBAACeAQAAoAEAAKIBAACkAQAApgEAAKgBAACqAQAArAEAAK4BAACwAQAAsgEAALQBAAC2AQAAuAEAALoBAAC8AQAAvgEAAMABAADCAQAAxAEAAMYBAADIAQAAygEAAMwBAADOAQAA0AEAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-a-blit/texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "pAIAAKgCAACsAgAAsAIAALQCAAC4AgAAvAIAAMACAADEAgAAyAIAAMwCAADQAgAA1AIAANgCAADcAgAA4AIAAOQCAADoAgAA7AIAAPACAAD0AgAA+AIAAPwCAAAAAwAABAMAAAgDAAAMAwAAEAMAABQDAAAYAwAAHAMAACADAAAkAwAAKAMAACwDAAAwAwAANAMAADgDAAA8AwAAQAMAAEQDAABIAwAATAMAAFADAABUAwAAWAMAAFwDAABgAwAAZAMAAGgDAABsAwAAcAMAAHQDAAB4AwAAfAMAAIADAACEAwAAiAMAAIwDAACQAwAAlAMAAJgDAACcAwAAoAMAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "resource_probe",
+          "message": "redundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 40\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>."
+        }
+      }
+    }
+  ]
+}
