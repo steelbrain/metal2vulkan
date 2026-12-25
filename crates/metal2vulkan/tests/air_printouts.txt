@@ -118,6 +118,7 @@ con_fetch_coverage.ll 500131645335df7b
 coverage_loop.ll cc6aad1d64c0d68e
 coverage_natural.ll 0efa488013b90d3a
 coverage_outputs.ll e4b6349e1201a1b7
+cube_face_reads.ll baea3447699aabe4
 cube_face_writes.ll 4bc0509788b68541
 dcs_dont_care_split.ll e84a9546dfc7dbaf
 denormal_texels.ll b83a1be05cbb22c8
@@ -363,6 +364,7 @@ linked_specialized_functions.ll df3c6202b1b98653
 linked_visible_caller.ll c8cafcc7de063efa
 linked_visible_functions.ll dbb733487be5201f
 logic_integer_targets.ll 222f98dc452f916d
+long_threadgroups.ll c544c2d49013c6c1
 men2_eight_bit_points.ll 2470c0eb260701d3
 mesh_amplified.ll f2d3b12c5732a2cd
 mesh_barrier.ll 621df6fec8d83e94
@@ -583,6 +585,7 @@ stx_stencil.ll d3a3f0d3ffaf4be7
 stx_stencil_ms.ll 622a9e5f8f52e1b1
 sxc_taps_before_step.ll 33c030c00b39d7b5
 table_arguments.ll 96db47dea11ca7ef
+table_draws.ll 27bfbd1013189eae
 table_rows.ll 6d98f837c8e9b75e
 tail_argument_cube_gradient.ll e2f5e83b2fea7daf
 tail_argument_samplers.ll 40fe347180161f0c
@@ -597,6 +600,7 @@ tess_primitive_ids.ll f59d42924f0b1521
 tess_rendered_patches.ll b9b88c01395078ea
 tessellation.ll c958a78d77e3a066
 tessellation_literal.ll 5d80a732ce0a5922
+texel_words.ll 1e90a2e19dd9a823
 texture_fence_turns.ll 83368f36460007e4
 texture_ops.ll 620d94e346277073
 tgp_composite.ll 81aa18f2c92cf575
