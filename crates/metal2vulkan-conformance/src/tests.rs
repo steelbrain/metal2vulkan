@@ -4017,14 +4017,18 @@ const ALIKE: [&[&str]; 2] = [
 /// that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a slot, where
 /// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619. So it does
 /// the `half` unpacked from an 8-bit code: jobs 123648 and 123903. It alone loses stencil beside a
-/// depth level that was written: jobs 130078, 130220 and 130439.
-const AS_METAL: [(&str, &str); 4] = [
+/// depth level that was written: jobs 130078, 130220 and 130439. It alone leaves a 3D texture's plane 1
+/// as it was where a pass resolves into it: jobs 127294, 127454 and 127670.
+const AS_METAL: [(&str, &str); 6] = [
     ("texture-routes-slots", "RTX 5080"),
     ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
     (STENCIL_BESIDE_DEPTH, "RTX 3090"),
     (STENCIL_BESIDE_DEPTH, "RTX 2080"),
+    (RESOLVED_PLANES, "RTX 3090"),
+    (RESOLVED_PLANES, "RTX 2080"),
 ];
 const STENCIL_BESIDE_DEPTH: &str = "depth-written-in-one-level-or-slice-then-tested";
+const RESOLVED_PLANES: &str = "samples-resolved-into-planes";
 
 /// Each case of `rows` that names some cards of a family of [`ALIKE`] and not the others, with the
 /// cards it leaves out but for [`AS_METAL`]'s.

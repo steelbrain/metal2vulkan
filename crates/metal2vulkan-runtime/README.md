@@ -3703,25 +3703,46 @@ same colour with the larger mantissas.
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
   2048 x 2048 that is 128 to 256 KiB more on an RX 7900 XTX (RADV, Mesa 26.3.2) and 60 KiB to
   2.25 MiB more on an Iris Xe (ANV, Mesa 26.2.6). One sample takes no more.
-- On RADV (Mesa 26.3.2) an RDNA3 card can lose a few colour writes of a draw of many small triangles
-  into a colour target the driver compresses: for that frame a few texels beside one another keep
-  the clear or an earlier triangle's colour where a later one won.
-  - Into a one-sample target of more than 512 x 512 texels a plain Vulkan program shows it. It draws
-    one frame of 115,200 triangles of about 256 texels each, eight deep, over and over. At
+- On RADV (Mesa 26.3.2) an RDNA3 card can lose a few colour writes of a draw into a colour target the
+  driver compresses: for that frame a few texels beside one another keep the clear or an earlier
+  triangle's colour where a later one won. A program sees a spot of up to 64 bytes, 4 x 4 pixels of a
+  32-bit target, in the wrong colour until the target is drawn there again.
+  - Into a one-sample target of more than 512 x 512 texels plain Vulkan programs show it. One draws
+    a frame of 115,200 triangles of about 256 texels each, eight deep, over and over. At
     `RGBA8Unorm` 21 of 299 frames came out different from the first on a Radeon 780M and 9 of 599 on
-    an RX 7900 XTX, by about 3 texels each; at `RG8Unorm`, 30 of 299 and 85 of 149. Triangles of
-    65,536 texels lose none, nor does an RX 550. Mesa's OpenGL driver loses them too. AMD's own
+    an RX 7900 XTX, by about 3 texels each; at `RG8Unorm`, 30 of 299 and 85 of 149. Large triangles
+    lose fewer: 70 rectangles of up to 400 x 300 texels over a clear that is not black, at 1600 x 900,
+    differ in 2 of 19,999 frames on the 780M and in 10 on the RX 7900 XTX, by 16 and by 10 texels a
+    frame; cleared to black they differ in none. An
+    RX 550 loses none. Mesa's OpenGL driver loses them too. AMD's own
     Vulkan driver lost none in 24,999 frames on the 780M: it sets a field of the target's registers,
     `LIMIT_COLOR_FETCH_TO_256B_MAX`, that Mesa leaves clear and no Vulkan state reaches.
+  - The conformance suite's cases of a screen's size draw such rectangles and show it: a word of
+    `large-targets-in-one-place-of-a-heap` differed in 27 of 120 batches of 20 replays on the 780M and
+    in 31 of 120 on the RX 7900 XTX, and in none of 150 with the driver's colour compression off. One
+    replay of the 17 such cases loses a write in about 1 of 17 on the 780M (37 of 614) and 1 of 21 on
+    the RX 7900 XTX (35 of 730). The suite's ledger names the cases that did (`loses`), and a replay
+    counts what they lose.
   - Into a 4-sample target it was seen in one recorded scene alone: 14 of 39,248 presents on the two
     cards, by 1 to 13 of 4.3 million texels, no two presents in a row. None of 35,680 differed with
-    the driver's colour compression off, nor of 12,488 on an RTX 2080. The program above loses none
-    at 4 samples in 2,999 frames.
+    the driver's colour compression off, nor of 12,488 on an RTX 2080. The program of small triangles
+    loses none at 4 samples in 2,999 frames.
 
   The runtime keeps the driver's compression, for what turning it off costs. Off for one-sample
   targets alone (`VK_IMAGE_COMPRESSION_DISABLED_EXT`), a recorded desktop's median GPU frame took
   28% more on the 780M and 16% more on an RX 550. Off for every colour image, the 4-sample scene's
   took about 39% more on the 780M and 6% more on the RX 7900 XTX (plays not timed alone).
+- On a Radeon RX 550 (Polaris 12, GFX8, RADV of Mesa 26.3.2) a 2D texture 4 to 8 texels wide and 1
+  high reads wrong in its smaller levels: level 1 from its third texel, every later level whole, by
+  a copy, a read and a sample alike. A plain Vulkan program shows it on `RGBA8Unorm`, the
+  conformance suite on `RGB10A2Unorm` at a width of 7. Level 0, such a texture of one level, height 2
+  and the other widths up to 20 are right in that program. In the source of Mesa 26.2.6 the driver
+  lays level 0 out linear and the others tiled, and reads them all as level 0. Other formats and
+  other GFX8 cards are not measured. No query tells it.
+- On an RTX 5080 Laptop GPU under NVIDIA's driver 615.71.09 a pass that resolves into plane 1 of a 3D
+  texture leaves the plane as it was. Plane 0 and every plane from 2 on are right, and so are a
+  clear of plane 1 as an attachment and the resolve command into it. A plain Vulkan program shows
+  it. An RTX 2080 and an RTX 3090 at 620.85.02 are right. No query tells it.
 - On a Radeon 780M a `Depth32Float` target of 4 samples can hold a block of 8 x 8 pixels in another
   state than its compression entry says, for one frame: a shader then reads an earlier triangle's
   depth there, or compressed words as depths, infinities and NaNs among them. A plain Vulkan program
