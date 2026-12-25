@@ -4199,6 +4199,15 @@ same colour with the larger mantissas.
   and not reproduced outside the runtime. `BGRA8Unorm` is outside Metal's read-write tiers, so
   documented Metal defines no answer for that read; no Vulkan query tells the driver's answer apart,
   and the runtime follows the per-format bit on every device.
+- A function that takes a texture's resource ID from memory twice, where it may write that memory
+  itself or the memory is `volatile` or `coherent`, and accesses the texture through both, loads the
+  texture's storage image twice: the two IDs may differ. Otherwise the accesses of one read-write
+  texture read one load of its image; two of an argument buffer's texture that stand in branches of
+  their own keep a load each. On the UHD Graphics 630, Intel's Windows driver 101.2140 compiled an
+  access after a branch that holds the other load with the image taken from a lane that may not run:
+  a kernel that wrote a texture in a branch and read it after, with a load at each, hung that GPU.
+  It compiles two accesses in branches of their own without that fault. Trigger: a guest whose
+  shader writes a texture in a branch and reads it after through an argument buffer it writes.
 - A texture buffer's storage texel buffer is declared without a format too, but at a slot a
   texture atomic updates and for a texture atomic through an argument buffer (`R32ui` or `R32i`),
   and where the texture buffer is held as words (`R32ui`, which asks neither bit below), and its

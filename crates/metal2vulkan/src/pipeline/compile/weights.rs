@@ -37,7 +37,8 @@ pub(crate) const STRUCTURIZE: u32 = 5;
 pub(crate) const EMIT: u32 = 9;
 /// Rolling repeated regions ([`roll_entry`](crate::spirv::roll::roll_entry)).
 pub(crate) const ROLL: u32 = 1;
-/// Hoisting uniform loads ([`hoist_uniform_loads`](crate::spirv::hoist::hoist_uniform_loads)).
+/// Hoisting uniform loads ([`hoist_uniform_loads`](crate::spirv::hoist::hoist_uniform_loads)), and
+/// sharing storage-image loads ([`share_image_loads`](crate::spirv::share::share_image_loads)).
 pub(crate) const HOIST: u32 = 2;
 /// The rest of a lowering: its key, the passes after emission, its artifact.
 pub(crate) const REST: u32 = 10;

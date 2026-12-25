@@ -276,6 +276,10 @@ fn weighed_module(
     m.weighted(crate::pipeline::compile::weights::HOIST, |m| {
         crate::spirv::hoist::hoist_uniform_loads(&mut emitted.module, m)
     })?;
+    // Every access of one storage image reads one load of its handle.
+    m.weighted(crate::pipeline::compile::weights::HOIST, |m| {
+        crate::spirv::share::share_image_loads(&mut emitted.module, m)
+    })?;
     // Each load of the parameter block goes down to its first use, so the driver holds no
     // address or limit from the function's top on.
     m.weighted(crate::pipeline::compile::weights::HOIST, |m| {
