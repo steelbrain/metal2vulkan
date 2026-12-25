@@ -3175,23 +3175,6 @@ fn a_command_set_to_an_argument_buffer_pipeline_state_is_its_family_refusal() {
 /// bias;}` (24 bytes, no `air.buffer_size`, so it may be indexed past its first element), with a
 /// `ulong` output buffer `%out` and the thread position `%t`; `body` precedes its `ret`.
 fn pipeline_members_kernel(name: &str, space: u32, body: &str, decl: &str) -> String {
-    sized_pipeline_members_kernel(name, space, body, decl, None, 24)
-}
-
-/// [`pipeline_members_kernel`] with `air.buffer_size` `buffer_size` (a reference when stated) and
-/// `air.arg_type_size` `arg_type_size` (the stride between its elements when it covers the
-/// layout's 24 bytes).
-fn sized_pipeline_members_kernel(
-    name: &str,
-    space: u32,
-    body: &str,
-    decl: &str,
-    buffer_size: Option<u32>,
-    arg_type_size: u32,
-) -> String {
-    let buffer_size = buffer_size.map_or(String::new(), |n| {
-        format!("!\"air.buffer_size\", i32 {n}, ")
-    });
     format!(
         r#"%ab = type {{ ptr addrspace(1), ptr addrspace(1), i32, i32 }}
 
@@ -3206,7 +3189,7 @@ define void @{name}(ptr addrspace({space}) %ab, ptr addrspace(1) %out, i32 %t) {
 !0 = !{{ptr @{name}, !1, !2}}
 !1 = !{{}}
 !2 = !{{!3, !9, !10}}
-!3 = !{{i32 0, !"air.indirect_buffer", {buffer_size}!"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 {space}, !"air.struct_type_info", !4, !"air.arg_type_size", i32 {arg_type_size}, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Pipelines", !"air.arg_name", !"ab"}}
+!3 = !{{i32 0, !"air.indirect_buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 {space}, !"air.struct_type_info", !4, !"air.arg_type_size", i32 24, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Pipelines", !"air.arg_name", !"ab"}}
 !4 = !{{i32 0, i32 8, i32 0, !"render_pipeline_state", !"render", !"air.indirect_argument", !5, i32 8, i32 8, i32 0, !"compute_pipeline_state", !"compute", !"air.indirect_argument", !6, i32 16, i32 4, i32 0, !"uint", !"scale", !"air.indirect_argument", !7, i32 20, i32 4, i32 0, !"uint", !"bias", !"air.indirect_argument", !8}}
 !5 = !{{i32 0, !"air.render_pipeline_state", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"render_pipeline_state", !"air.arg_name", !"render"}}
 !6 = !{{i32 1, !"air.compute_pipeline_state", !"air.location_index", i32 1, i32 1, !"air.arg_type_name", !"compute_pipeline_state", !"air.arg_name", !"compute"}}
@@ -3220,81 +3203,10 @@ define void @{name}(ptr addrspace({space}) %ab, ptr addrspace(1) %out, i32 %t) {
     )
 }
 
-/// A kernel `name` whose argument buffer `%big` (Metal buffer 0, address space 2, no
-/// `air.buffer_size`) is a pointer to `{uint data[8192]; compute_pipeline_state compute;}`
-/// (32,776 bytes, the object at 32,768), with a `ulong` output `%out` and the thread position `%t`.
-fn big_array_kernel(name: &str, body: &str) -> String {
-    format!(
-        r#"%big = type {{ [8192 x i32], ptr addrspace(1) }}
-
-define void @{name}(ptr addrspace(2) %big, ptr addrspace(1) %out, i32 %t) {{
-{body}
-  ret void
-}}
-
-!air.kernel = !{{!0}}
-!air.version = !{{!11}}
-!air.language_version = !{{!12}}
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !9, !10}}
-!3 = !{{i32 0, !"air.indirect_buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 32776, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Big", !"air.arg_name", !"big"}}
-!4 = !{{i32 0, i32 4, i32 8192, !"uint", !"data", !"air.indirect_argument", !5, i32 32768, i32 8, i32 0, !"compute_pipeline_state", !"compute", !"air.indirect_argument", !6}}
-!5 = !{{i32 0, !"air.indirect_constant", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"uint", !"air.arg_name", !"data"}}
-!6 = !{{i32 1, !"air.compute_pipeline_state", !"air.location_index", i32 8192, i32 1, !"air.arg_type_name", !"compute_pipeline_state", !"air.arg_name", !"compute"}}
-!9 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"out"}}
-!10 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
-!11 = !{{i32 2, i32 8, i32 0}}
-!12 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
-}
-
-/// A kernel `name` over Metal's layout of `struct Encoders { Pipelines stages[2]; command_buffer
-/// commands; uint bias; }` with `struct Pipelines { render_pipeline_state render;
-/// compute_pipeline_state compute; uint scale; }` (constant space, as `xcrun metal` writes its
-/// `air.struct_type_info`: a nested struct array member, then the command buffer at 48 and `bias`
-/// at 56), a `ulong` output `%out`, and the thread position `%t`.
-fn nested_members_kernel(name: &str, body: &str) -> String {
-    format!(
-        r#"%Pipelines = type <{{ ptr addrspace(1), ptr addrspace(1), i32, [4 x i8] }}>
-%Encoders = type <{{ [2 x %Pipelines], ptr addrspace(1), i32, [4 x i8] }}>
-
-define void @{name}(ptr addrspace(2) %e, ptr addrspace(1) %out, i32 %t) {{
-{body}
-  ret void
-}}
-
-!air.kernel = !{{!0}}
-!air.version = !{{!14}}
-!air.language_version = !{{!15}}
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !12, !13}}
-!3 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 64, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 64, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Encoders", !"air.arg_name", !"e"}}
-!4 = !{{!"air.struct_type_info", !5, i32 0, i32 24, i32 2, !"Pipelines", !"stages", !"air.indirect_argument", i32 0, i32 48, i32 8, i32 0, !"command_buffer", !"commands", !"air.indirect_argument", !9, i32 56, i32 4, i32 0, !"uint", !"bias", !"air.indirect_argument", !10}}
-!5 = !{{i32 0, i32 8, i32 0, !"render_pipeline_state", !"render", !"air.indirect_argument", !6, i32 8, i32 8, i32 0, !"compute_pipeline_state", !"compute", !"air.indirect_argument", !7, i32 16, i32 4, i32 0, !"uint", !"scale", !"air.indirect_argument", !8}}
-!6 = !{{i32 0, !"air.render_pipeline_state", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"render_pipeline_state", !"air.arg_name", !"render"}}
-!7 = !{{i32 1, !"air.compute_pipeline_state", !"air.location_index", i32 1, i32 1, !"air.arg_type_name", !"compute_pipeline_state", !"air.arg_name", !"compute"}}
-!8 = !{{i32 2, !"air.indirect_constant", !"air.location_index", i32 2, i32 1, !"air.arg_type_name", !"uint", !"air.arg_name", !"scale"}}
-!9 = !{{i32 1, !"air.command_buffer", !"air.location_index", i32 6, i32 1, !"air.arg_type_name", !"command_buffer", !"air.arg_name", !"commands"}}
-!10 = !{{i32 2, !"air.indirect_constant", !"air.location_index", i32 7, i32 1, !"air.arg_type_name", !"uint", !"air.arg_name", !"bias"}}
-!12 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"out"}}
-!13 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
-!14 = !{{i32 2, i32 8, i32 0}}
-!15 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
-}
-
 /// A kernel `name` whose constant argument buffer `%ab` (Metal buffer 0, 16 bytes) is
 /// `{constant Pipelines* inner; uint x;}`, a pointer member to an argument buffer of
 /// `pipeline_members_kernel`'s layout, with a `ulong` output `%out` and the thread position `%t`.
-fn pointer_member_kernel(name: &str, body: &str) -> String {
-    pointer_member_kernel_as(name, "air.indirect_buffer", body)
-}
-
-/// [`pointer_member_kernel`] with `%ab`'s role `role` (`air.indirect_buffer` or `air.buffer`).
+/// `%ab`'s role is `role` (`air.indirect_buffer` or `air.buffer`).
 fn pointer_member_kernel_as(name: &str, role: &str, body: &str) -> String {
     format!(
         r#"define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out, i32 %t) {{
@@ -3325,290 +3237,59 @@ fn pointer_member_kernel_as(name: &str, role: &str, body: &str) -> String {
     )
 }
 
-/// The refusal a case expects.
-#[derive(Clone, Copy, Debug)]
-enum Refusal {
-    /// `ArgumentBufferObjects`, not implemented.
-    Objects,
-    /// `HandleAsPointer`, not representable: a handle's use its family refuses.
-    HandleAsPointer,
-}
-
-impl Refusal {
-    fn expected(self) -> (Feature, Needs) {
-        match self {
-            Refusal::Objects => (Feature::ArgumentBufferObjects, Needs::NotImplemented),
-            Refusal::HandleAsPointer => (Feature::HandleAsPointer, Needs::NotRepresentable),
-        }
-    }
-}
-
-/// A case: its entry stem, its body, and the refusal it expects at an instruction, if any.
-type Case = (String, String, Option<(Refusal, u32)>);
-
-/// Compile `entry` on every committed profile: `None` must link and validate, `Some((refusal,
-/// at))` must be that refusal at instruction `at` of block 0.
-fn expect_everywhere(bc: &[u8], entry: &str, want: Option<(Refusal, u32)>) {
-    for (stem, p) in committed_profiles().expect("profiles") {
-        match want {
-            None => {
-                compiled(bc, entry, &p);
-            }
-            Some((refusal, at)) => {
-                let u = unsupported(compile(bc, entry, &p).expect_err(entry));
-                assert_eq!((u.feature, u.needs), refusal.expected(), "{stem} {entry}");
-                assert_eq!(
-                    u.location
-                        .as_ref()
-                        .and_then(|l| l.in_function())
-                        .map(|(_, b, i)| (b, i)),
-                    Some((Some(0), Some(at))),
-                    "{stem} {entry}"
-                );
-            }
-        }
-    }
-}
-
-/// The bytes of an argument buffer's command-buffer and pipeline-state members are an
-/// indirect-command object, never data. Metal's encoder writes the object's resource id there and
-/// the consumer has no class for one, so a translated pipeline must never observe a field (the
-/// engine executor writes an opaque word there that is not Metal's: a null test of either is
-/// true exactly when the field is unset). On every committed profile, in the device and the
-/// constant space, through a pointer argument buffer that may be indexed past its first element
-/// (`%ab` has no `air.buffer_size`):
-/// - the data members compile, link, and validate: of the first element, of element 1, at a
-///   dynamic element index, and by a memory copy of the data members alone;
-/// - every other access that may reach an object member's bytes is `ArgumentBufferObjects`, not
-///   implemented, at that access: an integer, a vector, or a half-word load of a field (of the
-///   first element, of element 1, at a dynamic element index, at a dynamic index past the first
-///   element), a load straddling a field, a memory copy over the struct, a dynamic index that may
-///   land on a field, an atomic on one, a pointer selected between a field and other memory, and a
-///   write of a field;
-/// - only the handle load itself (a pointer load of exactly one field at a constant offset in the
-///   first element) is admitted, and its integer value, null test, compare, selection, and store
-///   are refused. A pointer load of a field at a dynamic offset (over the two fields, or over a
-///   field and data), or of element 1's field, is no handle load and is refused at the load.
-///
-/// Before the rule covered them, a word of element 1 compiled on every profile, and element 1's
-/// handle and each pointer load at a dynamic offset on the nine profiles with device addresses.
+/// The field of an argument buffer's pipeline-state member holds its word, which a program reads,
+/// copies, writes and compares as it does any other member's bytes: Metal lays the buffer out as the
+/// C structure, and a structure's copy copies its states. On every committed profile, in the device
+/// and the constant space, through a pointer argument buffer that may be indexed past its first
+/// element, each of these compiles, links and validates.
 #[test]
-fn an_indirect_command_object_members_bytes_are_never_data() {
+fn a_pipeline_state_members_word_is_data() {
     let data = "  %ps = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 2\n  %s = load i32, ptr addrspace(SP) %ps, align 4\n  %pb = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 3\n  %b = load i32, ptr addrspace(SP) %pb, align 4\n  %v = add i32 %s, %b\n  %z = zext i32 %v to i64\n  store i64 %z, ptr addrspace(1) %out, align 8";
     let handle = "  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 1\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8";
     let index = "  %a = and i32 %t, 1\n  %i = zext i32 %a to i64";
     let word_out = "  store i64 %w, ptr addrspace(1) %out, align 8";
     let bits_out = "  %w = ptrtoint ptr addrspace(1) %h to i64\n  store i64 %w, ptr addrspace(1) %out, align 8";
-    let compiled: Vec<(&str, String)> = vec![
+    let element = "  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 %i, i32 1";
+    let cases: Vec<(&str, String)> = vec![
         ("data", data.into()),
-        ("element_data", "  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 1, i32 2\n  %w = load i32, ptr addrspace(SP) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".into()),
-        ("dynamic_element_data", format!("{index}\n  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 %i, i32 2\n  %w = load i32, ptr addrspace(SP) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8")),
-        ("copy_data", "  %pd = getelementptr inbounds i8, ptr addrspace(SP) %ab, i64 16\n  call void @llvm.memcpy.p1.pSP.i64(ptr addrspace(1) %out, ptr addrspace(SP) %pd, i64 8, i1 false)".into()),
+        ("compute_word", format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 1\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}")),
+        ("half_word", "  %pp = getelementptr inbounds i8, ptr addrspace(SP) %ab, i64 12\n  %w = load i32, ptr addrspace(SP) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".into()),
+        ("pair", "  %w = load <2 x i64>, ptr addrspace(SP) %ab, align 8\n  %e = extractelement <2 x i64> %w, i32 1\n  store i64 %e, ptr addrspace(1) %out, align 8".into()),
+        ("copy", "  call void @llvm.memcpy.p1.pSP.i64(ptr addrspace(1) %out, ptr addrspace(SP) %ab, i64 24, i1 false)".into()),
+        ("element_word", format!("{index}\n{element}\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}")),
+        ("handle_bits", format!("{handle}\n{bits_out}")),
+        ("handle_null", format!("{handle}\n  %c = icmp eq ptr addrspace(1) %h, null\n  %w = zext i1 %c to i64\n{word_out}")),
+        ("handle_store", format!("{handle}\n  store ptr addrspace(1) %h, ptr addrspace(1) %out, align 8")),
+        ("handle_select", format!("{handle}\n  %c = icmp eq i32 %t, 0\n  %s = select i1 %c, ptr addrspace(1) %h, ptr addrspace(1) null\n  %w = ptrtoint ptr addrspace(1) %s to i64\n{word_out}")),
+        ("element_store", format!("{index}\n{element}\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n  store ptr addrspace(1) %h, ptr addrspace(1) %out, align 8")),
     ];
-    // (entry, body, the refused instruction, the refused feature).
-    let objects = Refusal::Objects;
-    let refused: Vec<(&str, String, u32, Refusal)> = vec![
-        ("compute_word", format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 1\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}"), 1, objects),
-        ("render_word", format!("  %w = load i64, ptr addrspace(SP) %ab, align 8\n{word_out}"), 0, objects),
-        ("half_word", "  %pp = getelementptr inbounds i8, ptr addrspace(SP) %ab, i64 12\n  %w = load i32, ptr addrspace(SP) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".into(), 1, objects),
-        ("straddle", "  %pp = getelementptr inbounds i8, ptr addrspace(SP) %ab, i64 14\n  %w = load i32, ptr addrspace(SP) %pp, align 2\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".into(), 1, objects),
-        ("pair", "  %w = load <2 x i64>, ptr addrspace(SP) %ab, align 8\n  %e = extractelement <2 x i64> %w, i32 1\n  store i64 %e, ptr addrspace(1) %out, align 8".into(), 0, objects),
-        ("copy", "  call void @llvm.memcpy.p1.pSP.i64(ptr addrspace(1) %out, ptr addrspace(SP) %ab, i64 24, i1 false)".into(), 0, objects),
-        ("dynamic", format!("  %i = zext i32 %t to i64\n  %pp = getelementptr inbounds i64, ptr addrspace(SP) %ab, i64 %i\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}"), 2, objects),
-        ("element_word", format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 1, i32 1\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}"), 1, objects),
-        ("dynamic_element_word", format!("  %i = zext i32 %t to i64\n  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 %i, i32 1\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}"), 2, objects),
-        ("later_element_word", format!("  %i = zext i32 %t to i64\n  %j = add i64 %i, 1\n  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 %j, i32 1\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n{word_out}"), 3, objects),
-        ("handle_bits", format!("{handle}\n{bits_out}"), 1, objects),
-        ("handle_null", format!("{handle}\n  %c = icmp eq ptr addrspace(1) %h, null\n  %w = zext i1 %c to i64\n{word_out}"), 1, objects),
-        ("handle_store", format!("{handle}\n  store ptr addrspace(1) %h, ptr addrspace(1) %out, align 8"), 1, objects),
-        ("handle_compare", format!("  %p0 = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 0\n  %h0 = load ptr addrspace(1), ptr addrspace(SP) %p0, align 8\n{handle}\n  %c = icmp eq ptr addrspace(1) %h, %h0\n  %w = zext i1 %c to i64\n{word_out}"), 1, objects),
-        ("handle_select", format!("{handle}\n  %c = icmp eq i32 %t, 0\n  %s = select i1 %c, ptr addrspace(1) %h, ptr addrspace(1) null\n  %w = ptrtoint ptr addrspace(1) %s to i64\n{word_out}"), 1, objects),
-        ("handle_offset", format!("{handle}\n  %g = getelementptr inbounds i8, ptr addrspace(1) %h, i64 0\n  %w = ptrtoint ptr addrspace(1) %g to i64\n{word_out}"), 1, Refusal::HandleAsPointer),
-        ("element_handle", format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 1, i32 1\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n{bits_out}"), 1, objects),
-        ("dynamic_handle_bits", format!("{index}\n  %pp = getelementptr inbounds ptr addrspace(1), ptr addrspace(SP) %ab, i64 %i\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n{bits_out}"), 3, objects),
-        ("dynamic_handle_null", format!("{index}\n  %pp = getelementptr inbounds ptr addrspace(1), ptr addrspace(SP) %ab, i64 %i\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n  %c = icmp eq ptr addrspace(1) %h, null\n  %w = zext i1 %c to i64\n{word_out}"), 3, objects),
-        ("dynamic_handle_store", format!("{index}\n  %pp = getelementptr inbounds ptr addrspace(1), ptr addrspace(SP) %ab, i64 %i\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n  store ptr addrspace(1) %h, ptr addrspace(1) %out, align 8"), 3, objects),
-        ("mixed_handle_bits", format!("{index}\n  %j = add i64 %i, 1\n  %pp = getelementptr inbounds ptr addrspace(1), ptr addrspace(SP) %ab, i64 %j\n  %h = load ptr addrspace(1), ptr addrspace(SP) %pp, align 8\n{bits_out}"), 4, objects),
+    let written = [
+        ("overwrite", "  %pp = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 0, i32 1\n  store i64 0, ptr addrspace(1) %pp, align 8"),
+        ("copied_within", "  %p0 = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 0, i32 1\n  %h = load ptr addrspace(1), ptr addrspace(1) %p0, align 8\n  %p1 = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 1, i32 1\n  store ptr addrspace(1) %h, ptr addrspace(1) %p1, align 8"),
     ];
     let memcpy =
         "declare void @llvm.memcpy.p1.pSP.i64(ptr addrspace(1), ptr addrspace(SP), i64, i1)";
-    for space in [1u32, 2] {
+    let profiles = committed_profiles().expect("profiles");
+    let compiles = |name: &str, space: u32, body: &str| {
         let sp = space.to_string();
-        let mut cases: Vec<Case> = compiled
-            .iter()
-            .map(|(name, body)| (name.to_string(), body.replace("SP", &sp), None))
-            .collect();
-        cases.extend(refused.iter().map(|(name, body, at, feature)| {
-            (
-                name.to_string(),
-                body.replace("SP", &sp),
-                Some((*feature, *at)),
-            )
-        }));
-        if space == 1 {
-            // A write of a field, an atomic on one, and a pointer selected between a field and
-            // the output (the constant space is read-only and cannot alias `%out`).
-            cases.push((
-                "overwrite".into(),
-                "  %pp = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 0, i32 1\n  store i64 0, ptr addrspace(1) %pp, align 8".into(),
-                Some((objects, 1)),
-            ));
-            cases.push((
-                "atomic".into(),
-                format!("  %pp = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 0, i32 1\n  %w = atomicrmw add ptr addrspace(1) %pp, i64 0 monotonic, align 8\n{word_out}"),
-                Some((objects, 1)),
-            ));
-            cases.push((
-                "select".into(),
-                format!("  %c = icmp eq i32 %t, 0\n  %pp = getelementptr inbounds %ab, ptr addrspace(1) %ab, i64 0, i32 1\n  %s = select i1 %c, ptr addrspace(1) %pp, ptr addrspace(1) %out\n  %w = load i64, ptr addrspace(1) %s, align 8\n{word_out}"),
-                Some((objects, 3)),
-            ));
+        let entry = format!("{name}_{space}");
+        let decl = match name {
+            "copy" => memcpy.replace("SP", &sp),
+            _ => String::new(),
+        };
+        let body = body.replace("SP", &sp);
+        let bc = assemble(&pipeline_members_kernel(&entry, space, &body, &decl));
+        for (_, p) in &profiles {
+            compiled(&bc, &entry, p);
         }
-        for (name, body, want) in cases {
-            let entry = format!("{name}_{space}");
-            let decl = if name.starts_with("copy") {
-                memcpy.replace("SP", &sp)
-            } else {
-                String::new()
-            };
-            let bc = assemble(&pipeline_members_kernel(&entry, space, &body, &decl));
-            expect_everywhere(&bc, &entry, want);
+    };
+    for (name, body) in &cases {
+        for space in [1, 2] {
+            compiles(name, space, body);
         }
     }
-
-    // Metal's nested layout: `stages[1].scale` (40), `bias` (56), and `stages[t & 1].scale` (16
-    // plus a multiple of 24) are data; a word at a dynamic index, `stages[1].compute` (32), and a
-    // pointer load of `stages[t & 1].compute` (8 or 32, no constant offset) are not.
-    let index = "  %a = and i32 %t, 1\n  %k = zext i32 %a to i64";
-    let store = "  %z = zext i32 %v to i64\n  store i64 %z, ptr addrspace(1) %out, align 8";
-    let nested = [
-        (
-            "nested_data",
-            format!("{index}\n  %p1 = getelementptr inbounds %Encoders, ptr addrspace(2) %e, i64 0, i32 0, i64 1, i32 2\n  %s1 = load i32, ptr addrspace(2) %p1, align 8\n  %pb = getelementptr inbounds %Encoders, ptr addrspace(2) %e, i64 0, i32 2\n  %b = load i32, ptr addrspace(2) %pb, align 8\n  %pk = getelementptr inbounds %Encoders, ptr addrspace(2) %e, i64 0, i32 0, i64 %k, i32 2\n  %sk = load i32, ptr addrspace(2) %pk, align 8\n  %u = add i32 %s1, %b\n  %v = add i32 %u, %sk\n{store}"),
-            None,
-        ),
-        (
-            "nested_words",
-            format!("{index}\n  %pk = getelementptr inbounds i64, ptr addrspace(2) %e, i64 %k\n  %w = load i64, ptr addrspace(2) %pk, align 8\n  store i64 %w, ptr addrspace(1) %out, align 8"),
-            Some(3),
-        ),
-        (
-            "nested_compute",
-            "  %pc = getelementptr inbounds %Encoders, ptr addrspace(2) %e, i64 0, i32 0, i64 1, i32 1\n  %w = load i64, ptr addrspace(2) %pc, align 8\n  store i64 %w, ptr addrspace(1) %out, align 8".to_string(),
-            Some(1),
-        ),
-        (
-            "nested_dynamic_handle",
-            format!("{index}\n  %pk = getelementptr inbounds %Encoders, ptr addrspace(2) %e, i64 0, i32 0, i64 %k, i32 1\n  %h = load ptr addrspace(1), ptr addrspace(2) %pk, align 8\n  %w = ptrtoint ptr addrspace(1) %h to i64\n  store i64 %w, ptr addrspace(1) %out, align 8"),
-            Some(3),
-        ),
-    ];
-    for (entry, body, at) in nested {
-        let bc = assemble(&nested_members_kernel(entry, &body));
-        expect_everywhere(&bc, entry, at.map(|at| (objects, at)));
-    }
-}
-
-/// An object's bytes reached through a run-time address, which the rule at each access cannot see.
-/// Once an argument buffer that holds an object has its address become data (a `ptrtoint`, a store
-/// into device memory), or a read loads a pointer member whose pointee holds an object, the entry's
-/// first run-time dereference is `ArgumentBufferObjects`, not implemented, on every committed
-/// profile: the escaped address read back through `inttoptr` or through memory, and every
-/// dereference of the loaded pointer member (a word of its object, the handle at its field, and its
-/// data alike). A pointer kept in a forwarding cell (written twice: one store's value is read
-/// directly, `canon::forward`) keeps its root, so its access is refused by the rule itself. The other five compiled on the nine profiles with device addresses before this
-/// rule.
-#[test]
-fn an_object_buffers_address_as_data_refuses_every_run_time_dereference() {
-    let word_out = "  store i64 %w, ptr addrspace(1) %out, align 8";
-    let escaped = [
-        ("round_trip", format!("  %a = ptrtoint ptr addrspace(1) %ab to i64\n  %b = add i64 %a, 8\n  %p = inttoptr i64 %b to ptr addrspace(1)\n  %w = load i64, ptr addrspace(1) %p, align 8\n{word_out}"), 3),
-        ("through_memory", format!("  %o1 = getelementptr inbounds i64, ptr addrspace(1) %out, i64 1\n  store ptr addrspace(1) %ab, ptr addrspace(1) %o1, align 8\n  %q = load ptr addrspace(1), ptr addrspace(1) %o1, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(1) %q, i64 8\n  %w = load i64, ptr addrspace(1) %pp, align 8\n{word_out}"), 4),
-        ("through_cell", format!("  %cell = alloca ptr addrspace(1), align 8\n  store ptr addrspace(1) %ab, ptr %cell, align 8\n  store ptr addrspace(1) %ab, ptr %cell, align 8\n  %q = load ptr addrspace(1), ptr %cell, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(1) %q, i64 8\n  %w = load i64, ptr addrspace(1) %pp, align 8\n{word_out}"), 5),
-    ];
-    for (entry, body, at) in escaped {
-        let bc = assemble(&pipeline_members_kernel(entry, 1, &body, ""));
-        expect_everywhere(&bc, entry, Some((Refusal::Objects, at)));
-    }
-    let inner = "  %q = load ptr addrspace(2), ptr addrspace(2) %ab, align 8";
-    let behind = [
-        ("inner_word", format!("{inner}\n  %pp = getelementptr inbounds i8, ptr addrspace(2) %q, i64 8\n  %w = load i64, ptr addrspace(2) %pp, align 8\n{word_out}")),
-        ("inner_handle", format!("{inner}\n  %pp = getelementptr inbounds i8, ptr addrspace(2) %q, i64 8\n  %h = load ptr addrspace(1), ptr addrspace(2) %pp, align 8\n  %w = ptrtoint ptr addrspace(1) %h to i64\n{word_out}")),
-        ("inner_data", "  %q = load ptr addrspace(2), ptr addrspace(2) %ab, align 8\n  %pp = getelementptr inbounds i8, ptr addrspace(2) %q, i64 16\n  %v = load i32, ptr addrspace(2) %pp, align 4\n  %z = zext i32 %v to i64\n  store i64 %z, ptr addrspace(1) %out, align 8".to_string()),
-    ];
-    for (entry, body) in behind {
-        let bc = assemble(&pointer_member_kernel(entry, &body));
-        expect_everywhere(&bc, entry, Some((Refusal::Objects, 2)));
-    }
-}
-
-/// The bytes an object buffer holds, and how each is judged, follow its stated sizes, on every
-/// committed profile, in the device and the constant space:
-/// - a reference (`air.buffer_size` 40 over a 24-byte stride) holds a partial second element, whose
-///   `render` (24) and `compute` (32) words are refused like the first element's;
-/// - with an `air.arg_type_size` below the layout's end (20 over 24 bytes), only the bytes below
-///   20 are judged by the layout, in a pointer and in a reference alike: `scale` (16) compiles,
-///   and `bias` (20), which may be the next element's `render`, is refused.
-///
-/// Previously the element count rounded down (40 / 24 elements is one), so the partial element's
-/// words compiled, and the bytes between 20 and the layout's end were judged by the first
-/// element's layout, so `bias` compiled.
-#[test]
-fn the_bytes_an_object_buffer_holds_follow_its_stated_sizes() {
-    let word = |member: u32| {
-        format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 1, i32 {member}\n  %w = load i64, ptr addrspace(SP) %pp, align 8\n  store i64 %w, ptr addrspace(1) %out, align 8")
-    };
-    let uint = |member: u32| {
-        format!("  %pp = getelementptr inbounds %ab, ptr addrspace(SP) %ab, i64 0, i32 {member}\n  %w = load i32, ptr addrspace(SP) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8")
-    };
-    // (entry, air.buffer_size, air.arg_type_size, body, the refused instruction).
-    let cases = [
-        ("partial_data", Some(40), 24, uint(2), None),
-        ("partial_render", Some(40), 24, word(0), Some(1)),
-        ("partial_compute", Some(40), 24, word(1), Some(1)),
-        ("short_scale", None, 20, uint(2), None),
-        ("short_bias", None, 20, uint(3), Some(1)),
-        ("short_reference_scale", Some(20), 20, uint(2), None),
-        ("short_reference_bias", Some(20), 20, uint(3), Some(1)),
-    ];
-    for space in [1u32, 2] {
-        let sp = space.to_string();
-        for (name, buffer_size, arg_type_size, body, at) in &cases {
-            let entry = format!("{name}_{space}");
-            let body = body.replace("SP", &sp);
-            let text = sized_pipeline_members_kernel(
-                &entry,
-                space,
-                &body,
-                "",
-                *buffer_size,
-                *arg_type_size,
-            );
-            let bc = assemble(&text);
-            expect_everywhere(&bc, &entry, at.map(|at| (Refusal::Objects, at)));
-        }
-    }
-}
-
-/// An access at least as wide as its step touches one contiguous range of bytes, which is tested
-/// once, exactly. In `{uint data[8192]; compute_pipeline_state compute;}`, a word through a pointer
-/// selected between `data[0]` and `data[8000]` has a joined offset shape, so it may start at any of
-/// the 32,001 bytes between them, too many to list. On every committed profile it compiles: its
-/// bytes are `[0, 32004)`, all data. Selected between `data[0]` and `compute` (at 32,768), it may
-/// reach the object and is refused. Previously the first was checked per residue modulo the
-/// 32,776-byte stride, past the 4,096 the rule lists, and was refused.
-#[test]
-fn an_access_as_wide_as_its_step_is_one_range() {
-    let between = |far: &str| {
-        format!("  %c = icmp eq i32 %t, 0\n  %p0 = getelementptr inbounds %big, ptr addrspace(2) %big, i64 0, i32 0, i64 0\n  %p1 = getelementptr inbounds %big, ptr addrspace(2) %big, i64 0, {far}\n  %pp = select i1 %c, ptr addrspace(2) %p0, ptr addrspace(2) %p1\n  %w = load i32, ptr addrspace(2) %pp, align 4\n  %z = zext i32 %w to i64\n  store i64 %z, ptr addrspace(1) %out, align 8")
-    };
-    let cases = [
-        ("far_data", between("i32 0, i64 8000"), None),
-        ("far_object", between("i32 1"), Some(4)),
-    ];
-    for (entry, body, at) in cases {
-        let bc = assemble(&big_array_kernel(entry, &body));
-        expect_everywhere(&bc, entry, at.map(|at| (Refusal::Objects, at)));
+    for (name, body) in written {
+        compiles(name, 1, body);
     }
 }
 
@@ -3616,8 +3297,7 @@ fn an_access_as_wide_as_its_step_is_one_range() {
 /// malformed: Metal makes any buffer whose struct holds a pointer or resource member an
 /// `air.indirect_buffer`. A plain constant buffer of `{constant Pipelines* inner; uint x;}` whose
 /// pointee's `compute` word a kernel reads is `InvalidInput` (`Abi(UnknownKey)`) on every committed
-/// profile. Previously the object rule, which covers argument buffers, did not see it, and the read
-/// compiled on the nine profiles with device addresses.
+/// profile.
 #[test]
 fn a_plain_buffer_layout_with_argument_buffer_members_is_malformed() {
     let entry = "plain_inner_word";

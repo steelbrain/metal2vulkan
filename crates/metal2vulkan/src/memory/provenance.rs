@@ -35,7 +35,7 @@
 //! meets a non-demotable merge. Non-pointer values have no `Repr` here: their lowered
 //! representation is the arithmetic family's.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::air::abi::{AbiHandle, AbiInt, Member, MemberKind, ParamBinding, ParamRole};
 use crate::air::intrinsics::{
@@ -62,7 +62,7 @@ mod words;
 
 pub use cells::CellFacts;
 use cells::{Cells, Slot, SlotGroups};
-use objects::{is_object, ObjectBuffer, ObjectLayouts};
+use objects::is_object;
 pub use words::{Member as WordMember, Source as WordSource, WordWebs};
 
 // ---- Roots and root sets ----
@@ -2513,7 +2513,6 @@ fn classify(
 ) -> Result<Provenance, Error> {
     let (values, n) = (cx.values, cx.ptr_values.len());
     let mut uses: BTreeMap<Root, RootUse> = BTreeMap::new();
-    let mut dynamic_deref = None;
 
     // ABI seeds on parameters, and on the removed textures and samplers the body still reads.
     for b in e.ep.params.iter().chain(&e.absent_handles) {
@@ -2533,26 +2532,7 @@ fn classify(
         }
     }
     let static_sampler = |g: GlobalId| e.static_samplers.iter().any(|(s, _)| *s == g);
-    // The argument buffers whose layout holds an indirect-command object, or its address; the
-    // layout tables only when some argument buffer has a layout.
-    let layouts = if e
-        .ep
-        .params
-        .iter()
-        .any(|b| matches!(&b.role, ParamRole::ArgumentBuffer(arg) if arg.layout.is_some()))
-    {
-        ObjectLayouts::of(&e.structs, m)?
-    } else {
-        ObjectLayouts::default()
-    };
-    let mut objects = Vec::new();
-    for b in &e.ep.params {
-        let table = cx.abi.buffer_table(b.param).is_some();
-        if let Some(o) = ObjectBuffer::of(b, table, &e.structs, &layouts) {
-            m.grow(&mut objects, 1)?;
-            objects.push(o);
-        }
-    }
+    let encoded = objects::encoded(&e.structs, body, m)?;
 
     // Which word webs hold handles, read once from the final facts.
     let webs = cx.words.count();
@@ -2565,12 +2545,9 @@ fn classify(
         cx: &mut cx,
         classes,
         uses: &mut uses,
-        dynamic_deref: &mut dynamic_deref,
         static_sampler: &static_sampler,
         slots: Vec::new(),
-        objects,
-        layouts,
-        object_address: false,
+        encoded,
         marked: HashMap::new(),
         handle_webs,
     };
@@ -2590,27 +2567,6 @@ fn classify(
     w.join_slot_classes(m)?;
     m.release(w.marked.len().saturating_mul(MARKED_ENTRY_BYTES));
     m.release(w.handle_webs.len() * std::mem::size_of::<bool>());
-    // An object's bytes reached through a run-time address, which the rule at each access cannot
-    // see: once an object-holding argument buffer's address escapes, or a read may load the address
-    // of an object's memory, every run-time dereference is refused.
-    let escaped = w.uses.iter().any(|(r, u)| {
-        u.escapes
-            && buffer_object_param(&w.cx.abi, *r).is_some_and(|p| {
-                w.objects
-                    .iter()
-                    .any(|o| o.param == p && o.reaches_objects())
-            })
-    });
-    if escaped || w.object_address {
-        if let Some((b, id)) = *w.dynamic_deref {
-            return Err(located(
-                Unsupported::not_implemented(Feature::ArgumentBufferObjects).into(),
-                e,
-                b,
-                id,
-            ));
-        }
-    }
     // Merges: every root of a multi-root set is merged. Each set is walked once, however many
     // pointers name it, one work unit per pointer and per root.
     let sets = w.cx.sets.len();
@@ -2829,19 +2785,12 @@ struct Walk<'c, 'a> {
     cx: &'c mut Cx<'a>,
     classes: &'c mut Classes,
     uses: &'c mut BTreeMap<Root, RootUse>,
-    dynamic_deref: &'c mut Option<(BlockId, InstId)>,
     static_sampler: &'c dyn Fn(GlobalId) -> bool,
     /// The pointers stored into and loaded from each forwarding cell slot: `(cell, slot, pointer,
     /// the store or load that moves it)`.
     slots: Vec<(InstId, Slot, Value, InstId)>,
-    /// The argument buffers whose layout holds an indirect-command object, or the address of
-    /// memory that does.
-    objects: Vec<ObjectBuffer>,
-    /// Which layouts hold an object, by value or behind a pointer member.
-    layouts: ObjectLayouts,
-    /// Some read may load the address of an object's memory: a pointer member whose pointee
-    /// layout holds an object.
-    object_address: bool,
+    /// The instructions whose value an encoder operation takes ([`objects::encoded`]).
+    encoded: BTreeSet<InstId>,
     /// The marks each root set has been given ([`Walk::mark`]), charged per entry.
     marked: HashMap<RootSetId, u8>,
     /// By word web, whether it holds handles ([`Cx::web_holds_handles`]).
@@ -2943,7 +2892,6 @@ impl Walk<'_, '_> {
     /// store); `None` when some byte it touches is not a constant displacement.
     fn access(
         &mut self,
-        at: (BlockId, InstId),
         ptr: Value,
         touch: Touch,
         reach: Option<Reach>,
@@ -2952,45 +2900,11 @@ impl Walk<'_, '_> {
     ) -> Result<(), Error> {
         self.seed(ptr, Class::Byte, m)?;
         let fact = self.cx.get(ptr, m)?;
-        let space = self.cx.value_ty(ptr).and_then(|t| self.cx.space_of(t));
         let extent = Extent::of(fact.range, reach);
         let roots = self.cx.sets.get(fact.roots).to_vec();
-        if roots.contains(&Root::Dynamic)
-            && matches!(space, Some(AddrSpace::Device | AddrSpace::Constant))
-            && self.dynamic_deref.is_none()
-        {
-            *self.dynamic_deref = Some(at);
-        }
         let single = roots.len() == 1;
-        let e = self.cx.e;
-        // The handle load: a plain pointer load of exactly one object member's field at a
-        // constant offset, the load `seed_loaded` classes as that object's handle.
-        let handle_load = touch == Touch::Read
-            && plain.and_then(|a| self.cx.space_of(a)).is_some()
-            && exact_member(e, &self.cx.abi, &roots, fact.range).is_some_and(|mem| {
-                mem.handle().is_some_and(is_object)
-                    && reach.is_some_and(|r| {
-                        r.start == 0 && r.end == u64::from(member_element_size(mem))
-                    })
-            });
         for r in roots.iter().copied() {
             m.tick(1)?;
-            // The bytes of an argument buffer's command-buffer or pipeline-state member are an
-            // indirect-command object, which only its handle load reads.
-            let object = buffer_object_param(&self.cx.abi, r)
-                .and_then(|p| self.objects.iter().find(|o| o.param == p))
-                .copied();
-            if let Some(o) = object {
-                if !handle_load && o.touches_object(&e.structs, &self.layouts, fact, reach, m)? {
-                    return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
-                }
-                if touch != Touch::Write
-                    && !self.object_address
-                    && o.reads_object_address(&e.structs, &self.layouts, fact, reach, m)?
-                {
-                    self.object_address = true;
-                }
-            }
             // A buffer table is only read, one element pointer at a time; any other access (a
             // store, an atomic, an intrinsic, a load of its bytes as data) has no model.
             if let Root::Param(p) = r {
@@ -3285,7 +3199,7 @@ impl Walk<'_, '_> {
                 let plain = word
                     .and_then(|c| self.cx.e.module.value_ty(self.cx.e.func, Value::Inst(c)))
                     .unwrap_or(inst.ty);
-                self.access((b, id), *ptr, Touch::Read, n.map(Reach::at), Some(plain), m)?;
+                self.access(*ptr, Touch::Read, n.map(Reach::at), Some(plain), m)?;
                 if self.is_ptr(this) {
                     self.seed_loaded(id, *ptr, m)?;
                     self.cell_slot(id, *ptr, this, m)?;
@@ -3318,7 +3232,7 @@ impl Walk<'_, '_> {
                 // A store of pointer bits into forwarding cells stores the pointer.
                 let val = self.cx.cells.facts.bits_of(*val).unwrap_or(*val);
                 let ty = self.cx.value_ty(val);
-                self.access((b, id), *ptr, Touch::Write, n.map(Reach::at), ty, m)?;
+                self.access(*ptr, Touch::Write, n.map(Reach::at), ty, m)?;
                 if self.is_ptr(val) {
                     // A pointer stored into a forwarding cell is read back by its loads; into
                     // any other memory, its address escapes.
@@ -3332,7 +3246,6 @@ impl Walk<'_, '_> {
             InstKind::AtomicRmw { ptr, val, .. } => {
                 let n = size(self.cx, *val);
                 self.access(
-                    (b, id),
                     *ptr,
                     Touch::ReadWrite { atomic: true },
                     n.map(Reach::at),
@@ -3346,7 +3259,6 @@ impl Walk<'_, '_> {
             InstKind::CmpXchg { ptr, cmp, new, .. } => {
                 let n = size(self.cx, *new);
                 self.access(
-                    (b, id),
                     *ptr,
                     Touch::ReadWrite { atomic: true },
                     n.map(Reach::at),
@@ -3470,7 +3382,8 @@ impl Walk<'_, '_> {
     }
 
     /// A pointer loaded from memory: a handle when the load reads an argument-buffer member
-    /// whose `air.struct_type_info` kind is a resource.
+    /// whose `air.struct_type_info` kind is a resource, an indirect-command object where an encoder
+    /// operation takes it.
     fn seed_loaded(&mut self, id: InstId, ptr: Value, m: &mut Meter) -> Result<(), Error> {
         let fact = self.cx.get(ptr, m)?;
         let roots = self.cx.sets.get(fact.roots);
@@ -3484,8 +3397,10 @@ impl Walk<'_, '_> {
                 return self.seed(Value::Inst(id), Class::Byte, m);
             }
         }
-        if let Some(h) =
-            exact_member(e, &self.cx.abi, roots, fact.range).and_then(|mem| mem.handle())
+        // An indirect-command object no encoder operation takes is its field's bytes.
+        if let Some(h) = exact_member(e, &self.cx.abi, roots, fact.range)
+            .and_then(|mem| mem.handle())
+            .filter(|h| !is_object(*h) || self.encoded.contains(&id))
         {
             self.seed(Value::Inst(id), Class::Handle(HandleClass::of_abi(h)), m)?;
         }
@@ -3558,7 +3473,7 @@ impl Walk<'_, '_> {
                         .copied()
                         .flatten()
                         .unwrap_or((Touch::ReadWrite { atomic: false }, None));
-                    self.access(at, arg, touch, reach, None, m)?;
+                    self.access(arg, touch, reach, None, m)?;
                     if !only_accesses(&call.callee) {
                         self.mark(arg, m, Marks::HANDED)?;
                     }

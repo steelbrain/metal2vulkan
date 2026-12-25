@@ -3,12 +3,13 @@
 //!
 //! **Object words.** An object's handle load (`memory::provenance::object_handle_load`) reads the
 //! member's field, 8 bytes, as data ([`ObjectWord`], a `u64`): a command buffer's word is its
-//! resource ID, Metal's `gpuResourceID`; a pipeline state's word is the template's token. A handle
-//! load is admitted only when every use of its value is an encoder operand of its class
+//! resource ID, Metal's `gpuResourceID`; a pipeline state's word is the template's token. A load no
+//! encoder operation takes is no handle but its field's bytes (`memory::provenance::objects`). A
+//! handle load is admitted only when every use of its value is an encoder operand of its class
 //! ([`plan_objects`]): the command operand of an encoder operation, the pipeline operand of
-//! `air.set_pipeline_state_{compute,render}_command`, or a copy's source command buffer. Any other
-//! use (an integer, a compare, a store, a merge) leaves the load refused
-//! (`ArgumentBufferObjects`, `pointer::select`), so no other instruction observes the word.
+//! `air.set_pipeline_state_{compute,render}_command`, or a copy's source command buffer. One an
+//! encoder operation takes and another instruction reads too (an integer, a compare, a store, a
+//! merge) leaves the load refused (`ArgumentBufferObjects`, `pointer::select`).
 //!
 //! **Encoder operations** are `access::icb`'s, each lowered or refused there before this module is
 //! asked.
