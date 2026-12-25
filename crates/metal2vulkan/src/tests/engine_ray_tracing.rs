@@ -991,8 +991,8 @@ fn linked_dir() -> std::path::PathBuf {
     metal2vulkan_devtools::fixtures_dir().join("linked")
 }
 
-/// A bitcode library lists an intersection function as one, and no function of another linked
-/// fixture. It is no stage: a pipeline of it is the typed refusal a metallib's has, naming it, not
+/// A bitcode library lists an intersection function as one, and no function of a linked fixture
+/// that holds none. It is no stage: a pipeline of it is the typed refusal a metallib's has, naming it, not
 /// invalid input.
 #[test]
 fn a_library_lists_an_intersection_function() {
@@ -1010,7 +1010,7 @@ fn a_library_lists_an_intersection_function() {
         assert_eq!(
             lib.functions()
                 .any(|f| f.stage == FunctionStage::Intersection),
-            file.ends_with("triangle_hit_filter.ll"),
+            file.ends_with("triangle_hit_filter.ll") || file.ends_with("api_intersections.ll"),
             "{file}"
         );
     }
