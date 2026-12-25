@@ -75,6 +75,7 @@ air_2_4_front_end.ll a87fc61e24703ee4
 air_2_9_front_end.ll a916d1b07789c1be
 alv_levels.ll 871ab3cd8cc54949
 ani_cube_grad.ll 7760b44acaa5c027
+api_probes.ll 57d3a8457b4bd657
 argument_buffer_elements.ll 6e961bdbf18d27a9
 argument_buffer_indices.ll c1ac5e25dc8761cc
 argument_buffer_locals.ll 62b2e41e896f1b07
@@ -443,6 +444,7 @@ ob3_stage_input.ll bd996ad528a634da
 ob3_texture_array.ll e6726241c578db9d
 ob3_vertex_input.ll 48686240377a38b2
 oor_texture_reads.ll 579881ef6c84eb3d
+opengl_restart.ll 43558d4a1469aa41
 overlapping_slots.ll ef9a6f93a12e7738
 pab_present_buffers_merged.ll 309ed4a5f87b42fd
 pad_simd_shape.ll 3a761127931c6c48
