@@ -1,13 +1,22 @@
 //! The Vulkan instance the runtime creates, and the physical devices it lists.
 
-use crate::device::Teardowns;
+use crate::device::{lock, Teardowns};
 use crate::error::Error;
 use crate::floor;
 use ash::vk;
 use std::ffi::{c_char, CStr, CString};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Held for the calls in which the Vulkan loader loads and unloads drivers, the listing of the
+/// instance extensions, `vkCreateInstance` and `vkDestroyInstance`, and while nothing else is waited
+/// for: so no two of the runtime's run at once in a process. Vulkan asks for no such order (each
+/// external synchronization it names is of one instance), but on NVIDIA's Linux driver (620.85.02) a
+/// process whose threads make and drop instances at once has crashed inside them, and one that holds
+/// a lock around the listing and the creation alone still has. It costs a wait where an instance
+/// starts or ends beside another's start or end, and nothing between.
+static LOADING: Mutex<()> = Mutex::new(());
 
 /// No Metal counterpart: Metal has no instance. The Vulkan instance the runtime creates for its
 /// devices, at the floor's version ([`floor::VERSION`]) with the floor's instance extensions
@@ -21,6 +30,11 @@ use std::time::{Duration, Instant};
 /// consumer makes with [`Instance::raw`] (a window surface) it destroys before that, and it waits
 /// for its devices' teardowns ([`Instance::wait_until_devices_torn_down`]) before it drops its
 /// last handle.
+///
+/// Instances may be made and dropped on any threads: the calls that load and unload the drivers run
+/// one at a time in the process, so one instance's making can wait for another's making or
+/// destruction, once, and nothing that a device does waits for them. An instance the consumer makes
+/// itself is not among them.
 #[derive(Clone)]
 pub struct Instance {
     pub(crate) shared: Arc<Shared>,
@@ -91,6 +105,21 @@ impl Instance {
     ) -> Result<Instance, Error> {
         // SAFETY: the loader at the caller's path is one, by the caller.
         let entry = unsafe { load(loader) }.map_err(Error::Loader)?;
+        // SAFETY: the loader is loaded; the drivers are the caller's.
+        unsafe { Instance::made(entry, extensions, drivers) }
+    }
+
+    /// [`Instance::with_drivers`] with the loader of `entry`.
+    ///
+    /// # Safety
+    ///
+    /// As [`Instance::with_drivers`]'s, for `entry`'s loader, which stays loaded while `entry` lives.
+    pub(crate) unsafe fn made(
+        entry: ash::Entry,
+        extensions: &[&CStr],
+        drivers: &[vk::PFN_vkGetInstanceProcAddr],
+    ) -> Result<Instance, Error> {
+        let loading = lock(&LOADING);
         // SAFETY: the loader is loaded.
         let loader = names(unsafe { entry.enumerate_instance_extension_properties(None) })?;
         let mut offered = Vec::new();
@@ -136,6 +165,7 @@ impl Instance {
         // loaded, by the caller.
         let instance = unsafe { entry.create_instance(&info, None) }
             .map_err(Error::vulkan("vkCreateInstance"))?;
+        drop(loading);
         Ok(Instance {
             shared: Arc::new(Shared {
                 entry,
@@ -293,6 +323,7 @@ impl Drop for Shared {
                 park.wait();
             }
         }
+        let _loading = lock(&LOADING);
         // SAFETY: every physical device and device made from the instance holds a clone of it, so
         // none is alive; the consumer's own objects are gone by its contract.
         unsafe { self.instance.destroy_instance(None) };

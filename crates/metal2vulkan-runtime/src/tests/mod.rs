@@ -123,6 +123,7 @@ mod in_place_views;
 mod indirect;
 mod indirect_placed;
 mod inline_barriers;
+mod instance_calls;
 mod instances;
 mod interleave;
 mod interpolation;

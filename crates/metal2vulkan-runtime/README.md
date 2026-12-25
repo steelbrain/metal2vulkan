@@ -89,7 +89,13 @@ them over this crate's items:
   consumer names that the loader offers: the window system's, and any other it uses. Where the
   loader offers `VK_KHR_portability_enumeration`, it is enabled and portability devices are listed
   too, each checked against the floor as any other. `Instance::extensions` lists those enabled.
-  `Instance::physical_devices` lists the physical devices in the loader's order.
+  `Instance::physical_devices` lists the physical devices in the loader's order. Instances may be made
+  and dropped on any threads: the calls in which the loader loads and unloads drivers (the listing of
+  the instance extensions, `vkCreateInstance` and `vkDestroyInstance`) run one at a time among the
+  runtime's instances in the process, since processes that made and dropped instances on several
+  threads at once have crashed inside them on NVIDIA's Linux driver (620.85.02). It costs an instance
+  a wait for another's calls at its start and at its end, and nothing between. An instance the
+  consumer makes itself is not among them.
 - `Instance::with_drivers` (unsafe) is `Instance::new` with the consumer's own Vulkan loader, its
   own Vulkan drivers, or both, for a consumer that ships them (on macOS, the loader and Mesa's Mac
   driver in its bundle). The loader is given by its path and is the one loaded, with no search of
