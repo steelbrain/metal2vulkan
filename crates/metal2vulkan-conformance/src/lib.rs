@@ -78,6 +78,7 @@ pub mod host_pages;
 pub mod host_writes;
 pub mod indirect_commands;
 pub mod known_gaps;
+pub mod lacked_features;
 pub mod library_facts;
 pub mod linked_runs;
 pub mod managed_naming;

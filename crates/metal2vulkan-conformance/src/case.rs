@@ -524,10 +524,6 @@ impl Failure {
                 error: metal2vulkan::error::Error::Unsupported(unsupported),
                 ..
             } => device_gap_of(unsupported),
-            // A threadgroup Metal runs and this device's limits for the kernel do not.
-            metal2vulkan_runtime::Error::Limit(
-                metal2vulkan_runtime::Limit::ThreadgroupThreads { .. },
-            ) => Some(error.to_string()),
             _ => None,
         };
         Self {

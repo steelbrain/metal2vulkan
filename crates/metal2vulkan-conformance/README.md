@@ -238,6 +238,14 @@ Two shapes reach that verdict: the case **stopping** at such a call, and a case 
 one, which is recorded per site. The second matters because until it existed a case that did not
 have to stop could not say the venue lacked anything, and the site read as a gap of ours.
 
+A bound of our own is not a device's gap: a function past the private memory we let a thread hold
+reads `refused`, though the typed error names a limit, since no Vulkan property states it.
+
+Such a site compares nothing and stays compliant, so a change that turned a compared site into one
+would go unseen. On one venue it does not: `lacked-features-llvmpipe.tsv` lists each site the
+lavapipe of the ledger's `# llvmpipe:` line lacks something at, with what, and a replay there fails
+where a site is new or a listed one lacks nothing any more, and prints the row to add or take out.
+
 ## Two Metal oracles
 
 Each recording holds **two** Metal facts, and never collapses them.

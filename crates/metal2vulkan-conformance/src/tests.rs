@@ -791,6 +791,121 @@ fn a_venue_gap_inside_a_program_is_the_venues_however_the_case_names_its_abort()
     assert_eq!(passed.verdict.word(), "exact", "{}", passed.verdict);
 }
 
+/// What the pinned lavapipe lacks is held to the list both ways, and no other venue's is: a change
+/// that turns a compared site into one the venue cannot run fails there, and so does a listed site
+/// that is compared again.
+#[test]
+fn a_site_the_pinned_lavapipe_cannot_run_is_held_to_the_list() {
+    use crate::lacked_features::{against, listed, Lacking, Surprise};
+    use metal2vulkan::device::VkExtension;
+    use metal2vulkan::error::{Capability, Error, Feature, Unsupported};
+    let case = TwoPathCase::new("two-path-program");
+    let recording = recording_of(&case, case.metal(), 3);
+    let pin = crate::known_gaps::llvmpipe_pin().unwrap();
+    let lavapipe = crate::case::Venue {
+        device: format!("llvmpipe ({}, 256 bits)", pin.llvm),
+        driver: format!(
+            "metal2vulkan-runtime on llvmpipe {} ({})",
+            pin.mesa, pin.llvm
+        ),
+        api: "1.4".to_owned(),
+        lossless_compression: false,
+        host: None,
+    };
+    let lacks = Failure::of_translation(&Error::Unsupported(Unsupported::needs(
+        Feature::Format,
+        Capability::Extension(VkExtension::ExtTextureCompressionAstcHdr),
+    )));
+    let mut side = StubSide::new(Vec::new()).refusing("work", lacks);
+    let mut lacking = replay_against(&case, &mut side, &recording).unwrap();
+    let mut ran = StubSide::new(Vec::new());
+    let mut passed = replay_against(&case, &mut ran, &recording).unwrap();
+    lacking.venue = lavapipe.clone();
+    passed.venue = lavapipe.clone();
+
+    let found = against(std::slice::from_ref(&lacking), &[]).unwrap();
+    let [Surprise::New(row), ..] = found.as_slice() else {
+        panic!("{found:?}");
+    };
+    assert_eq!(
+        (row.case.as_str(), row.site.as_str()),
+        ("two-path-program", "case/work")
+    );
+    assert!(row.needs.contains("ExtTextureCompressionAstcHdr"), "{row}");
+    let rows: Vec<Lacking> = (found.iter())
+        .map(|why| match why {
+            Surprise::New(row) | Surprise::Gone(row) => row.clone(),
+        })
+        .collect();
+    assert_eq!(
+        against(std::slice::from_ref(&lacking), &rows),
+        Ok(Vec::new())
+    );
+    let gone: Vec<Surprise> = rows.iter().cloned().map(Surprise::Gone).collect();
+    assert_eq!(against(std::slice::from_ref(&passed), &rows), Ok(gone));
+
+    // Another Mesa, another width, and the same lavapipe without the loop are not held.
+    for (from, to) in [
+        (pin.mesa.as_str(), "Mesa 1.0.0"),
+        ("256 bits", "128 bits"),
+        (
+            "runtime on",
+            "runtime without the attachment feedback loop on",
+        ),
+    ] {
+        let mut other = lacking.clone();
+        other.venue.device = lavapipe.device.replace(from, to);
+        other.venue.driver = lavapipe.driver.replace(from, to);
+        assert_ne!(other.venue, lavapipe, "{from}");
+        assert_eq!(against(&[other], &[]), Ok(Vec::new()), "{from}");
+    }
+    // The committed list reads, and no row of it names a bound of our own.
+    let list = listed().unwrap();
+    assert!(list
+        .iter()
+        .all(|row| !row.needs.contains("FunctionStorage")));
+}
+
+/// A refusal by a bound we chose is ours: no Vulkan property states the Function storage a thread
+/// holds, and past Metal's 32 KiB of threadgroup memory lies the scratch of our own emulation alone.
+/// No device lacks either, and the site must not read as the venue's gap.
+#[test]
+fn a_refusal_by_a_bound_of_our_own_is_no_gap_of_the_venues() {
+    use metal2vulkan::device::{VkFeature, VkLimit};
+    use metal2vulkan::error::{Capability, Error, Feature, Unsupported};
+    let failure = |feature, needed| {
+        Failure::of_translation(&Error::Unsupported(Unsupported::needs(feature, needed)))
+    };
+    let storage = Capability::Limit {
+        limit: VkLimit::FunctionStorageBytesPerThread,
+        required: 327_680,
+        available: 196_608,
+    };
+    assert_eq!(failure(Feature::PrivateMemory, storage).lacks, None);
+    let scratch = Capability::Limit {
+        limit: VkLimit::MaxComputeSharedMemorySize,
+        required: 32_880,
+        available: 32_768,
+    };
+    assert_eq!(failure(Feature::ThreadgroupMemorySize, scratch).lacks, None);
+    let half = Capability::Limit {
+        limit: VkLimit::MaxComputeSharedMemorySize,
+        required: 32_768,
+        available: 16_384,
+    };
+    assert!(failure(Feature::ThreadgroupMemorySize, half)
+        .lacks
+        .is_some());
+    let lanes = Capability::Limit {
+        limit: VkLimit::MaxSubgroupSize,
+        required: 32,
+        available: 8,
+    };
+    assert!(failure(Feature::SimdWidth, lanes).lacks.is_some());
+    let weights = Capability::Feature(VkFeature::FragmentShaderBarycentric);
+    assert!(failure(Feature::Barycentrics, weights).lacks.is_some());
+}
+
 /// A failure records as the `Err` the comparison reads a refusal from, however it is annotated.
 ///
 /// The invariant [`Failure`] exists to hold, checked rather than described: every way the suite

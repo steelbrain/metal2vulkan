@@ -570,6 +570,31 @@ impl Expectation {
     }
 }
 
+/// The lavapipe the ledger's `llvmpipe` rows hold on, as a venue's name spells its parts.
+pub struct LlvmpipePin {
+    /// `Mesa 26.2.4`.
+    pub mesa: String,
+    /// `LLVM 23.1.1`.
+    pub llvm: String,
+}
+
+/// The ledger's `# llvmpipe:` line, which `scripts/lavapipe-image` reads too.
+pub fn llvmpipe_pin() -> Result<LlvmpipePin, String> {
+    let line = (LEDGER.lines())
+        .find_map(|line| line.strip_prefix("# llvmpipe: "))
+        .ok_or_else(|| format!("{LEDGER_FILE} has no `# llvmpipe:` line"))?;
+    let part = |name: &str| {
+        (line.split(", "))
+            .find(|part| part.starts_with(name))
+            .map(str::to_owned)
+            .ok_or_else(|| format!("{LEDGER_FILE}'s `# llvmpipe:` line names no {name}"))
+    };
+    Ok(LlvmpipePin {
+        mesa: part("Mesa ")?,
+        llvm: part("LLVM ")?,
+    })
+}
+
 /// The committed ledger's rows: what a replay is held to.
 pub fn ledger() -> Result<Vec<KnownGap>, String> {
     parse(LEDGER)

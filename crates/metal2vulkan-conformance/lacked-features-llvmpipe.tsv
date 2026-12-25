@@ -1,0 +1,32 @@
+# The sites the pinned lavapipe (the `# llvmpipe:` line of known-gaps-rt.tsv) runs nothing at for want of a
+# device feature: a case, a site and what is lacking, by tabs, in order. `conformance replay` on that
+# lavapipe fails where a site is new or gone (`src/lacked_features.rs`).
+draw-facts-inputs	case/weights	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-bary-weights	case/the weights of a pixel, in perspective	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-bary-weights	case/the weights of a pixel, in the plane	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-bary-weights	case/varyings beside the weights and the primitive	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-rt6-layered	case/weights in three slices	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-rt6-private-types	case/varyings, weights and the facing	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-rt6-provoking	case/a flat varying and the weights	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-stage-io-tail	case/a point's weights by two interpolations	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-stage-io-tail	case/the first weight alone	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+drawn-textures-integer-samples	case/R16Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R16_UINT, 2))]]
+drawn-textures-integer-samples	case/R32Uint-by-2	RasterSampleCount needs any of [[Property(FramebufferIntegerColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R32_UINT, 2))]]
+managed-named-address-only	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): with one copy a reader through the address reads the buffer's own bytes
+mesh-simd-groups	case/pipeline	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
+private-render-state-provoking-vertex	case/weights	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+private-render-state-provoking-vertex	case/weights-beside-a-flat-input	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+private-render-state-sample-coverage	case/two-a-half	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+private-render-state-sample-coverage	case/two-a-quarter	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+private-render-state-sample-coverage	case/two-five-eighths	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+render-pass-target-words	case/r8-srgb	Format needs any of [[Format { format: VK_FORMAT_R8_SRGB, usage: ColorAttachment }]]
+resolve-depth-filters-2	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+sample-position-reads-2x	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+sample-positions-custom-2x	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+sample-positions-default-2x	case/render-pipeline	RasterSampleCount needs any of [[Property(FramebufferColorSampleCount(2))], [Property(ColorAttachmentSampleCount(VK_FORMAT_R8G8B8A8_UNORM, 2))]]
+shader-mesh-provoking-vertex	case/triangles-and-weights	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+shader-mesh-provoking-vertex	case/weights-of-triangles	Barycentrics needs any of [[Feature(FragmentShaderBarycentric)]]
+shader-mesh-simd-groups	case/meshes	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
+shader-mesh-simd-groups	case/objects	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Object)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
+shader-mesh-simd-groups	case/quads-of-objects	SimdWidth needs any of [[Feature(SubgroupSizeControl), Property(RequiredSubgroupSizeStage(Mesh)), Limit { limit: MaxSubgroupSize, required: 32, available: 8 }]]
+tiled-texture-over-managed-two-copies	case/sequence	a device copy of each Managed buffer (Device::has_unified_memory false): the row asks what a device that keeps two copies answers

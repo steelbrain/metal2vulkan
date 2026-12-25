@@ -147,9 +147,9 @@ rt:Refusal	DrawableAcquired	consumer
 rt:Refusal	DrawableNotAcquired	consumer
 rt:Refusal	DrawableSemaphoreRepeated	consumer
 rt:Refusal	ArgumentPlace	consumer
+rt:Limit	ThreadgroupThreads	case compute-threadgroup-simd-scratch
 rt:Limit	BlockLen	native	A program reads the device's own `maxBufferLength`
 rt:Limit	ThreadgroupMemory	native	A program reads the device's own `maxThreadgroupMemoryLength`, and Metal's validation stops a length past it
-rt:Limit	ThreadgroupThreads	native	A program reads the state's own `maxTotalThreadsPerThreadgroup`
 rt:Limit	MeshThreadgroupThreads	native	A program reads the state's own `maxTotalThreadsPerObjectThreadgroup` and `maxTotalThreadsPerMeshThreadgroup`
 rt:Limit	MeshOutputLayers	case mesh-layers-past-eight
 rt:Limit	DispatchPieces	no-oracle	The least grid past it holds 4e9 threadgroups, which no device ends

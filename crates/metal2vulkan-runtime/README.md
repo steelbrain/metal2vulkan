@@ -7739,6 +7739,13 @@ cache is answered compile-required on both.
   partial-threadgroups one's, is reported as itself (`Error::Translation`, or `Gap::KernelInput`
   for an input the compute encoder does not supply). The emulated module's scratch counts in the
   dispatch's threadgroup memory (`Limit::ThreadgroupMemory`).
+- On a device whose subgroups never hold 32 lanes, a kernel's SIMD groups are emulated, and its
+  threadgroups hold no more of them than `maxComputeSharedMemorySize` holds of their scratch
+  beside the kernel's own threadgroup memory. A dispatch past that, of a threadgroup of up to
+  Metal's 1,024 threads, is refused (`Limit::ThreadgroupThreads`): on lavapipe, of 32 KiB of
+  shared memory and subgroups of 8, the conformance case `compute-threadgroup-simd-scratch` runs
+  256 threads and not 1,024. `ComputePipelineState::max_total_threads_per_threadgroup` answers
+  the most.
 - `dispatch_threads` with a grid that is not a whole number of threadgroups on some axis is
   refused (`Gap::PartialThreadgroups`) at a threadgroup that is not whole subgroups of a kernel
   that runs only whole subgroups where the translator refuses its partial-threadgroups variant on

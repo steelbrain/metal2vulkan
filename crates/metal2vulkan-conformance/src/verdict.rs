@@ -8,7 +8,8 @@
 use crate::compare::{Comparison, DeviceGap};
 use crate::diff::Divergence;
 use crate::recording::Validated;
-use metal2vulkan::error::{Needs, Unsupported};
+use metal2vulkan::device::VkLimit;
+use metal2vulkan::error::{Capability, Needs, Unsupported};
 
 /// What one case's comparison on one venue says.
 #[derive(Clone, Debug, PartialEq)]
@@ -265,15 +266,38 @@ fn announced_fields(found: &Comparison) -> Vec<String> {
 
 /// Whether a typed `Unsupported` is a device's honest gap rather than ours: it names
 /// capabilities a device could enable. A refusal the translator or the
-/// runtime has not built, and one Metal itself gives, is ours to answer for.
+/// runtime has not built, and one Metal itself gives, is ours to answer for, and so is one by a
+/// bound of our own that no Vulkan property states ([`our_own`]).
 pub fn device_gap_of(unsupported: &Unsupported) -> Option<String> {
     match &unsupported.needs {
-        Needs::AnyOf(alternatives) => Some(format!(
-            "{:?} needs any of {alternatives:?}",
-            unsupported.feature
-        )),
+        Needs::AnyOf(alternatives) if alternatives.iter().any(|all| !all.iter().any(our_own)) => {
+            Some(format!(
+                "{:?} needs any of {alternatives:?}",
+                unsupported.feature
+            ))
+        }
         // Everything else is ours to answer for: a form the translator or the runtime has not
         // built, and one Metal itself refuses, are not the device's gap.
         _ => None,
+    }
+}
+
+/// Whether `needed` is a bound we chose, or one only our own form passes:
+///
+/// - the Function storage a thread holds, which no Vulkan property states;
+/// - a kernel's threadgroup memory on a device that holds Metal's whole 32 KiB, past which Metal
+///   makes no kernel: what is past the device's is the scratch of our emulated SIMD groups beside
+///   the kernel's own.
+fn our_own(needed: &Capability) -> bool {
+    const METALS: u64 = 32 << 10;
+    match *needed {
+        Capability::Limit {
+            limit, available, ..
+        } => match limit {
+            VkLimit::FunctionStorageBytesPerThread => true,
+            VkLimit::MaxComputeSharedMemorySize => available >= METALS,
+            _ => false,
+        },
+        _ => false,
     }
 }
