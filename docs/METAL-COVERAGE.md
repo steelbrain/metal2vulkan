@@ -11,11 +11,11 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 | Status | Items | Of which deprecated |
 |---|---|---|
 | implemented | 736 | 29 |
-| missing | 975 | 34 |
-| out of scope | 424 | 5 |
+| missing | 969 | 34 |
+| out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 369; by the translator's values: 367. Missing by size: S 181, M 189, L 229, XL 376.
+Implemented by the runtime: 369; by the translator's values: 367. Missing by size: S 181, M 183, L 229, XL 376.
 
 ## Missing, in build order
 
@@ -59,7 +59,6 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
 | counter sample buffers | M | 54 | `MTLBlitCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:`, `MTLBlitCommandEncoder.resolveCounters:inRange:destinationBuffer:destinationOffset:`, `MTLBlitPassSampleBufferAttachmentDescriptor`, ... |
 | residency sets | M | 25 | `MTLCommandBuffer.useResidencySet:`, `MTLCommandBuffer.useResidencySets:count:`, `MTLCommandQueue.addResidencySet:`, ... |
-| color attachment mapping | M | 6 | `MTLRenderCommandEncoder.setColorAttachmentMap:`, `MTLRenderPassDescriptor.supportColorAttachmentMapping`, `MTLLogicalToPhysicalColorAttachmentMap`, ... |
 | texture view pools | M | 14 | `MTLDevice.newTextureViewPoolWithDescriptor:error:`, `MTLResourceViewPoolDescriptor`, `MTLResourceViewPoolDescriptor.resourceViewCount`, ... |
 | shader logging | M | 20 | `MTLCommandBufferDescriptor.logState`, `MTLCommandBuffer.logs`, `MTLCommandQueueDescriptor.logState`, ... |
 | device hot-plug notifications | M | 2 | `MTLCopyAllDevicesWithObserver`, `MTLRemoveDeviceObserver` |
@@ -2135,7 +2134,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.memoryBarrierWithScope:afterStages:beforeStages:` | method | implemented | `RenderCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLRenderCommandEncoder.memoryBarrierWithResources:count:afterStages:beforeStages:` | method | implemented | `RenderCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLRenderCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:` | method | missing | M: counter sample buffers |
-| `MTLRenderCommandEncoder.setColorAttachmentMap:` | method | missing | M: color attachment mapping |
+| `MTLRenderCommandEncoder.setColorAttachmentMap:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 
 ### MTLRenderPass.h
 
@@ -2192,7 +2191,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPassDescriptor.rasterizationRateMap` | property | missing | L: rasterization rate maps |
 | `MTLRenderPassDescriptor.sampleBufferAttachments` | property | missing | M: counter sample buffers |
 | `MTLRenderPassDescriptor.visibilityResultType` | property | implemented | `RenderPassDescriptor.visibility_result_type` (runtime) |
-| `MTLRenderPassDescriptor.supportColorAttachmentMapping` | property | missing | M: color attachment mapping |
+| `MTLRenderPassDescriptor.supportColorAttachmentMapping` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 | `MTLClearColorMake` | function | implemented | `ClearColor::new` (runtime) |
 
 ### MTLRenderPipeline.h
@@ -2209,10 +2208,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineColorAttachmentDescriptor.destinationAlphaBlendFactor` | property | implemented | `ColorAttachmentDescriptor.destination_alpha_blend_factor` (translator) |
 | `MTLRenderPipelineColorAttachmentDescriptor.alphaBlendOperation` | property | implemented | `ColorAttachmentDescriptor.alpha_blend_operation` (translator) |
 | `MTLRenderPipelineColorAttachmentDescriptor.writeMask` | property | implemented | `ColorAttachmentDescriptor.write_mask` (translator) |
-| `MTLLogicalToPhysicalColorAttachmentMap` | class | missing | M: color attachment mapping |
-| `MTLLogicalToPhysicalColorAttachmentMap.setPhysicalIndex:forLogicalIndex:` | method | missing | M: color attachment mapping |
-| `MTLLogicalToPhysicalColorAttachmentMap.getPhysicalIndexForLogicalIndex:` | method | missing | M: color attachment mapping |
-| `MTLLogicalToPhysicalColorAttachmentMap.reset` | method | missing | M: color attachment mapping |
+| `MTLLogicalToPhysicalColorAttachmentMap` | class | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.setPhysicalIndex:forLogicalIndex:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.getPhysicalIndexForLogicalIndex:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
+| `MTLLogicalToPhysicalColorAttachmentMap.reset` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1) |
 | `MTLRenderPipelineReflection` | class | implemented | `RenderPipelineReflection` (translator) |
 | `MTLRenderPipelineReflection.vertexBindings` | property | implemented | `RenderPipelineReflection::vertex_bindings` (translator) |
 | `MTLRenderPipelineReflection.fragmentBindings` | property | implemented | `RenderPipelineReflection::fragment_bindings` (translator) |

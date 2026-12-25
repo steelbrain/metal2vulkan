@@ -11405,6 +11405,9 @@ impl MetalSide {
                 pass.visibility_type.raw() as isize
             ));
         }
+        if pass.color_mapping {
+            descriptor.setSupportColorAttachmentMapping(true);
+        }
         if pass.opengl_mode {
             require_selector(
                 &*descriptor,
@@ -11491,6 +11494,19 @@ impl MetalSide {
                 encoder.setDepthStencilState(Some(state));
             }
             RenderStep::StencilReference(value) => encoder.setStencilReferenceValue(*value),
+            RenderStep::ColorAttachmentMap { attachments } if attachments.is_empty() => {
+                encoder.setColorAttachmentMap(None);
+            }
+            RenderStep::ColorAttachmentMap { attachments } => {
+                let map = objc2_metal::MTLLogicalToPhysicalColorAttachmentMap::new();
+                for (output, attachment) in attachments.iter().enumerate() {
+                    // SAFETY: both indices are below 8, the color attachments of a pass.
+                    unsafe {
+                        map.setPhysicalIndex_forLogicalIndex(usize::from(*attachment), output);
+                    }
+                }
+                encoder.setColorAttachmentMap(Some(&map));
+            }
             RenderStep::LineWidth { bits } => {
                 require_selector(encoder, objc2::sel!(setLineWidth:), "setLineWidth:")?;
                 let width = f32::from_bits(*bits);

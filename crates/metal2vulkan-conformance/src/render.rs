@@ -2482,6 +2482,9 @@ pub enum RenderStep {
         stride: u64,
         index: u32,
     } => "setVertexBufferOffsetAttributeStride",
+    /// `setColorAttachmentMap:` of a map that sends output `at` to `attachments[at]`, or of nil where
+    /// there is none. The runtime has no such call: a map changes nothing for the pipelines it makes.
+    ColorAttachmentMap { attachments: Vec<u8> } => "setColorAttachmentMap",
     /// `setLineWidth:`, Apple SPI: the width of the encoder's later lines, by its `f32` bits.
     LineWidth { bits: u32 } => "setLineWidth",
     /// `setProvokingVertexMode:`, Apple SPI: the vertex the flat inputs of the encoder's later draws
@@ -2662,6 +2665,8 @@ pub struct RenderPass {
     /// `setOpenGLModeEnabled:` of the pass's descriptor, Apple SPI, sent where it is true: the
     /// indexed lists of its encoder restart as its strips do, and a `NO` turns restart off.
     pub opengl_mode: bool,
+    /// `supportColorAttachmentMapping`.
+    pub color_mapping: bool,
     /// The pass's tiles, where it states them.
     pub tiles: Option<Tiles>,
     /// `rasterizationRateMap`.
@@ -2694,6 +2699,7 @@ impl RenderPass {
             positions: Vec::new(),
             raster_samples: 1,
             opengl_mode: false,
+            color_mapping: false,
             tiles: None,
             rate_map: None,
         }
@@ -2712,6 +2718,13 @@ impl RenderPass {
     #[must_use]
     pub fn sampled(mut self, samples: u32) -> Self {
         self.raster_samples = samples;
+        self
+    }
+
+    /// The pass that asks for color attachment mapping (`supportColorAttachmentMapping`).
+    #[must_use]
+    pub fn mapping_colors(mut self) -> Self {
+        self.color_mapping = true;
         self
     }
 
@@ -2840,6 +2853,9 @@ impl RenderPass {
         }
         if self.opengl_mode {
             bytes.extend(b"openGLModeEnabled");
+        }
+        if self.color_mapping {
+            bytes.extend(b"supportColorAttachmentMapping");
         }
         if let Some(tiles) = self.tiles {
             let lengths = [

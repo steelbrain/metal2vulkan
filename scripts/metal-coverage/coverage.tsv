@@ -1679,7 +1679,7 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	executeCommandsInBuffer
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithScope:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier	one global memory barrier		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	memoryBarrierWithResources:count:afterStages:beforeStages:		I	runtime	RenderCommandEncoder::memory_barrier	one global memory barrier		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	sampleCountersInBuffer:atSampleIndex:withBarrier:		M			counter sample buffers	M	counters
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setColorAttachmentMap:		M			color attachment mapping	M	colormap
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setColorAttachmentMap:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
 MTLRenderPass.h	MTLRenderPassAttachmentDescriptor	class	MTLRenderPassAttachmentDescriptor		I	runtime	RenderPassColorAttachmentDescriptor			
 MTLRenderPass.h	MTLRenderPassAttachmentDescriptor	property	texture		I	runtime	RenderPassColorAttachmentDescriptor.texture			
 MTLRenderPass.h	MTLRenderPassAttachmentDescriptor	property	level		I	runtime	RenderPassColorAttachmentDescriptor.level			
@@ -1731,7 +1731,7 @@ MTLRenderPass.h	MTLRenderPassDescriptor	method	getSamplePositions:count:		I	runt
 MTLRenderPass.h	MTLRenderPassDescriptor	property	rasterizationRateMap		M			rasterization rate maps	L	render-pass
 MTLRenderPass.h	MTLRenderPassDescriptor	property	sampleBufferAttachments		M			counter sample buffers	M	counters
 MTLRenderPass.h	MTLRenderPassDescriptor	property	visibilityResultType		I	runtime	RenderPassDescriptor.visibility_result_type			
-MTLRenderPass.h	MTLRenderPassDescriptor	property	supportColorAttachmentMapping		M			color attachment mapping	M	colormap
+MTLRenderPass.h	MTLRenderPassDescriptor	property	supportColorAttachmentMapping		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
 MTLRenderPass.h		function	MTLClearColorMake		I	runtime	ClearColor::new			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	class	MTLRenderPipelineColorAttachmentDescriptor		I	translator	ColorAttachmentDescriptor			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	property	pixelFormat		I	translator	ColorAttachmentDescriptor.pixel_format			
@@ -1743,10 +1743,10 @@ MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	property	sourceAl
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	property	destinationAlphaBlendFactor		I	translator	ColorAttachmentDescriptor.destination_alpha_blend_factor			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	property	alphaBlendOperation		I	translator	ColorAttachmentDescriptor.alpha_blend_operation			
 MTLRenderPipeline.h	MTLRenderPipelineColorAttachmentDescriptor	property	writeMask		I	translator	ColorAttachmentDescriptor.write_mask			
-MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	class	MTLLogicalToPhysicalColorAttachmentMap		M			color attachment mapping	M	colormap
-MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	setPhysicalIndex:forLogicalIndex:		M			color attachment mapping	M	colormap
-MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	getPhysicalIndexForLogicalIndex:		M			color attachment mapping	M	colormap
-MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	reset		M			color attachment mapping	M	colormap
+MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	class	MTLLogicalToPhysicalColorAttachmentMap		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
+MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	setPhysicalIndex:forLogicalIndex:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
+MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	getPhysicalIndexForLogicalIndex:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
+MTLRenderPipeline.h	MTLLogicalToPhysicalColorAttachmentMap	method	reset		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements): a map changes nothing for a pipeline a device makes (an Apple M3 Max, macOS 27.0.1)		
 MTLRenderPipeline.h	MTLRenderPipelineReflection	class	MTLRenderPipelineReflection		I	translator	RenderPipelineReflection			
 MTLRenderPipeline.h	MTLRenderPipelineReflection	property	vertexBindings		I	translator	RenderPipelineReflection::vertex_bindings			
 MTLRenderPipeline.h	MTLRenderPipelineReflection	property	fragmentBindings		I	translator	RenderPipelineReflection::fragment_bindings			

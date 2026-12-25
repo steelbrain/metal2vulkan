@@ -64,6 +64,7 @@ pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
 pub mod buffer_textures;
 pub mod chroma_pairs;
+pub mod color_attachment_maps;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
 pub mod command_buffer_facts;
@@ -623,6 +624,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
+        boxed(color_attachment_maps::all()),
         boxed(cube_reads::all()),
         boxed(long_threadgroups::all()),
         boxed(triangle_layers::all()),

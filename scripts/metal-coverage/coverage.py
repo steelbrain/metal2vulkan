@@ -41,7 +41,7 @@ ORDER = [
     "parallel", "icb-depth-stencil", "depthbounds", "min-lod", "specialization",
     "sparsebuf", "sharing", "library-objects", "argument-encoders", "resource-state", "icb",
     "function-tables", "rasterization", "mesh", "tile",
-    "counters", "residency", "colormap", "viewpool", "logging", "notifications",
+    "counters", "residency", "viewpool", "logging", "notifications",
     "compression", "capture", "persistent", "shadervalidation", "stitching", "io", "tensor",
     "mtl4", "ml", "access-counters",
 ]
@@ -68,7 +68,6 @@ GROUP_NAMES = {
     "sparsebuf": "placement sparse buffers",
     "counters": "counter sample buffers",
     "residency": "residency sets",
-    "colormap": "color attachment mapping",
     "viewpool": "texture view pools",
     "logging": "shader logging",
     "notifications": "device hot-plug notifications",

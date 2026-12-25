@@ -28,7 +28,7 @@ host. It reads no host's release.
 
 ## What the consumer implements
 
-Ten of Metal's objects and getters have no counterpart here by design. The consumer implements
+Eleven of Metal's objects and getters have no counterpart here by design. The consumer implements
 them over this crate's items:
 
 - `MTLRenderPassDescriptor`'s read-back of its own fields. `RenderPassDescriptor` is a value the
@@ -56,6 +56,13 @@ them over this crate's items:
 - The `device` of a library, of a function and of a visible function table. The first two are the
   translator's, which keep no device, and a table here answers none; the consumer knows which
   device it made each on.
+- `MTLLogicalToPhysicalColorAttachmentMap`, `setColorAttachmentMap:` and a pass's
+  `supportColorAttachmentMapping`. A map changes nothing for a pipeline a device makes from its
+  descriptor, whatever the map (one Mac's answer: an Apple M3 Max, macOS 27.0.1, the conformance
+  case `color-attachment-maps-over-a-device-pipeline`), so the consumer keeps the map and drops the
+  call. It moves the outputs only of a pipeline a Metal 4 compiler makes with
+  `MTL4LogicalToPhysicalColorAttachmentMappingStateInherited` (probe `color_attachment_map.m`), and
+  this crate has no Metal 4 compiler.
 - `MTLFunctionHandle`'s `name` and `device`. A `FunctionHandle` is the word a table's entry holds;
   the consumer keeps the function it asked with.
 - A `stage` that is no one stage of a drawing or a mesh state. Metal's calls take

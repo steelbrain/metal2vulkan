@@ -855,6 +855,8 @@ impl RtSide<'_> {
                 encoder.set_stencil_reference_value(*value);
                 Ok(())
             }
+            // The consumer drops the call, as the runtime's README says.
+            RenderStep::ColorAttachmentMap { .. } => Ok(()),
             RenderStep::LineWidth { bits } => {
                 encoder.set_line_width(f32::from_bits(*bits));
                 Ok(())
