@@ -340,6 +340,21 @@ impl Bench<'_> {
         })
     }
 
+    /// A managed buffer of `bytes`, written by the host and named by `didModifyRange:`.
+    pub fn managed(&mut self, bytes: &[u8]) -> Result<Handle, Abort> {
+        let length = bytes.len();
+        let words = (length as u64).to_le_bytes();
+        let buffer = self.make("managed", &words, Handle(0), |side| {
+            side.managed_buffer(length)
+        })?;
+        self.render(&[RenderWork::ModifyBuffer {
+            buffer,
+            offset: 0,
+            bytes: bytes.to_vec(),
+        }])?;
+        Ok(buffer)
+    }
+
     /// The render target `spec`.
     pub fn target(&mut self, spec: &TargetSpec) -> Result<Handle, Abort> {
         self.make("target", &spec.words(), Handle(0), |side| side.target(spec))
@@ -594,6 +609,27 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             for number in [from_offset, into_offset, length] {
                 words.extend(number.to_le_bytes());
             }
+        }
+        RenderWork::FillBuffer {
+            buffer: _,
+            offset,
+            length,
+            value,
+        } => {
+            for number in [offset, length] {
+                words.extend(number.to_le_bytes());
+            }
+            words.push(*value);
+        }
+        RenderWork::ModifyBuffer {
+            buffer: _,
+            offset,
+            bytes,
+        } => {
+            for number in [*offset, bytes.len() as u64] {
+                words.extend(number.to_le_bytes());
+            }
+            words.extend(bytes);
         }
         RenderWork::ComputeCommands { first, count, .. }
         | RenderWork::ResetCommands { first, count, .. }

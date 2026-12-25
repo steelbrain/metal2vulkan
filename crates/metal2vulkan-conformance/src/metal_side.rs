@@ -1467,6 +1467,25 @@ fn compute_encoder(
         .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))
 }
 
+/// The range of `length` bytes from `offset`, where `buffer` holds it.
+fn range_inside(
+    buffer: &ProtocolObject<dyn MTLBuffer>,
+    offset: u64,
+    length: u64,
+) -> Answer<objc2_foundation::NSRange> {
+    let held = buffer.length() as u64;
+    match offset.checked_add(length) {
+        Some(end) if end <= held => Ok(objc2_foundation::NSRange::new(
+            offset as usize,
+            length as usize,
+        )),
+        _ => Err(Failure::named(
+            "PastTheBuffer",
+            format!("{length} bytes at {offset} of {held}"),
+        )),
+    }
+}
+
 /// Three axes as Metal's size.
 fn size(axes: [u32; 3]) -> MTLSize {
     MTLSize {
@@ -6476,6 +6495,35 @@ impl Side for MetalSide {
                         );
                     }
                     blit.endEncoding();
+                }
+                RenderWork::FillBuffer {
+                    buffer,
+                    offset,
+                    length,
+                    value,
+                } => {
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, *offset, *length)?;
+                    let blit = blit_encoder(&command_buffer)?;
+                    blit.fillBuffer_range_value(&buffer, range, *value);
+                    blit.endEncoding();
+                }
+                RenderWork::ModifyBuffer {
+                    buffer,
+                    offset,
+                    bytes,
+                } => {
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, *offset, bytes.len() as u64)?;
+                    // SAFETY: the range lies inside the buffer, checked just above, the host reaches
+                    // a managed buffer's contents, and no command running reads them.
+                    unsafe {
+                        let to = (buffer.contents().as_ptr().cast::<u8>()).add(range.location);
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+                    }
+                    buffer.didModifyRange(range);
                 }
                 RenderWork::ComputeCommands {
                     commands,

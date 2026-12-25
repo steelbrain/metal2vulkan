@@ -157,6 +157,7 @@ pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
 pub mod linked_functions;
+pub mod managed_draws;
 pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
@@ -549,6 +550,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         command_buffer_errors::all(),
         empty_command_buffers::all(),
         managed_naming::all(),
+        boxed(managed_draws::all()),
         tiled_textures::all(),
         fresh_contents::all(),
         sample_positions::all(),

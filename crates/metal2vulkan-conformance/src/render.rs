@@ -2768,6 +2768,21 @@ pub enum RenderWork {
         into_offset: u64,
         length: u64,
     } => "copyFromBufferToBuffer",
+    /// One blit encoder holding `fillBuffer:range:value:` of `length` bytes from `offset`.
+    FillBuffer {
+        buffer: Handle,
+        offset: u64,
+        length: u64,
+        value: u8,
+    } => "fillBuffer",
+    /// `bytes` written by the host into a managed buffer's `contents` from `offset`, and their range
+    /// named by `didModifyRange:`, at this place of the list: after the pieces before it are encoded
+    /// and before the command buffer is committed.
+    ModifyBuffer {
+        buffer: Handle,
+        offset: u64,
+        bytes: Vec<u8>,
+    } => "didModifyRange",
     /// One compute encoder that makes every buffer of `used` resident (`useResource:usage:`) and
     /// then runs `count` of an indirect command buffer's commands from `first`
     /// (`executeCommandsInBuffer:withRange:`).

@@ -165,11 +165,26 @@ fn shared_buffer(on: &RtDevice, length: u64) -> Answer<(rt::Buffer, rt::Block)> 
 
 /// `bytes` written into a buffer the host reaches, at its start.
 pub(super) fn write(buffer: &rt::Buffer, bytes: &[u8]) -> Answer<()> {
+    write_at(buffer, 0, bytes)
+}
+
+/// `bytes` written into a buffer the host reaches, from `offset`.
+pub(super) fn write_at(buffer: &rt::Buffer, offset: u64, bytes: &[u8]) -> Answer<()> {
+    let past = (offset.checked_add(bytes.len() as u64)).is_none_or(|end| end > buffer.length());
+    if past {
+        return Err(Failure::named(
+            "PastTheBuffer",
+            format!("{} bytes at {offset}", bytes.len()),
+        ));
+    }
     let contents = (buffer.contents())
         .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
-    // SAFETY: the buffer holds at least `bytes.len()` bytes, the host reaches them, and no command
-    // uses it yet.
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len()) };
+    // SAFETY: the buffer holds the bytes from `offset`, checked just above, the host reaches them,
+    // and no command running reads them.
+    unsafe {
+        let to = contents.as_ptr().add(offset as usize);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+    };
     Ok(())
 }
 

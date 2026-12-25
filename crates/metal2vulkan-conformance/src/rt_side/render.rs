@@ -317,6 +317,27 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
+                RenderWork::FillBuffer {
+                    buffer,
+                    offset,
+                    length,
+                    value,
+                } => (|| {
+                    let buffer = self.held(*buffer)?;
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let filled = blit.fill_buffer(buffer, *offset..*offset + *length, *value);
+                    blit.end_encoding();
+                    filled.map_err(of_rt)
+                })(),
+                RenderWork::ModifyBuffer {
+                    buffer,
+                    offset,
+                    bytes,
+                } => (|| {
+                    let buffer = self.held(*buffer)?;
+                    super::work::write_at(buffer, *offset, bytes)?;
+                    (buffer.did_modify_range(*offset, bytes.len() as u64)).map_err(of_rt)
+                })(),
                 RenderWork::WriteTexture {
                     from,
                     offset,
