@@ -135,6 +135,7 @@ pub mod extended_range_fetch;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
 pub mod extended_range_multiply;
+pub mod extended_range_offsets;
 pub mod extended_range_plane_pair;
 pub mod extended_range_planes;
 pub mod extended_range_slices;
@@ -856,6 +857,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(device_counts::all()),
         boxed(nil_layers::all()),
         boxed(argument_slices::all()),
+        boxed(extended_range_offsets::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
