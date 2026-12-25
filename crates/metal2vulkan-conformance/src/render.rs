@@ -1414,6 +1414,75 @@ impl<'a> RenderPipelineSpec<'a> {
     }
 }
 
+/// A mesh render pipeline a case describes in [`RenderPipelineSpec`]'s terms, for a state
+/// [`crate::case::MeshFunctions`] cannot state: its functions may come from several libraries, each
+/// under constants of its own, and its attachments are of any format. Every other field is Metal's
+/// default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshPipelineSpec<'a> {
+    pub object: Option<StageFunction<'a>>,
+    pub mesh: StageFunction<'a>,
+    pub fragment: Option<StageFunction<'a>>,
+    /// The color attachments by index.
+    pub colors: &'a [ColorState],
+    /// `maxVertexAmplificationCount`, 1 by default.
+    pub max_amplification: u32,
+}
+
+impl<'a> MeshPipelineSpec<'a> {
+    /// The pipeline of `mesh` and `fragment` over `colors`.
+    pub const fn new(
+        mesh: StageFunction<'a>,
+        fragment: StageFunction<'a>,
+        colors: &'a [ColorState],
+    ) -> Self {
+        Self {
+            object: None,
+            mesh,
+            fragment: Some(fragment),
+            colors,
+            max_amplification: 1,
+        }
+    }
+
+    /// The pipeline with the object function `object`.
+    #[must_use]
+    pub const fn launched_by(mut self, object: StageFunction<'a>) -> Self {
+        self.object = Some(object);
+        self
+    }
+
+    /// The pipeline whose draws amplify by up to `count`.
+    #[must_use]
+    pub const fn amplified(mut self, count: u32) -> Self {
+        self.max_amplification = count;
+        self
+    }
+
+    /// The pipeline's functions, in the order of their stages.
+    pub fn stages(&self) -> impl Iterator<Item = StageFunction<'a>> {
+        [self.object, Some(self.mesh), self.fragment]
+            .into_iter()
+            .flatten()
+    }
+
+    /// The words a case's input fingerprint covers.
+    pub fn words(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for stage in [self.object, Some(self.mesh), self.fragment] {
+            match stage {
+                Some(stage) => bytes.extend(stage.words()),
+                None => bytes.push(0xff),
+            }
+        }
+        for color in self.colors {
+            bytes.extend(color.words());
+        }
+        bytes.extend(self.max_amplification.to_le_bytes());
+        bytes
+    }
+}
+
 /// The depth attachment of a render pass: `MTLRenderPassDepthAttachmentDescriptor`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassDepth {
@@ -2340,6 +2409,29 @@ pub enum RenderStep {
     /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` of a state of
     /// [`Side::mesh_pipeline`](crate::case::Side::mesh_pipeline) without an object function.
     DrawMeshThreadgroups { groups: [u32; 3], mesh: [u32; 3] } => "drawMeshThreadgroups",
+    /// [`RenderStep::DrawMeshThreadgroups`] of a state with an object function: `groups` object
+    /// threadgroups of `object` threads, which launch mesh threadgroups of `mesh`.
+    DrawObjectThreadgroups {
+        groups: [u32; 3],
+        object: [u32; 3],
+        mesh: [u32; 3],
+    } => "drawMeshThreadgroupsWithObjects",
+    /// `setObjectBuffer:offset:atIndex:`.
+    ObjectBuffer {
+        buffer: Handle,
+        offset: u64,
+        index: u32,
+    } => "setObjectBuffer",
+    /// `setMeshBuffer:offset:atIndex:`.
+    MeshBuffer {
+        buffer: Handle,
+        offset: u64,
+        index: u32,
+    } => "setMeshBuffer",
+    /// `setObjectTexture:atIndex:`.
+    ObjectTexture { texture: Handle, index: u32 } => "setObjectTexture",
+    /// `setMeshTexture:atIndex:`.
+    MeshTexture { texture: Handle, index: u32 } => "setMeshTexture",
 }
 }
 

@@ -1637,6 +1637,14 @@ impl Side for RtSide<'_> {
         self.make_render_pipeline(library, spec)
     }
 
+    fn mesh_render_pipeline(
+        &mut self,
+        library: Handle,
+        spec: &crate::render::MeshPipelineSpec<'_>,
+    ) -> Answer<Handle> {
+        self.make_mesh_render_pipeline(library, spec)
+    }
+
     fn depth_stencil_state(&mut self, spec: &rt::DepthStencilDescriptor) -> Answer<Handle> {
         let state = self.on.device.new_depth_stencil_state(spec);
         Ok(keep(&mut self.depth_stencils, state))

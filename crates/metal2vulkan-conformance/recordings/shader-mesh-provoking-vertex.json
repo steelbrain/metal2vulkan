@@ -1,0 +1,1030 @@
+{
+  "format": 1,
+  "case": "shader-mesh-provoking-vertex",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "rt6_provoking_mesh.ll",
+      "entry": "pm_triangles",
+      "source_sha256": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.air.ll",
+      "entry": "pm_triangles",
+      "source_sha256": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.ll",
+      "entry": "pm_flat",
+      "source_sha256": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.air.ll",
+      "entry": "pm_flat",
+      "source_sha256": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.ll",
+      "entry": "pm_both",
+      "source_sha256": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.air.ll",
+      "entry": "pm_both",
+      "source_sha256": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.ll",
+      "entry": "pm_weights",
+      "source_sha256": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.air.ll",
+      "entry": "pm_weights",
+      "source_sha256": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.ll",
+      "entry": "pm_lines",
+      "source_sha256": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+    },
+    {
+      "fixture": "rt6_provoking_mesh.air.ll",
+      "entry": "pm_lines",
+      "source_sha256": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:rt6_provoking_mesh",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6e6221d100f91b910b0c2e9267b03433622561720b50e855a76283210bf6660"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:rt6_provoking_mesh",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85c4bfeba5d1cb97faaeeed4999b287d26ff3f8047c7275202c2f37651d3cd4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8c6c16927e8daad4a3f33c05bed53408ea97ae609b73d4259f04976fcbea32be"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4349c34f5cfd05cc3b78a702fcbbeb47c5e37988f530936e9f2eeb6ba7e922ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/10:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d44cc3dfe3a3d2ab42e0aa101245ea6597176a2d134703237602d8ce1977041"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c352c9f1b41f852c4c5a12fd6e3548598432ec40e8c589b9db06034441e3548"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4349c34f5cfd05cc3b78a702fcbbeb47c5e37988f530936e9f2eeb6ba7e922ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/10:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d44cc3dfe3a3d2ab42e0aa101245ea6597176a2d134703237602d8ce1977041"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/14:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "triangles-and-weights/16:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3ca906a9465a9099b556c5671bf42bd94c60e00263a90fcd0a11465fb2eb30b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4349c34f5cfd05cc3b78a702fcbbeb47c5e37988f530936e9f2eeb6ba7e922ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/10:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d44cc3dfe3a3d2ab42e0aa101245ea6597176a2d134703237602d8ce1977041"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/14:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "weights-of-triangles/16:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "313c38d2997f026658c609ddd7852efd3a573d96335b744151ab1d93ef09fb0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4349c34f5cfd05cc3b78a702fcbbeb47c5e37988f530936e9f2eeb6ba7e922ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f837c498b1d06e02d129080b1f494b36b2da01d7dc2a844ecddcfc2c1e09204"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "83828165cd79c86f348d4b8a89d84b4bcf2002d89f67d0ef85f0af4f7250dcba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/10:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d44cc3dfe3a3d2ab42e0aa101245ea6597176a2d134703237602d8ce1977041"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "46386ff0eccd7a7871daa3122b418bbf8e0d0180eca74808a53b2c3ed970f50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "lines/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40a1788655b3300f3674429de71de4964624b715b7120914d73138d3d0610969"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "triangles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "ids-first",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAFBQUICAgKCgo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "ids-last",
+                      "observed": {
+                        "value": {
+                          "bytes": "AgIEBAQHBwcJCQk="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "triangles-and-weights",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "ids-first",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAFBQUICAgKCgo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "heaviest-first",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAQIAAQIAAQI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "ids-last",
+                      "observed": {
+                        "value": {
+                          "bytes": "AgIEBAQHBwcJCQk="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "heaviest-last",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAQIAAQIAAQI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "weights-of-triangles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "heaviest-first",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAQIAAQIAAQI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "heaviest-last",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAEAAQIAAQIAAQI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 11
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 11,
+                            "row_pitch": 11,
+                            "rows": 1,
+                            "image_pitch": 11,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "lines",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "ids-first",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAMEBgkL////////"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 12
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 12,
+                            "rows": 1,
+                            "image_pitch": 12,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "ids-last",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQIFBwgK////////"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 12
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 12,
+                            "rows": 1,
+                            "image_pitch": 12,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

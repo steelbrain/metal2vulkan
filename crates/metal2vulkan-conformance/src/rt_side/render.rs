@@ -10,8 +10,8 @@ use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome};
 use crate::render::{
-    AttachmentPlace, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
-    StageFunction, StepResource, TargetSpec, ViewportRect,
+    AttachmentPlace, MeshPipelineSpec, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    ScissorBox, StageFunction, StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -207,6 +207,42 @@ impl RtSide<'_> {
         Ok(self.keep_texture(texture))
     }
 
+    /// The function `stage` names, of `library` where it names none of its own.
+    fn stage_source(&self, library: Handle, stage: &StageFunction<'_>) -> Answer<rt::StageSource> {
+        let named = stage.library.unwrap_or(library);
+        let function = (self.held_library(named)?.function(stage.entry))
+            .map_err(|error| self.on.translation_failure(&error))?;
+        let mut function = rt::FunctionDescriptor::new(function);
+        if let Some(constants) = stage.constants {
+            function.constants = crate::function_facts::constant_values(constants);
+        }
+        Ok(rt::StageSource::Function(function))
+    }
+
+    /// [`crate::case::Side::mesh_render_pipeline`]: the runtime's state of the pipeline `spec`
+    /// describes.
+    pub(super) fn make_mesh_render_pipeline(
+        &mut self,
+        library: Handle,
+        spec: &MeshPipelineSpec<'_>,
+    ) -> Answer<Handle> {
+        let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage);
+        let mut descriptor = rt::MeshPipelineDescriptor::new(stage(&spec.mesh)?);
+        descriptor.object = spec.object.as_ref().map(stage).transpose()?;
+        descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;
+        for (at, color) in spec.colors.iter().enumerate() {
+            let slot = (descriptor.color_attachments.get_mut(at))
+                .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;
+            *slot = Some(super::fields::color_descriptor(color));
+        }
+        descriptor.max_vertex_amplification_count = spec.max_amplification;
+        let on = self.on;
+        let state = (on.device)
+            .new_mesh_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
+            .map_err(|error| on.failure(&error))?;
+        Ok(keep(&mut self.render_pipelines, state))
+    }
+
     /// `newRenderPipelineStateWithDescriptor:error:` of the descriptor the spec states, but for the
     /// label, which the runtime takes nowhere.
     pub(super) fn make_render_pipeline(
@@ -214,16 +250,7 @@ impl RtSide<'_> {
         library: Handle,
         spec: &RenderPipelineSpec<'_>,
     ) -> Answer<Handle> {
-        let stage = |stage: &StageFunction<'_>| -> Answer<rt::StageSource> {
-            let named = stage.library.unwrap_or(library);
-            let function = (self.held_library(named)?.function(stage.entry))
-                .map_err(|error| self.on.translation_failure(&error))?;
-            let mut function = rt::FunctionDescriptor::new(function);
-            if let Some(constants) = stage.constants {
-                function.constants = crate::function_facts::constant_values(constants);
-            }
-            Ok(rt::StageSource::Function(function))
-        };
+        let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage);
         let mut descriptor = rt::RenderPipelineDescriptor::new(stage(&spec.vertex)?);
         descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;
         let apart = super::fields::pipeline_fields(spec)?;
@@ -667,6 +694,29 @@ impl RtSide<'_> {
             }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => {
                 (encoder.draw_mesh_threadgroups(*groups, [1; 3], *mesh)).map_err(of_rt)
+            }
+            RenderStep::DrawObjectThreadgroups {
+                groups,
+                object,
+                mesh,
+            } => (encoder.draw_mesh_threadgroups(*groups, *object, *mesh)).map_err(of_rt),
+            RenderStep::ObjectBuffer {
+                buffer: held,
+                offset,
+                index,
+            } => (encoder.set_object_buffer(Some(buffer(*held)?), *offset, *index)).map_err(of_rt),
+            RenderStep::MeshBuffer {
+                buffer: held,
+                offset,
+                index,
+            } => (encoder.set_mesh_buffer(Some(buffer(*held)?), *offset, *index)).map_err(of_rt),
+            RenderStep::ObjectTexture { texture, index } => {
+                let texture = self.held_texture(*texture)?;
+                (encoder.set_object_texture(Some(texture), *index)).map_err(of_rt)
+            }
+            RenderStep::MeshTexture { texture, index } => {
+                let texture = self.held_texture(*texture)?;
+                (encoder.set_mesh_texture(Some(texture), *index)).map_err(of_rt)
             }
             RenderStep::AlphaTestReference { bits } => {
                 encoder.set_alpha_test_reference_value(f32::from_bits(*bits));

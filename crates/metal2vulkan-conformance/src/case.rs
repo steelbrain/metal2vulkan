@@ -2253,6 +2253,16 @@ side! { pub trait Side {
         spec: &crate::render::RenderPipelineSpec<'_>,
     ) -> Answer<Handle>;
 
+    /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` of the pipeline `spec`
+    /// describes ([`MeshPipelineSpec`]), the functions of `library` but where a stage names its own.
+    ///
+    /// [`MeshPipelineSpec`]: crate::render::MeshPipelineSpec
+    fn mesh_render_pipeline(
+        &mut self,
+        library: Handle,
+        spec: &crate::render::MeshPipelineSpec<'_>,
+    ) -> Answer<Handle>;
+
     /// `newDepthStencilStateWithDescriptor:` of the state `spec` names.
     ///
     /// The descriptor is `MTLDepthStencilDescriptor` as the translator's public API already names

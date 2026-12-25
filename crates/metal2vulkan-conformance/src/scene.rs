@@ -20,7 +20,8 @@ use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::render::{
-    Dispatch, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
+    Dispatch, MeshPipelineSpec, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork,
+    StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
 use crate::texture_views::ViewRequest;
@@ -362,6 +363,28 @@ impl Bench<'_> {
         }
     }
 
+    /// Note that a pipeline runs `stage`, a function of `fixture` where it names no library.
+    fn runs_stage(&mut self, (fixture, library): (&'static str, Handle), stage: StageFunction<'_>) {
+        let of = stage.library.unwrap_or(library);
+        let named = (self.libraries.iter()).find_map(|(name, held)| (*held == of).then_some(*name));
+        self.runs(named.unwrap_or(fixture), stage.entry.to_owned());
+    }
+
+    /// The mesh render pipeline `spec`, its functions as [`Bench::pipeline`]'s.
+    pub fn mesh_pipeline_of(
+        &mut self,
+        fixture: &'static str,
+        spec: &MeshPipelineSpec<'_>,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        for stage in spec.stages() {
+            self.runs_stage((fixture, library), stage);
+        }
+        self.make("mesh-render-pipeline", &spec.words(), Handle(0), |side| {
+            side.mesh_render_pipeline(library, spec)
+        })
+    }
+
     /// The render pipeline `spec` of `fixture`'s functions, but for a stage that names the library
     /// of another ([`Bench::library`]).
     pub fn pipeline(
@@ -371,10 +394,7 @@ impl Bench<'_> {
     ) -> Result<Handle, Abort> {
         let library = self.library(fixture)?;
         for stage in [Some(spec.vertex), spec.fragment].into_iter().flatten() {
-            let of = stage.library.unwrap_or(library);
-            let named =
-                (self.libraries.iter()).find_map(|(name, held)| (*held == of).then_some(*name));
-            self.runs(named.unwrap_or(fixture), stage.entry.to_owned());
+            self.runs_stage((fixture, library), stage);
         }
         self.make("render-pipeline", &spec.words(), Handle(0), |side| {
             side.render_pipeline(library, spec)

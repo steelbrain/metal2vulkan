@@ -77,8 +77,8 @@ use crate::queue_orders::{
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    Blend, ColorState, Dispatch, Plane, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
-    StageFunction, StepResource, TargetSpec, VertexStride,
+    Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, StageFunction, StepResource, TargetSpec, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -6482,6 +6482,38 @@ impl Side for MetalSide {
         ))
     }
 
+    fn mesh_render_pipeline(
+        &mut self,
+        library: Handle,
+        spec: &MeshPipelineSpec<'_>,
+    ) -> Answer<Handle> {
+        let function = |stage: StageFunction<'_>| {
+            let library = self.held_library(stage.library.unwrap_or(library))?;
+            made_function(&library, stage.entry, stage.constants)
+        };
+        let descriptor = MTLMeshRenderPipelineDescriptor::new();
+        // SAFETY: each function is of a library this side holds, and the descriptor is this
+        // call's own.
+        unsafe {
+            descriptor.setMeshFunction(Some(&*function(spec.mesh)?));
+            if let Some(object) = spec.object {
+                descriptor.setObjectFunction(Some(&*function(object)?));
+            }
+            if let Some(fragment) = spec.fragment {
+                descriptor.setFragmentFunction(Some(&*function(fragment)?));
+            }
+        }
+        let attachments = descriptor.colorAttachments();
+        for (at, color) in spec.colors.iter().enumerate() {
+            // SAFETY: `at` is below the eight attachments the descriptor's array holds.
+            let attachment = unsafe { attachments.objectAtIndexedSubscript(at) };
+            state_color(&attachment, color);
+        }
+        // SAFETY: the count is the case's own, one a device under Metal's validation takes.
+        unsafe { descriptor.setMaxVertexAmplificationCount(spec.max_amplification as usize) };
+        self.made_mesh_pipeline(&descriptor)
+    }
+
     fn depth_stencil_state(&mut self, spec: &DepthStencilDescriptor) -> Answer<Handle> {
         let descriptor = MTLDepthStencilDescriptor::new();
         descriptor.setDepthCompareFunction(compare_function(spec.depth_compare_function));
@@ -10965,6 +10997,56 @@ impl MetalSide {
                     size([1; 3]),
                     size(*mesh),
                 ),
+            RenderStep::DrawObjectThreadgroups {
+                groups,
+                object,
+                mesh,
+            } => encoder
+                .drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
+                    size(*groups),
+                    size(*object),
+                    size(*mesh),
+                ),
+            RenderStep::ObjectBuffer {
+                buffer,
+                offset,
+                index,
+            } => {
+                let held = self.held(*buffer)?;
+                // SAFETY: the buffer is this side's own and the offset is the case's.
+                unsafe {
+                    encoder.setObjectBuffer_offset_atIndex(
+                        Some(held),
+                        *offset as usize,
+                        *index as usize,
+                    );
+                }
+            }
+            RenderStep::MeshBuffer {
+                buffer,
+                offset,
+                index,
+            } => {
+                let held = self.held(*buffer)?;
+                // SAFETY: the buffer is this side's own and the offset is the case's.
+                unsafe {
+                    encoder.setMeshBuffer_offset_atIndex(
+                        Some(held),
+                        *offset as usize,
+                        *index as usize,
+                    );
+                }
+            }
+            RenderStep::ObjectTexture { texture, index } => {
+                let held = self.held_texture(*texture)?;
+                // SAFETY: the texture is this side's own and the index a slot of the table.
+                unsafe { encoder.setObjectTexture_atIndex(Some(held), *index as usize) };
+            }
+            RenderStep::MeshTexture { texture, index } => {
+                let held = self.held_texture(*texture)?;
+                // SAFETY: the texture is this side's own and the index a slot of the table.
+                unsafe { encoder.setMeshTexture_atIndex(Some(held), *index as usize) };
+            }
             RenderStep::AlphaTestReference { bits } => {
                 require_selector(
                     encoder,

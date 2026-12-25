@@ -250,6 +250,8 @@ pub mod scheduled_handlers;
 pub mod shader_calls;
 pub mod shader_handles;
 pub mod shader_linked;
+pub mod shader_meshes;
+pub mod shader_patches;
 pub mod shader_stencil;
 pub mod shader_words;
 pub mod shared_creator_formats;
@@ -351,6 +353,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         indirect_ranges::boxed(),
         kernel_encoded_commands::all(),
         boxed(command_pipelines::all()),
+        shader_patches::all(),
+        shader_meshes::all(),
         boxed(math_routines::all()),
         boxed([signed_remainders::case()]),
         boxed(kernel_words::all()),

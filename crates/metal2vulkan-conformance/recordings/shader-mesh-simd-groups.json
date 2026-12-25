@@ -1,0 +1,638 @@
+{
+  "format": 1,
+  "case": "shader-mesh-simd-groups",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_simd.ll",
+      "entry": "mesh_simd_object",
+      "source_sha256": "36fc71f0e05c4091cab63403129f42190c34e1dcc16805d184437cdbb0c6466c"
+    },
+    {
+      "fixture": "mesh_simd.air.ll",
+      "entry": "mesh_simd_object",
+      "source_sha256": "4eddb9398cdfbf76568734ce511a81c92f2b003fb381022c8d84661219ae988a"
+    },
+    {
+      "fixture": "mesh_simd.ll",
+      "entry": "mesh_simd_mesh",
+      "source_sha256": "36fc71f0e05c4091cab63403129f42190c34e1dcc16805d184437cdbb0c6466c"
+    },
+    {
+      "fixture": "mesh_simd.air.ll",
+      "entry": "mesh_simd_mesh",
+      "source_sha256": "4eddb9398cdfbf76568734ce511a81c92f2b003fb381022c8d84661219ae988a"
+    },
+    {
+      "fixture": "mesh_simd.ll",
+      "entry": "mesh_simd_fragment",
+      "source_sha256": "36fc71f0e05c4091cab63403129f42190c34e1dcc16805d184437cdbb0c6466c"
+    },
+    {
+      "fixture": "mesh_simd.air.ll",
+      "entry": "mesh_simd_fragment",
+      "source_sha256": "4eddb9398cdfbf76568734ce511a81c92f2b003fb381022c8d84661219ae988a"
+    },
+    {
+      "fixture": "mesh_simd.ll",
+      "entry": "mesh_simd_quads_object",
+      "source_sha256": "36fc71f0e05c4091cab63403129f42190c34e1dcc16805d184437cdbb0c6466c"
+    },
+    {
+      "fixture": "mesh_simd.air.ll",
+      "entry": "mesh_simd_quads_object",
+      "source_sha256": "4eddb9398cdfbf76568734ce511a81c92f2b003fb381022c8d84661219ae988a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:mesh_simd",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36fc71f0e05c4091cab63403129f42190c34e1dcc16805d184437cdbb0c6466c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:mesh_simd",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4eddb9398cdfbf76568734ce511a81c92f2b003fb381022c8d84661219ae988a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "objects/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23ccb733d9b84cd088a7bda328bd159acad7dcb6564cb67a8126dc8fa2097cb1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "objects/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "184daba655d8dff6a4760530572990d5b23de6ff475351a49db56676cd318a7f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "objects/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "objects/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e58aa07b1d5b179f9858b212dfa84168fdcf3b10418ee155e6f5ef38d0882c20"
+                        }
+                      }
+                    },
+                    {
+                      "name": "objects/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "696b9441ace93a34e670413602bd88578ba19da62b4952dda51ad8cc64ac242b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads-of-objects/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ca035afd77908675dc0aaf4f8db0183fbb5f8937663e98a747f5fcaafbb943e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads-of-objects/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "184daba655d8dff6a4760530572990d5b23de6ff475351a49db56676cd318a7f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads-of-objects/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads-of-objects/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e58aa07b1d5b179f9858b212dfa84168fdcf3b10418ee155e6f5ef38d0882c20"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quads-of-objects/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "696b9441ace93a34e670413602bd88578ba19da62b4952dda51ad8cc64ac242b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "meshes/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23ccb733d9b84cd088a7bda328bd159acad7dcb6564cb67a8126dc8fa2097cb1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "meshes/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ac00fc404dee2976091e546d6f3a19f6ae01de595f81a686a93617e0dc564887"
+                        }
+                      }
+                    },
+                    {
+                      "name": "meshes/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "meshes/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e58aa07b1d5b179f9858b212dfa84168fdcf3b10418ee155e6f5ef38d0882c20"
+                        }
+                      }
+                    },
+                    {
+                      "name": "meshes/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c4f8468d6638755a115124b288f22047d256a523f1fd3dcf6a13d08b5754e349"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "objects",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threadgroup-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgAAAAAAAAAKAAAAAwAAAAYAAAAAAAAACgAAAAIAAAAGAAAAAQAAAAoAAAABAAAABgAAAAMAAAAKAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgAAAAAAAAAKAAAAAwAAAAYAAAAAAAAACgAAAAIAAAAGAAAAAQAAAAoAAAABAAAABgAAAAMAAAAKAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-thread-past-the-fourth",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quads-of-objects",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threadgroup-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAAGAAAAAAAAAAAAAAACAAAABgAAAAAAAAADAAAAAgAAAAYAAAAAAAAAAgAAAAIAAAAGAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAAGAAAAAAAAAAAAAAACAAAABgAAAAAAAAADAAAAAgAAAAYAAAAAAAAAAgAAAAIAAAAGAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-thread-past-the-fourth",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "meshes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "threadgroup-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgAAAAAAAAAKAAAAAwAAAAYAAAAAAAAACgAAAAIAAAAGAAAAAQAAAAoAAAABAAAABgAAAAMAAAAKAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgAAAAAAAAAKAAAAAwACAAYAAAAAAAAACgAAAAIAAgAGAAAAAQAAAAoAAAABAAIABgAAAAMAAAAKAAAAAAACAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "threadgroup-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "BgAAAAAAAAAKAAAAAwACAAYAAAAAAAAACgAAAAIAAgAGAAAAAQAAAAoAAAABAAIABgAAAAMAAAAKAAAAAAACAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-thread-past-the-fourth",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
