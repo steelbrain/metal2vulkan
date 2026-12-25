@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "drawn-hnq-half-layer-composite",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/hnq_half_layer_composite.ll",
+      "entry": "hnq_layer_vertex",
+      "source_sha256": "a0a159968a7e280b0b4b3ca68fd401682d2b90f34c44c86ae2727b701ef1ba35"
+    },
+    {
+      "fixture": "engine/hnq_half_layer_composite.air.ll",
+      "entry": "hnq_layer_vertex",
+      "source_sha256": "3862c204a507833e73bc2cbd7c28607e8aa2f355714b7391a9d0f662848ddde6"
+    },
+    {
+      "fixture": "engine/hnq_half_layer_composite.ll",
+      "entry": "hnq_half_layer_composite",
+      "source_sha256": "a0a159968a7e280b0b4b3ca68fd401682d2b90f34c44c86ae2727b701ef1ba35"
+    },
+    {
+      "fixture": "engine/hnq_half_layer_composite.air.ll",
+      "entry": "hnq_half_layer_composite",
+      "source_sha256": "3862c204a507833e73bc2cbd7c28607e8aa2f355714b7391a9d0f662848ddde6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/hnq_half_layer_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0a159968a7e280b0b4b3ca68fd401682d2b90f34c44c86ae2727b701ef1ba35"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/hnq_half_layer_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3862c204a507833e73bc2cbd7c28607e8aa2f355714b7391a9d0f662848ddde6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a product and a sum, over",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f5b51b64dbd10abb4570716f3bc37ee6c7e083f40c33d16a092cfff176da484"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a mix and a difference, copied and over",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "baeb48605de61e23ceff7f3a4bec62d65cf894a8c3acfd019c351b842349eea4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/hnq_half_layer_composite",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a product and a sum, over",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoAO4A3ADwAOgA7gDcAPAA6ADuANwA8ADoAO4A3ADwAOgA7gDcAPAA6ADuANwA8ADoAO4A3ADwAOgA7gDcAPAA6ADuANwA8ADoAO4A3ADwAOgA7gDcAPAA6ADuANwA8ADoAO4A3ADwAOgA7gDcAPAA6ADuANwA8ADoAO4A3ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a mix and a difference, copied and over",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADdYOhA5QDgAN1g6EDlAOAA3WDoQOUA4ADdYOhA5QDgAN1g6EDlAOAA3WDoQOUA4ADdYOhA5QDgAN1g6EDlAOAA3WDoQOUA4ADdYOhA5QDgAN1g6EDlAOAA3WDoQOUA4ADdYOhA5QDgAN1g6EDlAOAA3WDoQOUA4ADdYOhA5QDg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

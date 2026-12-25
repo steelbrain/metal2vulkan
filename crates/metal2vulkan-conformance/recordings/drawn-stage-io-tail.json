@@ -1,0 +1,475 @@
+{
+  "format": 1,
+  "case": "drawn-stage-io-tail",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_vertex_bool",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_vertex_bool",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_fragment_bool",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_fragment_bool",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_fragment_primitive",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_fragment_primitive",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_fragment_layer",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_fragment_layer",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_fragment_barycentric",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_fragment_barycentric",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "engine/stage_io_tail.ll",
+      "entry": "tail_fragment_barycentric_scalar",
+      "source_sha256": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+    },
+    {
+      "fixture": "engine/stage_io_tail.air.ll",
+      "entry": "tail_fragment_barycentric_scalar",
+      "source_sha256": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+    },
+    {
+      "fixture": "examples/runtime_examples.ll",
+      "entry": "colored_vertex",
+      "source_sha256": "fbe310c683c1e125803f56d76f76eaceda8d4b7a7f1968715a583b8fad27c7d6"
+    },
+    {
+      "fixture": "examples/runtime_examples.air.ll",
+      "entry": "colored_vertex",
+      "source_sha256": "579cc33e08cdfb18fdb85de70d8d81983d280dd737b2ed4894483ca0faa6e880"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/stage_io_tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4b95d415b567f64c30b345f7566c23d0b9d25b2f19640a5aa3860f56a8db71d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/stage_io_tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb26e0d1881b78aa86a4af97d93577b243fb1646303927b7d7d500155fcce3ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:examples/runtime_examples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fbe310c683c1e125803f56d76f76eaceda8d4b7a7f1968715a583b8fad27c7d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/runtime_examples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "579cc33e08cdfb18fdb85de70d8d81983d280dd737b2ed4894483ca0faa6e880"
+                        }
+                      }
+                    },
+                    {
+                      "name": "booleans between the stages",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47ad53c29565cf047cd598e1e86eed010ad743536b51522c2ed46c129468b852"
+                        }
+                      }
+                    },
+                    {
+                      "name": "twelve primitives' indices",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "72ce274b2f38fd3b8d1f6a889dbc817b161c6c0f7729090865c96304e4e8b7c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the slice and the viewport of a plain pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b5748dc475889c20260c3acb6188f788e8039acce522b8c444e274c006770b56"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a point's weights by two interpolations",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "487e2576b25d9d165cc9248a5f4b831e4e2bb5d6a2b9422c69fa9ec6e54cc589"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the first weight alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3cfc0fd4ea1c6c7c84cd4a8bd30dff989b62a6ef38205716b23ddaabe3046932"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/stage_io_tail",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library examples/runtime_examples",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "booleans between the stages",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEA/AAAAPwAAgD8AAAA+AABAPwAAAD8AAIA/AAAAPgAAQD8AAAA/AACAPwAAAD4AAEA/AAAAPwAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAQD8AAAA/AACAPwAAAD4AAEA/AAAAPwAAgD8AAAA+AABAPwAAAD8AAIA/AAAAPgAAQD8AAAA/AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AABAPwAAAD8AAIA/AAAAPgAAQD8AAAA/AACAPwAAAD4AAEA/AAAAPwAAgD8AAAA+AABAPwAAAD8AAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEA/AAAAPwAAgD8AAAA+AABAPwAAAD8AAIA/AAAAPgAAQD8AAAA/AACAPwAAAD4AAEA/AAAAPwAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "twelve primitives' indices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAAAAACAPwAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AACAPwAAgD8AAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAEAAAIA/AAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEBAAACAPwAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAgD8AAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAABAAACAPwAAAAAAAIA/AAAAQAAAgD8AAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AABAQAAAgD8AAAAAAACAPwAAQEAAAIA/AAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAIA/AACAPwAAAAAAAIA/AACAPwAAgD8AAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAQAAAgD8AAAAAAACAPwAAAEAAAIA/AAAAAAAAgD8AAABAAACAPwAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAQEAAAIA/AAAAAAAAgD8AAEBAAACAPwAAAAAAAIA/AABAQAAAgD8AAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AACAQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAoEAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAMBAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AADgQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAgEAAAAAAAAAAAAAAgD8AAIBAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAKBAAAAAAAAAAAAAAIA/AACgQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AADAQAAAAAAAAAAAAACAPwAAwEAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAA4EAAAAAAAAAAAAAAgD8AAOBAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAIBAAAAAAAAAAAAAAIA/AACAQAAAAAAAAAAAAACAPwAAgEAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AACgQAAAAAAAAAAAAACAPwAAoEAAAAAAAAAAAAAAgD8AAKBAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAwEAAAAAAAAAAAAAAgD8AAMBAAAAAAAAAAAAAAIA/AADAQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAOBAAAAAAAAAAAAAAIA/AADgQAAAAAAAAAAAAACAPwAA4EAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAAAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAIA/AAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAQEAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AACAPwAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAEAAAAAAAAAAAAAAgD8AAABAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEBAAAAAAAAAAAAAAIA/AABAQAAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPgAAgD8AAAAAAAAAAAAAgD8AAIA/AAAAAAAAAAAAAIA/AACAPwAAAAAAAAAAAACAPwAAAD4AAAA+AAAAPgAAAD4AAABAAAAAAAAAAAAAAIA/AAAAQAAAAAAAAAAAAACAPwAAAEAAAAAAAAAAAAAAgD8AAAA+AAAAPgAAAD4AAAA+AABAQAAAAAAAAAAAAACAPwAAQEAAAAAAAAAAAAAAgD8AAEBAAAAAAAAAAAAAAIA/AAAAPgAAAD4AAAA+AAAAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 16,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the slice and the viewport of a plain pass",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a point's weights by two interpolations",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AACAPQAAwD4AACA/AADAPgAAQD4AAIA+AABAPwAAgD4AAKA+AAAAPgAAYD8AAAA+AADgPgAAID8AAMA+AAAgPwAAgD0AAAA/AAAAPwAAAD8AAEA+AADAPgAAID8AAMA+AACgPgAAgD4AAEA/AACAPgAA4D4AAEA/AACAPgAAQD8AAIA9AAAgPwAAwD4AACA/AABAPgAAAD8AAAA/AAAAPwAAoD4AAMA+AAAgPwAAwD4AAOA+AABgPwAAAD4AAGA/AACAPQAAQD8AAIA+AABAPwAAQD4AACA/AADAPgAAID8AAKA+AAAAPwAAAD8AAAA/AADgPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the first weight alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAAAAAAAAAACAPwAAwD4AAAAAAAAAAAAAgD8AAIA+AAAAAAAAAAAAAIA/AAAAPgAAAAAAAAAAAACAPwAAID8AAAAAAAAAAAAAgD8AAAA/AAAAAAAAAAAAAIA/AADAPgAAAAAAAAAAAACAPwAAgD4AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AAAgPwAAAAAAAAAAAACAPwAAAD8AAAAAAAAAAAAAgD8AAMA+AAAAAAAAAAAAAIA/AABgPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AACA/AAAAAAAAAAAAAIA/AAAAPwAAAAAAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

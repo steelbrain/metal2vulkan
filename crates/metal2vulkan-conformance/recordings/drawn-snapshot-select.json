@@ -1,0 +1,270 @@
+{
+  "format": 1,
+  "case": "drawn-snapshot-select",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dfk_dead_fetch.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+    },
+    {
+      "fixture": "engine/dfk_dead_fetch.air.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+    },
+    {
+      "fixture": "engine/snapshot_select.ll",
+      "entry": "ss_read_selecting",
+      "source_sha256": "f625cedc3fe8d444e70ef5330fde7c37b6df4222061d54c61e1a97643b6c607b"
+    },
+    {
+      "fixture": "engine/snapshot_select.air.ll",
+      "entry": "ss_read_selecting",
+      "source_sha256": "91d1124b10b9b4d91883cfb51c83345635f862e73a7f1f5c035f3c1f5bc425b9"
+    },
+    {
+      "fixture": "engine/snapshot_select.ll",
+      "entry": "ss_read_selecting_dfdx",
+      "source_sha256": "f625cedc3fe8d444e70ef5330fde7c37b6df4222061d54c61e1a97643b6c607b"
+    },
+    {
+      "fixture": "engine/snapshot_select.air.ll",
+      "entry": "ss_read_selecting_dfdx",
+      "source_sha256": "91d1124b10b9b4d91883cfb51c83345635f862e73a7f1f5c035f3c1f5bc425b9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/snapshot_select",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f625cedc3fe8d444e70ef5330fde7c37b6df4222061d54c61e1a97643b6c607b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/snapshot_select",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91d1124b10b9b4d91883cfb51c83345635f862e73a7f1f5c035f3c1f5bc425b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel's red picked",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fb1d6ed8a16332648a596dcdbec514667cb91fd8b694a40dbe09ceb6e2669c16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel's red picked beside a derivative",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "88e37fffb4ca505565e597220b79722b76605242fdbfb690161d175464f9cfb4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/dfk_dead_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/snapshot_select",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a texel's red picked",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAAAAAAAAAAAQD8AAMA+AACAPwAAAAAAAAA/AAAAPwAAAAAAAAAAAACAPgAAgD4AAAA/AABAPwAAgD8AAIA+AAAAAAAAAAAAAEA/AADAPgAAgD8AAAAAAAAAPwAAAD8AAAAAAAAAAAAAgD4AAIA+AAAAPwAAQD8AAIA/AACAPgAAAAAAAAAAAABAPwAAwD4AAIA/AAAAAAAAAD8AAAA/AAAAAAAAAAAAAIA+AACAPgAAAD8AAEA/AACAPwAAgD4AAAAAAAAAAAAAQD8AAMA+AACAPwAAAAAAAAA/AAAAPwAAAAAAAAAAAACAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel's red picked beside a derivative",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAAAAAAAAAAAQD8AAMA+AACAPwAAAAAAAAA/AAAAPwAAAAAAAAAAAACAPgAAgD4AAAA/AABAPwAAgD8AAIA+AAAAAAAAAAAAAEA/AADAPgAAgD8AAAAAAAAAPwAAAD8AAAAAAAAAAAAAgD4AAIA+AAAAPwAAQD8AAIA/AACAPgAAAAAAAAAAAABAPwAAwD4AAIA/AAAAAAAAAD8AAAA/AAAAAAAAAAAAAIA+AACAPgAAAD8AAEA/AACAPwAAgD4AAAAAAAAAAAAAQD8AAMA+AACAPwAAAAAAAAA/AAAAPwAAAAAAAAAAAACAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

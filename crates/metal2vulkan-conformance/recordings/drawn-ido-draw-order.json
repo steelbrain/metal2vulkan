@@ -1,0 +1,335 @@
+{
+  "format": 1,
+  "case": "drawn-ido-draw-order",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/ido_draw_order.ll",
+      "entry": "ido_full",
+      "source_sha256": "1955c67bf39ea2478c117e572f2a422104fd3d31b0c7cf6b3e30f80b5b601b21"
+    },
+    {
+      "fixture": "engine/ido_draw_order.air.ll",
+      "entry": "ido_full",
+      "source_sha256": "02147f8ce6cd78a3e20e403f3b4ae4a5a509e94df4db30805fc367dea31f08af"
+    },
+    {
+      "fixture": "engine/ido_draw_order.ll",
+      "entry": "ido_quintuple",
+      "source_sha256": "1955c67bf39ea2478c117e572f2a422104fd3d31b0c7cf6b3e30f80b5b601b21"
+    },
+    {
+      "fixture": "engine/ido_draw_order.air.ll",
+      "entry": "ido_quintuple",
+      "source_sha256": "02147f8ce6cd78a3e20e403f3b4ae4a5a509e94df4db30805fc367dea31f08af"
+    },
+    {
+      "fixture": "engine/ido_draw_order.ll",
+      "entry": "ido_triple",
+      "source_sha256": "1955c67bf39ea2478c117e572f2a422104fd3d31b0c7cf6b3e30f80b5b601b21"
+    },
+    {
+      "fixture": "engine/ido_draw_order.air.ll",
+      "entry": "ido_triple",
+      "source_sha256": "02147f8ce6cd78a3e20e403f3b4ae4a5a509e94df4db30805fc367dea31f08af"
+    },
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/ido_draw_order",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1955c67bf39ea2478c117e572f2a422104fd3d31b0c7cf6b3e30f80b5b601b21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/ido_draw_order",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "02147f8ce6cd78a3e20e403f3b4ae4a5a509e94df4db30805fc367dea31f08af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nine draws that do not commute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c0ec0ca11aa1279ff36b53d7410ef204139246ee02c02b582f9ff8fd2900a2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "many triangles of one draw each way",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "030aa3ba2949c76fe65e3ec4b525a53e22869807b42379265d45618be252e449"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nine draws over four samples a pixel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42d24c84802cdc29f22ecc026ef98fc0b97e825e9c20d48ddeb57e66cc56651a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/ido_draw_order",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/sample_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nine draws that do not commute",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "vl4CALPCAwCoJgUAnYoGAJLuBwCHUgkAfLYKAHEaDABmfg0AW+IOAFBGEABFqhEAOg4TAC9yFAAk1hUAGToXAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "many triangles of one draw each way",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "mcuRSBpVqTGb3sAaHGjYA53x7+weewfWnwQfvyCONqihF06RIqFleqMqfWMktJRMpT2sNSbHwx6nUNsHKNry8A=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nine draws over four samples a pixel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAJLuBwCS7gcAku4HAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

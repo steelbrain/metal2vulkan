@@ -1,0 +1,377 @@
+{
+  "format": 1,
+  "case": "drawn-fragment-discard",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/bary_weights.ll",
+      "entry": "bv_vertex",
+      "source_sha256": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+    },
+    {
+      "fixture": "engine/bary_weights.air.ll",
+      "entry": "bv_vertex",
+      "source_sha256": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+    },
+    {
+      "fixture": "engine/fragment_discard.ll",
+      "entry": "discard_demote",
+      "source_sha256": "0f95399788797571199924cf0662b71e41dcb86512b38868f6f64be64b033d55"
+    },
+    {
+      "fixture": "engine/fragment_discard.air.ll",
+      "entry": "discard_demote",
+      "source_sha256": "ca2ce3da178db87fb9318c568efc4d68f8dde0e673411ca106906515a69b6479"
+    },
+    {
+      "fixture": "engine/fragment_discard.ll",
+      "entry": "discard_then_store",
+      "source_sha256": "0f95399788797571199924cf0662b71e41dcb86512b38868f6f64be64b033d55"
+    },
+    {
+      "fixture": "engine/fragment_discard.air.ll",
+      "entry": "discard_then_store",
+      "source_sha256": "ca2ce3da178db87fb9318c568efc4d68f8dde0e673411ca106906515a69b6479"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/fragment_discard",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f95399788797571199924cf0662b71e41dcb86512b38868f6f64be64b033d55"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fragment_discard",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca2ce3da178db87fb9318c568efc4d68f8dde0e673411ca106906515a69b6479"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the right half discarded",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948254eadffed8435b6283ccef3df58ffcfa8561d95380a6ad28a57a77f61fd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store some reach",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6030a8dc629cb55cd678718bffed785adb4e0b3d5c436795b33a741b36afe990"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store none reaches",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ed8adadce5387b5d246f02b92ccc3e394d7e8f5dbf3141f828b6c47617637d4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/bary_weights",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/fragment_discard",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the right half discarded",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store some reach",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store none reaches",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

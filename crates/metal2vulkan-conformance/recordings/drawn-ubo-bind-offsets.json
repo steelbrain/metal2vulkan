@@ -1,0 +1,339 @@
+{
+  "format": 1,
+  "case": "drawn-ubo-bind-offsets",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/ubo_bind_offsets.ll",
+      "entry": "ubo_offsets_vertex",
+      "source_sha256": "02bf618a042bbc5e1ad34134a496c1401b6932bafa15afc09bce653b8d7fe3fa"
+    },
+    {
+      "fixture": "engine/ubo_bind_offsets.air.ll",
+      "entry": "ubo_offsets_vertex",
+      "source_sha256": "a859e5323c51d7d2f468e8ac32a58ac4dc18c1264464cdc3683b4158ddaa2cd6"
+    },
+    {
+      "fixture": "engine/ubo_bind_offsets.ll",
+      "entry": "ubo_offsets_fragment",
+      "source_sha256": "02bf618a042bbc5e1ad34134a496c1401b6932bafa15afc09bce653b8d7fe3fa"
+    },
+    {
+      "fixture": "engine/ubo_bind_offsets.air.ll",
+      "entry": "ubo_offsets_fragment",
+      "source_sha256": "a859e5323c51d7d2f468e8ac32a58ac4dc18c1264464cdc3683b4158ddaa2cd6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/ubo_bind_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "02bf618a042bbc5e1ad34134a496c1401b6932bafa15afc09bce653b8d7fe3fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/ubo_bind_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a859e5323c51d7d2f468e8ac32a58ac4dc18c1264464cdc3683b4158ddaa2cd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "constants from bytes 0 and 0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "37e433329d5458e632ffffd94d5724933d326496a6d853960d2a1dcabb266b8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "constants from bytes 4 and 4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44aa1e49398544b95159a6a1732bb796764da5e28bca5271d51f05d4a9ddfdb1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "constants from bytes 16 and 48",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5497473302772923519db005378f73a40c715c6e0c2dc6f89c79a15c41b3cdd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "constants from bytes 256 and 20",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f2f9c63e1ef40a18140dc6caf4f67bd7cb43f9fc3b2f844cfafc58c2b440c91"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/ubo_bind_offsets",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "constants from bytes 0 and 0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAAAAQAAAgD8AAABAAABAQAAAAEAAAIA/AAAAQAAAQEAAAABAAACAPwAAAEAAAEBAAAAAQAAAgD8AAABAAABAQAAAAEAAAIA/AAAAQAAAQEAAAABAAACAPwAAAEAAAEBAAAAAQAAAgD8AAABAAABAQAAAAEAAAIA/AAAAQAAAQEAAAABAAACAPwAAAEAAAEBAAAAAQAAAgD8AAABAAABAQAAAAEAAAIA/AAAAQAAAQEAAAABAAACAPwAAAEAAAEBAAAAAQAAAgD8AAABAAABAQAAAAEAAAIA/AAAAQAAAQEAAAABAAACAPwAAAEAAAEBAAAAAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "constants from bytes 4 and 4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAQEAAAIBAAABAQAAAAEAAAEBAAACAQAAAQEAAAABAAABAQAAAgEAAAEBAAAAAQAAAQEAAAIBAAABAQAAAAEAAAEBAAACAQAAAQEAAAABAAABAQAAAgEAAAEBAAAAAQAAAQEAAAIBAAABAQAAAAEAAAEBAAACAQAAAQEAAAABAAABAQAAAgEAAAEBAAAAAQAAAQEAAAIBAAABAQAAAAEAAAEBAAACAQAAAQEAAAABAAABAQAAAgEAAAEBAAAAAQAAAQEAAAIBAAABAQAAAAEAAAEBAAACAQAAAQEAAAABAAABAQAAAgEAAAEBAAAAAQAAAQEAAAIBAAABAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "constants from bytes 16 and 48",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABQQQAAYEEAAHBBAADAQAAAUEEAAGBBAABwQQAAwEAAAFBBAABgQQAAcEEAAMBAAABQQQAAYEEAAHBBAADAQAAAUEEAAGBBAABwQQAAwEAAAFBBAABgQQAAcEEAAMBAAABQQQAAYEEAAHBBAADAQAAAUEEAAGBBAABwQQAAwEAAAFBBAABgQQAAcEEAAMBAAABQQQAAYEEAAHBBAADAQAAAUEEAAGBBAABwQQAAwEAAAFBBAABgQQAAcEEAAMBAAABQQQAAYEEAAHBBAADAQAAAUEEAAGBBAABwQQAAwEAAAFBBAABgQQAAcEEAAMBAAABQQQAAYEEAAHBBAADAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "constants from bytes 256 and 20",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EAAAABBAACEQgAAwEAAAOBAAAAAQQAAhEIAAMBAAADgQAAAAEEAAIRCAADAQAAA4EAAAABBAACEQgAAwEAAAOBAAAAAQQAAhEIAAMBAAADgQAAAAEEAAIRCAADAQAAA4EAAAABBAACEQgAAwEAAAOBAAAAAQQAAhEIAAMBAAADgQAAAAEEAAIRCAADAQAAA4EAAAABBAACEQgAAwEAAAOBAAAAAQQAAhEIAAMBAAADgQAAAAEEAAIRCAADAQAAA4EAAAABBAACEQgAAwEAAAOBAAAAAQQAAhEIAAMBAAADgQAAAAEEAAIRCAADAQAAA4EAAAABBAACEQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+{
+  "format": 1,
+  "case": "drawn-primitive-ids",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/primitive_ids.ll",
+      "entry": "pi_place",
+      "source_sha256": "15d149579018a8355e13229b2b708cc153b283ae1f805e4f3c42c3de4a7b1168"
+    },
+    {
+      "fixture": "engine/primitive_ids.air.ll",
+      "entry": "pi_place",
+      "source_sha256": "d9e2a4f362c0a94f5a380fca86ee7861e7823b5394470501d7686f9923721e6e"
+    },
+    {
+      "fixture": "engine/primitive_ids.ll",
+      "entry": "pi_five",
+      "source_sha256": "15d149579018a8355e13229b2b708cc153b283ae1f805e4f3c42c3de4a7b1168"
+    },
+    {
+      "fixture": "engine/primitive_ids.air.ll",
+      "entry": "pi_five",
+      "source_sha256": "d9e2a4f362c0a94f5a380fca86ee7861e7823b5394470501d7686f9923721e6e"
+    },
+    {
+      "fixture": "engine/primitive_ids.ll",
+      "entry": "pi_counts",
+      "source_sha256": "15d149579018a8355e13229b2b708cc153b283ae1f805e4f3c42c3de4a7b1168"
+    },
+    {
+      "fixture": "engine/primitive_ids.air.ll",
+      "entry": "pi_counts",
+      "source_sha256": "d9e2a4f362c0a94f5a380fca86ee7861e7823b5394470501d7686f9923721e6e"
+    },
+    {
+      "fixture": "engine/primitive_ids.ll",
+      "entry": "pi_ids",
+      "source_sha256": "15d149579018a8355e13229b2b708cc153b283ae1f805e4f3c42c3de4a7b1168"
+    },
+    {
+      "fixture": "engine/primitive_ids.air.ll",
+      "entry": "pi_ids",
+      "source_sha256": "d9e2a4f362c0a94f5a380fca86ee7861e7823b5394470501d7686f9923721e6e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/primitive_ids",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15d149579018a8355e13229b2b708cc153b283ae1f805e4f3c42c3de4a7b1168"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/primitive_ids",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d9e2a4f362c0a94f5a380fca86ee7861e7823b5394470501d7686f9923721e6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the identities in five colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5b80ecf6c4c98ffc7ed2556039f9262b272e497d6efba03409309f8e168a1b7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function that counts its runs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "383d3151ebbc84bc0e2f949a57e7f6f96d40ef93bd8436b5852afffc95125ed8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/primitive_ids",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the identities in five colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQABAAMAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAEAAwAAAAEAAQADAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQAAAAAAAAABAAAAAAAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAAAAAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQABAAMAAAABAAEAAwAAAAEAAQADAAAAAQA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQABAAEAAgABAAEAAQACAAEAAQABAAIAAQABAAEAAgABAAEAAQACAAEAAQABAAIAAQABAAEAAgACAAQAAQACAAEAAQABAAIAAQABAAEAAgABAAEAAQACAAEAAQABAAIAAQABAAEAAgABAAEAAQACAAIABAABAAIAAgAEAAEAAgABAAEAAQACAAEAAQABAAIAAQABAAEAAgABAAEAAQACAAEAAQABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAQABAAEAAgABAAEAAQACAAEAAQABAAIAAQABAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAEAAQABAAIAAQABAAEAAgABAAEAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgABAAEAAQACAAEAAQABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAQABAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgACAAQAAQACAAIABAABAAIAAgAEAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AgACAAIAAwACAAIAAgADAAIAAgACAAMAAgACAAIAAwACAAIAAgADAAIAAgACAAMAAgACAAIAAwADAAUAAgADAAIAAgACAAMAAgACAAIAAwACAAIAAgADAAIAAgACAAMAAgACAAIAAwACAAIAAgADAAMABQACAAMAAwAFAAIAAwACAAIAAgADAAIAAgACAAMAAgACAAIAAwACAAIAAgADAAIAAgACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAgACAAIAAwACAAIAAgADAAIAAgACAAMAAgACAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAIAAgACAAMAAgACAAIAAwACAAIAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwACAAIAAgADAAIAAgACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAgACAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwADAAUAAgADAAMABQACAAMAAwAFAAIAAwA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwADAAMABAADAAMAAwAEAAMAAwADAAQAAwADAAMABAADAAMAAwAEAAMAAwADAAQAAwADAAMABAAEAAYAAwAEAAMAAwADAAQAAwADAAMABAADAAMAAwAEAAMAAwADAAQAAwADAAMABAADAAMAAwAEAAQABgADAAQABAAGAAMABAADAAMAAwAEAAMAAwADAAQAAwADAAMABAADAAMAAwAEAAMAAwADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQAAwADAAMABAADAAMAAwAEAAMAAwADAAQAAwADAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAMAAwADAAQAAwADAAMABAADAAMAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAADAAMAAwAEAAMAAwADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQAAwADAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAAEAAYAAwAEAAQABgADAAQABAAGAAMABAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAEAAQABQAEAAQABAAFAAQABAAEAAUABAAEAAQABQAEAAQABAAFAAQABAAEAAUABAAEAAQABQAFAAcABAAFAAQABAAEAAUABAAEAAQABQAEAAQABAAFAAQABAAEAAUABAAEAAQABQAEAAQABAAFAAUABwAEAAUABQAHAAQABQAEAAQABAAFAAQABAAEAAUABAAEAAQABQAEAAQABAAFAAQABAAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABAAEAAQABQAEAAQABAAFAAQABAAEAAUABAAEAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAQABAAEAAUABAAEAAQABQAEAAQABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAEAAQABAAFAAQABAAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABAAEAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQAFAAcABAAFAAUABwAEAAUABQAHAAQABQA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a vertex function that counts its runs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAAEAAAADAAAAAAAAAAEAAAABAAAAAwAAAAAAAAABAAAAAQAAAAMAAAAAAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

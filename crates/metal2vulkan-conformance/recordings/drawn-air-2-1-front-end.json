@@ -1,0 +1,349 @@
+{
+  "format": 1,
+  "case": "drawn-air-2-1-front-end",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/air_2_1_front_end.ll",
+      "entry": "a21_blit_vs",
+      "source_sha256": "cdb95fa56df6e6aa538dd8327b9174a6dee53e7af1ad686668b5ab339a417cd8"
+    },
+    {
+      "fixture": "engine/air_2_1_front_end.air.ll",
+      "entry": "a21_blit_vs",
+      "source_sha256": "3e54ae3a78f0fc36b426523905901ae95fc0a672a1de53a1d9b569df027cee0b"
+    },
+    {
+      "fixture": "engine/air_2_1_front_end.ll",
+      "entry": "a21_blit_fs",
+      "source_sha256": "cdb95fa56df6e6aa538dd8327b9174a6dee53e7af1ad686668b5ab339a417cd8"
+    },
+    {
+      "fixture": "engine/air_2_1_front_end.air.ll",
+      "entry": "a21_blit_fs",
+      "source_sha256": "3e54ae3a78f0fc36b426523905901ae95fc0a672a1de53a1d9b569df027cee0b"
+    },
+    {
+      "fixture": "engine/air_2_1_front_end.ll",
+      "entry": "a21_alpha_fs",
+      "source_sha256": "cdb95fa56df6e6aa538dd8327b9174a6dee53e7af1ad686668b5ab339a417cd8"
+    },
+    {
+      "fixture": "engine/air_2_1_front_end.air.ll",
+      "entry": "a21_alpha_fs",
+      "source_sha256": "3e54ae3a78f0fc36b426523905901ae95fc0a672a1de53a1d9b569df027cee0b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/air_2_1_front_end",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdb95fa56df6e6aa538dd8327b9174a6dee53e7af1ad686668b5ab339a417cd8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/air_2_1_front_end",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3e54ae3a78f0fc36b426523905901ae95fc0a672a1de53a1d9b569df027cee0b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples, a gather and a read's red",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da80e4722cad9baaafe1ead30fa23142f91dcd205c647a529acb3be8157d8cbe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples, a gather and a read's red, upside down",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ef8b6dd22b7cadf9cbae35b9c79f8b39f0b544301bc7a9b679610c297592638c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample, a gather and a whole texel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "86b6df9076ae6ca5c6221bcc69e72a6d13af0945715021b8b094604f6f324880"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample, a gather and a whole texel, upside down",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "626fd62d2e61c5cab8426b5fec271dc7d6cc1b1eddd6fb102ed229f80311bd38"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/air_2_1_front_end",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "samples, a gather and a read's red",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACyQgAA7kIAAMJCAABcQgAApkIAAKJCAABsQgAA4kIAANpCAACWQgAA6kIAANZCAADOQgAABUMAAJ5CAAAFQwAAAAAAAAAAAAAAAAAAAAAAALZCAACyQgAAhkIAAPJCAADqQgAApkIAAPpCAADmQgAA3kIAAA1DAACuQgAADUMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+kIAALZCAAAFQwAA9kIAAO5CAAAVQwAAvkIAABVDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+QgAAHUMAAM5CAAAdQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "samples, a gather and a read's red, upside down",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwkIAAP5CAADSQgAAfEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANJCAAAHQwAA4kIAAI5CAADGQgAAwkIAAJZCAAABQwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADiQgAAD0MAAPJCAACeQgAA1kIAANJCAACmQgAACUMAAAVDAADGQgAADUMAAANDAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample, a gather and a whole texel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB8QgAAsUIAAHhCAAD8QQAAREIAAGpCAAAAQgAAo0IAAKZCAAAyQgAApEIAAIdCAACKQgAAvUIAAFBCAADLQgAAAAAAAAAAAAAAAAAAAAAAAGRCAACFQgAAIEIAALNCAAC2QgAAUkIAALRCAACXQgAAmkIAAM1CAABwQgAA20IAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAxkIAAHJCAADEQgAAp0IAAKpCAADdQgAAiEIAAOtCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6QgAA7UIAAJhCAAD7Qg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample, a gather and a whole texel, upside down",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjkIAAMFCAACMQgAAHkIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJ5CAADRQgAAnEIAAD5CAACCQgAAlUIAAEBCAADDQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACuQgAA4UIAAKxCAABeQgAAkkIAAKVCAABgQgAA00IAANZCAACJQgAA1EIAALdCAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

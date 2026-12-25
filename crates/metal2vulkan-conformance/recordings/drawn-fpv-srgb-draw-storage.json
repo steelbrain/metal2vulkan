@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "drawn-fpv-srgb-draw-storage",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fpv_srgb_draw_storage.ll",
+      "entry": "fpv_srgb_vertex_write",
+      "source_sha256": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+    },
+    {
+      "fixture": "engine/fpv_srgb_draw_storage.air.ll",
+      "entry": "fpv_srgb_vertex_write",
+      "source_sha256": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fpv_srgb_draw_storage",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35dd732c5dc27582830992b27dfeed05647e9bd9c9977b23f103df3122ae225e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fpv_srgb_draw_storage",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4b2a37ad65ae7d5ac0619d7fd5786601468a85a3047bcde7e854f8412f6ab7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texels a vertex function writes, rgba16-float",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b3b576f864542b684aec66190f0bf0375590aa20a75599ceca021b46a5828f4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fpv_srgb_draw_storage",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels a vertex function writes, rgba16-float",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex texture 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPAA4ADQAPAAAADwAOgAAADwAOAA0ADwAAAA8ADoAAAA8ADgANAA8AAAAPAA6AAAAPAA4ADQAPAAAADwAOgAAADwAOAA0ADwAAAA8ADoAAAA8ADgANAA8AAAAPAA6AAAAPAA4ADQAPAAAADwAOgAAADwAOAA0AAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

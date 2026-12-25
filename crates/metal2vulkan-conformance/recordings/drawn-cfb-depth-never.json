@@ -1,0 +1,538 @@
+{
+  "format": 1,
+  "case": "drawn-cfb-depth-never",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_full",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_full",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_count",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_count",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_count_early",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_count_early",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_count_discard",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_count_discard",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_red_early",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_red_early",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.ll",
+      "entry": "cfb_dn_count_vertices",
+      "source_sha256": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+    },
+    {
+      "fixture": "engine/cfb_depth_never.air.ll",
+      "entry": "cfb_dn_count_vertices",
+      "source_sha256": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/cfb_depth_never",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2c0baf86ec9195d75a2136a171ba679ec2ed65dc61967d2b3ebdf28b8af22a7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/cfb_depth_never",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15b0f114044aa4e9447adfbf1c051a8c22672c4f8516d45d327aab2c850cba2d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a function that writes memory runs and the test drops its color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01b1a2c743e0e9c34b0e427fc09c305cebf03839f1fe224b94231ab6df74dd6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "under early tests it does not run",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9875e11c21b35ec4c05df45a23289790d48ad0523663a05e8791cfe765010f41"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one that writes memory, then discards",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ac36bbc9cfc60e94d6f89f4408cc957b62a4092728297677c47fd0a2084622b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a color under early tests",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f84af2c623e7b2fb2b7fba033c6abf5baf451477fc0a5e8f03e314c90d66a60"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a counting vertex function under Always",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47c89473f5e399c6da0f9578ee03f6e2b67f2b62c88c6da57da5717ab30e060a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/cfb_depth_never",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a function that writes memory runs and the test drops its color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "under early tests it does not run",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one that writes memory, then discards",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a color under early tests",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a counting vertex function under Always",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

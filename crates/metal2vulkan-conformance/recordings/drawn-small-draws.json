@@ -1,0 +1,174 @@
+{
+  "format": 1,
+  "case": "drawn-small-draws",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "examples/small_draws.ll",
+      "entry": "placed_vertex",
+      "source_sha256": "809bde0c3ad49ef2742795668d8cdaa2c6efc33fb24cd843cdd0b5b517c87d10"
+    },
+    {
+      "fixture": "examples/small_draws.air.ll",
+      "entry": "placed_vertex",
+      "source_sha256": "ba46a8b8973ae5da5b04c259713409a040e1e9944e210f88df60cbe5ae84e71f"
+    },
+    {
+      "fixture": "examples/small_draws.ll",
+      "entry": "lit_fragment",
+      "source_sha256": "809bde0c3ad49ef2742795668d8cdaa2c6efc33fb24cd843cdd0b5b517c87d10"
+    },
+    {
+      "fixture": "examples/small_draws.air.ll",
+      "entry": "lit_fragment",
+      "source_sha256": "ba46a8b8973ae5da5b04c259713409a040e1e9944e210f88df60cbe5ae84e71f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:examples/small_draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "809bde0c3ad49ef2742795668d8cdaa2c6efc33fb24cd843cdd0b5b517c87d10"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/small_draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ba46a8b8973ae5da5b04c259713409a040e1e9944e210f88df60cbe5ae84e71f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a lit quad of three vertex buffers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79b56b37bf4bf8c8ff0d71e89825bb41d2098346d7131be44f1615404d351514"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library examples/small_draws",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a lit quad of three vertex buffers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAMgA1ADoAOAA3ADcAPQA+gDgAN4A+AECAOoA4QEAAQMA8gDoANgAwADSANQA7gDwANoA1AD2APgA5gDcAPwBAgD2AN0BAAEGAPgAAADQAOIA4ADkAOQA8gDoAOoA8gD7APAA2AD9AQMA9ADiAQABBADZAOAA0ADkAOUA5ADo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

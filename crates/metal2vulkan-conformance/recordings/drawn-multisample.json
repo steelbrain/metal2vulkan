@@ -1,0 +1,362 @@
+{
+  "format": 1,
+  "case": "drawn-multisample",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/bary_weights.ll",
+      "entry": "bw_vertex",
+      "source_sha256": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+    },
+    {
+      "fixture": "engine/bary_weights.air.ll",
+      "entry": "bw_vertex",
+      "source_sha256": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+    },
+    {
+      "fixture": "engine/cof_offsets.ll",
+      "entry": "cof_flat",
+      "source_sha256": "476a9cf0efe74ac16a4fffa872188e3fc33aec660240c997c2328df21c500a5d"
+    },
+    {
+      "fixture": "engine/cof_offsets.air.ll",
+      "entry": "cof_flat",
+      "source_sha256": "9be4e2302112b8ae27722f9c1be2b881d690f35b2eec324a6bb0f72f1be59691"
+    },
+    {
+      "fixture": "engine/multisample.ll",
+      "entry": "multisample_vertex",
+      "source_sha256": "e5ce943cdd16f54de3a0d703d039e271c570571c488199c1b39969ebe9b4fabf"
+    },
+    {
+      "fixture": "engine/multisample.air.ll",
+      "entry": "multisample_vertex",
+      "source_sha256": "41b8e44cf2eef490a61e9e6dc48819fa16510b1fd23d97772c21567e83a98674"
+    },
+    {
+      "fixture": "engine/multisample.ll",
+      "entry": "multisample_depth_at_sample",
+      "source_sha256": "e5ce943cdd16f54de3a0d703d039e271c570571c488199c1b39969ebe9b4fabf"
+    },
+    {
+      "fixture": "engine/multisample.air.ll",
+      "entry": "multisample_depth_at_sample",
+      "source_sha256": "41b8e44cf2eef490a61e9e6dc48819fa16510b1fd23d97772c21567e83a98674"
+    },
+    {
+      "fixture": "engine/multisample.ll",
+      "entry": "multisample_centroid_at_sample",
+      "source_sha256": "e5ce943cdd16f54de3a0d703d039e271c570571c488199c1b39969ebe9b4fabf"
+    },
+    {
+      "fixture": "engine/multisample.air.ll",
+      "entry": "multisample_centroid_at_sample",
+      "source_sha256": "41b8e44cf2eef490a61e9e6dc48819fa16510b1fd23d97772c21567e83a98674"
+    },
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/cof_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "476a9cf0efe74ac16a4fffa872188e3fc33aec660240c997c2328df21c500a5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/cof_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9be4e2302112b8ae27722f9c1be2b881d690f35b2eec324a6bb0f72f1be59691"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/multisample",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e5ce943cdd16f54de3a0d703d039e271c570571c488199c1b39969ebe9b4fabf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/multisample",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41b8e44cf2eef490a61e9e6dc48819fa16510b1fd23d97772c21567e83a98674"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the depth and w at each sample",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "03ee1230a52d0805fc49364a3de6f6baee2a70063cf0a7f2d4ecc2d24550249e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a centroid varying at each sample",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26a5dd56b8597a2afdf730945048c716ba0be4070a68b7fff733c8cd6a254b1e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/bary_weights",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/cof_offsets",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/multisample",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/sample_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the depth and w at each sample",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/AACAPwAAAEAAAIA/AAAAPwAAgD8AAEBAAACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAIA/AAAAAAAAgD8AAAA/AACAPwAAgD8AAIA/AAAAPwAAgD8AAABAAACAPwAAAD8AAIA/AABAQAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAIA/AAAAQAAAgD8AAAA/AACAPwAAQEAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/AACAPwAAAAAAAIA/AAAAPwAAgD8AAIA/AACAPwAAAD8AAIA/AAAAQAAAgD8AAAA/AACAPwAAQEAAAIA/AAAAPwAAgD8AAAAAAACAPwAAAD8AAIA/AACAPwAAgD8AAAA/AACAPwAAAEAAAIA/AAAAPwAAgD8AAEBAAACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwAAgD8AAABAAACAPwAAAD8AAIA/AABAQAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwAAgD8AAAAAAACAPwAAAD8AAIA/AACAPwAAgD8AAAA/AACAPwAAAEAAAIA/AAAAPwAAgD8AAEBAAACAPwAAAD8AAIA/AAAAAAAAgD8AAAA/AACAPwAAgD8AAIA/AAAAPwAAgD8AAABAAACAPwAAAD8AAIA/AABAQAAAgD8AAAA/AACAPwAAAAAAAIA/AAAAPwAAgD8AAIA/AACAPwAAAD8AAIA/AAAAQAAAgD8AAAA/AACAPwAAQEAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/AACAPwAAAEAAAIA/AAAAPwAAgD8AAEBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 4,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a centroid varying at each sample",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAEAAAIA/AAAAAAAAAAAAAEBAAAAAQAAAAAAAAAAAAACAQAAAQEAAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAABAAACAPwAAAAAAAAAAAABAQAAAAEAAAAAAAAAAAAAAgEAAAEBAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAQAAAgD8AAAAAAAAAAAAAQEAAAABAAAAAAAAAAAAAAIBAAABAQAAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAQAAAgD8AAAAAAAAAAAAAQEAAAABAAAAAAAAAAAAAAIBAAABAQAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAEAAAIA/AAAAAAAAAAAAAEBAAAAAQAAAAAAAAAAAAACAQAAAQEAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAABAAACAPwAAAAAAAAAAAABAQAAAAEAAAAAAAAAAAAAAgEAAAEBAAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 4,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

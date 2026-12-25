@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-tb-word-formats",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dfk_dead_fetch.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+    },
+    {
+      "fixture": "engine/dfk_dead_fetch.air.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+    },
+    {
+      "fixture": "engine/tb_word_formats.ll",
+      "entry": "tb_word_fragment",
+      "source_sha256": "bd263e71647985407f4e5802f9ac35021462615bc2ef502a429a82a4f75e1a7d"
+    },
+    {
+      "fixture": "engine/tb_word_formats.air.ll",
+      "entry": "tb_word_fragment",
+      "source_sha256": "072c835132231406db0db3b4c55a85ee2386d2ba0d91493c37c6308c0c92fe19"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/tb_word_formats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bd263e71647985407f4e5802f9ac35021462615bc2ef502a429a82a4f75e1a7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tb_word_formats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "072c835132231406db0db3b4c55a85ee2386d2ba0d91493c37c6308c0c92fe19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texels of a buffer of packed floats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cac7492366d8423038c0a445e2ff326e55b8fe40c5b4679f3424f23a599abe82"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/dfk_dead_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/tb_word_formats",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels of a buffer of packed floats",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAAA/AACAPwAAAD8AAMA/AACAPwAAgD8AAAAAAAAAAAAAAAAAAIA/AACgQAAAgD4AAMA/AACAPwAAgDgAAABHAACAOAAAgD8AAIA/AAAAQAAAAD8AAIA/AAAAPwAAwD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAgD8AAIA/AAAAQAAAAD8AAIA/AAAAPwAAwD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAgD8AAKBAAACAPgAAwD8AAIA/AACAOAAAAEcAAIA4AACAPwAAgD8AAABAAAAAPwAAgD8AAAA/AADAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

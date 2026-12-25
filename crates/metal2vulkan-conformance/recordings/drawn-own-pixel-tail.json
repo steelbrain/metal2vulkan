@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "drawn-own-pixel-tail",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.ll",
+      "entry": "opt_vertex",
+      "source_sha256": "d50138a1241cccceafdf4c9191eda6fd80d14e0928850da7f930464f683e50bd"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.air.ll",
+      "entry": "opt_vertex",
+      "source_sha256": "ee98fdb58d90ac380150cc6fc1fdef757011e3a5e62672da6fbf0e2b6725d3cc"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.ll",
+      "entry": "opt_read_tinted",
+      "source_sha256": "d50138a1241cccceafdf4c9191eda6fd80d14e0928850da7f930464f683e50bd"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.air.ll",
+      "entry": "opt_read_tinted",
+      "source_sha256": "ee98fdb58d90ac380150cc6fc1fdef757011e3a5e62672da6fbf0e2b6725d3cc"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.ll",
+      "entry": "opt_read_two",
+      "source_sha256": "d50138a1241cccceafdf4c9191eda6fd80d14e0928850da7f930464f683e50bd"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.air.ll",
+      "entry": "opt_read_two",
+      "source_sha256": "ee98fdb58d90ac380150cc6fc1fdef757011e3a5e62672da6fbf0e2b6725d3cc"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.ll",
+      "entry": "opt_read_and_first",
+      "source_sha256": "d50138a1241cccceafdf4c9191eda6fd80d14e0928850da7f930464f683e50bd"
+    },
+    {
+      "fixture": "own_pixel_tail/own_pixel_tail.air.ll",
+      "entry": "opt_read_and_first",
+      "source_sha256": "ee98fdb58d90ac380150cc6fc1fdef757011e3a5e62672da6fbf0e2b6725d3cc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:own_pixel_tail/own_pixel_tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d50138a1241cccceafdf4c9191eda6fd80d14e0928850da7f930464f683e50bd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:own_pixel_tail/own_pixel_tail",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ee98fdb58d90ac380150cc6fc1fdef757011e3a5e62672da6fbf0e2b6725d3cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel and a tint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8450402504cec37de5555a120df23ea4dc791b9434a22d882f4bee65b5bef68a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the texels of two textures",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3d9a2757d578816bff15177b4f99c83651e02ffd024558e8d574791d794cd19a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel and another texture's first",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31f0b80b5ecc03662dadcac7dc7c27a21c97aa80477c30ba8c9c2efa81df1b8f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library own_pixel_tail/own_pixel_tail",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a texel and a tint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAEEAAAGBAAACYQAAAAEAAAFBAAACQQAAAuEAAAEBAAACIQAAAsEAAANhAAACAQAAAqEAAANBAAAD4QAAAoEAAAMhAAADwQAAADEEAAMBAAADoQAAACEEAABxBAADgQAAABEEAABhBAAAsQQAAAEEAABRBAAAoQQAAPEEAgJZDACCXQwDAl0MAYJhDAACXQwCgl0MAQJhDAOCYQwCAl0MAIJhDAMCYQwBgmUMAAJhDAKCYQwBAmUMA4JlDAICYQwAgmUMAwJlDAGCaQwAAmUMAoJlDAECaQwDgmkMAgJlDACCaQwDAmkMAYJtDAACaQwCgmkMAQJtDAOCbQwBAFkQAkBZEAOAWRAAwF0QAgBZEANAWRAAgF0QAcBdEAMAWRAAQF0QAYBdEALAXRAAAF0QAUBdEAKAXRADwF0QAQBdEAJAXRADgF0QAMBhEAIAXRADQF0QAIBhEAHAYRADAF0QAEBhEAGAYRACwGEQAABhEAFAYRACgGEQA8BhE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 3,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the texels of two textures",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAIBAAACQQAAAoEAAALBAAADAQAAA0EAAAOBAAADwQAAAAEEAAAhBAAAQQQAAGEEAACBBAAAoQQAAMEEAADhBAABAQQAASEEAAFBBAABYQQAAYEEAAGhBAABwQQAAeEEAABZEACAWRABAFkQAYBZEAIAWRACgFkQAwBZEAOAWRAAAF0QAIBdEAEAXRABgF0QAgBdEAKAXRADAF0QA4BdEAAAYRAAgGEQAQBhEAGAYRACAGEQAoBhEAMAYRADgGEQAABlEACAZRABAGUQAYBlEAIAZRACgGUQAwBlEAOAZRAAAlkQAEJZEACCWRAAwlkQAQJZEAFCWRABglkQAcJZEAICWRACQlkQAoJZEALCWRADAlkQA0JZEAOCWRADwlkQAAJdEABCXRAAgl0QAMJdEAECXRABQl0QAYJdEAHCXRACAl0QAkJdEAKCXRACwl0QAwJdEANCXRADgl0QA8JdE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 3,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel and another texture's first",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgQAAA+EAAAAhBAAAUQQAAAEEAAAxBAAAYQQAAJEEAABBBAAAcQQAAKEEAADRBAAAgQQAALEEAADhBAABEQQAAMEEAADxBAABIQQAAVEEAAEBBAABMQQAAWEEAAGRBAABQQQAAXEEAAGhBAAB0QQAAYEEAAGxBAAB4QQAAgkEAgJlDAOCZQwBAmkMAoJpDAACaQwBgmkMAwJpDACCbQwCAmkMA4JpDAECbQwCgm0MAAJtDAGCbQwDAm0MAIJxDAICbQwDgm0MAQJxDAKCcQwAAnEMAYJxDAMCcQwAgnUMAgJxDAOCcQwBAnUMAoJ1DAACdQwBgnUMAwJ1DACCeQwDAF0QA8BdEACAYRABQGEQAABhEADAYRABgGEQAkBhEAEAYRABwGEQAoBhEANAYRACAGEQAsBhEAOAYRAAQGUQAwBhEAPAYRAAgGUQAUBlEAAAZRAAwGUQAYBlEAJAZRABAGUQAcBlEAKAZRADQGUQAgBlEALAZRADgGUQAEBpE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 3,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-leftovers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "reflection/leftovers.ll",
+      "entry": "reflection_cover",
+      "source_sha256": "6909e9f9a6d240ded716729f0145bda42ef025f07a09e2b8f250b609db16a214"
+    },
+    {
+      "fixture": "reflection/leftovers.air.ll",
+      "entry": "reflection_cover",
+      "source_sha256": "4ef969a9a56e2fb857fff9a4469c26f9841cea688f2397641bc7a84f2d52ca10"
+    },
+    {
+      "fixture": "reflection/render.ll",
+      "entry": "reflection_fragment_solid",
+      "source_sha256": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+    },
+    {
+      "fixture": "reflection/render.air.ll",
+      "entry": "reflection_fragment_solid",
+      "source_sha256": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:reflection/leftovers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6909e9f9a6d240ded716729f0145bda42ef025f07a09e2b8f250b609db16a214"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:reflection/leftovers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ef969a9a56e2fb857fff9a4469c26f9841cea688f2397641bc7a84f2d52ca10"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:reflection/render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:reflection/render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "its triangle over the target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66f9cdc90567a4575f5137f037d1a073074561cde0845a32fc104cfff0d9c817"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library reflection/leftovers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library reflection/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "its triangle over the target",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

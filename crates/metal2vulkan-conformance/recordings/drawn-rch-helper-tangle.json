@@ -1,0 +1,969 @@
+{
+  "format": 1,
+  "case": "drawn-rch-helper-tangle",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_vertex",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_vertex",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_sample_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_sample_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_dfdx_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_dfdx_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_quad_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_quad_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_lod_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_lod_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_quad_before",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_quad_before",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_sample_before",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_sample_before",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_unread",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_unread",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_merge_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_merge_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.ll",
+      "entry": "rch_tangle_loop_after",
+      "source_sha256": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+    },
+    {
+      "fixture": "engine/rch_helper_tangle.air.ll",
+      "entry": "rch_tangle_loop_after",
+      "source_sha256": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/rch_helper_tangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31d6e07dcbfb915488a67546a7951d5300fab8b79e5ce50f3b703f05ce78750b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/rch_helper_tangle",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0052465b55f835b67a81bb9309b890aca8f1daec174b8f8486429d592e7203d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample at the products, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dbb304ef0be97ca506c40fb4baed599b2f5014c7c0c89c6b01f288fc1f11b15d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a derivative of the products, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "47e849ef7c7157aa30761d302519695f771126869b0403dc2b0a59be75d2b702"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quad sum of the products, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2354f3358ba1926a89ff358b9f3939c9bd4c58390d6b0248e95fbea4a548c9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the level a sample there takes, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8850bf196819d5bad6583f733370dba73757b6db331389058481aaa6f2cb4499"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quad sum first, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "835f99ee58e0d459eb8991453e9d0a6ba9194e61c130c9984dd36baf898b88a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample first, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc559cc6bf280d6555ab2f850628605826088c2b1c51ac3f74eaaccac1a47e8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample beside the products, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81b42e938678c16a8521904f985c2e1d769e429df3d41cd7a15c8cd7bd7218f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample past the merge, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e9773bea9cb28a7def9fc6c216b100d207f72d96882d66a1c1a3ddb0a6d32f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample past a loop, in helpers alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a517070df62ed842d52a6ba13b565004679878e2a43973be7f4aa7fb57d9ff3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a derivative of the products, in every second quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f97fbee1930d28970c74f1b8c926039f44034d2028caa9776ba3bf5c8d2cafe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quad sum of the products, in every second quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a9aa760cd4764acf0e8a9499c820361f03bcf29e567f84593e579dc264a0129"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a quad sum first, in every second quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3803b147f8a5deeb7c0d9608cfa54a0d47904ed715032dfe2b999e6bc906652e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample first, in every second quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6afc156f53d5b25bb379f3265da70aa7f972bcaa0bf63ab2d7d7dc3a92b55e22"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample beside the products, in every second quad",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3bb69339d4cfca231db78d5d294712df07e265f1e71cf58db7caf4d3641cc16b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/rch_helper_tangle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a sample at the products, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a derivative of the products, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a quad sum of the products, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the level a sample there takes, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a quad sum first, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample first, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample beside the products, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwCAAD8AAII+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AACAPwCAAD8AAII+AACBPwDAgD8AAAA/AACBPgAAgT8AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAgD8AgAA/AACCPgAAgT8AwIA/AAAAPwAAgT4AAIE/AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAIA/AIAAPwAAgj4AAIE/AMCAPwAAAD8AAIE+AACBPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample past the merge, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQACAgD8AAAI/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample past a loop, in helpers alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQACAgD8AAAI/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQACAAEAAgIE/AAAAPwAAAUAAQABAAACBPwAABD8AwABAAAAAQACAgD8AAAI/AAABQADAAEAAAIA/AAABPwAAAUAAgABAAICBPwAAAD8AAAFAAEAAQAAAgT8AAAQ/AMAAQAAAAEAAgIA/AAACPwAAAUAAwABAAACAPwAAAT8AAAFAAIAAQACAgT8AAAA/AAABQABAAEAAAIE/AAAEPwDAAEAAAABAAICAPwAAAj8AAAFAAMAAQAAAgD8AAAE/AAABQAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a derivative of the products, in every second quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a quad sum of the products, in every second quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej4ACHo+AAh6PgAIej4ACHo+AAh6PgAIej4ACHo+AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a quad sum first, in every second quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample first, in every second quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample beside the products, in every second quad",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment texture 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8ACHo9AAiAPQAMgz0AAI49AAh6PQAIgD0ADIM9AACOPQCAgD8AgAE/AACAPgAAgT8AQIA/AAABPwAAhD4AwIA/AAh6PQAIgD0ADIM9AACOPQAIej0ACIA9AAyDPQAAjj0AgIA/AIABPwAAgD4AAIE/AECAPwAAAT8AAIQ+AMCAPwAIej0ACIA9AAyDPQAAjj0ACHo9AAiAPQAMgz0AAI49AICAPwCAAT8AAIA+AACBPwBAgD8AAAE/AACEPgDAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 8,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

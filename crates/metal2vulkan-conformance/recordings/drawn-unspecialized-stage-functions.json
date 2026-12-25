@@ -1,0 +1,249 @@
+{
+  "format": 1,
+  "case": "drawn-unspecialized-stage-functions",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/unspecialized_stage_functions.ll",
+      "entry": "unspecialized_vertex_free",
+      "source_sha256": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.air.ll",
+      "entry": "unspecialized_vertex_free",
+      "source_sha256": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.ll",
+      "entry": "unspecialized_fragment_free",
+      "source_sha256": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.air.ll",
+      "entry": "unspecialized_fragment_free",
+      "source_sha256": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.ll",
+      "entry": "unspecialized_vertex",
+      "source_sha256": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.air.ll",
+      "entry": "unspecialized_vertex",
+      "source_sha256": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.ll",
+      "entry": "unspecialized_fragment",
+      "source_sha256": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+    },
+    {
+      "fixture": "engine/unspecialized_stage_functions.air.ll",
+      "entry": "unspecialized_fragment",
+      "source_sha256": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/unspecialized_stage_functions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a2b2b6f9e9b585caa0c0964a9aae1ab3a2d3082aa5907dacdb837f99925de78"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/unspecialized_stage_functions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23a968a33f36708cdfdd5b713de33c7e594495db223ce331914abea0746f70b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions beside constants they do not read",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "82db2b00d3823b02101408d9df9d542b3f3abf4cc70106030c9595510245d7f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions that read a constant each",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0da60030f36cbee09cfa583955476843693e1418b82cf25d931601648a816a8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/unspecialized_stage_functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions beside constants they do not read",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "functions that read a constant each",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAQD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

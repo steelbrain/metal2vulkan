@@ -1172,6 +1172,8 @@ pub struct RenderPipelineSpec<'a> {
     /// ([`RenderPipelineSpec::assigning_arrays`]). The runtime's descriptor is a struct a caller
     /// fills, so this moves only Metal's leg: both ways must make one pipeline.
     pub assigned_arrays: bool,
+    /// `maxVertexAmplificationCount`: 1 is Metal's default.
+    pub amplification: u32,
 }
 
 /// The private fixed-function state of `MTLRenderPipelineDescriptor` OpenGL on Metal sets: Apple
@@ -1308,6 +1310,7 @@ impl<'a> RenderPipelineSpec<'a> {
             input_primitive_topology: PrimitiveTopologyClass::Unspecified,
             private: PrivateState::NONE,
             assigned_arrays: false,
+            amplification: 1,
         }
     }
 
@@ -1476,6 +1479,10 @@ impl<'a> RenderPipelineSpec<'a> {
         }
         if self.assigned_arrays {
             bytes.push(0xf6);
+        }
+        if self.amplification != 1 {
+            bytes.push(0xf5);
+            bytes.extend(self.amplification.to_le_bytes());
         }
         bytes
     }
@@ -2323,6 +2330,26 @@ pub enum RenderStep {
         after: RenderStages,
         before: RenderStages,
     } => "memoryBarrierWithResources",
+    /// `setTileBuffer:offset:atIndex:`.
+    TileBuffer {
+        buffer: Handle,
+        offset: u64,
+        index: u32,
+    } => "setTileBuffer",
+    /// `setTileTexture:atIndex:`.
+    TileTexture { texture: Handle, index: u32 } => "setTileTexture",
+    /// `setThreadgroupMemoryLength:offset:atIndex:`: where in the memory the pass gives each tile
+    /// a `[[threadgroup(n)]]` argument of its tile and fragment functions lies.
+    TileThreadgroupMemory {
+        length: u32,
+        offset: u32,
+        index: u32,
+    } => "setThreadgroupMemoryLength",
+    /// `dispatchThreadsPerTile:` of the tile pipeline set last ([`RenderStep::Pipeline`]).
+    DispatchThreadsPerTile(value: [u32; 3]) => "dispatchThreadsPerTile",
+    /// `setVertexAmplificationCount:viewMappings:`: a mapping an amplification, its viewport and
+    /// its render target slice added to those the vertex function chooses.
+    VertexAmplification(value: Vec<[u32; 2]>) => "setVertexAmplificationCount",
     /// `useResource:usage:`, Metal's deprecated form, which names every render stage.
     UseResource {
         resource: StepResource,
@@ -2635,6 +2662,21 @@ pub struct RenderPass {
     /// `setOpenGLModeEnabled:` of the pass's descriptor, Apple SPI, sent where it is true: the
     /// indexed lists of its encoder restart as its strips do, and a `NO` turns restart off.
     pub opengl_mode: bool,
+    /// The pass's tiles, where it states them.
+    pub tiles: Option<Tiles>,
+    /// `rasterizationRateMap`.
+    pub rate_map: Option<Handle>,
+}
+
+/// What a pass states of its tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tiles {
+    /// `tileWidth` and `tileHeight`.
+    pub size: [u32; 2],
+    /// `imageblockSampleLength`, in bytes.
+    pub imageblock_sample_length: u32,
+    /// `threadgroupMemoryLength`, in bytes.
+    pub threadgroup_memory_length: u32,
 }
 
 impl RenderPass {
@@ -2652,6 +2694,8 @@ impl RenderPass {
             positions: Vec::new(),
             raster_samples: 1,
             opengl_mode: false,
+            tiles: None,
+            rate_map: None,
         }
     }
 
@@ -2796,6 +2840,22 @@ impl RenderPass {
         }
         if self.opengl_mode {
             bytes.extend(b"openGLModeEnabled");
+        }
+        if let Some(tiles) = self.tiles {
+            let lengths = [
+                tiles.imageblock_sample_length,
+                tiles.threadgroup_memory_length,
+            ];
+            bytes.extend(
+                tiles
+                    .size
+                    .into_iter()
+                    .chain(lengths)
+                    .flat_map(u32::to_le_bytes),
+            );
+        }
+        if self.rate_map.is_some() {
+            bytes.extend(b"rasterizationRateMap");
         }
         bytes
     }

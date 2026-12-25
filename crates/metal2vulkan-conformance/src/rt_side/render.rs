@@ -725,6 +725,9 @@ impl RtSide<'_> {
         pass: &RenderPass,
         notes: &mut Vec<rt::PrecisionNote>,
     ) -> Answer<()> {
+        if pass.rate_map.is_some() {
+            return Err(Failure::unavailable("rasterizationRateMap"));
+        }
         let mut descriptor = rt::RenderPassDescriptor::default();
         if let Some(size) = pass.size {
             descriptor.render_target_width = size[0];
@@ -1322,6 +1325,11 @@ impl RtSide<'_> {
                 }
                 encoder.memory_barrier().map_err(of_rt)
             }
+            RenderStep::TileBuffer { .. }
+            | RenderStep::TileTexture { .. }
+            | RenderStep::TileThreadgroupMemory { .. }
+            | RenderStep::VertexAmplification(_)
+            | RenderStep::DispatchThreadsPerTile(_) => Err(Failure::unavailable(step.call())),
             RenderStep::UseResource {
                 resource: held,
                 usage: bits,

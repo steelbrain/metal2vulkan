@@ -1,0 +1,335 @@
+{
+  "format": 1,
+  "case": "drawn-handles",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dfk_dead_fetch.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+    },
+    {
+      "fixture": "engine/dfk_dead_fetch.air.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+    },
+    {
+      "fixture": "engine/handles.ll",
+      "entry": "fragment_select_sample",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "engine/handles.air.ll",
+      "entry": "fragment_select_sample",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "engine/handles.ll",
+      "entry": "fragment_select_lod",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "engine/handles.air.ll",
+      "entry": "fragment_select_lod",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "engine/handles.ll",
+      "entry": "argument_buffer_fragment_sample",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "engine/handles.air.ll",
+      "entry": "argument_buffer_fragment_sample",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/handles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/handles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture chosen by the pixel, at a level and biased",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31d4d2969e00a0c504c1314cec7742ced930f8c1de1f5a179dcdfe338ec1bd22"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the level a texture chosen by the pixel would take",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31b20811d6831f5f51556f9837a117456ef4e1147a6152b2984bd08891d4e7ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a cube, an image, a depth and an array of an argument buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8ee94e59763212ffba0945129d41457da6c0e3764cc2ae31584c29ea2a0f0d5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/dfk_dead_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/handles",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a texture chosen by the pixel, at a level and biased",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RQAgekUAQHpFAGB6RQCAekUAoHpFAMB6RQDgekUAAHtFACB7RQBAe0UAYHtFAIB7RQCge0UAwHtFAOB7RQAAfEUAIHxFAEB8RQBgfEUAgHxFAKB8RQDAfEUA4HxFAAB9RQAgfUUAQH1FAGB9RQCAfUUAoH1FAMB9RQDgfUUAAABCAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABAQgAAREIAAEhCAABMQgAAUEIAAFRCAABYQgAAXEIAAGBCAABkQgAAaEIAAGxCAABwQgAAdEIAAHhCAAB8QgAAgUUAEIFFACCBRQAwgUUAQIFFAFCBRQBggUUAcIFFAICBRQCQgUUAoIFFALCBRQDAgUUA0IFFAOCBRQDwgUUAAIJFABCCRQAggkUAMIJFAECCRQBQgkUAYIJFAHCCRQCAgkUAkIJFAKCCRQCwgkUAwIJFANCCRQDggkUA8IJFAADAQgAAwkIAAMRCAADGQgAAyEIAAMpCAADMQgAAzkIAANBCAADSQgAA1EIAANZCAADYQgAA2kIAANxCAADeQgAA4EIAAOJCAADkQgAA5kIAAOhCAADqQgAA7EIAAO5CAADwQgAA8kIAAPRCAAD2QgAA+EIAAPpCAAD8QgAA/kIAAIVFABCFRQAghUUAMIVFAECFRQBQhUUAYIVFAHCFRQCAhUUAkIVFAKCFRQCwhUUAwIVFANCFRQDghUUA8IVFAACGRQAQhkUAIIZFADCGRQBAhkUAUIZFAGCGRQBwhkUAgIZFAJCGRQCghkUAsIZFAMCGRQDQhkUA4IZFAPCGRQAAIEMAACFDAAAiQwAAI0MAACRDAAAlQwAAJkMAACdDAAAoQwAAKUMAACpDAAArQwAALEMAAC1DAAAuQwAAL0MAADBDAAAxQwAAMkMAADNDAAA0QwAANUMAADZDAAA3QwAAOEMAADlDAAA6QwAAO0MAADxDAAA9QwAAPkMAAD9DAACJRQAQiUUAIIlFADCJRQBAiUUAUIlFAGCJRQBwiUUAgIlFAJCJRQCgiUUAsIlFAMCJRQDQiUUA4IlFAPCJRQAAikUAEIpFACCKRQAwikUAQIpFAFCKRQBgikUAcIpFAICKRQCQikUAoIpFALCKRQDAikUA0IpFAOCKRQDwikUAAGBDAABhQwAAYkMAAGNDAABkQwAAZUMAAGZDAABnQwAAaEMAAGlDAABqQwAAa0MAAGxDAABtQwAAbkMAAG9DAABwQwAAcUMAAHJDAABzQwAAdEMAAHVDAAB2QwAAd0MAAHhDAAB5QwAAekMAAHtDAAB8QwAAfUMAAH5DAAB/Qw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 4,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the level a texture chosen by the pixel would take",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 4,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a cube, an image, a depth and an array of an argument buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQgAAKEEAAKhBAAD4QQAAIkIAAChBAACoQQAA+EEAACJCAAAoQQAAqEEAAPhBAAAiQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-fan-clip-distances",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/cof_offsets.ll",
+      "entry": "cof_flat",
+      "source_sha256": "476a9cf0efe74ac16a4fffa872188e3fc33aec660240c997c2328df21c500a5d"
+    },
+    {
+      "fixture": "engine/cof_offsets.air.ll",
+      "entry": "cof_flat",
+      "source_sha256": "9be4e2302112b8ae27722f9c1be2b881d690f35b2eec324a6bb0f72f1be59691"
+    },
+    {
+      "fixture": "engine/fan_clip_distances.ll",
+      "entry": "fan_clip_triangle",
+      "source_sha256": "68ec7449285dcd1fb8212b012835d743d8b65867cf6aa2849cb6eb1da6259019"
+    },
+    {
+      "fixture": "engine/fan_clip_distances.air.ll",
+      "entry": "fan_clip_triangle",
+      "source_sha256": "45a0c9ca0e182ca91b4a664c5a6b50f4fabc1a1fd9fcbe21345950c33513b191"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/cof_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "476a9cf0efe74ac16a4fffa872188e3fc33aec660240c997c2328df21c500a5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/cof_offsets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9be4e2302112b8ae27722f9c1be2b881d690f35b2eec324a6bb0f72f1be59691"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/fan_clip_distances",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68ec7449285dcd1fb8212b012835d743d8b65867cf6aa2849cb6eb1da6259019"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fan_clip_distances",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "45a0c9ca0e182ca91b4a664c5a6b50f4fabc1a1fd9fcbe21345950c33513b191"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six clip distances, none below zero",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f732b4b77831b78b786e8144bd1745b46a7dec8b8bf9236c8018b6f4043c9522"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/cof_offsets",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/fan_clip_distances",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "six clip distances, none below zero",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAPwAAgD4AAIA/AACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAPwAAgD4AAIA/AACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AACAPwAAAD8AAIA+AACAPwAAgD8AAAA/AACAPgAAgD8AAIA/AAAAPwAAgD4AAIA/AAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -270,7 +270,7 @@ impl Case for Programs {
             at: "programs".to_owned(),
             failure: Failure::named("AuthoredCaseNotRead", why),
         })?;
-        let mut bench = Bench::of(self.fixture(), side, sites)?;
+        let mut bench = Bench::at("library", self.fixture(), side, sites)?;
         for (row, program) in &programs {
             match bench.run(side, program) {
                 Ok(answer) => sites.push(Node {
@@ -311,6 +311,10 @@ pub(super) struct Program {
     function_constants: Vec<Constant>,
     #[serde(default)]
     threadgroup_memory: Vec<Threadgroup>,
+    /// The size of each threadgroup's explicit imageblock, which [`super::fixture_programs`]' rows
+    /// state.
+    #[serde(default)]
+    imageblock: Option<[u32; 2]>,
     #[serde(default)]
     kernel_stage_inputs: Vec<StageIn>,
     #[serde(default)]
@@ -342,7 +346,7 @@ const SILENT: [&str; 11] = [
 /// Which bytes of what the kernel wrote are the answer.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Output {
+pub(super) enum Output {
     Buffer {
         binding: u32,
         offset: usize,
@@ -381,9 +385,9 @@ enum Role {
 
 /// Where a resource goes: its own index, or the member of the argument buffer bound at an index.
 #[derive(Clone, Copy, Debug, Deserialize)]
-struct Place {
+pub(super) struct Place {
     #[serde(default)]
-    binding: u32,
+    pub(super) binding: u32,
     #[serde(default)]
     buffer_binding: u32,
     #[serde(default)]
@@ -392,7 +396,7 @@ struct Place {
 
 /// The bytes a resource starts from, under whichever of its two names the role gives them.
 #[derive(Debug, Deserialize)]
-struct Start {
+pub(super) struct Start {
     #[serde(default)]
     bytes_b64: Option<Base64>,
     #[serde(default)]
@@ -400,7 +404,7 @@ struct Start {
 }
 
 impl Start {
-    fn bytes(&self) -> Result<&[u8], String> {
+    pub(super) fn bytes(&self) -> Result<&[u8], String> {
         match (&self.bytes_b64, &self.initial_bytes_b64) {
             (Some(bytes), None) | (None, Some(bytes)) => Ok(&bytes.0),
             _ => Err("a resource states its bytes once".to_owned()),
@@ -416,7 +420,7 @@ type Rest = BTreeMap<String, serde_json::Value>;
 struct Base64(#[serde(with = "crate::base64_bytes")] Vec<u8>);
 
 #[derive(Debug, Deserialize)]
-struct Bytes {
+pub(super) struct Bytes {
     #[serde(flatten)]
     place: Place,
     role: Role,
@@ -486,9 +490,9 @@ const fn one() -> u32 {
 }
 
 #[derive(Debug, Deserialize)]
-struct Texture {
+pub(super) struct Texture {
     #[serde(flatten)]
-    place: Place,
+    pub(super) place: Place,
     role: Role,
     texture_type: Kind,
     format: String,
@@ -605,7 +609,7 @@ impl Texture {
 }
 
 #[derive(Debug, Deserialize)]
-struct Sampler {
+pub(super) struct Sampler {
     #[serde(flatten)]
     place: Place,
     address_mode: String,
@@ -649,7 +653,7 @@ impl Sampler {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Constant {
+pub(super) struct Constant {
     index: u32,
     scalar_type: String,
     #[serde(default = "one")]
@@ -658,7 +662,7 @@ struct Constant {
 }
 
 impl Constant {
-    fn value(&self) -> Result<ConstantValue, String> {
+    pub(super) fn value(&self) -> Result<ConstantValue, String> {
         let scalar = match self.scalar_type.as_str() {
             "bool" => "bool",
             "i8" => "char",
@@ -704,11 +708,22 @@ struct StageIn {
 }
 
 /// A row's own statement that this family cannot run: an error of the suite's data.
-fn stated(why: String) -> Failure {
+pub(super) fn stated(why: String) -> Failure {
     Failure::named("AuthoredCaseNotRun", why)
 }
 
 impl Program {
+    fn resources(&self) -> Resources<'_> {
+        Resources {
+            buffers: &self.buffers,
+            textures: &self.textures,
+            samplers: &self.samplers,
+            argument_buffer_buffers: &self.argument_buffer_buffers,
+            argument_buffer_textures: &self.argument_buffer_textures,
+            argument_buffer_samplers: &self.argument_buffer_samplers,
+        }
+    }
+
     /// Why the family cannot run what the case states, if it cannot.
     pub(super) fn check(&self) -> Result<(), String> {
         if self.stage != "kernel" || self.dispatch.is_none() {
@@ -725,14 +740,7 @@ impl Program {
                 return Err(format!("the family does not run `{field}`"));
             }
         }
-        let rests = (self.buffers.iter().chain(&self.argument_buffer_buffers))
-            .map(|of| &of.rest)
-            .chain((self.textures.iter().chain(&self.argument_buffer_textures)).map(|of| &of.rest))
-            .chain((self.samplers.iter().chain(&self.argument_buffer_samplers)).map(|of| &of.rest));
-        if let Some(field) = rests.flat_map(BTreeMap::keys).next() {
-            return Err(format!("the family does not run a resource's `{field}`"));
-        }
-        Ok(())
+        self.resources().check()
     }
 
     /// The stage input, and the bind step of each attribute's buffer: the attributes in the order
@@ -788,21 +796,118 @@ pub(super) struct Bench {
     /// Whether the fixture declares function constants: Metal makes no pipeline of a function one
     /// of them gates but through its constant values, which may be none.
     constants: bool,
-    library: Handle,
+    pub(super) library: Handle,
     /// Each pipeline, by its entry point and the constants it was specialized with.
     pipelines: Vec<(String, Handle)>,
 }
 
-/// One resource of a row: what it is, where it goes, whether the kernel writes it.
-struct Placed {
+/// The resources a row binds to one function.
+#[derive(Clone, Copy)]
+pub(super) struct Resources<'a> {
+    pub(super) buffers: &'a [Bytes],
+    pub(super) textures: &'a [Texture],
+    pub(super) samplers: &'a [Sampler],
+    pub(super) argument_buffer_buffers: &'a [Bytes],
+    pub(super) argument_buffer_textures: &'a [Texture],
+    pub(super) argument_buffer_samplers: &'a [Sampler],
+}
+
+impl Resources<'_> {
+    /// The field of a resource no family of this kind runs, if one states one.
+    pub(super) fn check(&self) -> Result<(), String> {
+        let rests = (self.buffers.iter().chain(self.argument_buffer_buffers))
+            .map(|of| &of.rest)
+            .chain((self.textures.iter().chain(self.argument_buffer_textures)).map(|of| &of.rest))
+            .chain((self.samplers.iter().chain(self.argument_buffer_samplers)).map(|of| &of.rest));
+        match rests.flat_map(BTreeMap::keys).next() {
+            Some(field) => Err(format!("the family does not run a resource's `{field}`")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// One call of an encoder that binds a resource, or makes one an argument buffer names resident.
+pub(super) enum Bound {
+    Buffer {
+        buffer: Handle,
+        offset: u64,
+        index: u32,
+    },
+    Texture {
+        texture: Handle,
+        index: u32,
+    },
+    Sampler {
+        sampler: Handle,
+        clamps: Option<[f32; 2]>,
+        index: u32,
+    },
+    Used {
+        resource: PassResource,
+        written: bool,
+    },
+}
+
+impl Bound {
+    fn step(self) -> ComputeStep {
+        match self {
+            Bound::Buffer {
+                buffer,
+                offset,
+                index,
+            } => ComputeStep::Buffer {
+                buffer,
+                offset,
+                index,
+            },
+            Bound::Texture { texture, index } => ComputeStep::Texture { texture, index },
+            Bound::Sampler {
+                sampler,
+                clamps: None,
+                index,
+            } => ComputeStep::Sampler { sampler, index },
+            Bound::Sampler {
+                sampler,
+                clamps: Some([lod_min, lod_max]),
+                index,
+            } => ComputeStep::ClampedSampler {
+                sampler,
+                lod_min,
+                lod_max,
+                index,
+            },
+            Bound::Used { resource, written } => ComputeStep::UseResource {
+                resource,
+                usage: match written {
+                    true => USAGE_READ | USAGE_WRITE,
+                    false => USAGE_READ,
+                },
+            },
+        }
+    }
+}
+
+/// A function's resources made on a side.
+pub(super) struct Placed<'a> {
+    /// The calls that bind them.
+    pub(super) bound: Vec<Bound>,
+    /// The bound buffers, each by its index.
+    pub(super) buffers: Vec<(u32, Handle)>,
+    /// The bound textures, each with the buffer under a texture buffer.
+    pub(super) textures: Vec<(&'a Texture, Handle, Option<Handle>)>,
+}
+
+/// One resource of an argument buffer: what it is, where it goes, whether the function writes it.
+struct Member {
     place: Place,
     resource: PassResource,
     written: bool,
 }
 
 impl Bench {
-    /// The bench of `fixture`'s kernels, its library made at the site `library`.
-    pub(super) fn of(
+    /// The bench of `fixture`'s functions, its library made at the site `at`.
+    pub(super) fn at(
+        at: &str,
         fixture: Fixture,
         side: &mut dyn Side,
         sites: &mut Sites,
@@ -812,7 +917,7 @@ impl Bench {
             atomics: text.contains("_explicit_texture_"),
             read_write: read_write(&text),
             constants: text.contains("air.function_constant"),
-            library: fixture.library(side, sites, "library")?,
+            library: fixture.library(side, sites, at)?,
             pipelines: Vec::new(),
         })
     }
@@ -847,70 +952,61 @@ impl Bench {
         Ok(pipeline)
     }
 
-    /// Dispatch `program`, and what it left: the command buffer's status and the answer's bytes.
-    pub(super) fn run(&mut self, side: &mut dyn Side, program: &Program) -> Answer<Node> {
-        let (input, binds) = program.stage_input(side)?;
-        let pipeline = self.pipeline(side, program, input.as_ref())?;
-        let mut steps = vec![ComputeStep::Pipeline(pipeline)];
-        steps.extend(binds);
-
+    /// Make `resources` on `side`, each buffer an argument buffer where others name it as theirs.
+    pub(super) fn place<'a>(
+        &self,
+        side: &mut dyn Side,
+        resources: Resources<'a>,
+    ) -> Answer<Placed<'a>> {
+        let mut bound = Vec::new();
         // The textures, each bound or a member of an argument buffer, and their buffers.
         let mut members: Vec<(Place, ArgumentSlot)> = Vec::new();
-        let mut named: Vec<Placed> = Vec::new();
+        let mut named: Vec<Member> = Vec::new();
         let mut textures: Vec<(&Texture, Handle, Option<Handle>)> = Vec::new();
-        for texture in &program.textures {
+        for texture in resources.textures {
             let (held, under) = texture.made(side, self)?;
-            steps.push(ComputeStep::Texture {
+            bound.push(Bound::Texture {
                 texture: held,
                 index: texture.place.binding,
             });
             textures.push((texture, held, under));
         }
-        for texture in &program.argument_buffer_textures {
+        for texture in resources.argument_buffer_textures {
             let (held, _) = texture.made(side, self)?;
             members.push((texture.place, ArgumentSlot::Texture(held)));
-            named.push(Placed {
+            named.push(Member {
                 place: texture.place,
                 resource: PassResource::Texture(held),
                 written: texture.role != Role::Input,
             });
         }
-        for buffer in &program.argument_buffer_buffers {
+        for buffer in resources.argument_buffer_buffers {
             let held = side.buffer(buffer.start.bytes().map_err(stated)?)?;
             let address = ArgumentSlot::Address {
                 buffer: held,
                 offset: 0,
             };
             members.push((buffer.place, address));
-            named.push(Placed {
+            named.push(Member {
                 place: buffer.place,
                 resource: PassResource::Buffer(held),
                 written: buffer.role != Role::Input,
             });
         }
-        for sampler in &program.samplers {
-            let held = side.sampler(&sampler.spec().map_err(stated)?)?;
-            let index = sampler.place.binding;
-            steps.push(match sampler.bind_lod_clamps {
-                None => ComputeStep::Sampler {
-                    sampler: held,
-                    index,
-                },
-                Some([lod_min, lod_max]) => ComputeStep::ClampedSampler {
-                    sampler: held,
-                    lod_min,
-                    lod_max,
-                    index,
-                },
+        for sampler in resources.samplers {
+            bound.push(Bound::Sampler {
+                sampler: side.sampler(&sampler.spec().map_err(stated)?)?,
+                clamps: sampler.bind_lod_clamps,
+                index: sampler.place.binding,
             });
         }
-        for sampler in &program.argument_buffer_samplers {
+        for sampler in resources.argument_buffer_samplers {
             let spec = sampler.spec().map_err(stated)?.for_argument_buffer();
             members.push((sampler.place, ArgumentSlot::Sampler(side.sampler(&spec)?)));
         }
 
         let mut buffers: Vec<(u32, Handle)> = Vec::new();
-        for buffer in &program.buffers {
+        for buffer in resources.buffers {
             let (bytes, index) = (buffer.start.bytes().map_err(stated)?, buffer.place.binding);
             let of = |(place, _): &&(Place, ArgumentSlot)| place.buffer_binding == index;
             let held = match members.iter().any(|member| of(&member)) {
@@ -920,35 +1016,55 @@ impl Bench {
                     side.argument_buffer(&argument_words(bytes, &held)?)?
                 }
             };
-            steps.push(ComputeStep::Buffer {
+            bound.push(Bound::Buffer {
                 buffer: held,
                 offset: buffer.offset,
                 index,
             });
             buffers.push((index, held));
         }
-        for of in &named {
+        for of in named {
             if !(buffers.iter()).any(|(index, _)| *index == of.place.buffer_binding) {
                 return Err(stated(
                     "a member of an argument buffer not bound".to_owned(),
                 ));
             }
-            steps.push(ComputeStep::UseResource {
+            bound.push(Bound::Used {
                 resource: of.resource,
-                usage: match of.written {
-                    true => USAGE_READ | USAGE_WRITE,
-                    false => USAGE_READ,
-                },
+                written: of.written,
             });
         }
+        Ok(Placed {
+            bound,
+            buffers,
+            textures,
+        })
+    }
+
+    /// Dispatch `program`, and what it left: the command buffer's status and the answer's bytes.
+    pub(super) fn run(&mut self, side: &mut dyn Side, program: &Program) -> Answer<Node> {
+        let (input, binds) = program.stage_input(side)?;
+        let pipeline = self.pipeline(side, program, input.as_ref())?;
+        let mut steps = vec![ComputeStep::Pipeline(pipeline)];
+        steps.extend(binds);
+
+        let Placed {
+            bound,
+            buffers,
+            textures,
+        } = self.place(side, program.resources())?;
+        steps.extend(bound.into_iter().map(Bound::step));
         for memory in &program.threadgroup_memory {
             steps.push(ComputeStep::ThreadgroupMemory {
                 length: memory.length,
                 index: memory.binding,
             });
         }
+        if let Some([width, height]) = program.imageblock {
+            steps.push(ComputeStep::ImageblockSize { width, height });
+        }
         let dispatch = program.dispatch.as_ref().expect("checked as it was read");
-        if input.is_some() {
+        if input.is_some() || dispatch.stage_in_region.is_some() {
             let whole = Region {
                 origin: [0; 3],
                 size: dispatch.grid,
@@ -1022,7 +1138,7 @@ fn argument_words(bytes: &[u8], members: &[&(Place, ArgumentSlot)]) -> Answer<Ve
 }
 
 /// The bytes `output` selects of what the pass left.
-fn answer(
+pub(super) fn answer(
     side: &mut dyn Side,
     output: &Output,
     buffers: &[(u32, Handle)],

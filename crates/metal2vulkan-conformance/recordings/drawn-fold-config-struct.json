@@ -1,0 +1,289 @@
+{
+  "format": 1,
+  "case": "drawn-fold-config-struct",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fold_config_struct.ll",
+      "entry": "cfg_vert",
+      "source_sha256": "e431e3ebe4d7f75f45dab13777e494cc9a347d978084e2c8bebb0197ea220b18"
+    },
+    {
+      "fixture": "engine/fold_config_struct.air.ll",
+      "entry": "cfg_vert",
+      "source_sha256": "93849719e46f9560a416baa94ae3c4fffecb4ee798e72dd6ba9eb7fbc09b7c10"
+    },
+    {
+      "fixture": "engine/fold_config_struct.ll",
+      "entry": "cfg_frag",
+      "source_sha256": "e431e3ebe4d7f75f45dab13777e494cc9a347d978084e2c8bebb0197ea220b18"
+    },
+    {
+      "fixture": "engine/fold_config_struct.air.ll",
+      "entry": "cfg_frag",
+      "source_sha256": "93849719e46f9560a416baa94ae3c4fffecb4ee798e72dd6ba9eb7fbc09b7c10"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fold_config_struct",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e431e3ebe4d7f75f45dab13777e494cc9a347d978084e2c8bebb0197ea220b18"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fold_config_struct",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93849719e46f9560a416baa94ae3c4fffecb4ee798e72dd6ba9eb7fbc09b7c10"
+                        }
+                      }
+                    },
+                    {
+                      "name": "two layers, blended over",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23219da82ce32efd0f6ece0308c6427ac255ef445c4dfa8263ff2dae28bdf17e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one layer, premultiplied",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7ec8dfc38587465d8ad1ed922d959b08033c9df01d7fabab0398e2a3a54e6a8c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "no texture, the difference",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9d22cc1060b1ddcd79f1bf9ee1a5e8a02fbbb6935e5fb240de89991ed55aea5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fold_config_struct",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "two layers, blended over",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAD8AAEA/AABAPwAAID8AABA/AACgPwAAID8AAOA+AADwPgAA0D8AABA/AACAPgAAID8AAJA/AABAPwAAgD8AAAA/AABAPwAAQD8AACA/AAAQPwAAoD8AACA/AADgPgAA8D4AANA/AAAQPwAAgD4AACA/AACQPwAAQD8AAIA/AAAAPwAAQD8AAEA/AAAgPwAAED8AAKA/AAAgPwAA4D4AAPA+AADQPwAAED8AAIA+AAAgPwAAkD8AAEA/AACAPwAAAD8AAEA/AABAPwAAID8AABA/AACgPwAAID8AAOA+AADwPgAA0D8AABA/AACAPgAAID8AAJA/AABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one layer, premultiplied",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQPwAAwD4AAEA/AAAAPwAAoD8AAMA+AAAAPwAAAD8AALA+AAAgPgAAgD0AAAA+AABAQAAAgD4AAEA/AACAPwAAkD8AAMA+AABAPwAAAD8AAKA/AADAPgAAAD8AAAA/AACwPgAAID4AAIA9AAAAPgAAQEAAAIA+AABAPwAAgD8AAJA/AADAPgAAQD8AAAA/AACgPwAAwD4AAAA/AAAAPwAAsD4AACA+AACAPQAAAD4AAEBAAACAPgAAQD8AAIA/AACQPwAAwD4AAEA/AAAAPwAAoD8AAMA+AAAAPwAAAD8AALA+AAAgPgAAgD0AAAA+AABAQAAAgD4AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no texture, the difference",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAABAAAAAPwAAAAAAAAA/AAAAQAAAAD8AAAAAAAAAPwAAAEAAAAA/AAAAAAAAAD8AAABAAAAAPwAAAAAAAAA/AAAAQAAAAD8AAAAAAAAAPwAAAEAAAAA/AAAAAAAAAD8AAABAAAAAPwAAAAAAAAA/AAAAQAAAAD8AAAAAAAAAPwAAAEAAAAA/AAAAAAAAAD8AAABAAAAAPwAAAAAAAAA/AAAAQAAAAD8AAAAAAAAAPwAAAEAAAAA/AAAAAAAAAD8AAABAAAAAPwAAAAAAAAA/AAAAQAAAAD8AAAAAAAAAPwAAAEAAAAA/AAAAAAAAAD8AAABAAAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused fragment binding in render encoder at Texture index 1."
+        }
+      }
+    }
+  ]
+}

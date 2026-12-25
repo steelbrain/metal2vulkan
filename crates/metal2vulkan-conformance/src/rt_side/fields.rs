@@ -70,7 +70,11 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         private,
         // How Metal's descriptor object is written: the runtime's is a struct.
         assigned_arrays: _,
+        amplification,
     } = *spec;
+    if amplification != 1 {
+        return Err(Failure::unavailable("maxVertexAmplificationCount"));
+    }
     let mut color_attachments: [Option<ColorAttachmentDescriptor>; 8] = Default::default();
     for (at, color) in colors.iter().enumerate() {
         let Some(color) = color else { continue };

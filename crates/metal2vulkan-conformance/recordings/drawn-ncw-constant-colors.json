@@ -1,0 +1,460 @@
+{
+  "format": 1,
+  "case": "drawn-ncw-constant-colors",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_vertex",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_vertex",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_constant_half",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_constant_half",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_constant_float",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_constant_float",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_constant_nan",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_constant_nan",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_constant_pair",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_constant_pair",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.ll",
+      "entry": "ncw_computed_half",
+      "source_sha256": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+    },
+    {
+      "fixture": "engine/ncw_constant_colors.air.ll",
+      "entry": "ncw_computed_half",
+      "source_sha256": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/ncw_constant_colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78a0bac224d39077e25904d372a61a4f1a8af90a45d67026573973a29260bb2d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/ncw_constant_colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dfa8d4f193d7b1560467c540a044294cc524cef6f37c29b1d15f5892db664c60"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a constant of halves",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20fc33744d329b15951bd62fb13c39b5048e6fd16782736ef1af3ed02200b542"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a constant of floats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a07b0a1a6df4cd94a688e516e60abab9880f70845aeb90c48287452f4c76c119"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a constant whose red is a NaN",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a758a087021e7c4c81dba2ad09c184b0fecb483ce8a0a25a07f5da8ecfec1a92"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a constant beside a computed color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a170979a1a09e433deae58c2c61c598143040fda03aa34877fc765e89f4f643f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a computed color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "acc04488ce82f409a7a40961d9e08ccf599346e6d3c004c78c3c81916b7c8b77"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/ncw_constant_colors",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a constant of halves",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a constant of floats",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a constant whose red is a NaN",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAANAA6ADwAAAA0ADoAPAAAADQAOgA8AAAANAA6ADwAAAA0ADoAPAAAADQAOgA8AAAANAA6ADwAAAA0ADoAPAAAADQAOgA8AAAANAA6ADwAAAA0ADoAPAAAADQAOgA8AAAANAA6ADwAAAA0ADoAPAAAADQAOgA8AAAANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a constant beside a computed color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADwAOAA0ADoAPAA4ADQAOgA8ADgANAA6ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAgICAgICAgIAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQECAgICAgICAg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a computed color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAgICAgICAgIAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQECAgICAgICAg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

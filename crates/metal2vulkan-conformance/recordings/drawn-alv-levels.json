@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "drawn-alv-levels",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/alv_levels.ll",
+      "entry": "alv_rect",
+      "source_sha256": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+    },
+    {
+      "fixture": "engine/alv_levels.air.ll",
+      "entry": "alv_rect",
+      "source_sha256": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+    },
+    {
+      "fixture": "engine/alv_levels.ll",
+      "entry": "alv_level1",
+      "source_sha256": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+    },
+    {
+      "fixture": "engine/alv_levels.air.ll",
+      "entry": "alv_level1",
+      "source_sha256": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+    },
+    {
+      "fixture": "engine/alv_levels.ll",
+      "entry": "alv_level2",
+      "source_sha256": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+    },
+    {
+      "fixture": "engine/alv_levels.air.ll",
+      "entry": "alv_level2",
+      "source_sha256": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+    },
+    {
+      "fixture": "engine/alv_levels.ll",
+      "entry": "alv_implicit",
+      "source_sha256": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+    },
+    {
+      "fixture": "engine/alv_levels.air.ll",
+      "entry": "alv_implicit",
+      "source_sha256": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/alv_levels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/alv_levels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a5c4a6fb6510e54f61bce68964e8626635b901aa0c451f8be34a1f7fbf96a711"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d88817c45e29dd57a8527f6259b0680e921572a4a0c344a1160da212e20da0e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the level of two texels a pixel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0990b11e886ec9bbba20f55eac64cebb3ca9a3ff389b660a9e269b12f2df91e1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/alv_levels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "level 1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAAMAAAEDAAACAwAAAoMAAAMDAAADgwAAAAMEAABDBAAAgwQAAMMEAAEDBAABQwQAAYMEAAHDBAACAwQAAiMEAAJDBAACYwQAAoMEAAKjBAACwwQAAuMEAAMDBAADIwQAA0MEAANjBAADgwQAA6MEAAPDBAAD4wQAAAMIAAATCAAAIwgAADMIAABDCAAAUwgAAGMIAABzCAAAgwgAAJMIAACjCAAAswgAAMMIAADTCAAA4wgAAPMIAAEDCAABEwgAASMIAAEzCAABQwgAAVMIAAFjCAABcwgAAYMIAAGTCAABowgAAbMIAAHDCAAB0wgAAeMIAAHzCAACAwg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "level 2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAB6RABAekQAgHpEAMB6RAAAe0QAQHtEAIB7RADAe0QAAHxEAEB8RACAfEQAwHxEAAB9RABAfUQAgH1EAMB9RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 2,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the level of two texels a pixel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAAMAAAEDAAACAwAAAoMAAAMDAAADgwAAAAMEAABDBAAAgwQAAMMEAAEDBAABQwQAAYMEAAHDBAACAwQAAiMEAAJDBAACYwQAAoMEAAKjBAACwwQAAuMEAAMDBAADIwQAA0MEAANjBAADgwQAA6MEAAPDBAAD4wQAAAMIAAATCAAAIwgAADMIAABDCAAAUwgAAGMIAABzCAAAgwgAAJMIAACjCAAAswgAAMMIAADTCAAA4wgAAPMIAAEDCAABEwgAASMIAAEzCAABQwgAAVMIAAFjCAABcwgAAYMIAAGTCAABowgAAbMIAAHDCAAB0wgAAeMIAAHzCAACAwg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

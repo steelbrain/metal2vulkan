@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "drawn-air-1-11-front-end",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/air_1_11_front_end.ll",
+      "entry": "a111_vs",
+      "source_sha256": "9ac78f629805b6b737493d1bf125411fd0354b782208bfe244d24146b1606b1c"
+    },
+    {
+      "fixture": "engine/air_1_11_front_end.air.ll",
+      "entry": "a111_vs",
+      "source_sha256": "4e714a5aa22a03783ca8067e9107ad2a3864a49f1abdaba66051bb7e2d3c5319"
+    },
+    {
+      "fixture": "engine/air_1_11_front_end.ll",
+      "entry": "a111_fs",
+      "source_sha256": "9ac78f629805b6b737493d1bf125411fd0354b782208bfe244d24146b1606b1c"
+    },
+    {
+      "fixture": "engine/air_1_11_front_end.air.ll",
+      "entry": "a111_fs",
+      "source_sha256": "4e714a5aa22a03783ca8067e9107ad2a3864a49f1abdaba66051bb7e2d3c5319"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/air_1_11_front_end",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9ac78f629805b6b737493d1bf125411fd0354b782208bfe244d24146b1606b1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/air_1_11_front_end",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4e714a5aa22a03783ca8067e9107ad2a3864a49f1abdaba66051bb7e2d3c5319"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a function constant left out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4eda2eb9733ff22fc6ba2ce810ec02de6cee3a6a6888fa82733d848015c275af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a function constant set",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe498257f9222007c48230592725fea0b562accd0fd9a3cf9afb0bcc04b5c03"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/air_1_11_front_end",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a function constant left out",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAA4D8AAABAAACAPwAAQD8AAOA/AAAAQAAAgD8AAKA/AADgPwAAAEAAAIA/AADgPwAA4D8AAABAAACAPwAAgD4AAKA/AAAAQAAAgD8AAEA/AACgPwAAAEAAAIA/AACgPwAAoD8AAABAAACAPwAA4D8AAKA/AAAAQAAAgD8AAIA+AABAPwAAAEAAAIA/AABAPwAAQD8AAABAAACAPwAAoD8AAEA/AAAAQAAAgD8AAOA/AABAPwAAAEAAAIA/AACAPgAAgD4AAABAAACAPwAAQD8AAIA+AAAAQAAAgD8AAKA/AACAPgAAAEAAAIA/AADgPwAAgD4AAABAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a function constant set",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPQAA4D4AAAA/AACAPwAAQD4AAOA+AAAAPwAAgD8AAKA+AADgPgAAAD8AAIA/AADgPgAA4D4AAAA/AACAPwAAgD0AAKA+AAAAPwAAgD8AAEA+AACgPgAAAD8AAIA/AACgPgAAoD4AAAA/AACAPwAA4D4AAKA+AAAAPwAAgD8AAIA9AABAPgAAAD8AAIA/AABAPgAAQD4AAAA/AACAPwAAoD4AAEA+AAAAPwAAgD8AAOA+AABAPgAAAD8AAIA/AACAPQAAgD0AAAA/AACAPwAAQD4AAIA9AAAAPwAAgD8AAKA+AACAPQAAAD8AAIA/AADgPgAAgD0AAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "format": 1,
+  "case": "drawn-seq-programs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/seq_programs.ll",
+      "entry": "seq_rect",
+      "source_sha256": "633a314bf126e0f391fc2b341cf58e178bd0dc7b066a49b66a1cf086170b44b6"
+    },
+    {
+      "fixture": "engine/seq_programs.air.ll",
+      "entry": "seq_rect",
+      "source_sha256": "625510b3c3d6014c734e7f167452fae88448b582cf523b2822f66793cd44a626"
+    },
+    {
+      "fixture": "engine/seq_programs.ll",
+      "entry": "seq_color",
+      "source_sha256": "633a314bf126e0f391fc2b341cf58e178bd0dc7b066a49b66a1cf086170b44b6"
+    },
+    {
+      "fixture": "engine/seq_programs.air.ll",
+      "entry": "seq_color",
+      "source_sha256": "625510b3c3d6014c734e7f167452fae88448b582cf523b2822f66793cd44a626"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/seq_programs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "633a314bf126e0f391fc2b341cf58e178bd0dc7b066a49b66a1cf086170b44b6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/seq_programs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "625510b3c3d6014c734e7f167452fae88448b582cf523b2822f66793cd44a626"
+                        }
+                      }
+                    },
+                    {
+                      "name": "rectangles of a color each",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f7d7826245040ae0edaaa41ccdb73f41fae8614a149d0538b6b03c9db1b50d6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/seq_programs",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "rectangles of a color each",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECBAgBAgQIAQIECAECBAgAAAAAAAAAAAAAAAAAAAAAAQIECAECBAgBAgQIB//wD/f/8A/3//AP9//wD/AAAAABAgQIAQIECAECBAgH//AP9//wD/f/8A/3//AP8AAAAAECBAgBAgQIAQIECAECBAgAAAAAAAAAAAAAAAAAAAAAAQIECAECBAgBAgQIAQIECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAwIBBAMCAQQDAgEAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

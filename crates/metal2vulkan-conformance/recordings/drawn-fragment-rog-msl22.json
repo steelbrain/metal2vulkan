@@ -1,0 +1,231 @@
+{
+  "format": 1,
+  "case": "drawn-fragment-rog-msl22",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/bary_weights.ll",
+      "entry": "bv_vertex",
+      "source_sha256": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+    },
+    {
+      "fixture": "engine/bary_weights.air.ll",
+      "entry": "bv_vertex",
+      "source_sha256": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+    },
+    {
+      "fixture": "engine/fragment_rog_msl22.ll",
+      "entry": "rog_terminate",
+      "source_sha256": "17b48746c4e6f6ec898658b76619260930148410583fbfb966a78927b3da3c2b"
+    },
+    {
+      "fixture": "engine/fragment_rog_msl22.air.ll",
+      "entry": "rog_terminate",
+      "source_sha256": "9f440fff6d538e28a08c9a733955acddd68bc51ed2eaf76396c7585571933ae5"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f577ac98c4194cff8aaeb61ddcc3bae602a83ae06b03780de56bc570a052291"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/bary_weights",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b78d7668b312837658a9fad5441ac2c1f6a4e596fdb2ea2c1402e76e1d1ad63"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/fragment_rog_msl22",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "17b48746c4e6f6ec898658b76619260930148410583fbfb966a78927b3da3c2b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fragment_rog_msl22",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f440fff6d538e28a08c9a733955acddd68bc51ed2eaf76396c7585571933ae5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a count, then a discard that ends the thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f94aaa2febfd0c182d24ba901c50b8c3c8fb4be6d434b1f06bd63b5fae0fae9c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/bary_weights",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/fragment_rog_msl22",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a count, then a discard that ends the thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAgD8AAAA+AAAAPgAAAD4AAIA/AAAAPgAAAD4AAAA+AACAPwAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEE="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

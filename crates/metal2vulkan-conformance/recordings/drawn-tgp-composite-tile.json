@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "drawn-tgp-composite-tile",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_tile",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_tile",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/tgp_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tgp_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a base color halved by a tile function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "180ee726059f05babd8471b2d7465c55a0416239bb22f6abc4f131b27130d92b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/tgp_composite",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a base color halved by a tile function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADgANAAwADwAOAA0ADAAPAA4ADQAMAA8ADg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

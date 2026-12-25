@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "drawn-format-scout",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/format_scout.ll",
+      "entry": "scout_vertex",
+      "source_sha256": "3d6a9f693cb8eaa851e08e12bcce2afce2890bf3973e9b47312f5e18f2157cb9"
+    },
+    {
+      "fixture": "engine/format_scout.air.ll",
+      "entry": "scout_vertex",
+      "source_sha256": "3631bf570501999cd192eacf86330e5c45cc74b914cdda669586ada3838dc110"
+    },
+    {
+      "fixture": "engine/format_scout.ll",
+      "entry": "scout_fragment_f",
+      "source_sha256": "3d6a9f693cb8eaa851e08e12bcce2afce2890bf3973e9b47312f5e18f2157cb9"
+    },
+    {
+      "fixture": "engine/format_scout.air.ll",
+      "entry": "scout_fragment_f",
+      "source_sha256": "3631bf570501999cd192eacf86330e5c45cc74b914cdda669586ada3838dc110"
+    },
+    {
+      "fixture": "engine/format_scout.ll",
+      "entry": "scout_fragment_i",
+      "source_sha256": "3d6a9f693cb8eaa851e08e12bcce2afce2890bf3973e9b47312f5e18f2157cb9"
+    },
+    {
+      "fixture": "engine/format_scout.air.ll",
+      "entry": "scout_fragment_i",
+      "source_sha256": "3631bf570501999cd192eacf86330e5c45cc74b914cdda669586ada3838dc110"
+    },
+    {
+      "fixture": "engine/format_scout.ll",
+      "entry": "scout_fragment_u",
+      "source_sha256": "3d6a9f693cb8eaa851e08e12bcce2afce2890bf3973e9b47312f5e18f2157cb9"
+    },
+    {
+      "fixture": "engine/format_scout.air.ll",
+      "entry": "scout_fragment_u",
+      "source_sha256": "3631bf570501999cd192eacf86330e5c45cc74b914cdda669586ada3838dc110"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/format_scout",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3d6a9f693cb8eaa851e08e12bcce2afce2890bf3973e9b47312f5e18f2157cb9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/format_scout",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3631bf570501999cd192eacf86330e5c45cc74b914cdda669586ada3838dc110"
+                        }
+                      }
+                    },
+                    {
+                      "name": "floats into rgba8_unorm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1482505d6fff7fada104421baa68c428b28bff0bb4ded75c2e3b56cc015394d5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "integers into rgba8_sint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c91f852108c34c4a4c40e0fd57c9badd52bde5c24353a65bc51e65cab15a29c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "integers into rgba16_uint",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "519f50aae6a3698941c0d50fa6af30e7e1045a7e1d93134fbdfb3c8c8c839ade"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/format_scout",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "floats into rgba8_unorm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAvyQAQL9JAEC/bQBAv5IAQL+2AEC/2wBAvwAAQL8kAEC/SQBAv20AQL+SAEC/tgBAv9sAQL8AAEC/JABAvwAzQL8kM0C/STNAv20zQL+SM0C/tjNAv9szQL8AM0C/JDNAv0kzQL9tM0C/kjNAv7YzQL/bM0C/ADNAvyQzQL8AZkC/JGZAv0lmQL9tZkC/kmZAv7ZmQL/bZkC/AGZAvyRmQL9JZkC/bWZAv5JmQL+2ZkC/22ZAvwBmQL8kZkC/AJlAvySZQL9JmUC/bZlAv5KZQL+2mUC/25lAvwCZQL8kmUC/SZlAv22ZQL+SmUC/tplAv9uZQL8AmUC/JJlAvwDMQL8kzEC/ScxAv23MQL+SzEC/tsxAv9vMQL8AzEC/JMxAv0nMQL9tzEC/ksxAv7bMQL/bzEC/AMxAvyTMQL8AAEC/JABAv0kAQL9tAEC/kgBAv7YAQL/bAEC/AABAvyQAQL9JAEC/bQBAv5IAQL+2AEC/2wBAvwAAQL8kAEC/ADNAvyQzQL9JM0C/bTNAv5IzQL+2M0C/2zNAvwAzQL8kM0C/STNAv20zQL+SM0C/tjNAv9szQL8AM0C/JDNAvwBmQL8kZkC/SWZAv21mQL+SZkC/tmZAv9tmQL8AZkC/JGZAv0lmQL9tZkC/kmZAv7ZmQL/bZkC/AGZAvyRmQL8AmUC/JJlAv0mZQL9tmUC/kplAv7aZQL/bmUC/AJlAvySZQL9JmUC/bZlAv5KZQL+2mUC/25lAvwCZQL8kmUC/AMxAvyTMQL9JzEC/bcxAv5LMQL+2zEC/28xAvwDMQL8kzEC/ScxAv23MQL+SzEC/tsxAv9vMQL8AzEC/JMxAvwAAQL8kAEC/SQBAv20AQL+SAEC/tgBAv9sAQL8AAEC/JABAv0kAQL9tAEC/kgBAv7YAQL/bAEC/AABAvyQAQL8AM0C/JDNAv0kzQL9tM0C/kjNAv7YzQL/bM0C/ADNAvyQzQL9JM0C/bTNAv5IzQL+2M0C/2zNAvwAzQL8kM0C/AGZAvyRmQL9JZkC/bWZAv5JmQL+2ZkC/22ZAvwBmQL8kZkC/SWZAv21mQL+SZkC/tmZAv9tmQL8AZkC/JGZAvwCZQL8kmUC/SZlAv22ZQL+SmUC/tplAv9uZQL8AmUC/JJlAv0mZQL9tmUC/kplAv7aZQL/bmUC/AJlAvySZQL8AzEC/JMxAv0nMQL9tzEC/ksxAv7bMQL/bzEC/AMxAvyTMQL9JzEC/bcxAv5LMQL+2zEC/28xAvwDMQL8kzEC/AABAvyQAQL9JAEC/bQBAv5IAQL+2AEC/2wBAvwAAQL8kAEC/SQBAv20AQL+SAEC/tgBAv9sAQL8AAEC/JABAvw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "integers into rgba8_sint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "+Pj9Bfn4/QX6+P0F+/j9Bfz4/QX9+P0F/vj9Bf/4/QUA+P0FAfj9BQL4/QUD+P0FBPj9BQX4/QUG+P0FB/j9Bfj5/QX5+f0F+vn9Bfv5/QX8+f0F/fn9Bf75/QX/+f0FAPn9BQH5/QUC+f0FA/n9BQT5/QUF+f0FBvn9BQf5/QX4+v0F+fr9Bfr6/QX7+v0F/Pr9Bf36/QX++v0F//r9BQD6/QUB+v0FAvr9BQP6/QUE+v0FBfr9BQb6/QUH+v0F+Pv9Bfn7/QX6+/0F+/v9Bfz7/QX9+/0F/vv9Bf/7/QUA+/0FAfv9BQL7/QUD+/0FBPv9BQX7/QUG+/0FB/v9Bfj8/QX5/P0F+vz9Bfv8/QX8/P0F/fz9Bf78/QX//P0FAPz9BQH8/QUC/P0FA/z9BQT8/QUF/P0FBvz9BQf8/QX4/f0F+f39Bfr9/QX7/f0F/P39Bf39/QX+/f0F//39BQD9/QUB/f0FAv39BQP9/QUE/f0FBf39BQb9/QUH/f0F+P79Bfn+/QX6/v0F+/79Bfz+/QX9/v0F/v79Bf/+/QUA/v0FAf79BQL+/QUD/v0FBP79BQX+/QUG/v0FB/79Bfj//QX5//0F+v/9Bfv//QX8//0F/f/9Bf7//QX///0FAP/9BQH//QUC//0FA//9BQT//QUF//0FBv/9BQf//QX4AP0F+QD9BfoA/QX7AP0F/AD9Bf0A/QX+AP0F/wD9BQAA/QUBAP0FAgD9BQMA/QUEAP0FBQD9BQYA/QUHAP0F+AH9BfkB/QX6Af0F+wH9BfwB/QX9Af0F/gH9Bf8B/QUAAf0FAQH9BQIB/QUDAf0FBAH9BQUB/QUGAf0FBwH9BfgC/QX5Av0F+gL9BfsC/QX8Av0F/QL9Bf4C/QX/Av0FAAL9BQEC/QUCAv0FAwL9BQQC/QUFAv0FBgL9BQcC/QX4A/0F+QP9BfoD/QX7A/0F/AP9Bf0D/QX+A/0F/wP9BQAD/QUBA/0FAgP9BQMD/QUEA/0FBQP9BQYD/QUHA/0F+AT9BfkE/QX6BP0F+wT9BfwE/QX9BP0F/gT9Bf8E/QUABP0FAQT9BQIE/QUDBP0FBAT9BQUE/QUGBP0FBwT9BfgF/QX5Bf0F+gX9BfsF/QX8Bf0F/QX9Bf4F/QX/Bf0FAAX9BQEF/QUCBf0FAwX9BQQF/QUFBf0FBgX9BQcF/QX4Bv0F+Qb9BfoG/QX7Bv0F/Ab9Bf0G/QX+Bv0F/wb9BQAG/QUBBv0FAgb9BQMG/QUEBv0FBQb9BQYG/QUHBv0F+Af9BfkH/QX6B/0F+wf9BfwH/QX9B/0F/gf9Bf8H/QUAB/0FAQf9BQIH/QUDB/0FBAf9BQUH/QUGB/0FBwf9BQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "integers into rgba16_uint",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAMABQABAAAAAwAFAAIAAAADAAUAAwAAAAMABQAEAAAAAwAFAAUAAAADAAUABgAAAAMABQAHAAAAAwAFAAgAAAADAAUACQAAAAMABQAKAAAAAwAFAAsAAAADAAUADAAAAAMABQANAAAAAwAFAA4AAAADAAUADwAAAAMABQAAAAEAAwAFAAEAAQADAAUAAgABAAMABQADAAEAAwAFAAQAAQADAAUABQABAAMABQAGAAEAAwAFAAcAAQADAAUACAABAAMABQAJAAEAAwAFAAoAAQADAAUACwABAAMABQAMAAEAAwAFAA0AAQADAAUADgABAAMABQAPAAEAAwAFAAAAAgADAAUAAQACAAMABQACAAIAAwAFAAMAAgADAAUABAACAAMABQAFAAIAAwAFAAYAAgADAAUABwACAAMABQAIAAIAAwAFAAkAAgADAAUACgACAAMABQALAAIAAwAFAAwAAgADAAUADQACAAMABQAOAAIAAwAFAA8AAgADAAUAAAADAAMABQABAAMAAwAFAAIAAwADAAUAAwADAAMABQAEAAMAAwAFAAUAAwADAAUABgADAAMABQAHAAMAAwAFAAgAAwADAAUACQADAAMABQAKAAMAAwAFAAsAAwADAAUADAADAAMABQANAAMAAwAFAA4AAwADAAUADwADAAMABQAAAAQAAwAFAAEABAADAAUAAgAEAAMABQADAAQAAwAFAAQABAADAAUABQAEAAMABQAGAAQAAwAFAAcABAADAAUACAAEAAMABQAJAAQAAwAFAAoABAADAAUACwAEAAMABQAMAAQAAwAFAA0ABAADAAUADgAEAAMABQAPAAQAAwAFAAAABQADAAUAAQAFAAMABQACAAUAAwAFAAMABQADAAUABAAFAAMABQAFAAUAAwAFAAYABQADAAUABwAFAAMABQAIAAUAAwAFAAkABQADAAUACgAFAAMABQALAAUAAwAFAAwABQADAAUADQAFAAMABQAOAAUAAwAFAA8ABQADAAUAAAAGAAMABQABAAYAAwAFAAIABgADAAUAAwAGAAMABQAEAAYAAwAFAAUABgADAAUABgAGAAMABQAHAAYAAwAFAAgABgADAAUACQAGAAMABQAKAAYAAwAFAAsABgADAAUADAAGAAMABQANAAYAAwAFAA4ABgADAAUADwAGAAMABQAAAAcAAwAFAAEABwADAAUAAgAHAAMABQADAAcAAwAFAAQABwADAAUABQAHAAMABQAGAAcAAwAFAAcABwADAAUACAAHAAMABQAJAAcAAwAFAAoABwADAAUACwAHAAMABQAMAAcAAwAFAA0ABwADAAUADgAHAAMABQAPAAcAAwAFAAAACAADAAUAAQAIAAMABQACAAgAAwAFAAMACAADAAUABAAIAAMABQAFAAgAAwAFAAYACAADAAUABwAIAAMABQAIAAgAAwAFAAkACAADAAUACgAIAAMABQALAAgAAwAFAAwACAADAAUADQAIAAMABQAOAAgAAwAFAA8ACAADAAUAAAAJAAMABQABAAkAAwAFAAIACQADAAUAAwAJAAMABQAEAAkAAwAFAAUACQADAAUABgAJAAMABQAHAAkAAwAFAAgACQADAAUACQAJAAMABQAKAAkAAwAFAAsACQADAAUADAAJAAMABQANAAkAAwAFAA4ACQADAAUADwAJAAMABQAAAAoAAwAFAAEACgADAAUAAgAKAAMABQADAAoAAwAFAAQACgADAAUABQAKAAMABQAGAAoAAwAFAAcACgADAAUACAAKAAMABQAJAAoAAwAFAAoACgADAAUACwAKAAMABQAMAAoAAwAFAA0ACgADAAUADgAKAAMABQAPAAoAAwAFAAAACwADAAUAAQALAAMABQACAAsAAwAFAAMACwADAAUABAALAAMABQAFAAsAAwAFAAYACwADAAUABwALAAMABQAIAAsAAwAFAAkACwADAAUACgALAAMABQALAAsAAwAFAAwACwADAAUADQALAAMABQAOAAsAAwAFAA8ACwADAAUAAAAMAAMABQABAAwAAwAFAAIADAADAAUAAwAMAAMABQAEAAwAAwAFAAUADAADAAUABgAMAAMABQAHAAwAAwAFAAgADAADAAUACQAMAAMABQAKAAwAAwAFAAsADAADAAUADAAMAAMABQANAAwAAwAFAA4ADAADAAUADwAMAAMABQAAAA0AAwAFAAEADQADAAUAAgANAAMABQADAA0AAwAFAAQADQADAAUABQANAAMABQAGAA0AAwAFAAcADQADAAUACAANAAMABQAJAA0AAwAFAAoADQADAAUACwANAAMABQAMAA0AAwAFAA0ADQADAAUADgANAAMABQAPAA0AAwAFAAAADgADAAUAAQAOAAMABQACAA4AAwAFAAMADgADAAUABAAOAAMABQAFAA4AAwAFAAYADgADAAUABwAOAAMABQAIAA4AAwAFAAkADgADAAUACgAOAAMABQALAA4AAwAFAAwADgADAAUADQAOAAMABQAOAA4AAwAFAA8ADgADAAUAAAAPAAMABQABAA8AAwAFAAIADwADAAUAAwAPAAMABQAEAA8AAwAFAAUADwADAAUABgAPAAMABQAHAA8AAwAFAAgADwADAAUACQAPAAMABQAKAA8AAwAFAAsADwADAAUADAAPAAMABQANAA8AAwAFAA4ADwADAAUADwAPAAMABQA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

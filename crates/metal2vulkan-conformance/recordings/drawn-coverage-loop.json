@@ -1,0 +1,369 @@
+{
+  "format": 1,
+  "case": "drawn-coverage-loop",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/coverage_loop.ll",
+      "entry": "cov_cover",
+      "source_sha256": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+    },
+    {
+      "fixture": "engine/coverage_loop.air.ll",
+      "entry": "cov_cover",
+      "source_sha256": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+    },
+    {
+      "fixture": "engine/coverage_loop.ll",
+      "entry": "cov_loop_early",
+      "source_sha256": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+    },
+    {
+      "fixture": "engine/coverage_loop.air.ll",
+      "entry": "cov_loop_early",
+      "source_sha256": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+    },
+    {
+      "fixture": "engine/coverage_loop.ll",
+      "entry": "cov_loop_discard",
+      "source_sha256": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+    },
+    {
+      "fixture": "engine/coverage_loop.air.ll",
+      "entry": "cov_loop_discard",
+      "source_sha256": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+    },
+    {
+      "fixture": "engine/coverage_loop.ll",
+      "entry": "cov_loop_derivative",
+      "source_sha256": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+    },
+    {
+      "fixture": "engine/coverage_loop.air.ll",
+      "entry": "cov_loop_derivative",
+      "source_sha256": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+    },
+    {
+      "fixture": "engine/coverage_loop.ll",
+      "entry": "cov_loop_fetch",
+      "source_sha256": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+    },
+    {
+      "fixture": "engine/coverage_loop.air.ll",
+      "entry": "cov_loop_fetch",
+      "source_sha256": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/coverage_loop",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "321a3dc24f7f93450841135c2661d95dfa81b0e24ad811e2d9ff106d96d9935c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/coverage_loop",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fa3efc21c660ee4eb0c6c84582d478df70d3668c4636b2225a416189c2024123"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each sample's run reads the coverage, under early tests",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "209299af0d6fddad931a475159020f05d699a4076c672ac0b272c270a3a8d94c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each sample's run reads the coverage, beside a discard no run takes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d1ed2c03a06a9c0e9e47e73a5323f4aee6030d4f0a3dead63bb8f4aff5f4cef0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each sample's run reads the coverage, beside a derivative",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "28774a780d1338c61ce7ce2e8a170260775b59795a3abd1c5a415adbef2165d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "each sample's run reads the coverage and its color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d15483db555c57af5f02352ecad4ad4525268848431fe1c9dd49fe83d8f5dc56"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/coverage_loop",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "each sample's run reads the coverage, under early tests",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQEAAAIBAAANAQAADQEAAA8BAAAPAQAADwEAAA8BAAAPAQAADwEAAA8BAAAPAQAADQEAAAIBAAANAQAADQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "each sample's run reads the coverage, beside a discard no run takes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQEAAAIBAAANAQAADQEAAA8BAAAPAQAADwEAAA8BAAAPAQAADwEAAA8BAAAPAQAADQEAAAIBAAANAQAADQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "each sample's run reads the coverage, beside a derivative",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQCAPwIAgD8NAIA/DQCAPw8AgD8PAIA/DwCAPw8AgD8PAIA/DwCAPw8AgD8PAIA/DQCAPwIAgD8NAIA/DQCAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "each sample's run reads the coverage and its color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "DQUAAAIFAAANBQAADQUAAA8FAAAPBQAADwUAAA8FAAAPBQAADwUAAA8FAAAPBQAADQUAAAIFAAANBQAADQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

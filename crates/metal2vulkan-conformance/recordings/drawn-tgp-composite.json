@@ -1,0 +1,235 @@
+{
+  "format": 1,
+  "case": "drawn-tgp-composite",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_rect",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_rect",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    },
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_layer_wide",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_layer_wide",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    },
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_blend_wide",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_blend_wide",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    },
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_resolve",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_resolve",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    },
+    {
+      "fixture": "engine/tgp_composite.ll",
+      "entry": "tgp_blend_base",
+      "source_sha256": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+    },
+    {
+      "fixture": "engine/tgp_composite.air.ll",
+      "entry": "tgp_blend_base",
+      "source_sha256": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/tgp_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2f35608947b5e37c2822d88d8fb535f5e59b6baa573db57e1621c799f36aaf62"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/tgp_composite",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fa4e11649207093c39744dcc31c6179b27c07f8f43d55f887d2f20da6cc3cb4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a layer in a wide color, blended, clamped into the base and blended there",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "700638222924358a820d1d3886e2a174f17a971485b9c61036ca1fc164c8332e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/tgp_composite",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a layer in a wide color, blended, clamped into the base and blended there",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADZAOgA0wDqANAA/AD5wOwA5ADwAOAA8ADoAPwA+ADwANkA6ADTAOoA0AD8APnA7ADkAPAA4ADwAOgA/AD4APAA2QDoANMA6gDQAPwA+cDsAOQA8ADgAPAA6AD8APgA8ADZAOgA0wDqANAA/AD5wOwA5ADwAOAA8ADoAPwA+ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADSAOAA0gDkANuA9QD1AOwA6QDwAOsA8gDxwQCBAoD4ANIA4ADSAOQA24D1APUA7ADpAPAA6wDyAPHBAIECgPgA0gDgANIA5ADbgPUA9QDsAOkA8ADrAPIA8cEAgQKA+ADSAOAA0gDkANuA9QD1AOwA6QDwAOsA8gDxwQCBAoD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "redundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,335 @@
+{
+  "format": 1,
+  "case": "drawn-sas-slot-argument-sampler",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dfk_dead_fetch.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+    },
+    {
+      "fixture": "engine/dfk_dead_fetch.air.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.ll",
+      "entry": "sas_fragment",
+      "source_sha256": "3307ce936a41206752fd1699cd85c8ab9a3f225fe2d204c641dc241467e38e2e"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.air.ll",
+      "entry": "sas_fragment",
+      "source_sha256": "15ef2f156de7843dd96a0e9a3d2b88873c9201791f1bf0c313221a907843d9f9"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.ll",
+      "entry": "sas_fragment_slot",
+      "source_sha256": "3307ce936a41206752fd1699cd85c8ab9a3f225fe2d204c641dc241467e38e2e"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.air.ll",
+      "entry": "sas_fragment_slot",
+      "source_sha256": "15ef2f156de7843dd96a0e9a3d2b88873c9201791f1bf0c313221a907843d9f9"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.ll",
+      "entry": "sas_fragment_chosen",
+      "source_sha256": "3307ce936a41206752fd1699cd85c8ab9a3f225fe2d204c641dc241467e38e2e"
+    },
+    {
+      "fixture": "engine/sas_slot_argument_sampler.air.ll",
+      "entry": "sas_fragment_chosen",
+      "source_sha256": "15ef2f156de7843dd96a0e9a3d2b88873c9201791f1bf0c313221a907843d9f9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/sas_slot_argument_sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3307ce936a41206752fd1699cd85c8ab9a3f225fe2d204c641dc241467e38e2e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/sas_slot_argument_sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15ef2f156de7843dd96a0e9a3d2b88873c9201791f1bf0c313221a907843d9f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture through an argument buffer's sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55316da6d67285a465a2d7ddc1546d66bf94ebbde9f26953e90dd2e56657fc9c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the same through a bound sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f612a4f6cffe78db677f6f805c89c142c2ede41964d0ab3770db62070c115d40"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texture chosen by the pixel through it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "063183172500b8258fca416629a7c1eb48a8995379207d2bbfd6251c6d6f13cd"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/dfk_dead_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/sas_slot_argument_sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a texture through an argument buffer's sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAMBAAADQQAAA4EAAAPBAAABAQQAASEEAAFBBAABYQQAAoEEAAKRBAACoQQAArEEAAPBBAAD0QQAA+EEAAPxBAAAgQQAAKEEAADBBAAA4QQAAwEEAAMRBAADIQQAAzEEAAABCAAACQgAABEIAAAZCAAAIQgAACkIAAAxCAAAOQgAAGEIAABpCAAAcQgAAHkIAADBCAAAyQgAANEIAADZCAABQQgAAUkIAAFRCAABWQgAAeEIAAHpCAAB8QgAAfkIAAChCAAAqQgAALEIAAC5CAABgQgAAYkIAAGRCAABmQgAAwEIAAMFCAADCQgAAw0IAAMRCAADFQgAAxkIAAMdCAADMQgAAzUIAAM5CAADPQgAA2EIAANlCAADaQgAA20IAAOhCAADpQgAA6kIAAOtCAAD8QgAA/UIAAP5CAAD/QgAA1EIAANVCAADWQgAA10IAAPBCAADxQgAA8kIAAPNCAABAQwCAQEMAAEFDAIBBQwAAQkMAgEJDAABDQwCAQ0MAAEZDAIBGQwAAR0MAgEdDAABMQwCATEMAAE1DAIBNQwAAVEMAgFRDAABVQwCAVUMAAF5DAIBeQwAAX0MAgF9DAABKQwCASkMAAEtDAIBLQwAAWEMAgFhDAABZQwCAWUMAAKBDAECgQwCAoEMAwKBDAAChQwBAoUMAgKFDAMChQwAAo0MAQKNDAICjQwDAo0MAAKZDAECmQwCApkMAwKZDAACqQwBAqkMAgKpDAMCqQwAAr0MAQK9DAICvQwDAr0MAAKVDAEClQwCApUMAwKVDAACsQwBArEMAgKxDAMCsQwAA8EMAQPBDAIDwQwDA8EMAAPFDAEDxQwCA8UMAwPFDAADzQwBA80MAgPNDAMDzQwAA9kMAQPZDAID2QwDA9kMAAPpDAED6QwCA+kMAwPpDAAD/QwBA/0MAgP9DAMD/QwAA9UMAQPVDAID1QwDA9UMAAPxDAED8QwCA/EMAwPxDAAAgQwCAIEMAACFDAIAhQwAAIkMAgCJDAAAjQwCAI0MAACZDAIAmQwAAJ0MAgCdDAAAsQwCALEMAAC1DAIAtQwAANEMAgDRDAAA1QwCANUMAAD5DAIA+QwAAP0MAgD9DAAAqQwCAKkMAACtDAIArQwAAOEMAgDhDAAA5QwCAOUMAAMBDAEDAQwCAwEMAwMBDAADBQwBAwUMAgMFDAMDBQwAAw0MAQMNDAIDDQwDAw0MAAMZDAEDGQwCAxkMAwMZDAADKQwBAykMAgMpDAMDKQwAAz0MAQM9DAIDPQwDAz0MAAMVDAEDFQwCAxUMAwMVDAADMQwBAzEMAgMxDAMDMQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the same through a bound sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAMBAAADQQAAA4EAAAPBAAABAQQAASEEAAFBBAABYQQAAoEEAAKRBAACoQQAArEEAAPBBAAD0QQAA+EEAAPxBAAAgQQAAKEEAADBBAAA4QQAAwEEAAMRBAADIQQAAzEEAAABCAAACQgAABEIAAAZCAAAIQgAACkIAAAxCAAAOQgAAGEIAABpCAAAcQgAAHkIAADBCAAAyQgAANEIAADZCAABQQgAAUkIAAFRCAABWQgAAeEIAAHpCAAB8QgAAfkIAAChCAAAqQgAALEIAAC5CAABgQgAAYkIAAGRCAABmQgAAwEIAAMFCAADCQgAAw0IAAMRCAADFQgAAxkIAAMdCAADMQgAAzUIAAM5CAADPQgAA2EIAANlCAADaQgAA20IAAOhCAADpQgAA6kIAAOtCAAD8QgAA/UIAAP5CAAD/QgAA1EIAANVCAADWQgAA10IAAPBCAADxQgAA8kIAAPNCAABAQwCAQEMAAEFDAIBBQwAAQkMAgEJDAABDQwCAQ0MAAEZDAIBGQwAAR0MAgEdDAABMQwCATEMAAE1DAIBNQwAAVEMAgFRDAABVQwCAVUMAAF5DAIBeQwAAX0MAgF9DAABKQwCASkMAAEtDAIBLQwAAWEMAgFhDAABZQwCAWUMAAKBDAECgQwCAoEMAwKBDAAChQwBAoUMAgKFDAMChQwAAo0MAQKNDAICjQwDAo0MAAKZDAECmQwCApkMAwKZDAACqQwBAqkMAgKpDAMCqQwAAr0MAQK9DAICvQwDAr0MAAKVDAEClQwCApUMAwKVDAACsQwBArEMAgKxDAMCsQwAA8EMAQPBDAIDwQwDA8EMAAPFDAEDxQwCA8UMAwPFDAADzQwBA80MAgPNDAMDzQwAA9kMAQPZDAID2QwDA9kMAAPpDAED6QwCA+kMAwPpDAAD/QwBA/0MAgP9DAMD/QwAA9UMAQPVDAID1QwDA9UMAAPxDAED8QwCA/EMAwPxDAAAgQwCAIEMAACFDAIAhQwAAIkMAgCJDAAAjQwCAI0MAACZDAIAmQwAAJ0MAgCdDAAAsQwCALEMAAC1DAIAtQwAANEMAgDRDAAA1QwCANUMAAD5DAIA+QwAAP0MAgD9DAAAqQwCAKkMAACtDAIArQwAAOEMAgDhDAAA5QwCAOUMAAMBDAEDAQwCAwEMAwMBDAADBQwBAwUMAgMFDAMDBQwAAw0MAQMNDAIDDQwDAw0MAAMZDAEDGQwCAxkMAwMZDAADKQwBAykMAgMpDAMDKQwAAz0MAQM9DAIDPQwDAz0MAAMVDAEDFQwCAxUMAwMVDAADMQwBAzEMAgMxDAMDMQw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texture chosen by the pixel through it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAD8AAIA/AADAPwAAAEAAACBAAABAQAAAYEAAAMBAAADQQAAA4EAAAPBAAABAQQAASEEAAFBBAABYQQAAoEEAAKRBAACoQQAArEEAAPBBAAD0QQAA+EEAAPxBAAAgQQAAKEEAADBBAAA4QQAAwEEAAMRBAADIQQAAzEEAAABCAAACQgAABEIAAAZCAAAIQgAACkIAAAxCAAAOQgAAGEIAABpCAAAcQgAAHkIAADBCAAAyQgAANEIAADZCAABQQgAAUkIAAFRCAABWQgAAeEIAAHpCAAB8QgAAfkIAAChCAAAqQgAALEIAAC5CAABgQgAAYkIAAGRCAABmQgAAwEIAAMFCAADCQgAAw0IAAMRCAADFQgAAxkIAAMdCAADMQgAAzUIAAM5CAADPQgAA2EIAANlCAADaQgAA20IAAOhCAADpQgAA6kIAAOtCAAD8QgAA/UIAAP5CAAD/QgAA1EIAANVCAADWQgAA10IAAPBCAADxQgAA8kIAAPNCAABAQwCAQEMAAEFDAIBBQwAAQkMAgEJDAABDQwCAQ0MAAEZDAIBGQwAAR0MAgEdDAABMQwCATEMAAE1DAIBNQwAAVEMAgFRDAABVQwCAVUMAAF5DAIBeQwAAX0MAgF9DAABKQwCASkMAAEtDAIBLQwAAWEMAgFhDAABZQwCAWUMAABFFAAgRRQAQEUUAGBFFACARRQAoEUUAMBFFADgRRQBgEUUAaBFFAHARRQB4EUUAwBFFAMgRRQDQEUUA2BFFAEASRQBIEkUAUBJFAFgSRQDgEkUA6BJFAPASRQD4EkUAoBFFAKgRRQCwEUUAuBFFAIASRQCIEkUAkBJFAJgSRQAAG0UACBtFABAbRQAYG0UAIBtFACgbRQAwG0UAOBtFAGAbRQBoG0UAcBtFAHgbRQDAG0UAyBtFANAbRQDYG0UAQBxFAEgcRQBQHEUAWBxFAOAcRQDoHEUA8BxFAPgcRQCgG0UAqBtFALAbRQC4G0UAgBxFAIgcRQCQHEUAmBxFAAAHRQAIB0UAEAdFABgHRQAgB0UAKAdFADAHRQA4B0UAYAdFAGgHRQBwB0UAeAdFAMAHRQDIB0UA0AdFANgHRQBACEUASAhFAFAIRQBYCEUA4AhFAOgIRQDwCEUA+AhFAKAHRQCoB0UAsAdFALgHRQCACEUAiAhFAJAIRQCYCEUAABVFAAgVRQAQFUUAGBVFACAVRQAoFUUAMBVFADgVRQBgFUUAaBVFAHAVRQB4FUUAwBVFAMgVRQDQFUUA2BVFAEAWRQBIFkUAUBZFAFgWRQDgFkUA6BZFAPAWRQD4FkUAoBVFAKgVRQCwFUUAuBVFAIAWRQCIFkUAkBZFAJgWRQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

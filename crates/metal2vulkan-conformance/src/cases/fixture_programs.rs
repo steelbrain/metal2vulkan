@@ -12,7 +12,8 @@
 //!   `"answer": [offset, length]` that part of a buffer. A resource without a `role` is an
 //!   input, and with an answer one the kernel writes;
 //! * `"grid"` and `"threads"` are the dispatch, a size's missing axes are 1, and the stage and the
-//!   exact comparison go without saying.
+//!   exact comparison go without saying; `"stage_in_region"` is the origin and the size of the
+//!   stage-in region.
 //!
 //! `why` says what a row's inputs are there to show, where the fixture's own comment does not. A
 //! case is one fixture, so a crash or a refusal names the shader; **to rerun a row that differs**,
@@ -42,30 +43,51 @@ const LIST: &str = include_str!("../../fixture-kernels.jsonl");
 /// ([`crate::replay::NATIVE_NOTES`]), by the cases that provoke them. None loosens an answer.
 const NOTICES: &[(Degradation, &[&str])] = &[
     (
-        Degradation::PixelSamplerScaling,
-        &[
-            "fixture-fpv-rgbx-textures",
-            "fixture-rgbx-sample-half",
-            "fixture-sampling",
-            "fixture-sampling-completion",
-            "fixture-sampling-tail",
-        ],
-    ),
-    (
         Degradation::ArgumentPixelSamplerScaling,
         &["fixture-unbound-handles"],
     ),
-    (Degradation::RestrictedDepthRange, &["fixture-sampling"]),
-    (Degradation::RestrictedDepthUpload, &["fixture-sampling"]),
+    (
+        Degradation::BicubicFilterArithmetic,
+        &["fixture-gsm2-cubic-samplers", "fixture-xr-bicubic"],
+    ),
+    (Degradation::F16FmaDoubleRounding, &["fixture-simd-matrix"]),
+    (
+        Degradation::PixelSamplerScaling,
+        &[
+            "fixture-fpv-rgbx-textures",
+            "fixture-function-constant-interface",
+            "fixture-gsm2-cubic-samplers",
+            "fixture-heap-samples",
+            "fixture-rgbx-sample-half",
+            "fixture-rows",
+            "fixture-sampling",
+            "fixture-sampling-completion",
+            "fixture-sampling-tail",
+            "fixture-workloads",
+            "fixture-xr-bicubic",
+        ],
+    ),
     (
         Degradation::ReductionOrder,
         &[
             "fixture-rows-attend",
             "fixture-simd-matrix",
             "fixture-simd-ops",
+            "fixture-workloads",
         ],
     ),
-    (Degradation::F16FmaDoubleRounding, &["fixture-simd-matrix"]),
+    (
+        Degradation::RestrictedDepthRange,
+        &["fixture-rows", "fixture-sampling"],
+    ),
+    (
+        Degradation::RestrictedDepthUpload,
+        &["fixture-rows", "fixture-sampling"],
+    ),
+    (
+        Degradation::SwizzledOpaqueBlackBorder,
+        &["fixture-gsm2-cubic-samplers", "fixture-xr-bicubic"],
+    ),
 ];
 
 /// The types a list of values has, with the bytes of one.
@@ -131,6 +153,12 @@ impl Row {
             let size = row.remove(name).ok_or_else(|| format!("no {name}"))?;
             dispatch.insert(field.to_owned(), three_axes(size));
         }
+        if let Some(region) = row.remove("stage_in_region") {
+            let [origin, size]: [Value; 2] =
+                serde_json::from_value(region).map_err(|error| error.to_string())?;
+            let region = json!({"origin": origin, "size": size});
+            dispatch.insert("stage_in_region".to_owned(), region);
+        }
         row.insert("dispatch".to_owned(), dispatch.into());
         row.insert("stage".to_owned(), "kernel".into());
         row.insert("compare".to_owned(), json!({"kind": "exact"}));
@@ -147,7 +175,10 @@ impl Row {
         for (name, value) in &mut row {
             let held = matches!(
                 name.as_str(),
-                "argument_buffer_buffers" | "argument_buffer_textures" | "function_constants"
+                "argument_buffer_buffers"
+                    | "argument_buffer_textures"
+                    | "function_constants"
+                    | "kernel_stage_inputs"
             );
             for resource in value.as_array_mut().into_iter().flatten().filter(|_| held) {
                 written_out(resource)?;
@@ -179,12 +210,16 @@ fn three_axes(mut size: Value) -> Value {
 }
 
 /// `resource` with its values as `bytes_b64`, and a function constant's type as `scalar_type`.
-fn written_out(resource: &mut Value) -> Result<(), String> {
+pub(super) fn written_out(resource: &mut Value) -> Result<(), String> {
     let of = resource.as_object_mut().ok_or("a resource is an object")?;
     if let Some(size) = of.remove("dimensions") {
         of.insert("dimensions".to_owned(), three_axes(size));
     }
-    if !of.contains_key("role") && !of.contains_key("index") {
+    let bound = ["binding", "buffer_binding"]
+        .iter()
+        .any(|name| of.contains_key(*name));
+    let sized = of.contains_key("min_filter") || of.contains_key("length");
+    if bound && !of.contains_key("role") && !sized {
         let role = match (of.contains_key("answer"), of.contains_key("texture_type")) {
             (false, _) => "input",
             (true, true) => "output",
@@ -208,7 +243,8 @@ fn written_out(resource: &mut Value) -> Result<(), String> {
         for value in values.as_array().ok_or("values are a list")? {
             append(&mut out, name, size, value)?;
         }
-        if of.contains_key("index") && !of.contains_key("scalar_type") {
+        let constant = of.contains_key("index") && !of.contains_key("format");
+        if constant && !of.contains_key("scalar_type") {
             of.insert("scalar_type".to_owned(), name.into());
         }
         bytes = Some(out);
@@ -271,7 +307,7 @@ fn append(out: &mut Vec<u8>, name: &str, size: usize, item: &Value) -> Result<()
 }
 
 /// The output `resource`'s `answer` states, an authored case's of a `kind`, if it is one.
-fn answered(kind: &str, resource: &mut Value) -> Result<Option<Value>, String> {
+pub(super) fn answered(kind: &str, resource: &mut Value) -> Result<Option<Value>, String> {
     let of = resource.as_object_mut().ok_or("a resource is an object")?;
     let Some(answer) = of.remove("answer") else {
         return Ok(None);
@@ -341,7 +377,7 @@ impl Case for FixturePrograms {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let mut bench = Bench::of(self.fixture(), side, sites)?;
+        let mut bench = Bench::at("library", self.fixture(), side, sites)?;
         for row in &self.rows {
             let program = row.program().map_err(|why| Abort {
                 at: row.named.row.to_owned(),

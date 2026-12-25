@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "drawn-pull-model-selected",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/pull_model_interpolants.ll",
+      "entry": "pm_place",
+      "source_sha256": "95775a1e1068e34ead69186ffa72a4805d4ed42517958762b01cc7aab1187e48"
+    },
+    {
+      "fixture": "engine/pull_model_interpolants.air.ll",
+      "entry": "pm_place",
+      "source_sha256": "1a484d03795df545a65552ec80cdba071126339ff3402fefcdbd2c78c1bd607b"
+    },
+    {
+      "fixture": "engine/pull_model_interpolants.ll",
+      "entry": "pm_selected",
+      "source_sha256": "95775a1e1068e34ead69186ffa72a4805d4ed42517958762b01cc7aab1187e48"
+    },
+    {
+      "fixture": "engine/pull_model_interpolants.air.ll",
+      "entry": "pm_selected",
+      "source_sha256": "1a484d03795df545a65552ec80cdba071126339ff3402fefcdbd2c78c1bd607b"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/pull_model_interpolants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "95775a1e1068e34ead69186ffa72a4805d4ed42517958762b01cc7aab1187e48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/pull_model_interpolants",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1a484d03795df545a65552ec80cdba071126339ff3402fefcdbd2c78c1bd607b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an interpolant chosen by a word",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d0c54175f3c4920e3aeafa3ba04afda067c3524a951de9185b29026f506fd3d4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an interpolant chosen by a word that is set",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70444343d8c54aa6abdf2b8bc081ca01fa922db4f93f6ce7434f2549cf946c96"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/pull_model_interpolants",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "an interpolant chosen by a word",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EBBwcDAQUHBQEDBwcBAQcBAwcFAwMFBQUDAwUHAwEFAQUHAwMFBQMFBQMDBwUBAwEHBwEDBwUBBQcDAQcHAQEA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an interpolant chosen by a word that is set",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EBBwcDAQUHBQEDBwcBAQcBAwcFAwMFBQUDAwUHAwEFAQUHAwMFBQMFBQMDBwUBAwEHBwEDBwUBBQcDAQcHAQEA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

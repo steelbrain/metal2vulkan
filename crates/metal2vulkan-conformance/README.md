@@ -302,7 +302,8 @@ on the device's own arithmetic, conversions or filtering, which move their words
 `src/cases/programs.rs` says where its inputs and its shader's source stand.
 The kernels that only Rust tests ran have rows of the suite's own instead, `fixture-kernels.jsonl`,
 in the authored cases' terms, with their values written as numbers; `src/cases/fixture_programs.rs`
-states the form.
+states the form. `fixture-draws.jsonl` holds the render passes of their vertex, fragment and tile
+functions the same way, for `src/cases/fixture_draws.rs`.
 
 A case may read committed Metal measurement files under `fixtures/public/` (`measured`). Those are
 our own measurements over our own fixtures, which is what the boundary allows; a case never edits
@@ -346,6 +347,7 @@ one.
 | `nan_integer_conversions` | The words a kernel and a fragment function write for MSL's conversions of NaNs and of other values from `float` and `half` to every integer width, signed and unsigned, compiled with fast math off and on | run on Metal |
 | `stage_in_regions` | How a stage-in region clamps a dispatch's indices | run on Metal |
 | `extended_range_planes` | A two-plane extended-range texture joined into one and split back again | run on Metal |
+| `extended_range_slices` | What a kernel reads back of each of three slices of an `RGB10A8_2P_XR10` array and of its sRGB twin, written in another order | run on Metal |
 | `rgb10a2_srgb` | What a kernel reads, writes and samples of Apple's padded 10-bit sRGB format, and what a full-screen draw stores into it | run on Metal |
 | `texture_buffer_fills` | Which bytes a fill changed over a texture made on a buffer | carried; `fillTexture:` is Apple SPI |
 | `texture_fills`, `sample_fills` | Which bytes a texture fill, and a multisample sample fill, changed | carried; the per-format digests are the probes' own truncating formatter's, on an Apple M4 |
@@ -364,7 +366,8 @@ one.
 | `indirect_private_types` | An indirect render command's read-back for each primitive type | carried; the getters are private |
 | `pixel_samplers` | A pixel-coordinate sampler's samples, through a slot, an argument buffer, a normalized control and a constexpr sampler | run on Metal |
 | `programs` | What 142 of the fixtures' kernels compute, over the inputs 499 authored cases state: integer and packing functions, conversions and comparisons, half division of every pair of values, reads, samples, gathers and level queries of every texture shape, texture and buffer atomics, SIMD-group and quad-group functions, function constants, argument buffers, stage inputs and cooperative tensors | run on Metal |
-| `fixture_programs` | What 127 kernels of 41 fixtures that no authored case dispatches compute, over the inputs `fixture-kernels.jsonl` states: thread and threadgroup positions, SIMD-group and quad-group functions beside branches and loops whose threads part, threadgroup memory of 32 KiB, constant and argument buffers at offsets, vectors and matrices in memory, texture reads, writes and samples by every argument form, and program-scope constants | run on Metal |
+| `fixture_programs` | What 227 kernels of 68 fixtures that no authored case dispatches compute, over the inputs `fixture-kernels.jsonl` states: thread and threadgroup positions, SIMD-group and quad-group functions beside branches and loops whose threads part, threadgroup memory of 32 KiB, constant and argument buffers at offsets, vectors and matrices in memory, texture reads, writes and samples by every argument form, and program-scope constants | run on Metal |
+| `fixture_draws` | What the vertex, fragment and tile functions of 158 fixtures that no authored case draws leave, over the passes `fixture-draws.jsonl` states: outputs of every form and format, blends and write masks, depth and stencil tests, partly covered and helper fragments, discards, sample masks and each sample of a multisampled target, buffers and textures the stages write, and reads of the attachment; and tile functions, fragment imageblocks, post-depth coverage, vertex amplification and rate maps, which the runtime refuses | run on Metal |
 | `slot_argument_samplers` | A bound texture sampled and gathered, and one of two bound textures sampled, through the sampler an argument buffer holds | run on Metal |
 | `shader_handles` | What a kernel reads, samples and writes through textures, samplers and pointers it finds at run time: at constant and picked places of argument buffers in an array, in its own arrays and structs, by a choice between an argument buffer's and a bound one or between two bound arrays, and in the merged members of two argument buffers; the atomics, reads and level counts of an argument buffer's textures; and run-time offsets at a pixel sampler | run on Metal |
 | `shader_calls` | What kernels answer through visible functions of another library, one that calls itself and one given an argument buffer as plain memory, and one whose calls reach a dynamic library's functions by name and through an address the thread picks; a thread-local global's words, and a loop whose back edge is an inner loop's too, in the forms of compilers other than Metal's front end | run on Metal |

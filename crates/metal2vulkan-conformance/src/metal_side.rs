@@ -164,11 +164,12 @@ use objc2_metal::{
     MTLTextureType, MTLTextureUsage, MTLTextureViewDescriptor, MTLThreadgroupBinding,
     MTLTileRenderPipelineColorAttachmentDescriptor,
     MTLTileRenderPipelineColorAttachmentDescriptorArray, MTLTileRenderPipelineDescriptor,
-    MTLTriangleFillMode, MTLVertexAttribute, MTLVertexAttributeDescriptor,
-    MTLVertexAttributeDescriptorArray, MTLVertexBufferLayoutDescriptor,
-    MTLVertexBufferLayoutDescriptorArray, MTLVertexDescriptor, MTLVertexFormat,
-    MTLVertexStepFunction, MTLViewport, MTLVisibilityResultMode, MTLVisibilityResultType,
-    MTLVisibleFunctionTable, MTLVisibleFunctionTableDescriptor, MTLWinding,
+    MTLTriangleFillMode, MTLVertexAmplificationViewMapping, MTLVertexAttribute,
+    MTLVertexAttributeDescriptor, MTLVertexAttributeDescriptorArray,
+    MTLVertexBufferLayoutDescriptor, MTLVertexBufferLayoutDescriptorArray, MTLVertexDescriptor,
+    MTLVertexFormat, MTLVertexStepFunction, MTLViewport, MTLVisibilityResultMode,
+    MTLVisibilityResultType, MTLVisibleFunctionTable, MTLVisibleFunctionTableDescriptor,
+    MTLWinding,
 };
 
 /// Native Metal, with the objects the case has made.
@@ -10639,6 +10640,7 @@ impl MetalSide {
             input_primitive_topology,
             private,
             assigned_arrays,
+            amplification,
         } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
@@ -10660,6 +10662,10 @@ impl MetalSide {
         descriptor.setRasterizationEnabled(*rasterization);
         descriptor.setAlphaToCoverageEnabled(*alpha_to_coverage);
         descriptor.setAlphaToOneEnabled(*alpha_to_one);
+        if *amplification != 1 {
+            // SAFETY: a case states a count the device takes (`supportsVertexAmplificationCount:`).
+            unsafe { descriptor.setMaxVertexAmplificationCount(*amplification as usize) };
+        }
         // SAFETY: the value is an enumerator of the SDK's own `MTLPrimitiveTopologyClass` table,
         // and the descriptor is this call's own. The setter takes a raw `NSUInteger`, which is why
         // `objc2` marks it unsafe.
@@ -11381,6 +11387,15 @@ impl MetalSide {
         }
         // Written whatever it is, since 0 is Metal's own default and the property takes it.
         descriptor.setRenderTargetArrayLength(pass.array_length as usize);
+        if let Some(tiles) = pass.tiles {
+            descriptor.setTileWidth(tiles.size[0] as usize);
+            descriptor.setTileHeight(tiles.size[1] as usize);
+            descriptor.setImageblockSampleLength(tiles.imageblock_sample_length as usize);
+            descriptor.setThreadgroupMemoryLength(tiles.threadgroup_memory_length as usize);
+        }
+        if let Some(map) = pass.rate_map {
+            descriptor.setRasterizationRateMap(Some(self.held_rate_map(map)?));
+        }
         if let Some(size) = pass.size {
             descriptor.setRenderTargetWidth(size[0] as usize);
             descriptor.setRenderTargetHeight(size[1] as usize);
@@ -12080,6 +12095,56 @@ impl MetalSide {
             // do, and `docs/METAL-COVERAGE.md` records the runtime implementing each as every
             // stage. They are items of the SDK a program still calls, so the suite exercises them;
             // `objc2-metal` marks its methods deprecated too, so each selector is sent by name.
+            RenderStep::TileBuffer {
+                buffer,
+                offset,
+                index,
+            } => {
+                let step = TileStep::TileBuffer {
+                    buffer: *buffer,
+                    offset: *offset,
+                    index: *index,
+                };
+                self.encode_tile_step(encoder, &step)?;
+            }
+            RenderStep::TileTexture { texture, index } => {
+                let step = TileStep::TileTexture {
+                    texture: *texture,
+                    index: *index,
+                };
+                self.encode_tile_step(encoder, &step)?;
+            }
+            RenderStep::VertexAmplification(views) => {
+                let views: Vec<MTLVertexAmplificationViewMapping> = (views.iter())
+                    .map(|&[viewport, layer]| MTLVertexAmplificationViewMapping {
+                        viewportArrayIndexOffset: viewport,
+                        renderTargetArrayIndexOffset: layer,
+                    })
+                    .collect();
+                // SAFETY: the pointer holds `count` mappings, and the count is at most the bound
+                // pipeline's `maxVertexAmplificationCount`.
+                unsafe {
+                    encoder.setVertexAmplificationCount_viewMappings(views.len(), views.as_ptr())
+                };
+            }
+            RenderStep::DispatchThreadsPerTile(threads) => {
+                self.encode_tile_step(encoder, &TileStep::DispatchThreadsPerTile(*threads))?;
+            }
+            RenderStep::TileThreadgroupMemory {
+                length,
+                offset,
+                index,
+            } => {
+                // SAFETY: the case keeps the range inside the pass's `threadgroupMemoryLength` and
+                // the index among an encoder's 31.
+                unsafe {
+                    encoder.setThreadgroupMemoryLength_offset_atIndex(
+                        *length as usize,
+                        *offset as usize,
+                        *index as usize,
+                    )
+                };
+            }
             RenderStep::UseResource { resource, usage } => {
                 let held = self.held_resource(*resource)?;
                 let usage = MTLResourceUsage(usage.as_raw() as usize);

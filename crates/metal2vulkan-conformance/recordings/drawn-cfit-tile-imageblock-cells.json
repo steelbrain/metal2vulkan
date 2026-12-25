@@ -1,0 +1,275 @@
+{
+  "format": 1,
+  "case": "drawn-cfit-tile-imageblock-cells",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/cfit_tile_imageblock.ll",
+      "entry": "cfit_ib_tile_clear",
+      "source_sha256": "48cce873346e9162a5e846c31e534d92547fe99ca1af9a56fad6ef4783ac2b9b"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.air.ll",
+      "entry": "cfit_ib_tile_clear",
+      "source_sha256": "60d54767e961007b4ab9ed060abe5b88c39915925a0224bb69ec185b0b318558"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.ll",
+      "entry": "cfit_ib_tile_add",
+      "source_sha256": "48cce873346e9162a5e846c31e534d92547fe99ca1af9a56fad6ef4783ac2b9b"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.air.ll",
+      "entry": "cfit_ib_tile_add",
+      "source_sha256": "60d54767e961007b4ab9ed060abe5b88c39915925a0224bb69ec185b0b318558"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.ll",
+      "entry": "cfit_ib_tile_resolve",
+      "source_sha256": "48cce873346e9162a5e846c31e534d92547fe99ca1af9a56fad6ef4783ac2b9b"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.air.ll",
+      "entry": "cfit_ib_tile_resolve",
+      "source_sha256": "60d54767e961007b4ab9ed060abe5b88c39915925a0224bb69ec185b0b318558"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.ll",
+      "entry": "cfit_ib_tile_aliased",
+      "source_sha256": "48cce873346e9162a5e846c31e534d92547fe99ca1af9a56fad6ef4783ac2b9b"
+    },
+    {
+      "fixture": "engine/cfit_tile_imageblock.air.ll",
+      "entry": "cfit_ib_tile_aliased",
+      "source_sha256": "60d54767e961007b4ab9ed060abe5b88c39915925a0224bb69ec185b0b318558"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/cfit_tile_imageblock",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48cce873346e9162a5e846c31e534d92547fe99ca1af9a56fad6ef4783ac2b9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/cfit_tile_imageblock",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "60d54767e961007b4ab9ed060abe5b88c39915925a0224bb69ec185b0b318558"
+                        }
+                      }
+                    },
+                    {
+                      "name": "cells cleared, added to and resolved",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a3abfdf4f205c8e766acf3ab563dd7d8ddbc27e62ad9560866b813de7551ffc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the color's own storage as a tile's imageblock",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a3de97d59ba162ddcf72c07cf89e6fcba0bd6812c5bb3c49a3f86839ba4e0e2"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/cfit_tile_imageblock",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "cells cleared, added to and resolved",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "CQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAAkAAAAJAAAACQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "tile buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "CAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAAIAAAABwAAAAgAAAAHAAAACAAAAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the color's own storage as a tile's imageblock",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "TQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAE0AAABNAAAATQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

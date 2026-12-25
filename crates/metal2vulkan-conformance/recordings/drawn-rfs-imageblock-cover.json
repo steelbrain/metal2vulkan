@@ -1,0 +1,205 @@
+{
+  "format": 1,
+  "case": "drawn-rfs-imageblock-cover",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/rfs_imageblock_cover.ll",
+      "entry": "cover_vertex",
+      "source_sha256": "e4b5bb1b3d66df24d6c27e383cf447adcf2e9e70f3c6d793407d8b62abe7a079"
+    },
+    {
+      "fixture": "engine/rfs_imageblock_cover.air.ll",
+      "entry": "cover_vertex",
+      "source_sha256": "3a8310429a0de0a7188471159cf0de02f308d790e907836d6e84f8d81174ae32"
+    },
+    {
+      "fixture": "reflection/vertex_inputs.ll",
+      "entry": "reflection_solid",
+      "source_sha256": "82e48d90905d6b4a9fcbe8dfbb8cf0347e4a75fbff59696ed4816c26c981af00"
+    },
+    {
+      "fixture": "reflection/vertex_inputs.air.ll",
+      "entry": "reflection_solid",
+      "source_sha256": "16cffeccace22fe848a2d48ff98170b80732a2c4ca56b70deb89f8bb84f5a9f4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/rfs_imageblock_cover",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e4b5bb1b3d66df24d6c27e383cf447adcf2e9e70f3c6d793407d8b62abe7a079"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/rfs_imageblock_cover",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a8310429a0de0a7188471159cf0de02f308d790e907836d6e84f8d81174ae32"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:reflection/vertex_inputs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "82e48d90905d6b4a9fcbe8dfbb8cf0347e4a75fbff59696ed4816c26c981af00"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:reflection/vertex_inputs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16cffeccace22fe848a2d48ff98170b80732a2c4ca56b70deb89f8bb84f5a9f4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "its triangle over the target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "afa61a3806d759408981b0aae7f45d9a70fd16dd14c0cf328e5b0a069e6cf47e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/rfs_imageblock_cover",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library reflection/vertex_inputs",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "its triangle over the target",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

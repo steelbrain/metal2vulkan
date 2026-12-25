@@ -1,0 +1,389 @@
+{
+  "format": 1,
+  "case": "drawn-sfd-discard-fetch",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_fan",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_fan",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_fill",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_fill",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_alpha",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_alpha",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_line",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_line",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_dropped",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_dropped",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_cells",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_cells",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.ll",
+      "entry": "sfd_edge",
+      "source_sha256": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+    },
+    {
+      "fixture": "engine/sfd_discard_fetch.air.ll",
+      "entry": "sfd_edge",
+      "source_sha256": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/sfd_discard_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7600c5d00fdb7698c5a7c6d031daeabcf04509c1066a5b74ccbd9427cc711ffb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/sfd_discard_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2637c7ac1b677164a0180195ba6323283b5be68f2c169214b30449f7aaf7b024"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one triangle, fused",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b936d80bfe0df0fe4eca91deee2aced66afc8789d8ecacaa14c7ff0b95278e0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one triangle, kept apart",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "308aaec8de07ce7a60cd3999fd41447be288600d71728744d9efdfd24a42dedc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one triangle, kept apart in the discarded arm",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "da7b3f39280a1670081f0d4fdfca7d1d8c1f4d67fcc774330a1806a27d8558e7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "32 rectangles, arithmetic in helpers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "00b1a7364cbba3267d09e80cdacb879be2196675a2d6df49675461bfa200a8f8"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/sfd_discard_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "one triangle, fused",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one triangle, kept apart",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one triangle, kept apart in the discarded arm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8oKCj/hYWF/4WFhf8oKCj/hYWF/4WFhf+FhYX/hYWF/ygoKP+FhYX/hYWF/4WFhf+FhYX/KCgo/4WFhf+FhYX/hYWF/4WFhf8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 8,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "32 rectangles, arithmetic in helpers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/ygoKP9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/8oKCj/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/0dHR/9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/KCgo/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/ygoKP8oKCj/KCgo/ygoKP8oKCj/R0dH/0dHR/9HR0f/KCgo/ygoKP8oKCj/KCgo/ygoKP9HR0f/R0dH/0dHR/8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/KCgo/ygoKP8oKCj/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 12288
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 48,
+                            "image_pitch": 12288,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

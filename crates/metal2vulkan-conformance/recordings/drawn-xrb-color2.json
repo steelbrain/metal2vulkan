@@ -1,0 +1,184 @@
+{
+  "format": 1,
+  "case": "drawn-xrb-color2",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/xrb_color2.ll",
+      "entry": "xrb_color2_vertex",
+      "source_sha256": "1f7426b5a581d1837eb229baf10823242b13eff101c64d338406d1095974b96c"
+    },
+    {
+      "fixture": "engine/xrb_color2.air.ll",
+      "entry": "xrb_color2_vertex",
+      "source_sha256": "41d5436cfdbc21da20ff4384e51bb6524a37b5c80d7240379f4b207bd612a67a"
+    },
+    {
+      "fixture": "engine/xrb_color2.ll",
+      "entry": "xrb_color2_fill",
+      "source_sha256": "1f7426b5a581d1837eb229baf10823242b13eff101c64d338406d1095974b96c"
+    },
+    {
+      "fixture": "engine/xrb_color2.air.ll",
+      "entry": "xrb_color2_fill",
+      "source_sha256": "41d5436cfdbc21da20ff4384e51bb6524a37b5c80d7240379f4b207bd612a67a"
+    },
+    {
+      "fixture": "engine/xrb_color2.ll",
+      "entry": "xrb_color2_copy",
+      "source_sha256": "1f7426b5a581d1837eb229baf10823242b13eff101c64d338406d1095974b96c"
+    },
+    {
+      "fixture": "engine/xrb_color2.air.ll",
+      "entry": "xrb_color2_copy",
+      "source_sha256": "41d5436cfdbc21da20ff4384e51bb6524a37b5c80d7240379f4b207bd612a67a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/xrb_color2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f7426b5a581d1837eb229baf10823242b13eff101c64d338406d1095974b96c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/xrb_color2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41d5436cfdbc21da20ff4384e51bb6524a37b5c80d7240379f4b207bd612a67a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 2 blended, read by color 0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "97adc9fa151654ba114447bf0b3868877286e4eb5ea9d6c817bd97e99c8a4971"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/xrb_color2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "color 2 blended, read by color 0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoANgAyADoAPAAAADgAPAA6ADYAMgA6ADwAAAA4ADwAOgA2ADIAOgA8AAAAOAA8ADoANgAyADoAPAAAADgAPAA6ADYAMgA6ADwAAAA4ADwAOgA2ADIAOgA8AAAAOAA8ADoANgAyADoAPAAAADgAPAA6ADYAMgA6ADwAAAA4ADw="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

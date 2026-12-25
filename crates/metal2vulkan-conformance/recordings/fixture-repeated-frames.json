@@ -1,0 +1,466 @@
+{
+  "format": 1,
+  "case": "fixture-repeated-frames",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "repeated_frames/repeated_frames.ll",
+      "entry": "rf_stir",
+      "source_sha256": "61fddc6771a530ba515a86a6d65cb00d84d06adaca77b0b61ea68f0a09498b01"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.air.ll",
+      "entry": "rf_stir",
+      "source_sha256": "1a77507d757df3a31c30dfd2a693ad21319a3d47684c454aa662597782565bec"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.ll",
+      "entry": "rf_make_vertices",
+      "source_sha256": "61fddc6771a530ba515a86a6d65cb00d84d06adaca77b0b61ea68f0a09498b01"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.air.ll",
+      "entry": "rf_make_vertices",
+      "source_sha256": "1a77507d757df3a31c30dfd2a693ad21319a3d47684c454aa662597782565bec"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.ll",
+      "entry": "rf_make_texels",
+      "source_sha256": "61fddc6771a530ba515a86a6d65cb00d84d06adaca77b0b61ea68f0a09498b01"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.air.ll",
+      "entry": "rf_make_texels",
+      "source_sha256": "1a77507d757df3a31c30dfd2a693ad21319a3d47684c454aa662597782565bec"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.ll",
+      "entry": "rf_compare",
+      "source_sha256": "61fddc6771a530ba515a86a6d65cb00d84d06adaca77b0b61ea68f0a09498b01"
+    },
+    {
+      "fixture": "repeated_frames/repeated_frames.air.ll",
+      "entry": "rf_compare",
+      "source_sha256": "1a77507d757df3a31c30dfd2a693ad21319a3d47684c454aa662597782565bec"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61fddc6771a530ba515a86a6d65cb00d84d06adaca77b0b61ea68f0a09498b01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1a77507d757df3a31c30dfd2a693ad21319a3d47684c454aa662597782565bec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "channels turned and blocks mirrored",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "24ffddce68e624c4000aefaed1418b442ea9b7138de779afca4f262fe6f915f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "indirect arguments of the last thread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01d06ac0fc8a6658417d6ae948ef4f24c92ace3a980c5fc50bf19cd10c818987"
+                        }
+                      }
+                    },
+                    {
+                      "name": "hashed bytes of two tiles",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "739102306f76ffb4b36b72b87315eb34e7e0c96bca3835a5cf7d3da78fd34a83"
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal textures",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd7716aa6b6ca1b943cc35ec1b13229317a1c5a25c1ee803b150fa34bcc22899"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one texel of another value",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b7705783b0fe13af9d79c54d65e90bcba740b565c08a19052c1070054e89faeb"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "channels turned and blocks mirrored",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "dF94X3BffF9kX2hfYF9sX1RfWF9QX1xfRF9IX0BfTF80XzhfMF88XyRfKF8gXyxfFF8YXxBfHF8EXwhfAF8MX/Rf+F/wX/xf5F/oX+Bf7F/UX9hf0F/cX8RfyF/AX8xftF+4X7BfvF+kX6hfoF+sX5RfmF+QX5xfhF+IX4BfjF90XnhecF58XmReaF5gXmxeVF5YXlBeXF5EXkheQF5MXjReOF4wXjxeJF4oXiBeLF4UXhheEF4cXgReCF4AXgxe9F74XvBe/F7kXuhe4F7sXtRe2F7QXtxexF7IXsBezF60XrhesF68XqReqF6gXqxelF6YXpBenF6EXohegF6MXnRdeF1wXXxdZF1oXWBdbF1UXVhdUF1cXURdSF1AXUxdNF04XTBdPF0kXShdIF0sXRRdGF0QXRxdBF0IXQBdDF30Xfhd8F38XeRd6F3gXexd1F3YXdBd3F3EXchdwF3MXbRduF2wXbxdpF2oXaBdrF2UXZhdkF2cXYRdiF2AXYxddFx4XHBcfFxkXGhcYFxsXFRcWFxQXFxcRFxIXEBcTFw0XDhcMFw8XCRcKFwgXCxcFFwYXBBcHFwEXAhcAFwMXPRc+FzwXPxc5FzoXOBc7FzUXNhc0FzcXMRcyFzAXMxctFy4XLBcvFykXKhcoFysXJRcmFyQXJxchFyIXIBcjFzoWvBa4Fr4Wsha0FrAWthaqFqwWqBauFqIWpBagFqYWmhacFpgWnhaSFpQWkBaWFooWjBaIFo4WghaEFoAWhha6FvwW+Bb+FvIW9BbwFvYW6hbsFugW7hbiFuQW4BbmFtoW3BbYFt4W0hbUFtAW1hbKFswWyBbOFsIWxBbAFsYW+hY8FjgWPhYyFjQWMBY2FioWLBYoFi4WIhYkFiAWJhYaFhwWGBYeFhIWFBYQFhYWChYMFggWDhYCFgQWABYGFjoWfBZ4Fn4WchZ0FnAWdhZqFmwWaBZuFmIWZBZgFmYWWhZcFlgWXhZSFlQWUBZWFkoWTBZIFk4WQhZEFkAWRhZ0FXgVcBV8FWQVaBVgFWwVVBVYFVAVXBVEFUgVQBVMFXQVOBUwFTwVJBUoFSAVLBUUFRgVEBUcFQQVCBUAFQwVNBX4FfAV/BXkFegV4BXsFdQV2BXQFdwVxBXIFcAVzBX0FbgVsBW8FaQVqBWgFawVlBWYFZAVnBWEFYgVgBWMFZAT4BPAE/AT0BOgE4ATsBOQE2ATQBNwE1ATIBMAEzATIBKAEsASoBLgEgASQBIgEkARQBGAEQARwA8AEAAAABCoFPAU4BT4FMgU0BTAFNgU6BSwFKAUuBSIFJAUgBSYFKgUcBRgFHgUSBRQFEAUWBRoFDAUIBQ4FAgUEBQAFBgUA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "indirect arguments of the last thread",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "MAAAAAEAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "hashed bytes of two tiles",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "iAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTA1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJogJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwiAkxMIgJMTCICTEwNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY1N3AmNTdwJjU3cCY="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "equal textures",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "////////////////////////////////////////////////////////////////////////////////////////////////"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 72
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 18,
+                            "row_pitch": 72,
+                            "rows": 1,
+                            "image_pitch": 72,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one texel of another value",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAEAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 2,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "////////////////////////////////////////////////BQABAAAAUEIAAFRCAAD6QwAAXEIAAFBCAABUQgAAWEIAAFxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 72
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 18,
+                            "row_pitch": 72,
+                            "rows": 1,
+                            "image_pitch": 72,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

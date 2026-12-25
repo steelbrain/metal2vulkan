@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "drawn-air-2-2-texture-status",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/air_2_2_texture_status.ll",
+      "entry": "a22_vs",
+      "source_sha256": "7867badb5bb34683ed5685515feefcde813d26e8b24828036736ee0fc73e14e9"
+    },
+    {
+      "fixture": "engine/air_2_2_texture_status.air.ll",
+      "entry": "a22_vs",
+      "source_sha256": "8aecb2e29101337651a9f759f98bb9b9be174c8420014f6fb1960469110552dd"
+    },
+    {
+      "fixture": "engine/air_2_2_texture_status.ll",
+      "entry": "a22_fs",
+      "source_sha256": "7867badb5bb34683ed5685515feefcde813d26e8b24828036736ee0fc73e14e9"
+    },
+    {
+      "fixture": "engine/air_2_2_texture_status.air.ll",
+      "entry": "a22_fs",
+      "source_sha256": "8aecb2e29101337651a9f759f98bb9b9be174c8420014f6fb1960469110552dd"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/air_2_2_texture_status",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7867badb5bb34683ed5685515feefcde813d26e8b24828036736ee0fc73e14e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/air_2_2_texture_status",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8aecb2e29101337651a9f759f98bb9b9be174c8420014f6fb1960469110552dd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "samples, a gather, a compare and a read, summed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8da55391fee7505c8af1e569de4498b6e2749ffad9de5b96b8e0be4c8e6ed68"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the sum times a function constant",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c52f14d3f687672b9e7503f9087f80d7bbb3e6ac7ead09529fb52bf9c3579a5"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/air_2_2_texture_status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "samples, a gather, a compare and a read, summed",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQAAAEEAAAMhAAACYQAAAiEAAAIhAAAAEQQAA2EAAAMhAAADIQAAAJEEAAAxBAAAEQQAABEEAAERBAAAsQQAAJEEAACRBAABkQQAATEEAAERBAABEQQAAgkEAAGxBAABkQQAAZEEAAJJBAACGQQAAgkEAAIJBAACiQQAAlkEAAIpBAACKQQAAqkEAAJ5BAACaQQAAmkEAALpBAACuQQAAskEAALJBAADSQQAAxkEAAMJBAADCQQAA4kEAANZBAADKQQAAykEAAOpBAADeQQAA2kEAANpBAAD6QQAA7kEAAPJBAADyQQAACUIAAANCAAABQgAAAUIAABFCAAALQg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the sum times a function constant",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACQPwAAkD8AAEhAAAAYQAAACEAAAAhAAACEQAAAWEAAAEhAAABIQAAApEAAAIxAAACEQAAAhEAAAMRAAACsQAAApEAAAKRAAADkQAAAzEAAAMRAAADEQAAAAkEAAOxAAADkQAAA5EAAABJBAAAGQQAAAkEAAAJBAAAiQQAAFkEAAApBAAAKQQAAKkEAAB5BAAAaQQAAGkEAADpBAAAuQQAAMkEAADJBAABSQQAARkEAAEJBAABCQQAAYkEAAFZBAABKQQAASkEAAGpBAABeQQAAWkEAAFpBAAB6QQAAbkEAAHJBAAByQQAAiUEAAINBAACBQQAAgUEAAJFBAACLQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

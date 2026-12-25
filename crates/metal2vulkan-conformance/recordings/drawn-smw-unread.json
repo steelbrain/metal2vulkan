@@ -1,0 +1,231 @@
+{
+  "format": 1,
+  "case": "drawn-smw-unread",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/smw_unread.ll",
+      "entry": "smw_unread",
+      "source_sha256": "57625c0970afc70b11a712a80af7e42e4b5e82bd148e1d344a3c818e4b7bb4ab"
+    },
+    {
+      "fixture": "engine/smw_unread.air.ll",
+      "entry": "smw_unread",
+      "source_sha256": "e81bd8617cce0343b4fccc960fb85e94d87d50cf2d3d4e4bc42468e921b5f1fb"
+    },
+    {
+      "fixture": "engine/smw_writers.ll",
+      "entry": "smw_full",
+      "source_sha256": "31e60e6cebfe87b755feeca625a2677968c602965eb2cf5078d59d73192ca142"
+    },
+    {
+      "fixture": "engine/smw_writers.air.ll",
+      "entry": "smw_full",
+      "source_sha256": "7a49e3c8b87ac6434e7f05cd7a7b66e75b725a0d9f14bb3000b605fe205b1f59"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/smw_unread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "57625c0970afc70b11a712a80af7e42e4b5e82bd148e1d344a3c818e4b7bb4ab"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/smw_unread",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e81bd8617cce0343b4fccc960fb85e94d87d50cf2d3d4e4bc42468e921b5f1fb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/smw_writers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31e60e6cebfe87b755feeca625a2677968c602965eb2cf5078d59d73192ca142"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/smw_writers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a49e3c8b87ac6434e7f05cd7a7b66e75b725a0d9f14bb3000b605fe205b1f59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a declared color never read, beside a discard",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "97e6be7dd1b48569511274b24187d50e69fbefd3da3a485702ca598acc73b551"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/smw_unread",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/smw_writers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a declared color never read, beside a discard",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAOAA4ADgAAAA8ADQAOAAAADwANAA4AAAAPAA0ADgAOAA4ADgAOAAAADwANAA4AAAAPAA0ADgAAAA8ADQAOAA4ADgAOAA4AAAAPAA0ADgAAAA8ADQAOAAAADwANAA4ADgAOAA4ADgAAAA8ADQAOAAAADwANAA4AAAAPAA0ADgAOAA4ADgAOAAAADwANAA4AAAAPAA0ADgAAAA8ADQAOAA4ADgAOAA4AAAAPAA0ADgAAAA8ADQAOAAAADwANAA4ADgAOAA4ADgAAAA8ADQAOAAAADwANAA4AAAAPAA0ADgAOAA4ADgAOAAAADwANAA4AAAAPAA0ADgAAAA8ADQAOA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAgD4AAIA+AACAPgAAQD8AAIA+AACAPgAAgD4AAEA/AACAPgAAgD4AAIA+AABAPwAAgD4AAIA+AACAPgAAQD8AAIA+AACAPgAAgD4AAEA/AACAPgAAgD4AAIA+AABAPwAAgD4AAIA+AACAPgAAQD8AAIA+AACAPgAAgD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

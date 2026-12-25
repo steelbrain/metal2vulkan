@@ -1,0 +1,291 @@
+{
+  "format": 1,
+  "case": "drawn-fbl-fetch-blend16-safe",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.ll",
+      "entry": "fbl_safe_vertex",
+      "source_sha256": "bcfda2555daee964ae97e8410e1ed9a13efc380d99b1157d37b46631b6b2f7f8"
+    },
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.air.ll",
+      "entry": "fbl_safe_vertex",
+      "source_sha256": "60f9b5711bad804ac0b417f325c9b40419d8ee460209b2f61f4f1ba484ae7d9d"
+    },
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.ll",
+      "entry": "fbl_safe_loaded",
+      "source_sha256": "bcfda2555daee964ae97e8410e1ed9a13efc380d99b1157d37b46631b6b2f7f8"
+    },
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.air.ll",
+      "entry": "fbl_safe_loaded",
+      "source_sha256": "60f9b5711bad804ac0b417f325c9b40419d8ee460209b2f61f4f1ba484ae7d9d"
+    },
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.ll",
+      "entry": "fbl_safe_loaded_float",
+      "source_sha256": "bcfda2555daee964ae97e8410e1ed9a13efc380d99b1157d37b46631b6b2f7f8"
+    },
+    {
+      "fixture": "engine/fbl_fetch_blend16_safe.air.ll",
+      "entry": "fbl_safe_loaded_float",
+      "source_sha256": "60f9b5711bad804ac0b417f325c9b40419d8ee460209b2f61f4f1ba484ae7d9d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fbl_fetch_blend16_safe",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bcfda2555daee964ae97e8410e1ed9a13efc380d99b1157d37b46631b6b2f7f8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fbl_fetch_blend16_safe",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "60f9b5711bad804ac0b417f325c9b40419d8ee460209b2f61f4f1ba484ae7d9d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one of two loaded colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c74ec35f8139ec177cc6f61590cc79f34c75ef2af1b223ae262a2c222148cfa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one of two, as floats",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22c521c7d1520f9e2ef07a0877f5d9d233b2dbc928ba5fe559d153fbec84b98f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fbl_fetch_blend16_safe",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "one of two loaded colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 4,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 4,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one of two, as floats",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEIAOgA2ADYAOgA0ADoAOABBAD0ANAA0AAAAMAA4ADQAQgA6ADYANgA6ADQAOgA4AEEAPQA0ADQAAAAwADgANABCADoANgA2ADoANAA6ADgAQQA9ADQANAAAADAAOAA0AEI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 4,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADoAOgA6ADo="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 4,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

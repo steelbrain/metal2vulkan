@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "drawn-fca-vertex-unread-attribute",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fca_vertex_unread_attribute.ll",
+      "entry": "fca_vertex_unread_attribute",
+      "source_sha256": "52da1238d2d2467d99c49b3a446e2aea2fc64264a0f23a7a747573978f88cf5b"
+    },
+    {
+      "fixture": "engine/fca_vertex_unread_attribute.air.ll",
+      "entry": "fca_vertex_unread_attribute",
+      "source_sha256": "10768d1ce34891e863d3c6fd37a59188eb83dc6be8c4f00cce688e3ba817b3d1"
+    },
+    {
+      "fixture": "engine/fca_vertex_unread_attribute.ll",
+      "entry": "fca_fragment_unread_attribute",
+      "source_sha256": "52da1238d2d2467d99c49b3a446e2aea2fc64264a0f23a7a747573978f88cf5b"
+    },
+    {
+      "fixture": "engine/fca_vertex_unread_attribute.air.ll",
+      "entry": "fca_fragment_unread_attribute",
+      "source_sha256": "10768d1ce34891e863d3c6fd37a59188eb83dc6be8c4f00cce688e3ba817b3d1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fca_vertex_unread_attribute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52da1238d2d2467d99c49b3a446e2aea2fc64264a0f23a7a747573978f88cf5b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fca_vertex_unread_attribute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "10768d1ce34891e863d3c6fd37a59188eb83dc6be8c4f00cce688e3ba817b3d1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the varying left out, and its attribute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8aa917aea9e580ef2b3a3ac66f51df629aefab55c9ee4ee2688f742a99cf9834"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the varying declared",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f2ca7debd6a93c7cedc0e5d8b80b1277261a6d2c072c40ae4e7d34835f2a57e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fca_vertex_unread_attribute",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the varying left out, and its attribute",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the varying declared",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAQD8AAIA+AADAPgAAAD8AAEA/AACAPgAAwD4AAAA/AABAPwAAgD4AAMA+AAAAPwAAQD8AAIA+AADAPgAAAD8AAEA/AACAPgAAwD4AAAA/AABAPwAAgD4AAMA+AAAAPwAAQD8AAIA+AADAPgAAAD8AAEA/AACAPgAAwD4AAAA/AABAPwAAgD4AAMA+AAAAPwAAQD8AAIA+AADAPgAAAD8AAEA/AACAPgAAwD4AAAA/AABAPwAAgD4AAMA+AAAAPwAAQD8AAIA+AADAPgAAAD8AAEA/AACAPgAAwD4AAAA/AABAPwAAgD4AAMA+AAAAPwAAQD8AAIA+AADAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

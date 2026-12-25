@@ -1,0 +1,506 @@
+{
+  "format": 1,
+  "case": "drawn-hpr-reads",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/alv_levels.ll",
+      "entry": "alv_rect",
+      "source_sha256": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+    },
+    {
+      "fixture": "engine/alv_levels.air.ll",
+      "entry": "alv_rect",
+      "source_sha256": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+    },
+    {
+      "fixture": "engine/color_groups.ll",
+      "entry": "cg_cover",
+      "source_sha256": "8d94c468fe7cb1a6a948523c513fc23097e64b7d940a329dd593fa6ac01b1ff8"
+    },
+    {
+      "fixture": "engine/color_groups.air.ll",
+      "entry": "cg_cover",
+      "source_sha256": "91affcfe19856f8a2b77fad0028cd6fd0b015896c09211ed581db1396c00418c"
+    },
+    {
+      "fixture": "engine/hpr_reads.ll",
+      "entry": "hpr_one",
+      "source_sha256": "d20b601bb1ef192af500774771c025b8aee1648e2649e6c1c6988041064b6d19"
+    },
+    {
+      "fixture": "engine/hpr_reads.air.ll",
+      "entry": "hpr_one",
+      "source_sha256": "af3224144412e09c04c34df7cddcee246d2c8cfc1ac88a0fe6b49bb3e909ced7"
+    },
+    {
+      "fixture": "engine/hpr_reads.ll",
+      "entry": "hpr_five",
+      "source_sha256": "d20b601bb1ef192af500774771c025b8aee1648e2649e6c1c6988041064b6d19"
+    },
+    {
+      "fixture": "engine/hpr_reads.air.ll",
+      "entry": "hpr_five",
+      "source_sha256": "af3224144412e09c04c34df7cddcee246d2c8cfc1ac88a0fe6b49bb3e909ced7"
+    },
+    {
+      "fixture": "engine/hpr_reads.ll",
+      "entry": "hpr_level1_write",
+      "source_sha256": "d20b601bb1ef192af500774771c025b8aee1648e2649e6c1c6988041064b6d19"
+    },
+    {
+      "fixture": "engine/hpr_reads.air.ll",
+      "entry": "hpr_level1_write",
+      "source_sha256": "af3224144412e09c04c34df7cddcee246d2c8cfc1ac88a0fe6b49bb3e909ced7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/alv_levels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2b23ca243ee986365990b3460844db21bf4bf9540f68f0381099466cc797f79"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/alv_levels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "15a0bc27e9c85fe9755ffa30d88859c6a4eeea1d3202dad1b09755255b7b799c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/color_groups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d94c468fe7cb1a6a948523c513fc23097e64b7d940a329dd593fa6ac01b1ff8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/color_groups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91affcfe19856f8a2b77fad0028cd6fd0b015896c09211ed581db1396c00418c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/hpr_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d20b601bb1ef192af500774771c025b8aee1648e2649e6c1c6988041064b6d19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/hpr_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af3224144412e09c04c34df7cddcee246d2c8cfc1ac88a0fe6b49bb3e909ced7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a buffer read beside one color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "afcfaac219ab0cd0ff4f01382632a729b9bacb0eecd63eef48996e1cdac649bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a buffer read beside five colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "565745ffbe630101021e4e10fb71b49dacf07a44d60d301ef6c14ce640cc2ec3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "level 1 sampled, and its texel stored",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22fcb8c44c3365a2fba7cb44469ac311cbd8d212cb6e4e344f1114945d32c148"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/alv_levels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/color_groups",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/hpr_reads",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a buffer read beside one color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QDzgQOBDQETAPOBAoENAREA94EBgQ0BEwD3gQCBDQERAPKBA4ENARMA8oECgQ0BEQD2gQGBDQETAPaBAIENAREA8YEDgQ0BEwDxgQKBDQERAPWBAYENARMA9YEAgQ0BEQDwgQOBDQETAPCBAoENAREA9IEBgQ0BEwD0gQCBDQEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a buffer read beside five colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "QDzgQOBDQETAPOBAoENAREA94EBgQ0BEwD3gQCBDQERAPKBA4ENARMA8oECgQ0BEQD2gQGBDQETAPaBAIENAREA8YEDgQ0BEwDxgQKBDQERAPWBAYENARMA9YEAgQ0BEQDwgQOBDQETAPCBAoENAREA9IEBgQ0BEwD0gQCBDQEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACwAN4A7ADQAMgA3gDoANAA1ADeAOQA0ADcAN4A4ADQALAA1gDsANAAyADWAOgA0ADUANYA5ADQANwA1gDgANAAsADKAOwA0ADIAMoA6ADQANQAygDkANAA3ADKAOAA0ACwALIA7ADQAMgAsgDoANAA1ACyAOQA0ADcALIA4ADQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACwAN4A7ADQAMgA3gDoANAA1ADeAOQA0ADcAN4A4ADQALAA1gDsANAAyADWAOgA0ADUANYA5ADQANwA1gDgANAAsADKAOwA0ADIAMoA6ADQANQAygDkANAA3ADKAOAA0ACwALIA7ADQAMgAsgDoANAA1ACyAOQA0ADcALIA4ADQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 3",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACwAN4A7ADQAMgA3gDoANAA1ADeAOQA0ADcAN4A4ADQALAA1gDsANAAyADWAOgA0ADUANYA5ADQANwA1gDgANAAsADKAOwA0ADIAMoA6ADQANQAygDkANAA3ADKAOAA0ACwALIA7ADQAMgAsgDoANAA1ACyAOQA0ADcALIA4ADQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 4",
+                      "observed": {
+                        "value": {
+                          "bytes": "ACwAN4A7ADQAMgA3gDoANAA1ADeAOQA0ADcAN4A4ADQALAA1gDsANAAyADWAOgA0ADUANYA5ADQANwA1gDgANAAsADKAOwA0ADIAMoA6ADQANQAygDkANAA3ADKAOAA0ACwALIA7ADQAMgAsgDoANAA1ACyAOQA0ADcALIA4ADQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "level 1 sampled, and its texel stored",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,320 @@
+{
+  "format": 1,
+  "case": "fixture-cfb-tile-shadows",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "cfb_tile_shadows.ll",
+      "entry": "cfb_ts_copy",
+      "source_sha256": "b592409aaa20c26ca2ad39216caaa7103387467bc41b20e39a82348135cf7142"
+    },
+    {
+      "fixture": "cfb_tile_shadows.air.ll",
+      "entry": "cfb_ts_copy",
+      "source_sha256": "7e328750c41b84692e9d329fd616b0952d8d70eca377e7fd5a8b73aa17b87d06"
+    },
+    {
+      "fixture": "cfb_tile_shadows.ll",
+      "entry": "cfb_ts_copy_held",
+      "source_sha256": "b592409aaa20c26ca2ad39216caaa7103387467bc41b20e39a82348135cf7142"
+    },
+    {
+      "fixture": "cfb_tile_shadows.air.ll",
+      "entry": "cfb_ts_copy_held",
+      "source_sha256": "7e328750c41b84692e9d329fd616b0952d8d70eca377e7fd5a8b73aa17b87d06"
+    },
+    {
+      "fixture": "cfb_tile_shadows.ll",
+      "entry": "cfb_ts_two_ways",
+      "source_sha256": "b592409aaa20c26ca2ad39216caaa7103387467bc41b20e39a82348135cf7142"
+    },
+    {
+      "fixture": "cfb_tile_shadows.air.ll",
+      "entry": "cfb_ts_two_ways",
+      "source_sha256": "7e328750c41b84692e9d329fd616b0952d8d70eca377e7fd5a8b73aa17b87d06"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b592409aaa20c26ca2ad39216caaa7103387467bc41b20e39a82348135cf7142"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e328750c41b84692e9d329fd616b0952d8d70eca377e7fd5a8b73aa17b87d06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "as a kernel, texels reversed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ee6cfc1005f7797d3795fe56bd6d8c15c45534597b05e5aafe5d627f2feeb37"
+                        }
+                      }
+                    },
+                    {
+                      "name": "as a kernel, texels of a texture an argument buffer holds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc5d8ffbc4eea455526d480f76f6b3869af43a6401daea9dc404b8342b1f427b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "as a kernel, a texel and bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "255d00fc5f3f6ed294e6c85bf5c18de40332ff5663e0518c90d6627e8257ec87"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "as a kernel, texels reversed",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAP5qZGT/NzMw+zcxMPs3MTD/NzEw+AAAAAAAAgD+amRk/zczMPgAAgD8AAAAAAAAAAAAAgD/NzEw/mpkZPwAAgD+amRk/zczMPs3MTD7NzEw/zcxMPgAAAAAAAIA/mpkZP83MzD4AAIA/AAAAAAAAAAAAAIA/zcxMP5qZGT8AAIA/mpkZP83MzD7NzEw+zcxMP83MTD4AAAAAAACAP5qZGT/NzMw+AACAPwAAAAAAAAAAAACAP83MTD+amRk/AACAP5qZGT/NzMw+zcxMPs3MTD/NzEw+AAAAAAAAgD+amRk/zczMPgAAgD8AAAAAAAAAAAAAgD/NzEw/mpkZPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "as a kernel, texels of a texture an argument buffer holds",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAP5qZGT/NzMw+zcxMPs3MTD/NzEw+AAAAAAAAgD+amRk/zczMPgAAgD8AAAAAAAAAAAAAgD/NzEw/mpkZPwAAgD+amRk/zczMPs3MTD7NzEw/zcxMPgAAAAAAAIA/mpkZP83MzD4AAIA/AAAAAAAAAAAAAIA/zcxMP5qZGT8AAIA/mpkZP83MzD7NzEw+zcxMP83MTD4AAAAAAACAP5qZGT/NzMw+AACAPwAAAAAAAAAAAACAP83MTD+amRk/AACAP5qZGT/NzMw+zcxMPs3MTD/NzEw+AAAAAAAAgD+amRk/zczMPgAAgD8AAAAAAAAAAAAAgD/NzEw/mpkZPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "as a kernel, a texel and bytes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAFpbXF0AAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAAAAAAAAAACAPwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

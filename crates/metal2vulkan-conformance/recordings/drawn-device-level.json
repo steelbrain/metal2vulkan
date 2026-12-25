@@ -1,0 +1,660 @@
+{
+  "format": 1,
+  "case": "drawn-device-level",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_nearest_mips",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_nearest_mips",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_nearest_mips_bias",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_nearest_mips_bias",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_nearest_base",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_nearest_base",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_linear_mips",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_linear_mips",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_query",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_query",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_runtime",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_runtime",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_uint_mips",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_uint_mips",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "engine/device_level.ll",
+      "entry": "dl_cube",
+      "source_sha256": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+    },
+    {
+      "fixture": "engine/device_level.air.ll",
+      "entry": "dl_cube",
+      "source_sha256": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+    },
+    {
+      "fixture": "harness/workloads.ll",
+      "entry": "rw_fullscreen",
+      "source_sha256": "ed40114185807d23ce5608c8156ad9a1fb400a82fb85e9d89304c361e025d2e5"
+    },
+    {
+      "fixture": "harness/workloads.air.ll",
+      "entry": "rw_fullscreen",
+      "source_sha256": "ec697011956421f292ac608551b8499f7c5153b6aa98ccab34a67ddf1b6b53ec"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/device_level",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9dfd4598d318b3608d24d98e09dc4a02b9fd77c06e0896b54ca32cce83661cf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/device_level",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f2c30fdfc9bb5d3694b48184fccbae25692e5ebe4bc99e0a9800b6a95835cdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:harness/workloads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed40114185807d23ce5608c8156ad9a1fb400a82fb85e9d89304c361e025d2e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:harness/workloads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec697011956421f292ac608551b8499f7c5153b6aa98ccab34a67ddf1b6b53ec"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the nearest level, 2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dddb41adabd6c8c0ad323bfb753fb28b839e5a1d410c4377d34d053690705ea3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the nearest level under a bias, 3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ec6bb6e06ac45e9745b3036eadb3fd47a0fe480707a28be5567a705674851f5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "no level but the first",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec97dc94f6e1dd0d40f0c8843ecddcac8b9fa29b3e7b6049764791e8a124ef80"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a level both ways between, at a whole one",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8bc189081cb3100abd4616d31eefa33b94bd5e2da9e10f3200ba3e4bbe3e2d06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the level itself",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd36de8eaec5e674f1147af08a2a572cf96de4f554eef96ce75cf3f17bc04db1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a bound sampler's level",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "958d05b453f68eae630a422545ad71a1594caf7e2873cb97d1680c332ccb400e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "an integer texture's level",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98040769377e690f9137dfcef6d7f328671401d9a7f6b1ed604cb8ecc65cc0a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a cube's level",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a08c470b4ac95548585b361ecc578e65e6b7e6ad6fe427c0b3300767029cd62f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/device_level",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library harness/workloads",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "the nearest level, 2",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the nearest level under a bias, 3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPwAAgEAAACBCAAAAAAAAgD8AAIBAAAAgQgAAAAAAAIA/AACAQAAAIEIAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no level but the first",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPwAAgD8AACBBAAAAAAAAgD8AAIA/AAAgQQAAAAAAAIA/AACAPwAAIEEAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a level both ways between, at a whole one",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the level itself",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a bound sampler's level",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPwAAQEAAAPBBAAAAAAAAgD8AAEBAAADwQQAAAAAAAIA/AABAQAAA8EEAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "an integer texture's level",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAAMAAAAeAAAAAAAAAAEAAAADAAAAHgAAAAAAAAABAAAAAwAAAB4AAAAAAAAAAQAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a cube's level",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPwAAAEAAAKBBAAAAAAAAgD8AAABAAACgQQAAAAAAAIA/AAAAQAAAoEEAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

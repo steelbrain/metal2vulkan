@@ -1,0 +1,3481 @@
+{
+  "format": 1,
+  "case": "drawn-icb-linked-arguments",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/sample_fill.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+    },
+    {
+      "fixture": "engine/sample_fill.air.ll",
+      "entry": "sample_read_color",
+      "source_sha256": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "sampled_varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "sampled_varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "declaring_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "declaring_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "inputless_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "inputless_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "position_only_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "position_only_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "void_store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "void_store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "void_plain_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "void_plain_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "discarded_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "discarded_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "position_value_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "position_value_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "branch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "branch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "guarded_store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "guarded_store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "select_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "select_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "plain_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "plain_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "discarding_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "discarding_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "dead_branch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "dead_branch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "merged_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "merged_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "trip_count_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "trip_count_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "point_size_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "point_size_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "point_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "point_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "other_varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "other_varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "first_varying_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "first_varying_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "switch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "switch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "loop_body_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "loop_body_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "storing_loop_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "storing_loop_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "texel_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "texel_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "alpha_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "alpha_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "red_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "red_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "storing_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "storing_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "second_color_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "second_color_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "dual_source_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "dual_source_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_writing_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_writing_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "mask_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "mask_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "stencil_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "stencil_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "branching_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "branching_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_first_color_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_first_color_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48ae82925be120f6f55dce1ade0ff85a4e65a27fe30eef94897edb83a7d888d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/sample_fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3093a4bd7922c4ffefb4c341bca8b24cbf1d1fbf7573314ec5766fe72fc57a6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying the vertex function reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b2fe57b540b70c8ff06f0f86945a7a4ebb7ce4689262137617da76bff6705e52"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one it samples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43543350fc8a852c58e7b34020c8b13b909d7580f7b0051ea3d9f1c681ba4202"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying read and not used",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f38b411adab8346c4056f654d00fb048838730ee2291e3593f14f42c16038f7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the depth read from a texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b734564be1d344056cbbd47763ca3b8d9ca70c0d8cc6ad9d5a57c3ed0b881d14"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the depth read by the vertex function, seen by the fragment function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b6dd0207c8a86b24cd3116ce6603907cf89aaeabc24fe5cceb019b0f09195067"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel stored by the vertex function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "94489d02dee2cd887e8e0ca4cc4d94963ede32b9769c947a622a56d0786e5446"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel stored and nothing drawn",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c601a5db9ecb981f0eb91b905df8a994842f464ea4d1888ddbdda04d6c9b5f47"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ones stored and nothing drawn",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d32ecb12ceae33fa8d3a719a296bb6d56a2fb7058ac1fbb43eb10af434e991d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a sample thrown away",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fd6765a3edefffe38fd71435dff1a75c473c78b39c21564fbd89c5d86e029106"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a position alone",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a772ffd2712e4a5c352d73839918967669a4e84be65717cf947c3fe87857a50"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a branch a texel decides, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "98e01d7c3af74776a139340bc52cf072a55d53080ffce8b45f9b53a9b26f9836"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store a texel guards, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab688e26f922de815a1c107b260789285a4487a13c6f08c195334867b6170be2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying a texel selects, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79dbba17d115a4e1c50d6d4cfecb55e8b24602dcb4a73cb63d06e1f11a63c1f4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a discard a texel decides, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d66b0278fee1a32d01fd9161d6bb7ec668288aff39e3a31da885a1faf330800a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a branch a texel decides, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7d66dad16709b316f5103b6dc2105899b961dccdf5a0110ae531e97ca397009"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a store a texel guards, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90dab6af000c44882e925b946897f878589e5362d062bfaa8828629cc83cd2fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying a texel selects, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bf8413c00d95f2942827788f885faca07461b98e5c5ed475bd1985a9879d544c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a discard a texel decides, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "803f7a32098c6bbb4a1416ea46f18a94edac9257b07f7dbffca052f3a5168749"
+                        }
+                      }
+                    },
+                    {
+                      "name": "costly arms a texel decides, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9b963c870951b7a56e10f4ccfd8cf20687c47a906584d4ab2fceaae76ef7dd9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "costly arms a texel decides, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae78f3c06112371bc55cac6825bcafcf21e278ca09a940976ebf2438ccc6344f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel in one arm of a branch on the vertex",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cf6b3fac8b18cddb9db2dcea35b530a6393a1450eda37cbab7eeb25ed9734f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a loop a texel counts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "38a3a2c24b9964c5088a6cc52243d193a180a84ad59a56d9c4573c2eb4b39300"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a point size read from a texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c95cb8df75daeb4182423843689f8a138c1fc11b3778f2b8c2a9b2c7e611ad3b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying beside one no function reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78030e62ef3c602e025411ef3fd06932bb2bebfe193a1ea3305f525972f3e057"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a case a texel selects, the first",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a196f5944e944bfbe37c6a0e5c129e3a6b9a68fd1f3ef99bf810436369721456"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a case a texel selects, the second",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca6a4da555a0b5e20874ad3c7a2580836376f92693f9a82dd89a7f51f5413424"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a case a texel selects, the third",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2035b9ad18a6426b9dd5211f07eb7640c1046ca0924bd482299c02a535c6d927"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a case a texel selects, none",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "06228f698c83a38da4f5534b846880c26e0f59b5e5e62871af163478d77c58a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a loop that reads the texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "65f2c35ffa4596e41df1be9c4ec78cecf2b64d3294f304709501c206f388d4f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a loop that reads the texture and stores",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a778e61a5b8e07d231a890bc4e7ef9edd873d901b5ae3f4301067aeb4e60965c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e4ffd0df7394f912ac6e135a62ab62a676c88fa0ca4dbfbc93feb978c001817e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the alpha",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90f8e2de4cfde13487a8914cdd9e8fc261936ada3d0467cd2751a7cb4df00372"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the red",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b7054f7f4ce18221b3567e8e258e5397ec1d36b07bed7ede65ba3f69d74bb6c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the alpha of a masked color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f36ece59a2d487569c4fdc0728610c117e7050b85f6638f2f63466811c7eb459"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel stored by the fragment function",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dc3baed414502ea3b5398ad2dc747a1f5dc71bd2b6fedb33cf85c87d1deaca5c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as a second color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90683ee164ab0195c063d378b83072b9941355e107fa1b00b7beb41bc50b05dd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a second color without its target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c125ec58ece1a74c2910ef0e4195628120c54df3c03ad55722cbdcc26c12a959"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the second source of a blend",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "960e49317dc22e7898560a953802d2dbf6ae275aa3cfc9d3cbf2286785795242"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a second source no blend takes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdc5badb4fb4638a56491cd5d5eaf6853283e85212d6d9306fff1ad6eabfac91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the depth",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1b4cbd2739c75e1ad6f925f7877a4f18f8ff66f07e44c2deef2d781caabb6cf2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the sample mask",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2166a33676c49b5bcd21e0ba762e292a3f3454f21967f428e49b90f9addfcf93"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a texel as the stencil reference",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "567df12cfe6293dfb3e2924206c14ea340d2dc98fece96179c0815c3ace745c3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "costly arms a varying decides, taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5aa84ea30722de98969e62f26283121f7872f3ac7969b76af20df2e0133f1273"
+                        }
+                      }
+                    },
+                    {
+                      "name": "costly arms a varying decides, not taken",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c402d47bf22df0b8442e5b1e54e2ad870abf8dc2ae1176c146a263a65f5779b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a varying and a constant in two colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "96f9bf5ae8393aca4a8638370a8d58abab06a420e77b8ac254f9e6fea03cf065"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the constant alone, its neighbor without a target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cf372d0065081ae45f94662139b83ec4160c0f14bd63a2ccc831d3a44579a70"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/sample_fill",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library examples/icb_linked_arguments",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a varying the vertex function reads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one it samples",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a varying read and not used",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the depth read from a texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the depth read by the vertex function, seen by the fragment function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AABAPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AABAPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AABAPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AABAPwAAAAAAAAAAAACAPwAAQD8AAAAAAAAAAAAAgD8AAEA/AAAAAAAAAAAAAIA/AABAPwAAAAAAAAAAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel stored by the vertex function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel stored and nothing drawn",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ones stored and nothing drawn",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 12,
+                            "row_pitch": 48,
+                            "rows": 1,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a sample thrown away",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a position alone",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a branch a texel decides, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAABAAACAQAAAwEAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 48,
+                            "row_pitch": 192,
+                            "rows": 1,
+                            "image_pitch": 192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store a texel guards, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAvwAAgL8AAIC/AACAvw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a varying a texel selects, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a discard a texel decides, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQAAEEEAABBBAAAQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a branch a texel decides, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/AAAAQAAAgEAAAMBAAACAPwAAAEAAAIBAAADAQAAAgD8AAABAAACAQAAAwEAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 192
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 48,
+                            "row_pitch": 192,
+                            "rows": 1,
+                            "image_pitch": 192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a store a texel guards, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a varying a texel selects, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a discard a texel decides, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "costly arms a texel decides, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAQAAA4EEAAIRCAACAPwAAwEAAAOBBAACEQgAAgD8AAMBAAADgQQAAhEIAAIA/AADAQAAA4EEAAIRCAACAPwAAwEAAAOBBAACEQgAAgD8AAMBAAADgQQAAhEIAAIA/AADAQAAA4EEAAIRCAACAPwAAwEAAAOBBAACEQgAAgD8AAMBAAADgQQAAhEIAAIA/AADAQAAA4EEAAIRCAACAPwAAwEAAAOBBAACEQgAAgD8AAMBAAADgQQAAhEIAAIA/AADAQAAA4EEAAIRCAACAPwAAwEAAAOBBAACEQgAAgD8AAMBAAADgQQAAhEIAAIA/AADAQAAA4EEAAIRCAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "costly arms a texel decides, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAgEAAAABBAACAPwAAAEAAAIBAAAAAQQAAgD8AAABAAACAQAAAAEEAAIA/AAAAQAAAgEAAAABBAACAPwAAAEAAAIBAAAAAQQAAgD8AAABAAACAQAAAAEEAAIA/AAAAQAAAgEAAAABBAACAPwAAAEAAAIBAAAAAQQAAgD8AAABAAACAQAAAAEEAAIA/AAAAQAAAgEAAAABBAACAPwAAAEAAAIBAAAAAQQAAgD8AAABAAACAQAAAAEEAAIA/AAAAQAAAgEAAAABBAACAPwAAAEAAAIBAAAAAQQAAgD8AAABAAACAQAAAAEEAAIA/AAAAQAAAgEAAAABBAACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel in one arm of a branch on the vertex",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a loop a texel counts",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADYQAAAUEEAALBAAAAwQQAA2EAAAFBBAACwQAAAMEEAANhAAABQQQAAsEAAADBBAADYQAAAUEEAALBAAAAwQQAA2EAAAFBBAACwQAAAMEEAANhAAABQQQAAsEAAADBBAADYQAAAUEEAALBAAAAwQQAA2EAAAFBBAACwQAAAMEEAANhAAABQQQAAsEAAADBBAADYQAAAUEEAALBAAAAwQQAA2EAAAFBBAACwQAAAMEEAANhAAABQQQAAsEAAADBBAADYQAAAUEEAALBAAAAwQQAA2EAAAFBBAACwQAAAMEEAANhAAABQQQAAsEAAADBBAADYQAAAUEEAALBAAAAwQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a point size read from a texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a varying beside one no function reads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a case a texel selects, the first",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a case a texel selects, the second",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a case a texel selects, the third",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAQEAAAEBAAABAQAAAQEAAAEBAAABAQAAAQEAAAEBAAABAQAAAQEAAAEBAAABAQAAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a case a texel selects, none",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a loop that reads the texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4Pw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a loop that reads the texture and stores",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4PwAAIj8AACQ/AABQPwAA+D8AACI/AAAkPwAAUD8AAPg/AAAiPwAAJD8AAFA/AAD4Pw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex buffer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AAABAAAAAQAAAAEAAAABAAABAQAAAQEAAAEBAAABAQAAAgEAAAIBAAACAQAAAgEAAAIC/AACAvwAAgL8AAIC/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 96
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 24,
+                            "row_pitch": 96,
+                            "rows": 1,
+                            "image_pitch": 96,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AABAPwAAgD4AAAA/AABAPwAAQD8AAIA+AAAAPwAAQD8AAEA/AACAPgAAAD8AAEA/AABAPwAAgD4AAAA/AABAPwAAQD8AAIA+AAAAPwAAQD8AAEA/AACAPgAAAD8AAEA/AABAPwAAgD4AAAA/AABAPwAAQD8AAIA+AAAAPwAAQD8AAEA/AACAPgAAAD8AAEA/AABAPwAAgD4AAAA/AABAPwAAQD8AAIA+AAAAPwAAQD8AAEA/AACAPgAAAD8AAEA/AABAPwAAgD4AAAA/AABAPwAAQD8AAIA+AAAAPwAAQD8AAEA/AACAPgAAAD8AAEA/AABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the red",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAEA/AACAPwAAQD8AAAA/AABAPwAAgD8AAEA/AAAAPwAAQD8AAIA/AABAPwAAAD8AAEA/AACAPwAAQD8AAAA/AABAPwAAgD8AAEA/AAAAPwAAQD8AAIA/AABAPwAAAD8AAEA/AACAPwAAQD8AAAA/AABAPwAAgD8AAEA/AAAAPwAAQD8AAIA/AABAPwAAAD8AAEA/AACAPwAAQD8AAAA/AABAPwAAgD8AAEA/AAAAPwAAQD8AAIA/AABAPwAAAD8AAEA/AACAPwAAQD8AAAA/AABAPwAAgD8AAEA/AAAAPwAAQD8AAIA/AABAPwAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the alpha of a masked color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AAAQQQAAgD4AAAA/AABAPwAAEEEAAIA+AAAAPwAAQD8AABBBAACAPgAAAD8AAEA/AAAQQQAAgD4AAAA/AABAPwAAEEEAAIA+AAAAPwAAQD8AABBBAACAPgAAAD8AAEA/AAAQQQAAgD4AAAA/AABAPwAAEEEAAIA+AAAAPwAAQD8AABBBAACAPgAAAD8AAEA/AAAQQQAAgD4AAAA/AABAPwAAEEEAAIA+AAAAPwAAQD8AABBBAACAPgAAAD8AAEA/AAAQQQAAgD4AAAA/AABAPwAAEEEAAIA+AAAAPwAAQD8AABBBAACAPgAAAD8AAEA/AAAQQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel stored by the fragment function",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as a second color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a second color without its target",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the second source of a blend",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AD0APgA+AD4APQA+AD4APgA9AD4APgA+AD0APgA+AD4APQA+AD4APgA9AD4APgA+AD0APgA+AD4APQA+AD4APgA9AD4APgA+AD0APgA+AD4APQA+AD4APgA9AD4APgA+AD0APgA+AD4APQA+AD4APgA9AD4APgA+AD0APgA+AD4="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a second source no blend takes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the sample mask",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADgAOAA4ADgAOAA4ADgAOAA4AAAAAAAAAAAAOAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAAAAAAAAAAAA4ADgAOAA4ADgAOAA4ADgAOAA4ADgAOAAAAAAAAAAAADgAOAA4ADg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a texel as the stencil reference",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "stencil",
+                      "observed": {
+                        "value": {
+                          "bytes": "/////////////////////w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 4,
+                            "rows": 4,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "costly arms a varying decides, taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAQEAAADBBAACgQAAAgEAAAEBAAAAwQQAAoEAAAIBAAABAQAAAMEEAAKBAAACAQAAAQEAAADBBAACgQAAAgEAAAEBAAAAwQQAAoEAAAIBAAABAQAAAMEEAAKBAAACAQAAAQEAAADBBAACgQAAAgEAAAEBAAAAwQQAAoEAAAIBAAABAQAAAMEEAAKBAAACAQAAAQEAAADBBAACgQAAAgEAAAEBAAAAwQQAAoEAAAIBAAABAQAAAMEEAAKBAAACAQAAAQEAAADBBAACgQAAAgEAAAEBAAAAwQQAAoEAAAIBAAABAQAAAMEEAAKBAAACAQAAAQEAAADBBAACgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "costly arms a varying decides, not taken",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAvwAAgD8AAIA/AACAPwAAAL8AAIA/AACAPwAAgD8AAAC/AACAPwAAgD8AAIA/AAAAvwAAgD8AAIA/AACAPwAAAL8AAIA/AACAPwAAgD8AAAC/AACAPwAAgD8AAIA/AAAAvwAAgD8AAIA/AACAPwAAAL8AAIA/AACAPwAAgD8AAAC/AACAPwAAgD8AAIA/AAAAvwAAgD8AAIA/AACAPwAAAL8AAIA/AACAPwAAgD8AAAC/AACAPwAAgD8AAIA/AAAAvwAAgD8AAIA/AACAPwAAAL8AAIA/AACAPwAAgD8AAAC/AACAPwAAgD8AAIA/AAAAvwAAgD8AAIA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a varying and a constant in two colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPwAAQD8AAAA/AACAPgAAgD8AAEA/AAAAPwAAgD4AAIA/AABAPwAAAD8AAIA+AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the constant alone, its neighbor without a target",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused vertex binding in render encoder at Texture index 0.\nunused vertex binding in render encoder at Sampler index 0."
+        }
+      }
+    }
+  ]
+}

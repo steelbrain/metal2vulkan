@@ -1,0 +1,174 @@
+{
+  "format": 1,
+  "case": "drawn-rch-vertex-math",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/rch_vertex_math.ll",
+      "entry": "rch_vertex_math",
+      "source_sha256": "0f5770b4cd1f7d7900a9d97e3f3eb3a93af537612c0a35f2834d33b3f1cfee0e"
+    },
+    {
+      "fixture": "engine/rch_vertex_math.air.ll",
+      "entry": "rch_vertex_math",
+      "source_sha256": "52758d10ec53715b06bab2ca76dca68a5cb1504b9ba5d8901b94edfab1a104ce"
+    },
+    {
+      "fixture": "engine/rch_vertex_math.ll",
+      "entry": "rch_vertex_math_color",
+      "source_sha256": "0f5770b4cd1f7d7900a9d97e3f3eb3a93af537612c0a35f2834d33b3f1cfee0e"
+    },
+    {
+      "fixture": "engine/rch_vertex_math.air.ll",
+      "entry": "rch_vertex_math_color",
+      "source_sha256": "52758d10ec53715b06bab2ca76dca68a5cb1504b9ba5d8901b94edfab1a104ce"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/rch_vertex_math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f5770b4cd1f7d7900a9d97e3f3eb3a93af537612c0a35f2834d33b3f1cfee0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/rch_vertex_math",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52758d10ec53715b06bab2ca76dca68a5cb1504b9ba5d8901b94edfab1a104ce"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three matrices",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c75610a819219a934bb81c13f41811b8eb6a949f1dfa110b58f58c77e78b599"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/rch_vertex_math",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "three matrices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "RYuA/1KOgP9fkYD/bJSA/3mXgP+GmoD/k52A/6CggP9CfoD/T4GA/1yEgP9ph4D/doqA/4ONgP+QkID/nZOA/z9xgP9MdID/WXeA/2Z6gP9zfYD/gICA/42DgP+ahoD/PGSA/0lngP9WaoD/Y22A/3BwgP99c4D/inaA/5d5gP85V4D/RlqA/1NdgP9gYID/bWOA/3pmgP+HaYD/lGyA/zZKgP9DTYD/UFCA/11TgP9qVoD/d1mA/4RcgP+RX4D/Mz2A/0BAgP9NQ4D/WkaA/2dJgP90TID/gU+A/45SgP8wMID/PTOA/0o2gP9XOYD/ZDyA/3E/gP9+QoD/i0WA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

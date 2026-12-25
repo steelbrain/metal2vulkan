@@ -157,7 +157,7 @@ const FORMATS: [(PixelFormat, u32, &str); 77] = [
 /// answer with as static strings, so the list cannot be built from the predicate at run time, and
 /// this is what keeps the two from parting.
 #[cfg(test)]
-fn texel_bytes(pf: PixelFormat) -> Option<u32> {
+pub(super) fn texel_bytes(pf: PixelFormat) -> Option<u32> {
     if metal2vulkan::metal::format::copies_only(pf)
         || matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
     {

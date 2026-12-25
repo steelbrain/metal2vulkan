@@ -1,0 +1,234 @@
+{
+  "format": 1,
+  "case": "drawn-fold-loop-extract",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fold_loop_extract.ll",
+      "entry": "uber_vert",
+      "source_sha256": "b0f2edce31762acac20aa7622d2324ad61d73983f36758324972a80b8a1e442c"
+    },
+    {
+      "fixture": "engine/fold_loop_extract.air.ll",
+      "entry": "uber_vert",
+      "source_sha256": "1eb4d3bccd0bbfbe3f17aa3d50c29b207410326c864762515bd6fc550bfc28df"
+    },
+    {
+      "fixture": "engine/fold_loop_extract.ll",
+      "entry": "uber_frag",
+      "source_sha256": "b0f2edce31762acac20aa7622d2324ad61d73983f36758324972a80b8a1e442c"
+    },
+    {
+      "fixture": "engine/fold_loop_extract.air.ll",
+      "entry": "uber_frag",
+      "source_sha256": "1eb4d3bccd0bbfbe3f17aa3d50c29b207410326c864762515bd6fc550bfc28df"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fold_loop_extract",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0f2edce31762acac20aa7622d2324ad61d73983f36758324972a80b8a1e442c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fold_loop_extract",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1eb4d3bccd0bbfbe3f17aa3d50c29b207410326c864762515bd6fc550bfc28df"
+                        }
+                      }
+                    },
+                    {
+                      "name": "two images, blended over",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "841c4e023f0e4108255c8730108ec73c9c83287b0bb88264983ad45662516c4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one image, premultiplied",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "05f2f719620c5fc448675adf434cc4fd61599e303ab3c4a0940d11a091b40e04"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fold_loop_extract",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "two images, blended over",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAwD4AAIA+AACAPwAAAD8AAAA/AACAPwAAQD8AAAA+AADgPgAAwD8AACA/AABAvwAAAD8AACA/AACAPwAAQD8AAMA+AACAPgAAgD8AAAA/AAAAPwAAgD8AAEA/AAAAPgAA4D4AAMA/AAAgPwAAQL8AAAA/AAAgPwAAgD8AAEA/AADAPgAAgD4AAIA/AAAAPwAAAD8AAIA/AABAPwAAAD4AAOA+AADAPwAAID8AAEC/AAAAPwAAID8AAIA/AABAPwAAwD4AAIA+AACAPwAAAD8AAAA/AACAPwAAQD8AAAA+AADgPgAAwD8AACA/AABAvwAAAD8AACA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one image, premultiplied",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAQQAAAQD8AAMA/AACAPwAAoD8AAMA+AAAAPwAAAD8AADA/AACgPgAAAD4AAIA+AABAQAAAgD4AAEA/AACAPwAAEEAAAEA/AADAPwAAgD8AAKA/AADAPgAAAD8AAAA/AAAwPwAAoD4AAAA+AACAPgAAQEAAAIA+AABAPwAAgD8AABBAAABAPwAAwD8AAIA/AACgPwAAwD4AAAA/AAAAPwAAMD8AAKA+AAAAPgAAgD4AAEBAAACAPgAAQD8AAIA/AAAQQAAAQD8AAMA/AACAPwAAoD8AAMA+AAAAPwAAAD8AADA/AACgPgAAAD4AAIA+AABAQAAAgD4AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused fragment binding in render encoder at Texture index 1."
+        }
+      }
+    }
+  ]
+}

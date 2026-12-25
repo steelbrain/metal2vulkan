@@ -117,12 +117,14 @@ pub mod extended_range_gradients;
 pub mod extended_range_multiply;
 pub mod extended_range_plane_pair;
 pub mod extended_range_planes;
+pub mod extended_range_slices;
 pub mod extended_range_targets;
 pub mod extended_range_two_planes;
 pub mod extended_swizzles;
 pub mod fence_orders;
 pub mod fetch_commands;
 pub mod fetch_ordered;
+pub mod fixture_draws;
 pub mod fixture_programs;
 pub mod format_copies;
 pub mod format_footprints;
@@ -453,6 +455,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(extended_range_planes::all()),
         boxed(depth_texel_reads::all()),
         boxed(depth_colour_reads::all()),
+        boxed(extended_range_slices::all()),
         boxed(extended_range_two_planes::all()),
         boxed(two_plane_samples::all()),
         boxed(rgb10a2_srgb::all()),
@@ -631,6 +634,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(shader_words::all()),
         boxed(programs::all()),
         boxed(fixture_programs::all()),
+        boxed(fixture_draws::all()),
         boxed(shader_calls::all()),
         boxed(shader_linked::all()),
         boxed(stitched_functions::all()),

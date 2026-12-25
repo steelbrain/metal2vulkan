@@ -1,0 +1,249 @@
+{
+  "format": 1,
+  "case": "drawn-size-queries",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "examples/size_queries.ll",
+      "entry": "size_vertex",
+      "source_sha256": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+    },
+    {
+      "fixture": "examples/size_queries.air.ll",
+      "entry": "size_vertex",
+      "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    },
+    {
+      "fixture": "examples/size_queries.ll",
+      "entry": "seen_fragment",
+      "source_sha256": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+    },
+    {
+      "fixture": "examples/size_queries.air.ll",
+      "entry": "seen_fragment",
+      "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    },
+    {
+      "fixture": "examples/size_queries.ll",
+      "entry": "corner_vertex",
+      "source_sha256": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+    },
+    {
+      "fixture": "examples/size_queries.air.ll",
+      "entry": "corner_vertex",
+      "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    },
+    {
+      "fixture": "examples/size_queries.ll",
+      "entry": "size_fragment",
+      "source_sha256": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+    },
+    {
+      "fixture": "examples/size_queries.air.ll",
+      "entry": "size_fragment",
+      "source_sha256": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:examples/size_queries",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d39b38a31b09f1459ea520b2cc4143838fdedd16c9bc5c0edea2b89874ccab94"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/size_queries",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b4633cc941c47133883e78e64972022df27ada4e3d03a26421de5a80cccb549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a vertex function's query",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "779e04ded21f3b9bf00d4da803ad92e86ede6a607d478c4a7c699488836fb28c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a fragment function's",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d758e4c50e63b0d37e7f9983dd10bc1adea96789f9ea434d9beef2e3b7bd6175"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library examples/size_queries",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a vertex function's query",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a fragment function's",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/xgKA/8YCgP/GAoD/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

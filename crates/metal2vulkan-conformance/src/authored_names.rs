@@ -4,8 +4,9 @@
 //! name past its enum's, case and underscores aside.
 
 use metal2vulkan::metal::{
-    AttributeFormat, CompareFunction, DataType, PixelFormat, SamplerAddressMode,
-    SamplerMinMagFilter, SamplerMipFilter,
+    AttributeFormat, BlendFactor, BlendOperation, CompareFunction, CullMode, DataType, PixelFormat,
+    PrimitiveType, SamplerAddressMode, SamplerMinMagFilter, SamplerMipFilter, StencilOperation,
+    VertexFormat, VertexStepFunction, Winding,
 };
 
 /// The value of `all` whose Metal name past `prefix` is `authored`.
@@ -83,6 +84,76 @@ pub fn attribute_format(authored: &str) -> Result<AttributeFormat, String> {
         AttributeFormat::ALL,
         AttributeFormat::name,
         "MTLAttributeFormat",
+        authored,
+    )
+}
+
+/// The `MTLBlendFactor` spelled `authored`.
+pub fn blend_factor(authored: &str) -> Result<BlendFactor, String> {
+    spelled(
+        BlendFactor::ALL,
+        BlendFactor::name,
+        "MTLBlendFactor",
+        authored,
+    )
+}
+
+/// The `MTLBlendOperation` spelled `authored`.
+pub fn blend_operation(authored: &str) -> Result<BlendOperation, String> {
+    spelled(
+        BlendOperation::ALL,
+        BlendOperation::name,
+        "MTLBlendOperation",
+        authored,
+    )
+}
+
+/// The `MTLStencilOperation` spelled `authored`.
+pub fn stencil_operation(authored: &str) -> Result<StencilOperation, String> {
+    spelled(
+        StencilOperation::ALL,
+        StencilOperation::name,
+        "MTLStencilOperation",
+        authored,
+    )
+}
+
+/// The `MTLWinding` spelled `authored`.
+pub fn winding(authored: &str) -> Result<Winding, String> {
+    spelled(Winding::ALL, Winding::name, "MTLWinding", authored)
+}
+
+/// The `MTLCullMode` spelled `authored`.
+pub fn cull_mode(authored: &str) -> Result<CullMode, String> {
+    spelled(CullMode::ALL, CullMode::name, "MTLCullMode", authored)
+}
+
+/// The `MTLPrimitiveType` spelled `authored`.
+pub fn primitive_type(authored: &str) -> Result<PrimitiveType, String> {
+    spelled(
+        PrimitiveType::ALL,
+        PrimitiveType::name,
+        "MTLPrimitiveType",
+        authored,
+    )
+}
+
+/// The `MTLVertexFormat` spelled `authored`.
+pub fn vertex_format(authored: &str) -> Result<VertexFormat, String> {
+    spelled(
+        VertexFormat::ALL,
+        VertexFormat::name,
+        "MTLVertexFormat",
+        authored,
+    )
+}
+
+/// The `MTLVertexStepFunction` spelled `authored`.
+pub fn vertex_step(authored: &str) -> Result<VertexStepFunction, String> {
+    spelled(
+        VertexStepFunction::ALL,
+        VertexStepFunction::name,
+        "MTLVertexStepFunction",
         authored,
     )
 }

@@ -1,0 +1,372 @@
+{
+  "format": 1,
+  "case": "drawn-dsx-fetch-returned-depth",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dfk_dead_fetch.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+    },
+    {
+      "fixture": "engine/dfk_dead_fetch.air.ll",
+      "entry": "dfk_vertex",
+      "source_sha256": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+    },
+    {
+      "fixture": "engine/dsx_fetch_returned_depth.ll",
+      "entry": "fetch_returned_depth",
+      "source_sha256": "a6fa58164587d73a532bbf6aabf21913f5f9a5de47c75426b260fc548c998b77"
+    },
+    {
+      "fixture": "engine/dsx_fetch_returned_depth.air.ll",
+      "entry": "fetch_returned_depth",
+      "source_sha256": "009856a34dbad569577022f9d86a2da3e2ddb5a1949ee07104fc70178af17584"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a797d358ada4f5458b185ae77fc0481f8c07732b2a7079aac72648b6eed499f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dfk_dead_fetch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e9ad31da3d8297aa24a59e062cf137ff6c14e020e89d90d47c9852382ba2a539"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:engine/dsx_fetch_returned_depth",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6fa58164587d73a532bbf6aabf21913f5f9a5de47c75426b260fc548c998b77"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/dsx_fetch_returned_depth",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "009856a34dbad569577022f9d86a2da3e2ddb5a1949ee07104fc70178af17584"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nearer, farther, nearer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f5f989aaf923076693a43bf98cf42c29a8d1206165a49d51decbef4c53a50bf1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "equal to the depth before",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea984f5fcc660b3312ec08aad03e049188c62bf199ca0532c95f0be0e3b4c55b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a zero of either sign",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2219510f1afb17668cefdc3ad80f982e05d2019f023700fb9e525221d8584f4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/dfk_dead_fetch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library engine/dsx_fetch_returned_depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearer, farther, nearer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "equal to the depth before",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPwAAAD8AAAA/AAAAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a zero of either sign",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPgAAID8AAAA/AADgPgAAwD4AACA/AAAAPwAA4D4AAMA+AAAgPwAAAD8AAOA+AADAPg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Set Depth Stencil State Validation\nredundant setDepthStencilState.\nSet Stencil Front Reference Value Validation\nredundant setStencilReferenceValue.\nSet Depth Stencil State Validation\nredundant setDepthStencilState.\nSet Stencil Front Reference Value Validation\nredundant setStencilReferenceValue."
+        }
+      }
+    }
+  ]
+}

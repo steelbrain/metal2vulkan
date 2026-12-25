@@ -1,0 +1,179 @@
+{
+  "format": 1,
+  "case": "drawn-fold-loop-extract-baked",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fold_loop_extract_baked.ll",
+      "entry": "uber_vert",
+      "source_sha256": "cbc1eb45a20b58d1b754a14110965783c51dbf069b6c155c52839a026210e8fc"
+    },
+    {
+      "fixture": "engine/fold_loop_extract_baked.air.ll",
+      "entry": "uber_vert",
+      "source_sha256": "4d342dd964055756ebe191a31516ea93584269b590215652ef4a3e92d17f7fc8"
+    },
+    {
+      "fixture": "engine/fold_loop_extract_baked.ll",
+      "entry": "uber_frag",
+      "source_sha256": "cbc1eb45a20b58d1b754a14110965783c51dbf069b6c155c52839a026210e8fc"
+    },
+    {
+      "fixture": "engine/fold_loop_extract_baked.air.ll",
+      "entry": "uber_frag",
+      "source_sha256": "4d342dd964055756ebe191a31516ea93584269b590215652ef4a3e92d17f7fc8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:engine/fold_loop_extract_baked",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cbc1eb45a20b58d1b754a14110965783c51dbf069b6c155c52839a026210e8fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:engine/fold_loop_extract_baked",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d342dd964055756ebe191a31516ea93584269b590215652ef4a3e92d17f7fc8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a bicubic image of one color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca951404c10392fcfdba17098da1a2f5efb648e650c090e78600a3ee02764a22"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library engine/fold_loop_extract_baked",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a bicubic image of one color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "v7mM/7+5jP+/uYz/v7mM/7+5jP+/uYz/v7mM/7+5jP+/uYz/v7mM/7+5jP+/uYz/v7mM/7+5jP+/uYz/v7mM/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 4,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "End Encoding Validation\nunused fragment binding in render encoder at Texture index 1."
+        }
+      }
+    }
+  ]
+}

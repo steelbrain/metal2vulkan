@@ -170,6 +170,7 @@ pub trait Listed: Words {}
 impl Listed for Handle {}
 impl Listed for StepResource {}
 impl Listed for PassResource {}
+impl<T: Words, const N: usize> Listed for [T; N] {}
 impl<A: Words, B: Words> Listed for (A, B) {}
 impl<A: Words, B: Words, C: Words> Listed for (A, B, C) {}
 

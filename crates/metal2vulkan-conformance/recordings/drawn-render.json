@@ -1,0 +1,275 @@
+{
+  "format": 1,
+  "case": "drawn-render",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "reflection/render.ll",
+      "entry": "reflection_vertex_plain",
+      "source_sha256": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+    },
+    {
+      "fixture": "reflection/render.air.ll",
+      "entry": "reflection_vertex_plain",
+      "source_sha256": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+    },
+    {
+      "fixture": "reflection/render.ll",
+      "entry": "reflection_fragment_solid",
+      "source_sha256": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+    },
+    {
+      "fixture": "reflection/render.air.ll",
+      "entry": "reflection_fragment_solid",
+      "source_sha256": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+    },
+    {
+      "fixture": "reflection/render.ll",
+      "entry": "reflection_vertex",
+      "source_sha256": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+    },
+    {
+      "fixture": "reflection/render.air.ll",
+      "entry": "reflection_vertex",
+      "source_sha256": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+    },
+    {
+      "fixture": "reflection/render.ll",
+      "entry": "reflection_fragment",
+      "source_sha256": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+    },
+    {
+      "fixture": "reflection/render.air.ll",
+      "entry": "reflection_fragment",
+      "source_sha256": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:reflection/render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a67e059ca5f261626c6b1e460964521b6e99861d75827eb5d46e8b7f98e2a0b2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:reflection/render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3d19e7b752b91dbb5139d04fd9532e075c93a49d06379958f217ecf223b932f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "corners of a buffer, in white",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "85ed9315a1e2bfd7825eb33b39f6daa5b2f79953cfad686844dabb5739257846"
+                        }
+                      }
+                    },
+                    {
+                      "name": "attributes, a matrix, a texel and a count of fragments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eef5d2e5a8d59267dd5864d825d60caeb8fbe60529343e42c23b388007aa05a9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library reflection/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "corners of a buffer, in white",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "attributes, a matrix, a texel and a count of fragments",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "color 0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQAAAgD8AAKA/AABAQAAAAEAAAIA/AACgPwAAQEAAAABAAACAPwAAoD8AAEBAAAAAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 8,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment buffer 2",
+                      "observed": {
+                        "value": {
+                          "bytes": "QAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1,
+                            "row_pitch": 4,
+                            "rows": 1,
+                            "image_pitch": 4,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
