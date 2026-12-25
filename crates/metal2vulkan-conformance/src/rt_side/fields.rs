@@ -44,6 +44,7 @@ pub(crate) struct PipelineFields {
     pub alpha_to_coverage: bool,
     pub alpha_to_one: bool,
     pub input_primitive_topology: metal2vulkan::metal::PrimitiveTopologyClass,
+    pub max_vertex_amplification_count: u32,
     pub private: PrivateRenderState,
 }
 
@@ -72,9 +73,6 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         assigned_arrays: _,
         amplification,
     } = *spec;
-    if amplification != 1 {
-        return Err(Failure::unavailable("maxVertexAmplificationCount"));
-    }
     let mut color_attachments: [Option<ColorAttachmentDescriptor>; 8] = Default::default();
     for (at, color) in colors.iter().enumerate() {
         let Some(color) = color else { continue };
@@ -95,6 +93,7 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         alpha_to_coverage,
         alpha_to_one,
         input_primitive_topology,
+        max_vertex_amplification_count: amplification,
         private: private_state(&private),
     })
 }

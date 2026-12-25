@@ -228,8 +228,8 @@ rt:Gap	TextureOverBuffer	case texture-forms-read
 rt:Gap	HeapTexture	consumer
 rt:Gap	SurfaceUsage	consumer
 rt:Gap	RenderPipeline:DepthStencilFormats	case depthstencil-depth-slot
+rt:Gap	RenderPipeline:VertexAmplification	case drawn-vertex-amplification
 rt:Gap	RenderPipeline:SampleCount	metal	Metal answers no state for 3 samples (macOS 27.0.1)
-rt:Gap	RenderPipeline:VertexAmplification	owed
 rt:Gap	RenderPipeline:Tessellation	case states-amplified-or-stepped-for-commands
 rt:Gap	RenderPipeline:SynthesizedStages	none	The runtime's floor requires `bresenhamLines`, so no line is drawn as a band
 rt:Gap	RenderPipeline:Specialization	none	The translator specializes a stage only by the constants a draw sets

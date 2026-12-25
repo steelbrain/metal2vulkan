@@ -424,6 +424,7 @@ impl RtSide<'_> {
         descriptor.alpha_to_coverage = apart.alpha_to_coverage;
         descriptor.alpha_to_one = apart.alpha_to_one;
         descriptor.input_primitive_topology = apart.input_primitive_topology;
+        descriptor.max_vertex_amplification_count = apart.max_vertex_amplification_count;
         descriptor.private = apart.private;
         Ok(descriptor)
     }
