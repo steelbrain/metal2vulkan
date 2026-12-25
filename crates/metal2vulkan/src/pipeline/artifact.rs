@@ -760,7 +760,8 @@ pub enum PrecisionNote {
     /// Apple documents them, where Metal's store on an Apple M3 Max writes ones. No read of the
     /// format sees them, only the texture's bytes.
     ExtendedRangeDocumentedPadding,
-    /// A thread pointer converted to an integer is its offset in the thread's own memory, where
+    /// A thread or threadgroup pointer converted to an integer, or a threadgroup pointer kept in
+    /// memory threads share, is its offset in the thread's or the threadgroup's own memory, where
     /// Metal's is an address of its own. The round trip, equality, distances inside one object, an
     /// object's alignment and null's 0 are Metal's; the number is not.
     ThreadPointerBits,

@@ -3178,6 +3178,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   27.0.1); the number itself is not Metal's.
   Only an address in the thread's own memory has such an integer: a pointer made from any other one
   reads zeros or the thread's own variables, and stores to no other memory.
+  A pointer to threadgroup memory that a kernel stores in threadgroup, device or constant memory is
+  there the same kind of integer, its offset in the threadgroup's memory, which every thread of the
+  threadgroup loads as the pointer it was (the conformance case
+  `fixture-forms-threadgroup-pointers`).
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
   fragment function reads a color input or shader blend destination of a
   `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or

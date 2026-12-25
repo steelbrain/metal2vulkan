@@ -46,12 +46,12 @@
 //! per lane, at the word index `off / 4` and the words after it (the offset clamped as below): no
 //! branch and no bitcast. Every other kernel's arena keeps its `u32` words.
 //!
-//! **Pointer bits.** `ptrtoint` of a pointer into the private arena is its offset, zero-extended or
+//! **Pointer bits.** `ptrtoint` of a pointer into the private or the threadgroup arena is its offset, zero-extended or
 //! truncated to the integer's width, and `inttoptr` to one is the integer's low 32 bits: the round
 //! trip, equality, distances inside an object, an object's alignment (its offset is a multiple of
 //! it) and null's 0 are Metal's, the number itself is not (`PrecisionNote::ThreadPointerBits`).
 //! Whatever the integer, the pointer is an arena offset, whose every access is checked as below. An
-//! `inttoptr` in a function that lets no thread pointer's bits out is refused, as is either in a
+//! `inttoptr` in a function that lets no such pointer's bits out is refused, as is either in a
 //! function with a call stack.
 //!
 //! **Bounds.** A private or payload arena's access is checked ([`LocalAccess::checked`]): with `inb` the
@@ -582,6 +582,15 @@ pub(super) fn home_of(cx: &SelectCx<'_>, v: Value) -> Option<Home> {
         Repr::PrivPtr(PrivForm::Arena) => Some(Home::Arena(Arena::Private)),
         Repr::PrivPtr(PrivForm::Typed(i)) => Some(Home::Alloca(i)),
         Repr::ConstPtr(ConstForm::Private(i)) => Some(Home::Constant(i)),
+        _ => None,
+    }
+}
+
+/// The arena `v` points into, where an integer may hold the pointer as its offset: the private or
+/// the threadgroup one.
+fn word_arena(cx: &SelectCx<'_>, v: Value) -> Option<Arena> {
+    match home_of(cx, v)? {
+        Home::Arena(a @ (Arena::Private | Arena::Threadgroup)) => Some(a),
         _ => None,
     }
 }
@@ -1775,21 +1784,27 @@ pub fn select(
         InstKind::Cast {
             op: CastOp::PtrToInt,
             v,
-        } if home_of(cx, *v) == Some(Home::Arena(Arena::Private)) => {
+        } if word_arena(cx, *v).is_some() => {
+            let Some(arena) = word_arena(cx, *v) else {
+                return Ok(None);
+            };
             let bits = int_width(cx, inst.ty)?;
-            use_arena(cx, Arena::Private)?;
+            use_arena(cx, arena)?;
             cx.precision.insert(PrecisionNote::ThreadPointerBits);
             LocalStrategy::ToInt {
-                of: local_ptr(cx, *v, Home::Arena(Arena::Private))?,
+                of: local_ptr(cx, *v, Home::Arena(arena))?,
                 bits,
             }
         }
         InstKind::Cast {
             op: CastOp::IntToPtr,
             v,
-        } if home_of(cx, here) == Some(Home::Arena(Arena::Private))
+        } if word_arena(cx, here).is_some()
             && (cx.memory.roots_of(here)).is_some_and(|r| !r.contains(&Root::Dynamic)) =>
         {
+            let Some(arena) = word_arena(cx, here) else {
+                return Ok(None);
+            };
             let ty = cx
                 .value_ty(*v)
                 .ok_or_else(|| cx.invariant("an integer operand without a type"))?;
@@ -1798,7 +1813,7 @@ pub fn select(
                 32 => false,
                 _ => return Err(refuse(AccessCause::PointerInteger)),
             };
-            use_arena(cx, Arena::Private)?;
+            use_arena(cx, arena)?;
             LocalStrategy::FromInt {
                 of: operand(cx, *v)?,
                 wide,

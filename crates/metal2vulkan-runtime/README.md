@@ -7459,9 +7459,11 @@ cache is answered compile-required on both.
   loaded from a buffer is a device pointer or null, as any other space's points at nothing once its
   threads are over; a kernel that stores another space's in a buffer and loads one from a buffer is
   refused alike. A thread pointer's bits pass through an integer (`PrecisionNote::ThreadPointerBits`: the number is
-  not Metal's; the round trip, equality, distances inside an object and its alignment are), but not
-  a threadgroup pointer's, nor a thread pointer's in a kernel whose recursion keeps its variables on
-  a call stack (`AccessCause::PointerInteger`).
+  not Metal's; the round trip, equality, distances inside an object and its alignment are), and so do
+  those of a threadgroup pointer that the kernel stores in memory its threads share, but not a
+  threadgroup pointer's that the kernel makes an integer itself, nor a thread pointer's in a kernel
+  whose recursion keeps its variables on a call stack (`AccessCause::PointerInteger`). A threadgroup
+  pointer loaded from such memory is not compared with null (`AccessCause::PointerCompare`).
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),

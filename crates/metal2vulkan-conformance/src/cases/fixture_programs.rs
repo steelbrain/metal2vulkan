@@ -92,6 +92,10 @@ const NOTICES: &[(Degradation, &[&str])] = &[
         Degradation::SwizzledOpaqueBlackBorder,
         &["fixture-gsm2-cubic-samplers", "fixture-xr-bicubic"],
     ),
+    (
+        Degradation::ThreadPointerBits,
+        &["fixture-forms-threadgroup-pointers"],
+    ),
 ];
 
 /// The types a list of values has, with the bytes of one.

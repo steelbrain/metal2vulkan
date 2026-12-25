@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "fixture-forms-threadgroup-pointers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/threadgroup_pointers.ll",
+      "entry": "threadgroup_pointers_in_threadgroup_memory",
+      "source_sha256": "012007d58c9f0579aafeba47f82bce0184b2c2196bdaa1e53fbfcbd44e9dd330"
+    },
+    {
+      "fixture": "forms/threadgroup_pointers.air.ll",
+      "entry": "threadgroup_pointers_in_threadgroup_memory",
+      "source_sha256": "7be3a8c4d44687af8ce0cf1ff4d2082ebd4808f30bcccbbd2bc562628bd0b841"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "012007d58c9f0579aafeba47f82bce0184b2c2196bdaa1e53fbfcbd44e9dd330"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7be3a8c4d44687af8ce0cf1ff4d2082ebd4808f30bcccbbd2bc562628bd0b841"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pointers to threadgroup memory kept in it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a946ff3d9e6d440a458296f89cee0d265cf95c96f6a7f4af6b1499bc1b12b96c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pointers to threadgroup memory kept in it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZgAAAGUAAABkAAAAZwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

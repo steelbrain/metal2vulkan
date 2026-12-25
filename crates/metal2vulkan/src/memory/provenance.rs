@@ -1056,6 +1056,9 @@ struct Cx<'a> {
     extracts: Vec<(InstId, Extract)>,
     /// Store-to-load forwarding through pointer cells.
     cells: Cells,
+    /// Every threadgroup pointer a `ptrtoint` makes an integer of: what an `inttoptr` to
+    /// threadgroup memory may point to ([`Cx::threadgroup_word`]).
+    words_of_threadgroup: Vec<Value>,
     /// The entry's bindings and layouts, indexed once.
     abi: AbiIndex,
     /// The GEPs into array fields ([`array_geps`]), with each one's extent, sorted.
@@ -1831,6 +1834,12 @@ impl<'a> Cx<'a> {
                 if let Some(f) = made.then(|| self.spilled(m)).transpose()?.flatten() {
                     return Ok(f);
                 }
+                let cast = matches!(inst.kind, InstKind::Cast { .. });
+                if cast && self.space_of(inst.ty) == Some(AddrSpace::Threadgroup) {
+                    if let Some(f) = self.threadgroup_word(m)? {
+                        return Ok(f);
+                    }
+                }
                 let s = self.sets.single(Root::Dynamic, m)?;
                 PtrFact::unknown(s)
             }
@@ -1880,6 +1889,28 @@ impl<'a> Cx<'a> {
             // producer has no model.
             _ => return Err(not_lowered(AccessCause::PointerSource)),
         })
+    }
+
+    /// A threadgroup pointer made of an integer, in a function that makes an integer of one: a
+    /// pointer one of those integers holds, at an unknown offset, or null. No other object's
+    /// address was ever data, so Metal defines no pointer to one. `None` in any other function.
+    fn threadgroup_word(&mut self, m: &mut Meter) -> Result<Option<PtrFact>, Error> {
+        if self.words_of_threadgroup.is_empty() {
+            return Ok(None);
+        }
+        let null = self.sets.single(Root::Null, m)?;
+        let mut f = PtrFact::at(null, 0);
+        for i in 0..self.words_of_threadgroup.len() {
+            m.tick(1)?;
+            let Some(&v) = self.words_of_threadgroup.get(i) else {
+                break;
+            };
+            let of = self.get(v, m)?;
+            if of != PtrFact::BOTTOM {
+                f = self.join(f, PtrFact::unknown(of.roots), m)?;
+            }
+        }
+        Ok(Some(f))
     }
 
     /// The fact of a pointer loaded through buffer table `p` at offsets `f`: the elements whose
@@ -2321,6 +2352,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         const_facts: BTreeMap::new(),
         extracts: Vec::new(),
         cells: Cells::default(),
+        words_of_threadgroup: Vec::new(),
         abi: AbiIndex::of(e, m)?,
         array_geps: array_geps(e, layouts, body, m)?,
         words: words::webs(e, layouts, body, m)?,
@@ -2361,7 +2393,21 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
     })();
     chains.release(m);
     resolved?;
+    for inst in body.insts.values() {
+        let InstKind::Cast {
+            op: CastOp::PtrToInt,
+            v,
+        } = inst.kind
+        else {
+            continue;
+        };
+        if cx.space_of_value(v) == Some(AddrSpace::Threadgroup) {
+            grow(&mut cx.words_of_threadgroup, 1, m)?;
+            cx.words_of_threadgroup.push(v);
+        }
+    }
     let (extracts, webs) = (&cx.extracts, &cx.words);
+    let of_threadgroup = &cx.words_of_threadgroup;
     let flow = |id: InstId, inst: &Inst, f: &mut dyn FnMut(Value)| match &inst.kind {
         InstKind::ExtractValue { .. } => {
             if let Some(x) = find_extract(extracts, id) {
@@ -2380,6 +2426,10 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
                 f(ptr)
             } else if let Some((w, WordMember::Sink)) = webs.member(id) {
                 webs.sources(w).iter().for_each(|(_, s)| f(s.ptr()));
+            }
+            // One made of an integer in a function that makes integers of others is any of them.
+            if cx.space_of(inst.ty) == Some(AddrSpace::Threadgroup) {
+                of_threadgroup.iter().for_each(|v| f(*v));
             }
         }
         InstKind::Phi { incoming, .. } => incoming.iter().for_each(|(v, _)| f(*v)),

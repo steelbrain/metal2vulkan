@@ -167,6 +167,7 @@ mod rewrite;
 mod routine;
 mod sccp;
 mod share;
+mod shared_pointers;
 mod shuffle;
 mod speculate;
 #[cfg(test)]
@@ -800,6 +801,8 @@ pub fn specialize_dynamic(
     // Aggregate loads and stores of buffer, threadgroup and stack memory as their members'
     // accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;
+    // Threadgroup pointers kept in memory threads share, held there as integers.
+    let body = shared_pointers::expand(body, &mut parts, &params, m)?;
     // A kernel's plain loads of its constant references, made in its entry block where nothing
     // before them may write device memory.
     let body = if matches!(ep.stage, Stage::Kernel { .. }) {
