@@ -70,8 +70,7 @@ use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
     DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES,
-    FILL, FILLS,
-    FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{

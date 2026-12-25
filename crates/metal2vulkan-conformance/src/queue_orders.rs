@@ -254,7 +254,12 @@ pub fn encoders_time(
     for _ in 0..TIMED_RUNS {
         paused = paused.min(ran(ENCODERS, between)?);
     }
-    Ok(EncodersTime::of(whole, apart, paused, between * (ENCODERS as u32 - 1)))
+    Ok(EncodersTime::of(
+        whole,
+        apart,
+        paused,
+        between * (ENCODERS as u32 - 1),
+    ))
 }
 
 impl EncodersTime {

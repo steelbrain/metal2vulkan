@@ -5,8 +5,8 @@ use super::{waited_for, RtSide};
 use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
-    encoders_time, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND,
-    FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    encoders_time, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told,
+    BOUND, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -197,7 +197,10 @@ impl RtSide<'_> {
             }
             command_buffer.commit().map_err(of_rt)?;
             settled(&command_buffer, COMPLETION);
-            let (start, end) = (command_buffer.gpu_start_time(), command_buffer.gpu_end_time());
+            let (start, end) = (
+                command_buffer.gpu_start_time(),
+                command_buffer.gpu_end_time(),
+            );
             Ok(Duration::from_nanos(end.saturating_sub(start)))
         };
         encoders_time(ran)
