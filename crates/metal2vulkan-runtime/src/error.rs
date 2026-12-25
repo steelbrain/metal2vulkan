@@ -2318,8 +2318,8 @@ pub enum IndirectCommandsKind {
     /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
     /// `maxFragmentBufferBindCount`).
     BindCount,
-    /// A command count of 0, or, on a device that runs generated commands, past its most commands
-    /// of one execution (`maxIndirectSequenceCount`).
+    /// On a device that runs generated commands, a command count past its most commands of one
+    /// execution (`maxIndirectSequenceCount`).
     Capacity,
     /// An execution with a pipeline state made without `supportIndirectCommandBuffers`, whose
     /// vertex function does not skip the commands outside the range, or a command given such a

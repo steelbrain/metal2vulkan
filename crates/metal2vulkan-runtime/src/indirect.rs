@@ -1798,8 +1798,8 @@ impl Device {
     /// [`IndirectCommandsKind::TessellationStages`] for patch draws alone on a device whose
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
     /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
-    /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or, on a device that runs
-    /// generated commands, past its `maxIndirectSequenceCount`;
+    /// buffers, [`IndirectCommandsKind::Capacity`] on a device that runs generated commands for a
+    /// count past its `maxIndirectSequenceCount`;
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
     /// upload's command buffer cannot be made.
     pub fn new_indirect_command_buffer(
@@ -1966,7 +1966,7 @@ fn commands_of(
     ) else {
         return refuse(IndirectCommandsKind::BindCount);
     };
-    if count == 0 || count > limits.sequences {
+    if count > limits.sequences {
         return refuse(IndirectCommandsKind::Capacity);
     }
     let commands = Commands {
@@ -2061,7 +2061,10 @@ fn command_buffer(
             device.cmd_update_buffer(upload, destination, base, &header);
             record::barrier(device, upload, Reach::Commands);
             core.counters.count(Metric::UploadBarriers);
-            device.cmd_copy_buffer(upload, source, destination, &regions);
+            // A buffer of no command is its header alone.
+            if !regions.is_empty() {
+                device.cmd_copy_buffer(upload, source, destination, &regions);
+            }
         }
     })?;
     Ok(buffer)

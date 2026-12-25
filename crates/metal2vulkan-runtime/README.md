@@ -10306,7 +10306,7 @@ and the count kernel are the same in both forms.
   `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's slot may lie in
   a parameter block (`DrawInput`), since its function reads the record in its place; its
   device needs no `supportedIndirectCommandsShaderStages` for patch draws (`TessellationStages`),
-  nor `maxIndirectSequenceCount` for a buffer's commands (`Capacity` is then a count of 0 alone). Every
+  nor `maxIndirectSequenceCount` for a buffer's commands (`Capacity`). Every
   other refusal below is both forms'.
 
 ### Known gaps of indirect command buffers
@@ -10532,7 +10532,7 @@ and the count kernel are the same in both forms.
   `floor::DriverBug::IndirectPatchInstances`: its indirect draws of patches run some of a later
   instance's patches on an earlier one's control points (Mesa 26.3.1, on an Apple M3 Max)
   (`TessellationStages`: a buffer of patch draws alone at its making, one of other draws too at an
-  execution of patches), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
+  execution of patches), more than 31 buffers of a stage (`BindCount`), a count past
   `maxIndirectSequenceCount` (`Capacity`), an execution with a state made without `supportIndirectCommandBuffers`, or
   such a state set on a command (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`
   (`Tokens`, which only lavapipe's 16 reach before the push bytes run out, in a window of 256

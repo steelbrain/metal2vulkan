@@ -6790,6 +6790,10 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::CommandRange));
         }
         range_buffer.argument_place(offset, 4)?;
+        if buffer.size() == 0 {
+            self.count_execution(0);
+            return Ok(());
+        }
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());

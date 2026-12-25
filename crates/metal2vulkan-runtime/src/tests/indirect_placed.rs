@@ -273,6 +273,7 @@ fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
         let exact = ok(name, device.take_block(MemoryClass::Private, fit.1));
         let of = |count| device.new_indirect_command_buffer_in(&d, count, exact.id, 0);
         assert_eq!(ok(name, of(fit.0)).size(), fit.0, "{name}");
+        assert_eq!(ok(name, of(0)).size(), 0, "{name}: of no command");
 
         refusals(name, &device, &d, (block.id, block.len), size);
         println!(
@@ -511,16 +512,14 @@ fn refusals(
     );
     let mut dispatches = *d;
     dispatches.command_types = IndirectCommandType::CONCURRENT_DISPATCH;
-    for (d, count) in [(d, 0), (&dispatches, N)] {
-        let made = device.new_indirect_command_buffer_in(d, count, block, 0);
-        let sized = device.indirect_command_buffer_size_and_align(d, count);
-        match (made.err(), sized.err()) {
-            (
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: made })),
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: sized })),
-            ) if made == sized => {}
-            other => panic!("{name}: {count} commands: {other:?}"),
-        }
+    let made = device.new_indirect_command_buffer_in(&dispatches, N, block, 0);
+    let sized = device.indirect_command_buffer_size_and_align(&dispatches, N);
+    match (made.err(), sized.err()) {
+        (
+            Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: made })),
+            Some(Error::Unsupported(Gap::IndirectCommandBuffers { kind: sized })),
+        ) if made == sized => {}
+        other => panic!("{name}: commands of dispatches: {other:?}"),
     }
 }
 

@@ -3590,6 +3590,79 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A buffer made for no command: a kernel reads its size as 0, a blit's reset, optimization and
+    /// copy of none of its commands record nothing, and in a pass its executions, over a range of
+    /// the CPU's and over one a buffer holds, which names commands it has not, draw nothing and
+    /// leave the execution behind them to draw. So for commands that inherit the encoder's pipeline
+    /// state and for ones that set their own.
+    #[test]
+    fn every_device_runs_a_buffer_of_no_command_as_nothing() {
+        let shaders = library(&engine_dir().join("icb_command_buffer_size.ll"));
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        each_form(|name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let entries = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let state = flagged(name, &device, &indexed, entries);
+            let encoder = kernel(name, &device, &indexed, "icb_indexed_16");
+            let sizes = kernel(name, &device, &shaders, "icb_sizes");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            encode(name, &device, &encoder, &commands, (&s, &s.xy, 0), N);
+            let range = buffers.of(&device, &words(&[0, N]));
+            for inherits in [true, false] {
+                let mut d = descriptor(3, 1);
+                d.inherit_pipeline_state = inherits;
+                let none = ok(name, device.new_indirect_command_buffer(&d, 0));
+                assert_eq!(none.size(), 0, "{name}");
+                let mut ids = none.gpu_resource_id().to_le_bytes().to_vec();
+                ids.extend(commands.gpu_resource_id().to_le_bytes());
+                let arguments = buffers.of(&device, &ids);
+                let held = buffers.of(&device, &[0xAA; 8]);
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(
+                    name,
+                    command_buffer.compute_command_encoder(DispatchType::Serial),
+                );
+                ok(name, e.set_compute_pipeline_state(&sizes));
+                ok(name, e.set_buffer(Some(&arguments), 0, 0));
+                ok(name, e.set_buffer(Some(&held), 0, 1));
+                for commands in [&none, &commands] {
+                    let resource = Resource::IndirectCommandBuffer(commands);
+                    ok(name, e.use_resource(resource, ResourceUsage::READ));
+                }
+                ok(name, e.dispatch_threads([1, 1, 1], [1, 1, 1]));
+                e.end_encoding();
+                let mut blit = ok(name, command_buffer.blit_command_encoder());
+                ok(name, blit.reset_commands_in_buffer(&none, 0..0));
+                ok(name, blit.optimize_indirect_command_buffer(&none, 0..0));
+                ok(
+                    name,
+                    blit.copy_indirect_command_buffer(&none, 0..0, &none, 0),
+                );
+                blit.end_encoding();
+                ran(name, &command_buffer);
+                assert_eq!(bytes(&held, 8), words(&[0, N]), "{name}: the sizes");
+                let texels = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&none, 0..0));
+                    ok(
+                        name,
+                        e.execute_commands_in_buffer_with_range(&none, &range, 0),
+                    );
+                    ok(name, e.execute_commands_in_buffer(&commands, 0..N));
+                });
+                assert_eq!(
+                    marks(name, &texels),
+                    want(&[0, 1, 2, 3]),
+                    "{name}: the commands behind"
+                );
+            }
+            println!("{name}: a buffer of no command is made, read, reset, copied and executed");
+        });
+    }
+
     /// A GPU hazard (`m2v_gpu_hazards`, docs/VALIDATION.md; a CPU device runs it always): a
     /// kernel's reset of commands of a nil command buffer, whose `gpuResourceID` its encoder holds
     /// as 0, as a guest's encoder does once the runtime refused to make its command buffer. The
