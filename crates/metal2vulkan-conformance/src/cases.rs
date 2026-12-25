@@ -196,6 +196,7 @@ pub mod less_used_forms;
 pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
+pub mod linked_frames;
 pub mod linked_functions;
 pub mod long_command_buffers;
 pub mod long_threadgroups;
@@ -703,6 +704,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(long_command_buffers::all()),
         boxed(objects_let_go::all()),
         boxed(table_frames::all()),
+        boxed(linked_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
