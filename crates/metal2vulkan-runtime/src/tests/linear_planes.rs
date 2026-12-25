@@ -30,18 +30,20 @@
 mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, within, Without};
-    use crate::tests::draw::on_device::{descriptor, examples, state, vertices, Buffers};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, state, vertices, Buffers, CONSTEXPR,
+    };
     use crate::tests::layouts::{followed, named, Recording};
     use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{exports_for, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
-        DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, IndexClass,
-        Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType,
-        RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode,
-        StoreAction, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        AttachmentReadCause, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
+        CompareFunction, DepthStencilDescriptor, Device, DrawKind, Error, ExportHandle,
+        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        PlaneSpec, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, SurfaceForm,
+        SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -324,17 +326,26 @@ mod on_device {
     /// The two-plane `RGBA8Unorm` surface in the opaque handle, its marking printed: `None` where
     /// the device does not export the handle.
     fn rgba_surface(name: &str, device: &Device) -> Option<(crate::Surface, bool)> {
+        surface_at(name, device, None)
+    }
+
+    /// [`rgba_surface`], its first plane at `index` of the device's texture array.
+    fn surface_at(
+        name: &str,
+        device: &Device,
+        index: Option<u32>,
+    ) -> Option<(crate::Surface, bool)> {
         if !device.core().exports.offers(OPAQUE) {
             skipped(name, format_args!("{OPAQUE:?} not exported"));
             return None;
         }
-        let specs = [0; 2].map(|_| {
+        let specs = [index, None].map(|index| {
             let mut descriptor =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
             PlaneSpec {
                 descriptor,
-                index: None,
+                index,
                 rows_below: 0,
             }
         });
@@ -764,6 +775,108 @@ mod on_device {
                 "linear planes: {name}: a draw into a plane beside a depth attachment, marked \
                  {marked}: renders, exact"
             );
+        });
+    }
+
+    /// A draw that reads the plane its pass renders beside a depth attachment. The plane is red
+    /// over a last quarter of blue; one draw of the pass turns the first quarter white, and the
+    /// next fills the second with what it samples at the plane's last rows, which no draw of the
+    /// pass writes. A marked plane, whose stand-in holds what the pass renders, is read as it was
+    /// before the pass, and refused after a memory barrier that follows the first draw; any other
+    /// is read in place.
+    #[test]
+    fn every_device_reads_a_plane_its_pass_renders_beside_a_depth_attachment() {
+        const WHITE: [u8; 4] = [255; 4];
+        /// A quarter of the plane's rows.
+        const ROWS: u32 = SIDE / 4;
+        let library = examples();
+        let format = PixelFormat::RGBA8Unorm;
+        let alone = descriptor(&library, "colored_fragment", format);
+        let mut colored = alone.clone();
+        let mut reading = descriptor(&library, "first_level_fragment", format);
+        colored.depth_format = Some(PixelFormat::Depth32Float);
+        reading.depth_format = Some(PixelFormat::Depth32Float);
+        each_device(|name, _, device| {
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                device.grant_indices(class, first, 4).expect("a grant");
+            }
+            let Some((surface, marked)) = surface_at(name, &device, Some(4096)) else {
+                return;
+            };
+            let plane = &surface.planes()[0];
+            let queue = device.new_command_queue(4).expect("a queue");
+            let [alone, colored, reading] = [
+                (&alone, vec![]),
+                (&colored, vec![]),
+                (&reading, vec![CONSTEXPR]),
+            ]
+            .map(|(d, samplers)| {
+                (device.new_render_pipeline_state(d, |_| Ok(samplers.clone())))
+                    .unwrap_or_else(|e| panic!("{name}: a pipeline: {e}"))
+            });
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let depth = texture(&device, PixelFormat::Depth32Float, 1);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The triangle of `vertices` from vertex `first`, over quarter `quarter` of the rows.
+            let draw = |e: &mut RenderCommandEncoder, state, quarter: u32, first| {
+                ok(e.set_render_pipeline_state(state));
+                ok(e.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(e.set_vertex_buffer(Some(&colors), 0, 1));
+                e.set_scissor_rect(ScissorRect {
+                    x: 0,
+                    y: u64::from(quarter * ROWS),
+                    width: u64::from(SIDE),
+                    height: u64::from(ROWS),
+                });
+                e.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0)
+            };
+            for barrier in [false, true] {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let begun = |pass: &RenderPassDescriptor| {
+                    (command_buffer.render_command_encoder(pass))
+                        .unwrap_or_else(|e| panic!("{name}: a pass: {e}"))
+                };
+                let mut first = begun(&plane_pass(plane, RED));
+                ok(draw(&mut first, &alone, 3, 3));
+                first.end_encoding();
+                let mut pass = plane_pass(plane, RED);
+                pass.color_attachments[0].load_action = LoadAction::Load;
+                pass.depth_attachment.texture = Some(depth.clone());
+                pass.depth_attachment.load_action = LoadAction::Clear;
+                pass.depth_attachment.clear_depth = 1.0;
+                let mut encoder = begun(&pass);
+                ok(draw(&mut encoder, &colored, 0, 6));
+                if barrier {
+                    ok(encoder.memory_barrier());
+                }
+                ok(encoder.set_fragment_texture(Some(plane), 0));
+                let read_back = draw(&mut encoder, &reading, 1, 6);
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let refused = matches!(
+                    read_back,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::AttachmentRead {
+                            cause: AttachmentReadCause::StandIn
+                        }
+                    }))
+                );
+                assert_eq!(refused, marked && barrier, "{name}: {read_back:?}");
+                assert!(refused || read_back.is_ok(), "{name}: {read_back:?}");
+                texels_are(
+                    name,
+                    "a plane its pass reads beside a depth attachment",
+                    &read(name, &device, &queue, plane),
+                    |_, y| match y / ROWS {
+                        0 => WHITE,
+                        1 if !refused => BLUE,
+                        3 => BLUE,
+                        _ => RED,
+                    },
+                );
+            }
+            println!("linear planes: {name}: a plane read by a draw of its pass, marked {marked}");
         });
     }
 

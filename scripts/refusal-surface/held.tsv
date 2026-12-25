@@ -276,7 +276,7 @@ rt:Gap	Draw:SamplePositions	case interpolated-at-samples-of-custom-positions
 rt:Gap	Draw:IndirectObjectGrid	case mesh-barrier-indirect-object-reader
 rt:Gap	Draw:VertexStride	consumer
 rt:Gap	Draw:AttachmentRead/StandIn	owed
-rt:Gap	Draw:AttachmentRead/StoredPlane	case target-over-shared-bytes-read-beside-its-draws
+rt:Gap	Draw:AttachmentRead/StoredPlane	host	Only a barrier after the fragment stage orders such a read after what a draw rendered; an M3 Max takes none, and no test Mac has another GPU
 rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "uses Texture binding at index 0 ... which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled"
 rt:Gap	Draw:AttachmentRead/ImageWithoutReads	case target-read-through-a-texture-buffer
 rt:Gap	Draw:AttachmentRead/NoShadowView	none	A texture a function reads has a sampled view and an index, and so a view of the shadow

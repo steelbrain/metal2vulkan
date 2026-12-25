@@ -538,6 +538,8 @@ struct AttachmentReads {
     /// The aspects of the pass's depth and stencil attachment the draw reads through a texture, in
     /// a rendering that attaches them read-only (`crate::pass::Pass::set_still`).
     still: vk::ImageAspectFlags,
+    /// The draw reads a surface plane that the pass's end writes, as it was before the pass.
+    planes: bool,
     /// The images the draw moves to the feedback layout first.
     moves: Vec<Moved>,
     /// Without the feedback loop: each texture that reads a shadow, and what the draw reads
@@ -1171,6 +1173,11 @@ pub struct RenderCommandEncoder {
     /// The encoder is the first to use its segment, and counts no draws: until its first draw
     /// only the pass's attachments were used there ([`needs_render_split`]).
     fresh_pass: bool,
+    /// A draw read, through a texture, a surface plane the pass's end writes: that write waits for it.
+    planes_read: bool,
+    /// A memory barrier came after a draw: a surface plane the pass's end writes no longer holds what
+    /// Metal's texture does ([`attachment_reads`](Self::attachment_reads)).
+    planes_late: bool,
     /// The encoder goes on in a rendering an earlier one drew in (`crate::joined`), and no barrier
     /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
     /// encoder's draws may read what it writes.
@@ -1436,6 +1443,8 @@ impl CommandBuffer {
             drew: state.drew,
             pass_drew: state.pass_drew,
             fresh_pass,
+            planes_read: false,
+            planes_late: false,
             follows: state.pass_drew,
             begun,
             away_deferred,
@@ -4049,6 +4058,7 @@ impl RenderCommandEncoder {
     /// [`Error::Vulkan`] where the visibility results' sum kernel cannot be made.
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
         self.building().overs_attachments_ordered();
+        self.planes_late |= self.drew;
         if self.drew {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
@@ -5745,6 +5755,7 @@ impl RenderCommandEncoder {
             true => Some(self.attachment_reads(compiled)?),
             false => None,
         };
+        self.planes_read |= reads.as_ref().is_some_and(|reads| reads.planes);
         let still = (reads.as_ref()).map_or(vk::ImageAspectFlags::empty(), |reads| reads.still);
         // Whether the draw reads an attachment through the feedback loop, which sets the loop's
         // enable to the colour aspect, and every other draw to none.
@@ -7168,6 +7179,7 @@ impl RenderCommandEncoder {
             reads: false,
             looped: false,
             still: vk::ImageAspectFlags::empty(),
+            planes: false,
             moves: Vec::new(),
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
@@ -7194,20 +7206,30 @@ impl RenderCommandEncoder {
             let bytes = texture.texel_bytes_in();
             let shared = || (self.pass.targets()).filter(move |t| bytes.meet(&t.texture));
             // A plane the pass renders in its stand-in (`crate::pass::StandIn`) holds what the
-            // pass rendered only at its end: a read of that plane through a texture is refused. A
-            // read of another of the surface's planes (which share one hazard id) does not reach
-            // what the stand-in renders. So are a two-plane RGB attachment's planes, which the
-            // pass's store writes as it ends (`crate::pass::YCbCrTarget`).
+            // pass rendered only at its end, and so do a two-plane attachment's planes, which the
+            // pass's store writes as it ends (`crate::pass::YCbCrTarget`). Until then they hold
+            // what they held before the pass, and a draw reads that: Metal orders no draw's read of
+            // a render target after another draw's writes of it but by a memory barrier, so what a
+            // draw before one rendered is not the read's to see. After a barrier it is, and the
+            // read is refused. A read of another of the surface's planes (which share one hazard
+            // id) does not reach what the stand-in renders.
             let image = (!texture.texels()).then(|| texture.image());
             let stored = |t: &Target| {
                 let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);
                 planes.iter().any(|p| Some(p.image) == image)
             };
-            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image) {
-                return Err(attachment_read(AttachmentReadCause::StandIn));
-            }
-            if shared().any(stored) {
-                return Err(attachment_read(AttachmentReadCause::StoredPlane));
+            let stands = |t: &Target| t.stand_in.as_ref().is_some_and(|s| Some(s.plane) == image);
+            let late = match (shared().any(stands), shared().any(stored)) {
+                (true, _) => Some(AttachmentReadCause::StandIn),
+                (_, true) => Some(AttachmentReadCause::StoredPlane),
+                _ => None,
+            };
+            if let Some(cause) = late {
+                if self.planes_late {
+                    return Err(attachment_read(cause));
+                }
+                found.planes = true;
+                continue;
             }
             let rendered = || shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
             let Some(first) = rendered().next() else {
@@ -8579,6 +8601,20 @@ impl RenderCommandEncoder {
             (core.counters).resolve_copied(u64::from(width) * u64::from(height) * copy.texel);
             building.wrote_memory();
             building.owe_pass();
+        }
+        // What the pass's end writes below, a draw read as it was before the pass.
+        if self.planes_read {
+            let after = [vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::ALL_GRAPHICS)
+                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+            // SAFETY: the command buffer records outside any rendering.
+            unsafe {
+                device.cmd_pipeline_barrier2(
+                    self.command,
+                    &vk::DependencyInfo::default().memory_barriers(&after),
+                )
+            };
+            building.count(Metric::OtherBarriers);
         }
         // Each stand-in the pass stores from copies its render area into the plane, after the
         // barrier that moved it: a copy Metal does not make. The barrier that orders the copy

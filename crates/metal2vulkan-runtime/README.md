@@ -4700,8 +4700,9 @@ same colour with the larger mantissas.
   rendering begins. The
   image of floats, the load's draw, the store's draws (one for `RGB8_444_2P`, two for
   `RGB8_420_2P`) and the band's clear are copies Metal does not make. A draw's read of the
-  planes inside the pass is refused (`Gap::Draw` of `AttachmentRead`, `StoredPlane`), and so is a
-  pass into the texture once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
+  planes inside the pass reads what they held before it, and is refused after a memory barrier
+  that follows a draw of the pass (`Gap::Draw` of `AttachmentRead`, `StoredPlane`). A pass into the
+  texture is refused once a texture made later took its index (`YCbCrPlanesGap::Displaced`).
 - A texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` held as its planes, of
   render-target usage or Metal's unknown usage, renders through an image of floats as a two-plane
   RGB texture does (above), its planes made for shader read and write, never as attachments. A
@@ -9554,8 +9555,9 @@ cache is answered compile-required on both.
   texture, two attachments of one image that overlap, and, without the feedback loop, two
   attachments of one image at different levels or layers read through a view of more than one level
   or slice, and an attachment over a buffer whose bytes meet the texture's but whose rows are not
-  the texture's own; one of a surface plane the pass renders in its stand-in (below) and one of a
-  two-plane texture's plane the pass stores as it ends; on a device whose format query takes neither
+  the texture's own; after a memory barrier that follows a draw of the pass, one of a surface plane
+  the pass renders in its stand-in (below) and one of a two-plane texture's plane the pass stores as
+  it ends; on a device whose format query takes neither
   the feedback usage nor a shadow for the image (its format's image, or in place over a buffer its
   linear image), and for a drawable's texture, any read. A shadow read of a layered attachment
   requires a view of one level and one slice that is no cube, and no shadow holds a 3D texture's
@@ -9681,10 +9683,11 @@ cache is answered compile-required on both.
   stand-ins are memory Metal does not hold: one for each format a plane renders in through such a
   pass, made at the first and freed with the plane (`Gauges::plane_stand_ins`,
   `plane_stand_in_bytes`); that recording's eight rotating surfaces held at most 8 stand-ins,
-  59,768,832 bytes. A draw of such a pass that reads the plane
-  through a texture is `Gap::Draw` of `AttachmentRead` (`StandIn`), and one whose fragment function
-  fetches it (`[[color(n)]]`) of `FetchedAttachment`: the plane holds what the pass rendered only
-  after its end. A device whose linear tiling offers the plane's format as a colour attachment
+  59,768,832 bytes. The plane holds what the pass rendered only after its end. So a draw of such a
+  pass that reads the plane through a texture reads what it held before the pass, which is all
+  Metal orders that read after until a memory barrier follows a draw; after one it is `Gap::Draw`
+  of `AttachmentRead` (`StandIn`). A draw whose fragment function fetches the plane
+  (`[[color(n)]]`) is `Gap::Draw` of `FetchedAttachment`. A device whose linear tiling offers the plane's format as a colour attachment
   renders it in place in every pass, with no copy and no stand-in.
 - An attachment whose image cannot take the feedback usage is read by a draw of its own pass
   through its shadow, the copy a device without the feedback loop takes, which Metal does not make
