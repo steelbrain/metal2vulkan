@@ -4316,11 +4316,12 @@ same colour with the larger mantissas.
   of the buffer); a first use rt cannot name (no slot, `use_resource` or `use_heap` reaches the
   texture) does not move a texture placed over another's bytes; a declared write (`use_resource`
   with a usage that writes) counts as a write of the whole resource; a move is of the whole image,
-  so where an alias's write met only part of it, the move takes the rest too; and a draw's first
-  use of a
-  texture placed over another's bytes, or its write of a texture that nothing earlier in its
-  command buffer wrote, nor an alias of it, is checked where the pass's part of the command buffer
-  starts, so its move may go ahead of a read of an alias there. A move from undefined may write
+  so where an alias's write met only part of it, the move takes the rest too. Where a draw is the
+  first use of a texture placed over another's bytes, or writes a texture that nothing earlier in
+  its command buffer wrote, nor an alias of it, and an earlier command there used those bytes, the
+  move goes between the two: the rendering ends and begins again in another `VkCommandBuffer`, a
+  store and a load of its attachments that Metal does not make (counted in
+  `Metrics::rendering_interrupts`), as at a `use_heap` between two draws. A move from undefined may write
   the texture's memory, as AMDVLK's does on a Radeon 780M (RADV's and ANV's left an alias's texels
   as written), so an older texture's bytes may change where a newer texture placed over them is
   read before it is ever written, and where the older one is read through a heap declaration

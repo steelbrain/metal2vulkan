@@ -1170,6 +1170,8 @@ pub struct RenderCommandEncoder {
     drew: bool,
     /// A draw of the pass recorded: what the pass cleared may hold more than its clear colour.
     pass_drew: bool,
+    /// The encoder is the first to use its segment, and counts no draws: until its first draw
+    /// only the pass's attachments were used there ([`needs_render_split`]).
     fresh_pass: bool,
     /// The encoder goes on in a rendering an earlier one drew in (`crate::joined`), and no barrier
     /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
@@ -1960,8 +1962,11 @@ fn begin(
     })
 }
 
-// When the first alias appears mid-pass, the earlier commands may have kept no
-// numbers. Before the first draw of a fresh segment only its attachments matter.
+/// Whether a draw or a `useHeap:` of `pass`, whose uses of heap placements with links are `uses`,
+/// needs the segment to end first ([`Building::needs_alias_split`]). While no two placements of the
+/// device met, commands kept no number, and any of them may have used the bytes. Before the pass's
+/// first draw in a segment no other encoder used (`first`) there are none but its begin, which
+/// reaches heap placements through its attachments alone.
 fn needs_render_split(
     building: &mut Building,
     uses: &[(&Arc<alias::Placement>, alias::Use)],
@@ -1972,6 +1977,8 @@ fn needs_render_split(
         && (!first || attachment_places(pass).any(|(place, _)| place.is_some()))
 }
 
+/// The heap placements `pass` writes: those of its attachments and resolve textures, `None` for one
+/// in no heap.
 pub(crate) fn attachment_places(
     pass: &Pass,
 ) -> impl Iterator<Item = (Option<&Arc<alias::Placement>>, Access)> {
@@ -4855,7 +4862,8 @@ impl RenderCommandEncoder {
     /// such a read undefined. It is a read of each texture of the heap placed over another
     /// resource's bytes and not yet moved from the undefined layout it is made in
     /// (`crate::alias`), which a draw may reach next through an address: its move goes at the
-    /// head of the segment the pass is in.
+    /// head of the pass's segment, which ends first where an earlier command of it used the same
+    /// bytes.
     ///
     /// Err: [`Error::NoSuchBlock`] for a number no handle names.
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
@@ -7631,8 +7639,10 @@ impl RenderCommandEncoder {
             })
     }
 
-    /// A draw's uses of heap placements with links (`crate::alias`): its marks, and the moves of
-    /// the heap textures it writes that an alias's write left stale, recorded between the
+    /// A draw's uses of heap placements with links (`crate::alias`): its marks, the segment ended
+    /// first where the move of a texture it is the first to use would go ahead of an earlier
+    /// command that used the same bytes ([`split_alias_pass`](Self::split_alias_pass)), and the
+    /// moves of the heap textures it writes that an alias's write left stale, recorded between the
     /// rendering's end and its new beginning. Beside its functions' slots and the encoder's
     /// declarations it reads the buffers of `reads`, those its call names (its indices', its
     /// arguments' and a patch draw's indices'), its vertex descriptor's streams and a patch draw's
@@ -8086,12 +8096,19 @@ impl RenderCommandEncoder {
         self.reset_draw_state();
     }
 
+    /// The encoder's commands go on in another command buffer, which holds none of the state its
+    /// draws recorded.
     fn reset_draw_state(&mut self) {
         self.inputs_bound = false;
         self.dirty = ALL;
         self.push_filled = false;
     }
 
+    /// A `useHeap:` of the heaps in block `heap`: a read of each texture there not yet moved from
+    /// the undefined layout it is made in, whose check leads the segment, a new one where an
+    /// earlier command of this one used the same bytes ([`split_alias_pass`](Self::split_alias_pass)).
+    ///
+    /// Err: as `split_alias_pass`.
     fn read_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let unmoved = self.building().reads_unmoved(heap);
         if !unmoved.is_empty() {
@@ -8113,8 +8130,17 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// Ends the segment inside the pass, for a heap texture's first use, whose move goes at the
+    /// head of a segment, where an earlier command of this one used the same bytes: the rendering
+    /// ends, its samples and attachments stored, and goes on in the next segment's command buffer,
+    /// loading them ([`interrupt`](Self::interrupt)). Before the rendering began, the segment alone
+    /// ends.
+    ///
+    /// Err: as `interrupt`, and [`Error::Vulkan`] where the next command buffer cannot begin, the
+    /// pass then as it was, or the ended one's end fails, which the commit answers too.
     #[cold]
     fn split_alias_pass(&mut self) -> Result<(), Error> {
+        // Begun first: a failure leaves the rendering open in the command buffer it is in.
         let next = self.building().next_command()?;
         self.shadows_written();
         let result = self.interrupt_inner(false, |building, _, pass, command| {
@@ -8123,6 +8149,7 @@ impl RenderCommandEncoder {
         });
         if self.command == next {
             self.reset_draw_state();
+            // The ended segment's copies back may have taken what the attachments hold.
             self.took_back = true;
             // The bytes its draws read are listed for the segment it began in alone.
             self.listed = None;
@@ -8165,6 +8192,8 @@ impl RenderCommandEncoder {
         })
     }
 
+    /// [`interrupt`](Self::interrupt), whose `record` may leave another command buffer in place of
+    /// the encoder's, for the rendering to begin again in.
     fn interrupt_inner(
         &mut self,
         loaded: bool,

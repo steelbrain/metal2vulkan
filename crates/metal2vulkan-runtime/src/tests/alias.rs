@@ -2145,8 +2145,12 @@ mod on_device {
         });
     }
 
-    // P is read before Q's first use of the same bytes. Q has no defined pixels.
-    // Only check P's half of the target where the second draw actually samples Q.
+    /// P is read by a pass's first draw, and Q, over the same bytes, first used by its second, by
+    /// slot or through a `useHeap:`: the segment ends between them, so Q's move goes behind the
+    /// read. Q's texels are undefined, so only P's half of the target is looked at where the second
+    /// draw samples Q. With it: Q placed inside the pass, a target over a buffer in an image of its
+    /// own, which one copy brings back, and the next command buffer's begin or this one's end that
+    /// fails.
     #[test]
     fn every_device_orders_the_first_heap_move_after_earlier_reads() {
         use crate::tests::draw::on_device::{put, SIDE};
@@ -2502,6 +2506,49 @@ mod on_device {
                 drop((cb, d, read, buffers));
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{what}: {error}"));
             }
+        });
+    }
+    /// The samples of a transient resolve over a first heap use, without the feedback loop: the
+    /// draws before it, a secondary command buffer's, run in a render pass that stores the samples,
+    /// and the ones behind it in a pass that loads them.
+    #[test]
+    fn a_transient_resolve_keeps_its_samples_over_a_first_heap_use() {
+        use crate::render_pass::log_begins;
+        use crate::tests::transient_resolve::{black, each, resolving, samples};
+        let draws = library(&fixtures_dir().join("examples/heap_draws.ll"));
+        let libraries = libraries();
+        each(|name, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let format = PixelFormat::RGBA8Unorm;
+            let drawn = reading(name, &device, &draws, 4);
+            let (block, heap) = private_heap(name, &device);
+            let mut buffers = Buffers::new(name, &device, 1);
+            let read = red_under_unused(name, &device, &queue, &kernels, (heap, &mut buffers));
+            let source = samples(&device, format, StorageMode::Memoryless);
+            let color = target(&device, format, TextureUsage::RENDER_TARGET);
+            let mut d = RenderPassDescriptor::default();
+            resolving(&mut d, 0, (&source, &color), black());
+            let cb = queue.command_buffer().expect("a command buffer");
+            log_begins();
+            let mut e = cb.render_command_encoder(&d).expect("a render encoder");
+            done(name, e.set_render_pipeline_state(&drawn));
+            e.set_cull_mode(CullMode::None);
+            read_both(name, e, &read, |e| e);
+            assert_eq!(
+                device.core().render_passes.begins(),
+                [
+                    "secondary clear/store any/store",
+                    "inline load/store any/store"
+                ],
+                "{name}"
+            );
+            assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: the checks");
+            ran(name, &cb);
+            holds_red(name, &color);
+            drop((cb, d, source, read, buffers));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 }

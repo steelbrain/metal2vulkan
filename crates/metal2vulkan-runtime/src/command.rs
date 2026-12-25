@@ -2027,6 +2027,8 @@ impl CommandBuffer {
         building.gpu.kept.handed.len()
     }
 
+    /// For the device tests: whether a command of it so far left a mark of a heap placement
+    /// (`crate::alias::Marks`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn has_alias_marks_for_test(&self) -> bool {
         let state = self.state();
@@ -2201,6 +2203,7 @@ impl Building {
         Ok(command)
     }
 
+    /// `command`, begun, is the last segment's command buffer: nothing is owed or bound in it yet.
     fn start_primary(&mut self, command: vk::CommandBuffer) {
         self.last().command = Some(command);
         // The barrier that ended the command buffer before it ordered every earlier command.
@@ -2414,6 +2417,8 @@ impl Building {
         Ok(())
     }
 
+    /// Starts a new segment after the last one, whose command buffer ended, with nothing of what
+    /// that one's commands left ([`split`](Self::split)).
     fn advance_segment(&mut self) {
         self.shadow_levels = None;
         (self.segment, self.number) = (0, 0);
@@ -2430,6 +2435,13 @@ impl Building {
         self.gpu.kept.ranges.clear();
     }
 
+    /// The rendering of `pass` ended in the last segment, and goes on in a new one, whose command
+    /// buffer is `next`, begun: the last segment ends here. What the rendering's attachments and
+    /// resolve textures owe the buffers under them goes over to the new one (`crate::over`), which
+    /// writes them again, and so does their use of heap placements.
+    ///
+    /// Err: [`Error::Vulkan`] where the last segment's end fails, which the commit answers too; the
+    /// new segment has `next` all the same.
     pub(crate) fn resume_rendering(
         &mut self,
         pass: &crate::pass::Pass,
@@ -2437,7 +2449,7 @@ impl Building {
     ) -> Result<(), Error> {
         let overs = self.last().overs.resume_pass(pass);
         let ended = self.close(&[], None);
-        // Even a failed end leaves the old primary unusable. Commit reports the error.
+        // A command buffer whose end failed is unusable too, so the rendering goes on in `next`.
         self.advance_segment();
         self.last().continues = true;
         self.last().overs = overs;
@@ -2446,7 +2458,7 @@ impl Building {
         // The rendering's draws are commands nothing lists: a copy between two buffers may not go
         // ahead of them (`crate::joined::Uses`).
         self.uses.counted();
-        // An attachment still unlinked can gain an alias after the resumed draws.
+        // An attachment nothing meets yet may meet a texture placed after the draws to come.
         self.heap_uses_moved(crate::render_encoder::attachment_places(pass));
         ended
     }
@@ -2835,8 +2847,9 @@ impl Building {
         &mut self.unordered
     }
 
-    /// A check goes before every command in its segment, so an earlier use of
-    /// the same bytes must stay in the preceding segment.
+    /// Whether the next command, whose uses of heap placements with links are `uses`, needs a
+    /// segment of its own: a check it adds would go at the head of the current one, ahead of a use
+    /// there of the bytes the check's move may write (`crate::alias`).
     pub(crate) fn needs_alias_split(&mut self, uses: &[(&Arc<Placement>, Use)]) -> bool {
         self.number();
         let kept = self.looked(self.segment_look).then_some(self.segment);
@@ -2848,8 +2861,15 @@ impl Building {
             && marks.splits(uses, kept)
     }
 
-    /// Outside rendering, close the segment here. A render encoder must end
-    /// and resume its rendering around the cut before calling [`Self::alias_marks`].
+    /// A command's uses of heap placements with links, `uses` (`crate::alias`), before it is
+    /// recorded outside a rendering: its marks, the checks it adds at its segment's head, a segment
+    /// ended first where one must be ([`needs_alias_split`](Self::needs_alias_split)), and the
+    /// moves owed in place, which the caller records before the command
+    /// ([`record_moves`](Self::record_moves)). The caller opened the command's segment
+    /// ([`open`](Self::open)). A render encoder ends its rendering for the segment's end and begins
+    /// it again in the next, and marks its draw's uses itself ([`alias_marks`](Self::alias_marks)).
+    ///
+    /// Err: [`Error::Vulkan`] where the segment cannot end.
     fn aliases(
         &mut self,
         uses: &[(&Arc<Placement>, Use)],
@@ -2862,8 +2882,12 @@ impl Building {
         Ok(self.alias_marks(uses))
     }
 
-    /// A heap declaration names no texture. Keep the image for each new check
-    /// until retirement even if the program releases its texture first.
+    /// The textures in block `heap` not yet moved from the undefined layout they are made in
+    /// ([`crate::alias::unmoved`]), each of which a `useHeap:` of the block's heaps reads. The
+    /// program may release such a texture before the segment is staged, so the command buffer keeps
+    /// the image of each a check is added for, which that check's move names, until it retires; one
+    /// that needs none is named by an earlier command, which keeps its texture, or by an earlier
+    /// `useHeap:`, or holds another's bytes.
     pub(crate) fn reads_unmoved(&mut self, heap: BlockId) -> Vec<Arc<Placement>> {
         let unmoved = crate::alias::unmoved(self.device.core(), heap);
         let marks = self.marks.as_deref();
@@ -2875,6 +2899,11 @@ impl Building {
         unmoved.into_iter().map(|(place, _)| place).collect()
     }
 
+    /// A `useHeap:` of the heaps in block `heap` outside a rendering: a read of each texture there
+    /// not yet moved ([`reads_unmoved`](Self::reads_unmoved)). It moves nothing in place: its checks
+    /// lead the segment, a new one past a signal.
+    ///
+    /// Err: as [`aliases`](Self::aliases).
     pub(crate) fn declare_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let unmoved = self.reads_unmoved(heap);
         if !unmoved.is_empty() {

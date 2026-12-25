@@ -3706,8 +3706,9 @@ counted! {
     /// layered pass, or in a multisampled one),
     /// copies a draw or a visibility result mode needs first (of textures over a buffer in images
     /// of their own or over a Managed buffer's device copy, and into attachments' shadows),
-    /// moves of attachments to the feedback layout or of heap textures, and an execution's count
-    /// kernel. No Metal counterpart: a Metal render encoder is one pass.
+    /// moves of attachments to the feedback layout or of heap textures, the command buffer's change
+    /// ahead of a heap texture's first use over bytes an earlier command read or wrote, and an
+    /// execution's count kernel. No Metal counterpart: a Metal render encoder is one pass.
     rendering_interrupts: u64 = RenderingInterrupts,
     /// Render passes whose first draw has them wait for the passes before them with every stage, not
     /// with the fragment and attachment stages alone, as its state's vertex, object or mesh function
