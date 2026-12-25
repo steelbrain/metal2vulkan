@@ -18,7 +18,7 @@ use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
 use crate::function_facts::ConstantValue;
-use crate::heap_query::HeapSpec;
+use crate::heap_query::{HeapBufferSpec, HeapSpec};
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
@@ -650,6 +650,19 @@ impl Bench<'_> {
         self.make("heap", &spec.words(), Handle(0), |side| side.heap(spec))
     }
 
+    /// A buffer of `length` bytes at `offset` of the placement heap `heap`.
+    pub fn heap_buffer(&mut self, heap: Handle, offset: u64, length: u64) -> Result<Handle, Abort> {
+        let words = [offset, length].map(u64::to_le_bytes).concat();
+        self.make("heap-buffer", &words, Handle(0), |side| {
+            side.heap_buffer(heap, &HeapBufferSpec::at(offset, length))
+        })
+    }
+
+    /// A new fence.
+    pub fn fence(&mut self) -> Result<Handle, Abort> {
+        self.make("fence", &[], Handle(0), |side| side.fence())
+    }
+
     /// The view `request` of `texture`.
     pub fn view(&mut self, texture: Handle, request: &ViewRequest) -> Result<Handle, Abort> {
         self.make("view", &request.words(), Handle(0), |side| {
@@ -694,13 +707,32 @@ impl Bench<'_> {
     /// One command buffer of one serial compute pass of `steps`, committed and waited for, ending the
     /// row as [`Bench::render`] does.
     pub fn compute(&mut self, steps: &[ComputeStep]) -> Result<(), Abort> {
-        let dispatching = Dispatching::Serial;
+        self.compute_pass("compute-pass", Dispatching::Serial, steps)
+    }
+
+    /// One command buffer of one compute pass of `steps`, dispatched as `dispatching` says, ending the
+    /// row as [`Bench::render`] does.
+    pub fn compute_as(
+        &mut self,
+        dispatching: Dispatching,
+        steps: &[ComputeStep],
+    ) -> Result<(), Abort> {
+        self.compute_pass("compute", dispatching, steps)
+    }
+
+    /// The compute pass of `steps` the row states as `what`.
+    fn compute_pass(
+        &mut self,
+        what: &str,
+        dispatching: Dispatching,
+        steps: &[ComputeStep],
+    ) -> Result<(), Abort> {
         let pass = ComputePass { dispatching, steps };
-        let none = (Value::Absent, None);
-        let (status, error) = self.make("compute-pass", &pass.words(), none, |side| {
+        let ended = (Value::Absent, None);
+        let (status, error) = self.make(what, &pass.words(), ended, |side| {
             let outcome = side.compute_pass(&pass)?;
-            match outcome.refused.into_iter().flatten().next() {
-                Some(failure) => Err(failure),
+            match outcome.first_refusal() {
+                Some((_, failure)) => Err(failure.clone()),
                 None => Ok((outcome.status, outcome.error)),
             }
         })?;
@@ -1082,6 +1114,10 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             words.extend(bytes);
         }
         RenderWork::SynchronizeTexture(_) => {}
+        RenderWork::Fenced(fenced) => {
+            words.extend([fenced.waits, fenced.updates].map(u8::from));
+            piece_words(&fenced.command, words);
+        }
         RenderWork::Release(released) => words.extend(match released {
             Released::Buffer(_) => b"buffer".as_slice(),
             Released::Texture(_) => b"texture",

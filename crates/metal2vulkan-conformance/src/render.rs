@@ -2318,6 +2318,16 @@ pub enum RenderStep {
         samplers: Vec<(Handle, LodClamp)>,
         first: u32,
     } => "setFragmentSamplerStatesWithLodClamps",
+    /// `waitForFence:beforeStages:`.
+    WaitForFence {
+        fence: Handle,
+        before: RenderStages,
+    } => "waitForFence",
+    /// `updateFence:afterStages:`.
+    UpdateFence {
+        fence: Handle,
+        after: RenderStages,
+    } => "updateFence",
     /// `memoryBarrierWithScope:afterStages:beforeStages:`.
     BarrierScope {
         scope: BarrierScope,
@@ -2958,6 +2968,40 @@ pub struct Queued {
     pub work: Vec<RenderWork>,
 }
 
+/// A command whose encoder waits for a fence, updates it, or both ([`RenderWork::Fenced`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fenced {
+    /// The fence, from [`crate::case::Side::fence`].
+    pub fence: Handle,
+    /// Whether the encoder waits for it ahead of the command.
+    pub waits: bool,
+    /// Whether it updates it behind the command.
+    pub updates: bool,
+    pub command: Box<RenderWork>,
+}
+
+impl Fenced {
+    /// Whether the sides encode `command` beside a fence: a dispatch and the three copies between a
+    /// buffer and a buffer or a texture's first texel.
+    pub const fn takes(command: &RenderWork) -> bool {
+        matches!(
+            command,
+            RenderWork::Dispatch(_)
+                | RenderWork::CopyBuffer { .. }
+                | RenderWork::ReadTexture { .. }
+                | RenderWork::WriteTexture { .. }
+        )
+    }
+
+    /// Why a side encodes no such command beside a fence.
+    pub fn refusal(&self) -> Failure {
+        Failure::named(
+            "NotFenced",
+            format!("{} beside a fence", self.command.call()),
+        )
+    }
+}
+
 /// An object a program lets go of ([`RenderWork::Release`]). Its handle then names a new object of
 /// the side's, which takes the memory the old one left where a device gives that out again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3121,6 +3165,10 @@ pub enum RenderWork {
     /// One blit encoder holding `synchronizeResource:` of a managed texture: the host reads what the
     /// GPU wrote there once the command buffer completes.
     SynchronizeTexture(value: Handle) => "synchronizeResource",
+    /// `command` with `waitForFence:` ahead of it in its encoder, `updateFence:` behind it, or both:
+    /// one of [`Fenced::takes`]. A pass states its own, in its steps
+    /// ([`RenderStep::WaitForFence`]).
+    Fenced(value: Fenced) => "fenced",
     /// The program lets go of its one reference to an object the pieces before this one encoded,
     /// before the command buffer is committed ([`Released`]).
     Release(value: Released) => "release",

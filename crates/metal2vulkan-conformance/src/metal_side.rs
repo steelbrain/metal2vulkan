@@ -216,6 +216,11 @@ pub struct MetalSide {
     /// another name for one of the pools above, and not another name for the depth and stencil
     /// states either.
     heaps: Vec<Retained<ProtocolObject<dyn MTLHeap>>>,
+    /// The fences the case has made ([`Side::fence`]).
+    fences: Vec<Retained<ProtocolObject<dyn MTLFence>>>,
+    /// The fence of the command being encoded ([`crate::render::Fenced`]): its handle, and whether
+    /// the encoder waits for it and updates it.
+    fencing: Option<(Handle, bool, bool)>,
     /// The argument encoders the case has made, each with the argument buffer it writes into. Its
     /// own pool: an `MTLArgumentEncoder` is its own Metal object, not another name for one of the
     /// pools above.
@@ -863,6 +868,8 @@ impl MetalSide {
             argument_commands: Vec::new(),
             depth_stencil_states: Vec::new(),
             heaps: Vec::new(),
+            fences: Vec::new(),
+            fencing: None,
             argument_encoders: Vec::new(),
             surfaces: Vec::new(),
             surfaces_of_buffers: Vec::new(),
@@ -8639,6 +8646,13 @@ impl Side for MetalSide {
         })
     }
 
+    fn fence(&mut self) -> Answer<Handle> {
+        let fence =
+            (self.device.newFence()).ok_or_else(|| Failure::named("NewFence", "returned nil"))?;
+        self.fences.push(fence);
+        Ok(Handle(self.fences.len() as u32 - 1))
+    }
+
     fn heap(&mut self, spec: &HeapSpec) -> Answer<Handle> {
         // The guard first, and before any object is made: the shapes it names are ones Metal's own
         // validation stops, which ends this process. A case of such a shape is refused by its own
@@ -10353,6 +10367,9 @@ impl MetalSide {
                         ));
                     }
                     let blit = blit_encoder(command_buffer)?;
+                    if let Some(fence) = self.waits()? {
+                        blit.waitForFence(fence);
+                    }
                     // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
                     // checked just above, and the region is inside the texture, as the case
                     // states.
@@ -10372,6 +10389,9 @@ impl MetalSide {
                             0,
                             MTLOrigin { x: 0, y: 0, z: 0 },
                         );
+                    }
+                    if let Some(fence) = self.updates()? {
+                        blit.updateFence(fence);
                     }
                     blit.endEncoding();
                 }
@@ -10507,6 +10527,9 @@ impl MetalSide {
                         }
                     }
                     let blit = blit_encoder(command_buffer)?;
+                    if let Some(fence) = self.waits()? {
+                        blit.waitForFence(fence);
+                    }
                     // SAFETY: both ranges lie inside their own buffer, checked just above.
                     unsafe {
                         blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
@@ -10516,6 +10539,9 @@ impl MetalSide {
                             *into_offset as usize,
                             *length as usize,
                         );
+                    }
+                    if let Some(fence) = self.updates()? {
+                        blit.updateFence(fence);
                     }
                     blit.endEncoding();
                 }
@@ -10580,6 +10606,19 @@ impl MetalSide {
                     let blit = blit_encoder(command_buffer)?;
                     blit.synchronizeResource(ProtocolObject::from_ref(texture));
                     blit.endEncoding();
+                }
+                RenderWork::Fenced(fenced) => {
+                    if !crate::render::Fenced::takes(&fenced.command) {
+                        return Err(fenced.refusal());
+                    }
+                    self.fencing = Some((fenced.fence, fenced.waits, fenced.updates));
+                    let encoded = self.encode_work(
+                        command_buffer,
+                        std::slice::from_ref(&*fenced.command),
+                        None,
+                    );
+                    self.fencing = None;
+                    encoded?;
                 }
                 RenderWork::Release(released) => self.release(*released)?,
                 RenderWork::ComputeCommands {
@@ -12209,6 +12248,14 @@ impl MetalSide {
                     );
                 }
             }
+            RenderStep::WaitForFence { fence, before } => encoder.waitForFence_beforeStages(
+                self.held_fence(*fence)?,
+                MTLRenderStages(before.as_raw() as usize),
+            ),
+            RenderStep::UpdateFence { fence, after } => encoder.updateFence_afterStages(
+                self.held_fence(*fence)?,
+                MTLRenderStages(after.as_raw() as usize),
+            ),
             RenderStep::BarrierScope {
                 scope,
                 after,
@@ -13151,6 +13198,25 @@ impl MetalSide {
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0)))
     }
 
+    /// The fence `handle` names.
+    fn held_fence(&self, handle: Handle) -> Answer<&ProtocolObject<dyn MTLFence>> {
+        (self.fences.get(handle.0 as usize))
+            .map(|fence| &**fence)
+            .ok_or_else(|| Failure::named("NoSuchHandle", format!("fence {}", handle.0)))
+    }
+
+    /// The fence the encoder of the command being encoded waits for, where it does.
+    fn waits(&self) -> Answer<Option<&ProtocolObject<dyn MTLFence>>> {
+        let waits = self.fencing.filter(|(_, waits, _)| *waits);
+        waits.map(|(fence, ..)| self.held_fence(fence)).transpose()
+    }
+
+    /// The fence it updates, where it does.
+    fn updates(&self) -> Answer<Option<&ProtocolObject<dyn MTLFence>>> {
+        let updates = self.fencing.filter(|(_, _, updates)| *updates);
+        (updates.map(|(fence, ..)| self.held_fence(fence))).transpose()
+    }
+
     /// Encode one compute dispatch of a program into `command_buffer`.
     fn encode_dispatch(
         &self,
@@ -13168,6 +13234,9 @@ impl MetalSide {
             })?
             .clone();
         let encoder = compute_encoder(command_buffer)?;
+        if let Some(fence) = self.waits()? {
+            encoder.waitForFence(fence);
+        }
         encoder.setComputePipelineState(&state);
         for (at, (buffer, offset)) in dispatch.buffers.iter().enumerate() {
             let held = self.held(*buffer)?;
@@ -13188,6 +13257,9 @@ impl MetalSide {
             }
         }
         encoder.dispatchThreads_threadsPerThreadgroup(size(dispatch.grid), size(dispatch.threads));
+        if let Some(fence) = self.updates()? {
+            encoder.updateFence(fence);
+        }
         encoder.endEncoding();
         Ok(())
     }
@@ -13595,6 +13667,9 @@ impl MetalSide {
             ));
         }
         let encoder = blit_encoder(command_buffer)?;
+        if let Some(fence) = self.waits()? {
+            encoder.waitForFence(fence);
+        }
         let origin = MTLOrigin {
             x: 0,
             y: 0,
@@ -13659,6 +13734,9 @@ impl MetalSide {
             Plane::RowLinearPvrtc => {
                 Self::read_texture_plane(&encoder, &texture, &copy, MTLBlitOption::RowLinearPVRTC)
             }
+        }
+        if let Some(fence) = self.updates()? {
+            encoder.updateFence(fence);
         }
         encoder.endEncoding();
         Ok(())

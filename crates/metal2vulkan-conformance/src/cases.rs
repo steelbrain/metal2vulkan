@@ -153,6 +153,7 @@ pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_facts;
 pub mod heap_metal_sizes;
+pub mod heap_places;
 pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
@@ -646,6 +647,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(texture_forms::all()),
         boxed(texture_hand_overs::all()),
         boxed(many_draws::all()),
+        boxed(heap_places::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),

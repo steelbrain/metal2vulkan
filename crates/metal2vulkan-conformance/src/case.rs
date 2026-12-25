@@ -1134,6 +1134,11 @@ side! { pub trait Side {
     /// states the whole descriptor here instead.
     fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle>;
 
+    /// `newFence`.
+    fn fence(&mut self) -> Answer<Handle> {
+        Err(Failure::unavailable("newFence"))
+    };
+
     /// `newSamplerStateWithDescriptor:` of the state the case describes ([`SamplerSpec`]).
     fn sampler(&mut self, spec: &SamplerSpec) -> Answer<Handle>;
 

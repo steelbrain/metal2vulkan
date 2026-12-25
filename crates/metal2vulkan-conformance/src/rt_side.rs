@@ -470,6 +470,11 @@ pub struct RtSide<'a> {
     depth_stencils: Vec<rt::DepthStencilState>,
     /// Each heap the case made, as its consumer makes one ([`Side::heap`]).
     heaps: Vec<RtHeap>,
+    /// The fences the case made ([`Side::fence`]).
+    fences: Vec<rt::Fence>,
+    /// The fence of the command being encoded ([`crate::render::Fenced`]): its handle, and whether
+    /// the encoder waits for it and updates it.
+    fencing: Option<(Handle, bool, bool)>,
     /// The pipelines the case dispatched, whose precision notes [`Side::announced`] answers.
     dispatched: BTreeSet<usize>,
     /// The render pipeline states a pass the case encoded set, whose precision notes
@@ -514,6 +519,8 @@ impl<'a> RtSide<'a> {
             indirect_commands: Vec::new(),
             depth_stencils: Vec::new(),
             heaps: Vec::new(),
+            fences: Vec::new(),
+            fencing: None,
             dispatched: BTreeSet::new(),
             drawn: BTreeSet::new(),
             encoder_notes: BTreeSet::new(),
@@ -560,6 +567,31 @@ impl<'a> RtSide<'a> {
         (self.buffers.get(handle.0 as usize))
             .map(|(buffer, _)| buffer)
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("buffer {}", handle.0)))
+    }
+
+    fn held_fence(&self, handle: Handle) -> Answer<&rt::Fence> {
+        (self.fences.get(handle.0 as usize))
+            .ok_or_else(|| Failure::named("NoSuchHandle", format!("fence {}", handle.0)))
+    }
+
+    /// `call` of the fence the encoder of the command being encoded waits for, where it does.
+    fn waits(&self, call: impl FnOnce(&rt::Fence) -> Result<(), rt::Error>) -> Answer<()> {
+        match self.fencing {
+            Some((fence, true, _)) => {
+                call(self.held_fence(fence)?).map_err(|error| Failure::of_rt(&error))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// `call` of the fence it updates, where it does.
+    fn updates(&self, call: impl FnOnce(&rt::Fence) -> Result<(), rt::Error>) -> Answer<()> {
+        match self.fencing {
+            Some((fence, _, true)) => {
+                call(self.held_fence(fence)?).map_err(|error| Failure::of_rt(&error))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn held_heap(&self, handle: Handle) -> Answer<&RtHeap> {
@@ -1102,6 +1134,11 @@ impl Side for RtSide<'_> {
             .map_err(|error| Failure::of_rt(&error))?;
         self.encoder_notes.extend(texture.precision_note());
         Ok(true)
+    }
+
+    fn fence(&mut self) -> Answer<Handle> {
+        let fence = self.on.device.new_fence();
+        Ok(keep(&mut self.fences, fence))
     }
 
     /// `newHeapWithDescriptor:` as the runtime's consumer makes a heap: a block of the heap's size

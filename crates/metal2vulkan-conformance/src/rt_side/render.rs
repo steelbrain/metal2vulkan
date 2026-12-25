@@ -421,6 +421,7 @@ impl RtSide<'_> {
                     let option = option_of(*plane)?;
                     let (texture, into) = (self.held_texture(*texture)?, self.held(*into)?);
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    self.waits(|fence| blit.wait_for_fence(fence))?;
                     let place = rt::TexturePlace {
                         slice: at.slice,
                         level: at.level,
@@ -439,6 +440,7 @@ impl RtSide<'_> {
                         layout,
                         option,
                     );
+                    self.updates(|fence| blit.update_fence(fence))?;
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
@@ -451,6 +453,7 @@ impl RtSide<'_> {
                 } => (|| {
                     let (from, into) = (self.held(*from)?, self.held(*into)?);
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    self.waits(|fence| blit.wait_for_fence(fence))?;
                     let copied = blit.copy_from_buffer_to_buffer(
                         from,
                         *from_offset,
@@ -458,6 +461,7 @@ impl RtSide<'_> {
                         *into_offset,
                         *length,
                     );
+                    self.updates(|fence| blit.update_fence(fence))?;
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
@@ -518,6 +522,16 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     synchronized.map_err(of_rt)
                 })(),
+                RenderWork::Fenced(fenced) if !crate::render::Fenced::takes(&fenced.command) => {
+                    Err(fenced.refusal())
+                }
+                RenderWork::Fenced(fenced) => {
+                    self.fencing = Some((fenced.fence, fenced.waits, fenced.updates));
+                    let command = std::slice::from_ref(&*fenced.command);
+                    let encoded = self.encode_work(command_buffer, command, None);
+                    self.fencing = None;
+                    encoded.into_iter().flatten().next().map_or(Ok(()), Err)
+                }
                 RenderWork::Release(released) => self.release(*released),
                 RenderWork::WriteTexture {
                     from,
@@ -538,8 +552,10 @@ impl RtSide<'_> {
                         origin: [0; 3],
                     };
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    self.waits(|fence| blit.wait_for_fence(fence))?;
                     let copied =
                         blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
+                    self.updates(|fence| blit.update_fence(fence))?;
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
@@ -628,6 +644,7 @@ impl RtSide<'_> {
                     let mut encoder = (command_buffer
                         .compute_command_encoder(rt::DispatchType::Serial))
                     .map_err(of_rt)?;
+                    self.waits(|fence| encoder.wait_for_fence(fence))?;
                     let encoded = (|| {
                         encoder.set_compute_pipeline_state(state).map_err(of_rt)?;
                         for (index, (held, offset)) in dispatch.buffers.iter().enumerate() {
@@ -640,6 +657,7 @@ impl RtSide<'_> {
                         }
                         (encoder.dispatch_threads(dispatch.grid, dispatch.threads)).map_err(of_rt)
                     })();
+                    self.updates(|fence| encoder.update_fence(fence))?;
                     encoder.end_encoding();
                     encoded
                 })(),
@@ -1347,6 +1365,13 @@ impl RtSide<'_> {
             }
             RenderStep::StencilStoreAction(action) => {
                 (encoder.set_stencil_store_action(store(*action)?)).map_err(of_rt)
+            }
+            // The runtime's calls name no stages: a wait and an update are of every one.
+            RenderStep::WaitForFence { fence, .. } => {
+                (encoder.wait_for_fence(self.held_fence(*fence)?)).map_err(of_rt)
+            }
+            RenderStep::UpdateFence { fence, .. } => {
+                (encoder.update_fence(self.held_fence(*fence)?)).map_err(of_rt)
             }
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
