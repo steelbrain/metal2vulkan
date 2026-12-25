@@ -18,7 +18,8 @@
 //! passes before it. The images it names then wait: a stage before the fragments, a kernel or a
 //! copy reads them only behind a barrier of every stage, which names them again. A draw that
 //! needs one says so by its pipeline state (`crate::render::Draws`'s `early`), and [`Early`] says
-//! why.
+//! why. The visibility results a pass counted are such a copy at its end, which waits for the
+//! passes the pass ran ahead of; a pass that has a buffer for them and sets no mode copies none.
 //!
 //! A mesh draw needs one barrier more. By Vulkan's rules none: a barrier's first scope is every
 //! command earlier in submission order, across command buffers, and each command buffer and the
@@ -94,8 +95,6 @@ pub(crate) enum Early {
     VertexAddress,
     /// An execution of indirect commands, whose stages are not looked at.
     Execution,
-    /// The pass's visibility results are copied after it.
-    Visibility,
     /// The state of the pass's first draw began an earlier pass that came to need it.
     Remembered,
     /// The pass's resolves are transfers, with no rendering.
@@ -111,7 +110,6 @@ impl Early {
             Early::VertexWrite => Metric::EarlyPassesVertexWrite,
             Early::VertexAddress => Metric::EarlyPassesVertexAddress,
             Early::Execution => Metric::EarlyPassesExecution,
-            Early::Visibility => Metric::EarlyPassesVisibility,
             Early::Remembered => Metric::EarlyPassesRemembered,
             Early::Resolve => return None,
         })

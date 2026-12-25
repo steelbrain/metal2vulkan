@@ -1361,7 +1361,7 @@ impl CommandBuffer {
             positions: pass.positions.is_some(),
             ..Raster::default()
         };
-        let early = (state.early).or(visibility.is_some().then_some(Early::Visibility));
+        let early = state.early;
         let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -3768,7 +3768,9 @@ impl RenderCommandEncoder {
     /// After the pass's rendering ends: each visibility result written into the buffer
     /// (`crate::visibility`), as a blit's copy writes it, for textures over it in images of their
     /// own, and for the host where it is Shared; before the pass's
-    /// second barrier, which orders the writes before every later command.
+    /// second barrier, which orders the writes before every later command. Behind a barrier of
+    /// every stage first where the passes before may still run, as this one's barriers had its
+    /// fragment stages alone wait for them (`Unordered::waits`): one may read the words.
     fn copy_results(&self, building: &mut Building) {
         let Some(buffer) = &self.visibility else {
             return;
@@ -3786,6 +3788,10 @@ impl RenderCommandEncoder {
             if !uses.is_empty() {
                 building.alias_marks(&uses);
             }
+        }
+        if building.unordered().waits() && building.order(self.command, &[], Metric::OtherBarriers)
+        {
+            building.reached();
         }
         // SAFETY: every segment ended; the command buffer is the current segment's, records
         // outside any rendering and keeps the buffer until it retires; each offset was checked a

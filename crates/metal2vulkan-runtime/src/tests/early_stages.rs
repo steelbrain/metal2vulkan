@@ -9,9 +9,9 @@
 //! writes. Such a state's later draw finds the pass too far ahead: the rendering ends for it once,
 //! and the next pass that begins with the same state waits with every stage from its start. A copy
 //! after such passes waits for all of them, and nothing is left waiting past a command buffer's end;
-//! so does a resolve with no rendering, which is a transfer. Without unified image layouts the
-//! barrier that moves a pass's images home at its end has every stage wait, so nothing runs ahead
-//! there and the values alone are held.
+//! so do the copy of the visibility results a pass counted and a resolve with no rendering, which is
+//! a transfer. Without unified image layouts the barrier that moves a pass's images home at its end
+//! has every stage wait, so nothing runs ahead there and the values alone are held.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -28,7 +28,7 @@ mod on_device {
         DeviceOptions, Error, IndexClass, Library, LoadAction, MeshPipelineDescriptor, PixelFormat,
         PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
         RenderPipelineState, ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan::pipeline::TessellationDescriptor;
@@ -177,16 +177,15 @@ mod on_device {
     }
 
     /// The passes counted so far that waited with every stage from their start, by cause: a texture
-    /// slot, a write and an address before the fragments, an execution, visibility results, and what
-    /// the state of their first draw remembers.
-    fn waited(device: &Device) -> [u64; 6] {
+    /// slot, a write and an address before the fragments, an execution, and what the state of their
+    /// first draw remembers.
+    fn waited(device: &Device) -> [u64; 5] {
         let m = device.counters().metrics();
         [
             m.early_passes_vertex_texture,
             m.early_passes_vertex_write,
             m.early_passes_vertex_address,
             m.early_passes_execution,
-            m.early_passes_visibility,
             m.early_passes_remembered,
         ]
     }
@@ -245,7 +244,7 @@ mod on_device {
             drop(cb);
             assert_eq!(
                 waited(&device),
-                [1, 0, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
                 "{name}: why passes waited"
             );
             let ahead = fragment_barriers(handle) - before;
@@ -343,7 +342,7 @@ mod on_device {
                         true => u64::from(samples > 1) + (1 - ended),
                         false => 0,
                     };
-                    assert_eq!(waited(&device), [0, 0, 0, 0, 0, remembered], "{what}: why");
+                    assert_eq!(waited(&device), [0, 0, 0, 0, remembered], "{what}: why");
                 }
                 // What that state remembers is its own: a pass that starts with another runs ahead.
                 let before = fragment_barriers(handle);
@@ -500,7 +499,7 @@ mod on_device {
             );
             assert_eq!(
                 waited(&device),
-                [0, 1, 0, 0, 0, 0],
+                [0, 1, 0, 0, 0],
                 "{name}: why passes waited"
             );
             for at in [0, LONG / 2, LONG - 1] {
@@ -923,7 +922,75 @@ mod on_device {
                     "{name}: barriers of the fragment stages alone, the range held {held}"
                 );
                 let executions = 1 + u64::from(held);
-                assert_eq!(waited(&device), [0, 0, 0, executions, 0, 0], "{name}: why");
+                assert_eq!(waited(&device), [0, 0, 0, executions, 0], "{name}: why");
+            }
+        });
+    }
+
+    /// A pass with a visibility result buffer runs ahead of the long pass as any other, whose
+    /// fragments read their colour from that buffer. Where the pass counts its samples, one barrier
+    /// of every stage goes before the copy of the count, and the long pass read the words before
+    /// it; where it sets no mode, none does, and the words stay.
+    #[test]
+    fn every_device_runs_a_pass_with_a_visibility_buffer_ahead() {
+        let reads = library(&engine_dir().join("var_reads.ll"));
+        let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let _recording = Recording::start();
+        each_device(|name, _, device| {
+            let solid = state(name, &device, &solid);
+            let (drawn, other) = (target(&device, LONG, None), target(&device, 8, None));
+            let mut buffers = Buffers::new(&device);
+            let handle = device.core().device.handle();
+            let unified = device.core().capabilities.unified_layouts;
+            let queue = device.new_command_queue(4).expect("a queue");
+            for counts in [false, true] {
+                let color = buffers.of(&device, &floats(&GREEN));
+                let ahead = fragment_barriers(handle);
+                let others = device.counters().metrics().other_barriers;
+                let cb = queue.command_buffer().expect("a command buffer");
+                long(name, &cb, &drawn, &solid, Some(&color));
+                let mut pass = blue(std::slice::from_ref(&other));
+                pass.visibility_result_buffer = Some(color.clone());
+                let mut encoder = done(name, cb.render_command_encoder(&pass));
+                done(name, encoder.set_render_pipeline_state(&solid));
+                done(name, encoder.set_vertex_bytes(&floats(&WHOLE), 0));
+                done(name, encoder.set_fragment_bytes(&floats(&GREEN), 0));
+                if counts {
+                    done(
+                        name,
+                        encoder.set_visibility_result_mode(VisibilityResultMode::Counting, 0),
+                    );
+                }
+                done(
+                    name,
+                    encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0),
+                );
+                encoder.end_encoding();
+                ran(name, &cb);
+                let ahead = fragment_barriers(handle) - ahead;
+                let others = device.counters().metrics().other_barriers - others;
+                assert_eq!(
+                    first(&color),
+                    match counts {
+                        true => 64u32.to_le_bytes(),
+                        false => 0.0f32.to_le_bytes(),
+                    },
+                    "{name}: the word, the pass counting {counts}"
+                );
+                for at in [0, LONG / 2, LONG - 1] {
+                    assert_eq!(
+                        texel(name, &device, &drawn, at),
+                        GREEN8,
+                        "{name}: texel {at}, whose fragments read the words before the count"
+                    );
+                }
+                assert_eq!(
+                    [ahead, others],
+                    [ahead_of(&device, 2), u64::from(counts && unified)],
+                    "{name}: barriers of the fragment stages alone, and the one before the \
+                     results' copy, the pass counting {counts}"
+                );
+                assert_eq!(waited(&device), [0; 5], "{name}: why passes waited");
             }
         });
     }

@@ -2265,7 +2265,8 @@ counted! {
     /// moves), the one after a depth clear in a rendering of its own (the runtime's README, Render
     /// encoders), the two around each side of the copies between a texture over a buffer and its
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
-    /// segment, a drawable's move home recorded by
+    /// segment, the one before a pass's visibility results are copied where its fragment stages alone
+    /// waited for the passes before it, a drawable's move home recorded by
     /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable), each release
     /// of a block or a surface to another API, the move of a pass's
     /// plane stand-ins to the attachment layout after their copies in
@@ -3640,8 +3641,7 @@ counted! {
     /// Render passes whose first draw has them wait for the passes before them with every stage, not
     /// with the fragment and attachment stages alone, as its state's vertex, object or mesh function
     /// uses a texture slot. Counted as the pass's first barrier is recorded, whether or not anything
-    /// was left to wait for, in one of six causes, the first that holds in this order:
-    /// [`early_passes_visibility`](Self::early_passes_visibility),
+    /// was left to wait for, in one of five causes, the first that holds in this order:
     /// [`early_passes_execution`](Self::early_passes_execution), this one,
     /// [`early_passes_vertex_write`](Self::early_passes_vertex_write),
     /// [`early_passes_vertex_address`](Self::early_passes_vertex_address) and
@@ -3660,9 +3660,6 @@ counted! {
     /// an execution of indirect commands, whose stages are not looked at. A direct draw of a state
     /// made with `support_indirect_command_buffers` is none for that.
     early_passes_execution: u64 = EarlyPassesExecution,
-    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes with a
-    /// visibility result buffer, whose results are copied after them.
-    early_passes_visibility: u64 = EarlyPassesVisibility,
     /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes whose first
     /// draw needs no such wait, of a state that began an earlier pass that came to a draw that did.
     early_passes_remembered: u64 = EarlyPassesRemembered,

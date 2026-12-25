@@ -8530,13 +8530,14 @@ cache is answered compile-required on both.
   of the passes before it. A copy, a dispatch or a pass that needs more waits for those images with
   every stage, in the first barrier before it. The pass waits with every stage where its first draw
   is of a render pipeline state that, in a stage before the fragments, uses a texture, writes memory
-  or reads through something other than its slots, where it starts with an execution of indirect
-  commands, and where it writes visibility results. A later draw or execution that
-  needs it ends the rendering once, for a barrier of every stage, but where a barrier of every stage
+  or reads through something other than its slots, and where it starts with an execution of indirect
+  commands. A later draw or execution that needs it ends the rendering once, for a barrier of every stage, but where a barrier of every stage
   already stands between the passes before and this one, as after a copy; the next pass that starts
   with the same state waits with every stage from its start, for as long as that state lives. The passes that
   waited so from their start are counted by cause (`Metrics::early_passes_vertex_texture` and the
-  five after it).
+  four after it). A visibility result buffer has no pass wait so: where the pass set a mode, one
+  barrier of every stage goes ahead of the copy of its results where the pass's own had its fragment
+  stages alone wait, and a pass that set none copies nothing.
   Without unified image layouts it gains nothing: there the end of each pass moves its images home
   by a barrier that has every stage wait.
   Measured against every stage waiting, in GPU time a frame. On an RX 7900 XTX (RADV, Mesa 26.3.2)

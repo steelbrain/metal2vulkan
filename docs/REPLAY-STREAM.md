@@ -724,7 +724,7 @@ contract (below) where the surface is made, and each check matches where the sta
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
   `rendering_interrupts` counts the renderings a render encoder ended and began again inside itself
   (`Metrics::rendering_interrupts`), its `early_passes_vertex_texture`, `early_passes_vertex_write`,
-  `early_passes_vertex_address`, `early_passes_execution`, `early_passes_visibility` and
+  `early_passes_vertex_address`, `early_passes_execution` and
   `early_passes_remembered` the passes that waited with every stage from their start, by cause
   (`Metrics::early_passes_vertex_texture`), its `renderings_before_first_draw` those ended before the
   encoder's first draw, and its `renderings_not_begun` the render encoders that began none (no draw,

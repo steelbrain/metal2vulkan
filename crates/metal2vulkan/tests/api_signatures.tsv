@@ -3108,7 +3108,6 @@ macro-member	metal2vulkan-runtime::Metrics::early_passes_remembered	early_passes
 macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_address	early_passes_vertex_address: u64 = EarlyPassesVertexAddress,
 macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_texture	early_passes_vertex_texture: u64 = EarlyPassesVertexTexture,
 macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_write	early_passes_vertex_write: u64 = EarlyPassesVertexWrite,
-macro-member	metal2vulkan-runtime::Metrics::early_passes_visibility	early_passes_visibility: u64 = EarlyPassesVisibility,
 macro-member	metal2vulkan-runtime::Metrics::emulated_simdgroup_dispatches	emulated_simdgroup_dispatches: u64 = EmulatedSimdgroupDispatches,
 macro-member	metal2vulkan-runtime::Metrics::event_holds	event_holds: [u64; STAGE_BUCKETS],
 macro-member	metal2vulkan-runtime::Metrics::exported_blocks_addressed	exported_blocks_addressed: u64 = ExportedBlocksAddressed,
