@@ -1063,6 +1063,19 @@ side! { pub trait Side {
         before: &[u8],
     ) -> Answer<Vec<u8>>;
 
+    /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:` of the first `size` texels
+    /// of the level and slice `at` names, at `row_pitch` bytes a row.
+    fn read_texture_slice(
+        &mut self,
+        texture: Handle,
+        at: crate::render::ReadAt,
+        size: [u32; 2],
+        row_pitch: u32,
+    ) -> Answer<Vec<u8>> {
+        let _ = (texture, at, size, row_pitch);
+        Err(Failure::unavailable("getBytes:fromRegion:mipmapLevel:slice:"))
+    };
+
     /// `newRenderPipelineStateWithDescriptor:options:reflection:error:` of `library`'s `vertex` and
     /// `fragment` functions, over one color attachment of `attachment`, asking for binding info.
     ///

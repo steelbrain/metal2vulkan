@@ -306,6 +306,7 @@ pub mod texture_buffer_tails;
 pub mod texture_descriptor_pairs;
 pub mod texture_fence_turns;
 pub mod texture_fills;
+pub mod texture_hand_overs;
 pub mod texture_programs;
 pub mod texture_regions;
 pub mod texture_routes;
@@ -598,8 +599,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(surface_targets::all()),
         boxed(surface_composites::all()),
         boxed(texture_regions::all()),
-        boxed(frame_rounds::all()),
         boxed(depth_hand_overs::all()),
+        boxed(texture_hand_overs::all()),
+        boxed(frame_queues::all()),
+        boxed(frame_rounds::all()),
         boxed(frame_steps::all()),
         boxed(frame_targets::all()),
         boxed(pipeline_reflection::all()),

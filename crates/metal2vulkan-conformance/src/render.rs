@@ -3020,6 +3020,18 @@ pub enum RenderWork {
         row_pitch: u32,
         bytes: Vec<u8>,
     } => "replaceRegion",
+    /// [`RenderWork::ReplaceRegion`] of the first `size` texels of the level and slice `at` names, as
+    /// `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:`.
+    ReplaceSlice {
+        texture: Handle,
+        at: ReadAt,
+        size: [u32; 2],
+        row_pitch: u32,
+        bytes: Vec<u8>,
+    } => "replaceRegionOfSlice",
+    /// One blit encoder holding `synchronizeResource:` of a managed texture: the host reads what the
+    /// GPU wrote there once the command buffer completes.
+    SynchronizeTexture(value: Handle) => "synchronizeResource",
     /// The program lets go of its one reference to an object the pieces before this one encoded,
     /// before the command buffer is committed ([`Released`]).
     Release(value: Released) => "release",

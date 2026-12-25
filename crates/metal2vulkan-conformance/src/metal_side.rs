@@ -6303,6 +6303,39 @@ impl Side for MetalSide {
         Ok(bytes)
     }
 
+    fn read_texture_slice(
+        &mut self,
+        texture: Handle,
+        at: crate::render::ReadAt,
+        size: [u32; 2],
+        row_pitch: u32,
+    ) -> Answer<Vec<u8>> {
+        let texture = self.held_texture(texture)?;
+        let mut bytes = vec![0; row_pitch as usize * size[1] as usize];
+        let region = MTLRegion {
+            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            size: MTLSize {
+                width: size[0] as usize,
+                height: size[1] as usize,
+                depth: 1,
+            },
+        };
+        // SAFETY: `bytes` is `size[1]` rows of `row_pitch` bytes, the region the call reads, which
+        // lies in the level and slice the case made the texture with, and no command buffer of this
+        // case is in flight.
+        unsafe {
+            texture.getBytes_bytesPerRow_bytesPerImage_fromRegion_mipmapLevel_slice(
+                std::ptr::NonNull::from(bytes.as_mut_slice()).cast(),
+                row_pitch as usize,
+                0,
+                region,
+                at.level as usize,
+                at.slice as usize,
+            );
+        }
+        Ok(bytes)
+    }
+
     fn render_pipeline_with_reflection(
         &mut self,
         library: Handle,
@@ -10396,6 +10429,25 @@ impl MetalSide {
                         &texture,
                         &crate::texture::replacing(*origin, *size, *row_pitch, bytes),
                     )?;
+                }
+                RenderWork::ReplaceSlice {
+                    texture,
+                    at,
+                    size,
+                    row_pitch,
+                    bytes,
+                } => {
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    let mut upload = crate::texture::replacing([0, 0], *size, *row_pitch, bytes);
+                    (upload.level, upload.slice) = (at.level, at.slice);
+                    replace(&texture, &upload)?;
+                }
+                RenderWork::SynchronizeTexture(texture) => {
+                    let texture = self.held_texture(*texture)?;
+                    let blit = blit_encoder(command_buffer)?;
+                    blit.synchronizeResource(ProtocolObject::from_ref(texture));
+                    blit.endEncoding();
                 }
                 RenderWork::Release(released) => self.release(*released)?,
                 RenderWork::ComputeCommands {

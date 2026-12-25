@@ -779,6 +779,25 @@ impl Bench<'_> {
         Ok(())
     }
 
+    /// [`Bench::shows_host_texels`] of the level and slice `at` names.
+    pub fn shows_host_slice(
+        &mut self,
+        name: &str,
+        (texture, at): (Handle, ReadAt),
+        size: [u32; 2],
+        element: Element,
+        lanes: u32,
+    ) -> Result<(), Abort> {
+        let pitch = size[0] * lanes * element.size();
+        let mut words = at.words();
+        words.extend(pitch.to_le_bytes());
+        let texels = self.make("get-bytes-of-slice", &words, Vec::new(), |side| {
+            side.read_texture_slice(texture, at, size, pitch)
+        })?;
+        self.shows(name, texels, element, size[0] * lanes);
+        Ok(())
+    }
+
     /// Emit `value` at `name` of the row.
     pub fn shows_value(&mut self, name: &str, value: Value) {
         if let On::Side { held, .. } = &mut self.on {
@@ -1007,6 +1026,20 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             }
             words.extend(bytes);
         }
+        RenderWork::ReplaceSlice {
+            texture: _,
+            at,
+            size,
+            row_pitch,
+            bytes,
+        } => {
+            words.extend(at.words());
+            for number in size.iter().chain([row_pitch]) {
+                words.extend(number.to_le_bytes());
+            }
+            words.extend(bytes);
+        }
+        RenderWork::SynchronizeTexture(_) => {}
         RenderWork::Release(released) => words.extend(match released {
             Released::Buffer(_) => b"buffer".as_slice(),
             Released::Texture(_) => b"texture",

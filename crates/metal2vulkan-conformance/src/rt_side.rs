@@ -989,6 +989,24 @@ impl Side for RtSide<'_> {
         Ok(bytes)
     }
 
+    fn read_texture_slice(
+        &mut self,
+        texture: Handle,
+        at: crate::render::ReadAt,
+        size: [u32; 2],
+        row_pitch: u32,
+    ) -> Answer<Vec<u8>> {
+        let texture = self.held_texture(texture)?;
+        let mut bytes = vec![0; row_pitch as usize * size[1] as usize];
+        let region = rt::Region {
+            origin: [0; 3],
+            size: [size[0], size[1], 1],
+        };
+        (texture.get_bytes(&mut bytes, row_pitch.into(), 0, region, at.level, at.slice))
+            .map_err(|error| Failure::of_rt(&error))?;
+        Ok(bytes)
+    }
+
     /// `newTextureWithDescriptor:` of the query, kept, and what it answers of itself
     /// (`texture_facts`).
     fn queried_texture_facts(

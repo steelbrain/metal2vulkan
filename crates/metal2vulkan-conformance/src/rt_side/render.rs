@@ -493,6 +493,28 @@ impl RtSide<'_> {
                     };
                     self.replace(&texture, (region, 0, 0), bytes, ((*row_pitch).into(), 0))
                 })(),
+                RenderWork::ReplaceSlice {
+                    texture,
+                    at,
+                    size,
+                    row_pitch,
+                    bytes,
+                } => (|| {
+                    let texture = self.held_texture(*texture)?.clone();
+                    let region = rt::Region {
+                        origin: [0; 3],
+                        size: [size[0], size[1], 1],
+                    };
+                    let place = (region, at.level, at.slice);
+                    self.replace(&texture, place, bytes, ((*row_pitch).into(), 0))
+                })(),
+                RenderWork::SynchronizeTexture(texture) => (|| {
+                    let texture = self.held_texture(*texture)?;
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let synchronized = blit.synchronize_resource(rt::Resource::Texture(texture));
+                    blit.end_encoding();
+                    synchronized.map_err(of_rt)
+                })(),
                 RenderWork::Release(released) => self.release(*released),
                 RenderWork::WriteTexture {
                     from,
