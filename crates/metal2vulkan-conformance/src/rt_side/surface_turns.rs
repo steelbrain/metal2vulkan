@@ -116,7 +116,7 @@ impl Turning for Rt<'_> {
             origin: [of.at[0], of.at[1], 0],
         };
         let size = [width, height, 1];
-        (blit.copy_from_buffer_to_texture(&from, layout, size, self.texture(through)?, place))
+        (blit.copy_from_buffer(&from, layout, size, self.texture(through)?, place))
             .map_err(of_rt)?;
         blit.end_encoding();
         self.commit(command_buffer)
