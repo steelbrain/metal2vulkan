@@ -135,14 +135,26 @@ attributes #1 = {{ nounwind readnone willreturn }}\n\
 
 /// [`module`] with typed pointers, as Metal's assembler (`xcrun metal-as`) reads it.
 pub fn typed_module(arguments: &[Argument]) -> String {
+    typed(&module(arguments), arguments)
+}
+
+/// [`fold_module`] with typed pointers, as [`typed_module`].
+pub fn typed_fold_module(inputs: usize, each: bool) -> String {
+    typed(
+        &fold_module(inputs, each),
+        &vec![Argument::Pointer; inputs + 1],
+    )
+}
+
+/// `text`, a module here of `arguments`, with typed pointers.
+fn typed(text: &str, arguments: &[Argument]) -> String {
     let parameters: Vec<&str> = (arguments.iter())
         .map(|a| match a {
             Argument::Pointer => "i32 addrspace(1)*",
             Argument::Value => "i32 addrspace(2)*",
         })
         .collect();
-    module(arguments)
-        .replace("ptr addrspace(1)", "i32 addrspace(1)*")
+    text.replace("ptr addrspace(1)", "i32 addrspace(1)*")
         .replace("ptr addrspace(2)", "i32 addrspace(2)*")
         .replace(
             "!{ptr @__entry_many",
@@ -232,4 +244,89 @@ pub fn after(arguments: &[Argument], k: usize, held: impl Fn(usize, u32) -> u32)
         }
     }
     words
+}
+
+/// The threads of a dispatch of [`fold_module`]'s kernel, and the words each of its inputs holds.
+pub const FOLD_THREADS: u32 = 256;
+
+/// A kernel of `inputs` read-only pointers (`__global const uint *restrict`) and, last, the pointer
+/// it writes, LLVM text; its entry is `__entry_many`. Thread `i` starts at 0, takes 31 times what it
+/// has and word `i` of each input in turn, and stores the last of it at word `i`; where `each`, what
+/// it has after input `n` at word `n * FOLD_THREADS + i` in place of that.
+pub fn fold_module(inputs: usize, each: bool) -> String {
+    let list = |of: &dyn Fn(usize) -> String| (0..=inputs).map(of).collect::<Vec<_>>().join(", ");
+    let parameters = list(&|k| match k == inputs {
+        true => format!("ptr addrspace(1) %a{k}"),
+        false => format!("ptr addrspace(1) noalias readonly %a{k}"),
+    });
+    let layout = module(&[Argument::Pointer]);
+    let layout: String = (layout.lines().take(2))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let mut out = format!(
+        "{layout}define void @__entry_many({parameters}) #0 {{\nentry:\n  \
+tail call fastcc void @many({})\n  ret void\n}}\n\
+define internal fastcc void @many({parameters}) #0 {{\nentry:\n  \
+%id = tail call i32 @air.get_global_id.i32(i32 0) #1\n  \
+%i = zext i32 %id to i64\n",
+        list(&|k| format!("ptr addrspace(1) %a{k}")),
+    );
+    let mut has = String::new();
+    for k in 0..inputs {
+        out += &format!(
+            "  %r{k} = getelementptr inbounds i32, ptr addrspace(1) %a{k}, i64 %i\n  \
+%x{k} = load i32, ptr addrspace(1) %r{k}, align 4\n"
+        );
+        // The first is taken alone, as Apple's compiler folds 31 times 0.
+        has = match k {
+            0 => String::from("%x0"),
+            _ => {
+                out += &format!("  %m{k} = mul i32 {has}, 31\n  %s{k} = add i32 %m{k}, %x{k}\n");
+                format!("%s{k}")
+            }
+        };
+        if each || k + 1 == inputs {
+            let at = if each { k * FOLD_THREADS as usize } else { 0 };
+            out += &format!(
+                "  %o{k} = add i64 %i, {at}\n  \
+%w{k} = getelementptr inbounds i32, ptr addrspace(1) %a{inputs}, i64 %o{k}\n  \
+store i32 {has}, ptr addrspace(1) %w{k}, align 4\n"
+            );
+        }
+    }
+    out += "  ret void\n}\n\
+declare i32 @air.get_global_id.i32(i32) #1\n\
+attributes #0 = { nounwind }\n\
+attributes #1 = { nounwind readnone willreturn }\n\
+!air.kernel = !{!0}\n!air.version = !{!1}\n!air.language_version = !{!2}\n\
+!air.compile_options = !{!5, !6, !7}\n\
+!0 = !{ptr @__entry_many, !3, !4}\n\
+!1 = !{i32 2, i32 9, i32 0}\n\
+!2 = !{!\"Metal\", i32 1, i32 1, i32 0}\n\
+!3 = !{}\n\
+!5 = !{!\"air.compile.denorms_disable\"}\n\
+!6 = !{!\"air.compile.fast_math_disable\"}\n\
+!7 = !{!\"air.compile.framebuffer_fetch_disable\"}\n";
+    out += &format!("!4 = !{{{}}}\n", list(&|k| format!("!{}", 8 + k)));
+    for k in 0..=inputs {
+        let access = if k == inputs { "read_write" } else { "read" };
+        out += &format!(
+            "!{} = !{{i32 {k}, !\"air.buffer\", !\"air.location_index\", i32 {k}, i32 1, !\"air.{access}\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"a{k}\"}}\n",
+            8 + k
+        );
+    }
+    out
+}
+
+/// Word `i` of input `k` of [`fold_module`]'s kernel.
+pub fn fold_word(k: usize, i: u32) -> u32 {
+    (k as u32)
+        .wrapping_mul(1_000_003)
+        .wrapping_add(i * 7919 + 1)
+}
+
+/// What thread `i` of [`fold_module`]'s kernel has after its first `inputs` inputs, word `i` of
+/// input `k` being `word(k, i)`.
+pub fn folded(inputs: usize, i: u32, word: impl Fn(usize, u32) -> u32) -> u32 {
+    (0..inputs).fold(0u32, |has, k| has.wrapping_mul(31).wrapping_add(word(k, i)))
 }

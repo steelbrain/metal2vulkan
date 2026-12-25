@@ -4,15 +4,24 @@
 //! runs such kernels on an M3 Max and answers what is computed here (the conformance crate's probe
 //! `opencl_arguments`).
 
-use crate::tests::command::on_device::{dispatched, each_device};
+use crate::tests::command::on_device::{
+    dispatched, each_device, each_device_in_both_forms, within,
+};
+use crate::tests::draw::on_device::write;
+use crate::tests::import::on_device::HostImport;
 use crate::tests::opencl_mode::{state, words, words_buffer};
 use crate::{
-    Buffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType, Error, Library,
-    Refusal,
+    Block, Buffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType, Error,
+    Library, MemoryClass, Refusal,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
 use metal2vulkan_devtools::opencl_arguments::{after, arguments, before, held, hinted, module};
-use metal2vulkan_devtools::opencl_arguments::{Argument, THREADS, WORDS};
+use metal2vulkan_devtools::opencl_arguments::{
+    fold_module, fold_word, folded, Argument, FOLD_THREADS, THREADS, WORDS,
+};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 fn library(arguments: &[Argument]) -> Library {
     Library::from_air(&llvm_assemble_text(&module(arguments))).expect("the library")
@@ -305,5 +314,342 @@ fn a_slot_past_the_table_is_checked_as_any_other() {
             encoder.set_buffer_offset(0, slot).expect("an offset");
         }
         encoder.end_encoding();
+    });
+}
+
+/// The bytes of one of a fold's inputs.
+const INPUT: u64 = FOLD_THREADS as u64 * 4;
+
+/// The imported form's step from one buffer to the next, and the buffers of an import.
+const PAGE: u64 = 4096;
+const SLAB: usize = 128;
+
+/// How a fold's inputs are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Made {
+    /// Shared buffers.
+    Shared,
+    /// Managed buffers whose bytes are named by `didModifyRange:`.
+    Named,
+    /// Managed buffers made with their bytes, as `newBufferWithBytes:` makes them.
+    WithBytes,
+    /// The same over imports of the host's pages, 128 buffers an import, each at a page of
+    /// its own.
+    Imported,
+}
+
+/// A fold's inputs and what holds their bytes.
+struct Inputs {
+    buffers: Vec<Buffer>,
+    blocks: Vec<Block>,
+    imports: Vec<HostImport>,
+}
+
+impl Inputs {
+    /// `count` buffers, each `made` so and holding `word(k, i)`, their bytes in one block, or each
+    /// in its `own`. `None`, said, where the device imports no host memory.
+    fn new(
+        name: &str,
+        device: &Device,
+        count: usize,
+        (made, own): (Made, bool),
+        word: impl Fn(usize, u32) -> u32,
+    ) -> Option<Inputs> {
+        let mut made_of = Inputs {
+            buffers: Vec::new(),
+            blocks: Vec::new(),
+            imports: Vec::new(),
+        };
+        let len = if own { INPUT } else { INPUT * count as u64 };
+        let mut last = None;
+        for k in 0..count {
+            let copied = made != Made::Shared && !device.has_unified_memory();
+            let mut take = |class| {
+                let block = device.take_block(class, len).expect("a block");
+                let id = block.id;
+                made_of.blocks.push(block);
+                id
+            };
+            if own || k == 0 {
+                let shared = (made != Made::Imported).then(|| take(MemoryClass::Shared));
+                last = Some((shared, copied.then(|| take(MemoryClass::Private))));
+            }
+            let (shared, copy) = last.expect("a block");
+            let at = if own { 0 } else { k as u64 * INPUT };
+            let copy = copy.map(|copy| (copy, at));
+            let (shared, at) = match shared {
+                Some(shared) => (shared, at),
+                None => {
+                    if k % SLAB == 0 {
+                        let slab = HostImport::sized(name, device, SLAB as u64 * PAGE)?;
+                        made_of.imports.push(slab);
+                    }
+                    (made_of.imports[k / SLAB].block.id, (k % SLAB) as u64 * PAGE)
+                }
+            };
+            let words = bytes(&(0..FOLD_THREADS).map(|i| word(k, i)).collect::<Vec<_>>());
+            // The buffer over the same bytes that the test writes them through.
+            let host = (device.new_buffer(shared, at, INPUT, None)).expect("a buffer");
+            write(&host, &words);
+            made_of.buffers.push(match made {
+                Made::Shared => host,
+                Made::Named => {
+                    let buffer = (device.new_managed_buffer((shared, at), copy, INPUT, 0))
+                        .expect("a buffer");
+                    buffer.did_modify_range(0, INPUT).expect("the range");
+                    buffer
+                }
+                Made::WithBytes | Made::Imported => {
+                    (device.new_managed_buffer((shared, at), copy, INPUT, INPUT)).expect("a buffer")
+                }
+            });
+        }
+        Some(made_of)
+    }
+
+    /// Lets them go.
+    fn end(self, device: &Device) {
+        drop(self.buffers);
+        for import in self.imports {
+            import.end(device);
+        }
+        for block in self.blocks {
+            device.release_block(block).expect("the block");
+        }
+    }
+}
+
+/// The folds whose inputs live on past them: their device copies' blocks fill several of the
+/// pool's allocations, so a later fold's lie in more than one, some made as its inputs are.
+const KEPT: usize = 6;
+
+/// One fold of `count` inputs made as `how`, its words those of `round`, dispatched on a queue of
+/// its own: what it read wrong, or nothing. `parts` is `count` where the kernel writes each partial
+/// result, else 1. `bound` runs between the last binding and the dispatch.
+/// Its inputs join `kept`, and the oldest there past [`KEPT`] go.
+fn fold(
+    name: &str,
+    device: &Device,
+    (state, count, parts): (&ComputePipelineState, usize, usize),
+    (how, round): ((Made, bool), usize),
+    kept: &mut VecDeque<Inputs>,
+    bound: impl FnOnce(),
+) -> Vec<String> {
+    let word = |k: usize, i: u32| fold_word(k + 1000 * round, i);
+    let mut wrong = Vec::new();
+    let Some(inputs) = Inputs::new(name, device, count, how, word) else {
+        return wrong;
+    };
+    let hidden = words_buffer(device, &[0; 16]);
+    let out = words_buffer(device, &vec![0xAAAA_AAAA; FOLD_THREADS as usize * parts]);
+    dispatched(name, device, state, |encoder| {
+        bind_hidden(encoder, &hidden)?;
+        for (k, buffer) in inputs.buffers.iter().chain([&out]).enumerate() {
+            encoder.set_buffer(Some(buffer), 0, k as u32 + 3)?;
+        }
+        bound();
+        encoder.dispatch_threads([FOLD_THREADS, 1, 1], [64, 1, 1])
+    });
+    let got = words(&out);
+    let row = |part: usize| &got[part * FOLD_THREADS as usize..];
+    let what = format!("{count} inputs, parts {parts}, round {round} {how:?}");
+    let at = |part: usize| if parts == 1 { count } else { part + 1 };
+    let bad: Vec<(usize, u32)> = (0..parts)
+        .flat_map(|part| (0..FOLD_THREADS).map(move |i| (part, i)))
+        .filter(|&(part, i)| row(part)[i as usize] != folded(at(part), i, word))
+        .collect();
+    if let Some(&(part, i)) = bad.first() {
+        wrong.push(format!(
+            "{what}: {} wrong, the first part {part} thread {i}: {:08x} for {:08x}",
+            bad.len(),
+            row(part)[i as usize],
+            folded(at(part), i, word)
+        ));
+    }
+    if parts > 1 {
+        // An input's word is what its part has less 31 times what the one before has.
+        for part in 0..parts {
+            let last = if part == 0 { 0 } else { row(part - 1)[0] };
+            let read = row(part)[0].wrapping_sub(last.wrapping_mul(31));
+            if read != word(part, 0) {
+                let whose = (0..=round * 1000 + count).find(|&k| fold_word(k, 0) == read);
+                wrong.push(format!(
+                    "{what}: input {part}: {read:08x}, that of {whose:?}"
+                ));
+            }
+        }
+    }
+    drop(out);
+    kept.push_back(inputs);
+    if kept.len() > KEPT {
+        kept.pop_front().expect("the oldest").end(device);
+    }
+    wrong
+}
+
+/// The kernel that folds `count` inputs, writing each partial result where `each`.
+fn fold_library(count: usize, each: bool) -> Library {
+    Library::from_air(&llvm_assemble_text(&fold_module(count, each))).expect("the library")
+}
+
+const FORMS: [Made; 4] = [Made::Imported, Made::WithBytes, Made::Named, Made::Shared];
+
+/// Fails with what was read `wrong`, each line printed.
+#[track_caller]
+fn none_wrong(name: &str, wrong: &[String]) {
+    for line in wrong {
+        println!("{name}: {line}");
+    }
+    assert!(wrong.is_empty(), "{name}: {} wrong", wrong.len());
+}
+
+/// Kernels that read up to 901 buffers, each of its own, in one order: a buffer read before its
+/// bytes are there, or another's in its place, moves every thread's answer. No round's words are
+/// another's, so bytes left of an earlier one show.
+#[test]
+fn an_opencl_kernel_reads_hundreds_of_buffers() {
+    let counts = [499, 255, 256, 80, 901];
+    let libraries = counts.map(|count| {
+        let mut each = vec![(fold_library(count, false), 1)];
+        if count < 512 {
+            each.push((fold_library(count, true), count));
+        }
+        each
+    });
+    each_device_in_both_forms(|name, _, device| {
+        let (mut wrong, mut kept) = (Vec::new(), VecDeque::new());
+        let mut round = 0;
+        for (count, pair) in counts.into_iter().zip(&libraries) {
+            for (library, parts) in pair {
+                let state = state(&device, library, "__entry_many");
+                for how in (FORMS.iter().flat_map(|&made| [(made, true), (made, false)]))
+                    .cycle()
+                    .take(24)
+                {
+                    round += 1;
+                    let kernel = (&state, count, *parts);
+                    wrong.extend(fold(name, &device, kernel, (how, round), &mut kept, || ()));
+                }
+            }
+        }
+        for inputs in kept {
+            inputs.end(&device);
+        }
+        none_wrong(name, &wrong);
+        println!("{name}: folds of {counts:?} inputs");
+    });
+}
+
+/// The same while other queues commit: the inputs' first bytes go with whichever command buffer is
+/// committed next, another queue's while the fold's encoder is open, or one that is held at an
+/// event behind which the fold runs. Each kernel is new, so its pipeline is made meanwhile, and the
+/// others make, fill and drop Managed buffers of the inputs' size all the while.
+#[test]
+fn hundreds_of_buffers_are_read_right_beside_other_queues_commits() {
+    let counts: [usize; 12] = std::array::from_fn(|n| 499 - 7 * n);
+    // Those of an even count write each partial result.
+    let each = |count: usize| count.is_multiple_of(2);
+    let libraries = counts.map(|count| fold_library(count, each(count)));
+    let other = fold_library(120, true);
+    each_device_in_both_forms(|name, _, device| {
+        let stop = AtomicBool::new(false);
+        let (commits, others) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        let (mut wrong, mut kept) = (Vec::new(), VecDeque::new());
+        std::thread::scope(|scope| {
+            let (stop, commits, device, others) = (&stop, &commits, &device, &others);
+            scope.spawn(|| {
+                let (state, mut kept) = (state(device, &other, "__entry_many"), VecDeque::new());
+                for round in 1000.. {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let how = (Made::WithBytes, round % 2 == 0);
+                    let bad = fold(
+                        name,
+                        device,
+                        (&state, 120, 120),
+                        (how, round),
+                        &mut kept,
+                        || (),
+                    );
+                    others.lock().expect("the others' list").extend(bad);
+                    commits.fetch_add(1, Ordering::SeqCst);
+                }
+                for inputs in kept {
+                    inputs.end(device);
+                }
+            });
+            for thread in 0..2 {
+                scope.spawn(move || {
+                    let queue = device.new_command_queue(8).expect("a queue");
+                    let mut round = 0;
+                    while !stop.load(Ordering::SeqCst) {
+                        round += 1;
+                        let word = |k: usize, i: u32| !fold_word(k + 1000 * round, i);
+                        let how = (Made::WithBytes, round % 2 == thread);
+                        let Some(inputs) = Inputs::new(name, device, 16, how, word) else {
+                            return;
+                        };
+                        let to = words_buffer(device, &vec![0; FOLD_THREADS as usize * 16]);
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut blit =
+                            (command_buffer.blit_command_encoder()).expect("a blit encoder");
+                        for (k, buffer) in inputs.buffers.iter().enumerate() {
+                            blit.copy_from_buffer_to_buffer(
+                                buffer,
+                                0,
+                                &to,
+                                k as u64 * INPUT,
+                                INPUT,
+                            )
+                            .expect("a copy");
+                        }
+                        blit.end_encoding();
+                        command_buffer.commit().expect("the commit");
+                        // Every other one's buffers go while it runs.
+                        if round % 2 == 0 {
+                            command_buffer.wait_until_completed().expect("its end");
+                        }
+                        commits.fetch_add(1, Ordering::SeqCst);
+                        inputs.end(device);
+                    }
+                });
+            }
+            let mut round = 0;
+            for (&count, library) in counts.iter().zip(&libraries) {
+                let state = state(device, library, "__entry_many");
+                for (n, how) in (FORMS.iter())
+                    .flat_map(|&made| [(made, true), (made, false)])
+                    .enumerate()
+                {
+                    round += 1;
+                    let event = device.new_shared_event().expect("an event");
+                    let queue = device.new_command_queue(1).expect("a queue");
+                    let held = queue.command_buffer().expect("a command buffer");
+                    (held.encode_wait_for_event(event.as_event(), 1)).expect("the wait");
+                    let kernel = (&state, count, if each(count) { count } else { 1 });
+                    wrong.extend(fold(name, device, kernel, (how, round), &mut kept, || {
+                        // The inputs are made and bound: one held takes their first bytes in
+                        // every other round, and the others' commits do in the rest.
+                        if n % 2 == 0 {
+                            held.commit().expect("the commit");
+                        }
+                        let from = commits.load(Ordering::SeqCst);
+                        within("two commits of the others", || {
+                            commits.load(Ordering::SeqCst) >= from + 2
+                        });
+                    }));
+                    event.set_signaled_value(1);
+                }
+            }
+            stop.store(true, Ordering::SeqCst);
+        });
+        for inputs in kept {
+            inputs.end(&device);
+        }
+        wrong.extend(others.into_inner().expect("the others' list"));
+        none_wrong(name, &wrong);
+        let others = commits.load(Ordering::SeqCst);
+        println!("{name}: folds of {counts:?} inputs beside {others} commits");
     });
 }
