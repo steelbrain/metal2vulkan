@@ -278,6 +278,7 @@ pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
 pub mod sampler_filtering;
 pub mod scheduled_handlers;
+pub mod self_pointing_structs;
 pub mod shader_calls;
 pub mod shader_handles;
 pub mod shader_linked;
@@ -583,6 +584,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         texture_uses::all(),
         compute_encoder_commands::all(),
         boxed(compute_orders::all()),
+        boxed(self_pointing_structs::all()),
+        boxed([self_pointing_structs::SelfPointingReflection]),
         boxed(linked_functions::all()),
         boxed([debug_info_library::DebugInfoLibrary]),
         boxed(queue_orders::all()),
