@@ -3357,6 +3357,27 @@ impl MeshReflectionSpec<'_> {
     }
 }
 
+/// The stage a [`MeshStep::Range`] binds for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeshStage {
+    Object,
+    Mesh,
+}
+
+/// What a [`MeshStep::Range`] binds, one entry a slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MeshSlots {
+    /// `setObjectBuffers:offsets:withRange:` or `setMeshBuffers:offsets:withRange:`.
+    Buffers(Vec<(Handle, u64)>),
+    /// `setObjectTextures:withRange:` or `setMeshTextures:withRange:`.
+    Textures(Vec<Handle>),
+    /// `setObjectSamplerStates:withRange:` or `setMeshSamplerStates:withRange:`.
+    Samplers(Vec<Handle>),
+    /// `setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:` or
+    /// `setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:`.
+    ClampedSamplers(Vec<(Handle, LodClamp)>),
+}
+
 /// One command a case encodes into a render pass.
 ///
 /// The stage and scope fields are the raw `MTLRenderStages` and `MTLBarrierScope` bits, so the
@@ -3409,6 +3430,13 @@ pub enum MeshStep {
         clamp: Option<LodClamp>,
         index: u32,
     },
+    /// One of the object or the mesh stage's setters that take a range of slots ([`MeshSlots`]),
+    /// from slot `first`.
+    Range {
+        stage: MeshStage,
+        first: u32,
+        slots: MeshSlots,
+    },
     /// `setDepthStencilState:` of a state from [`Side::depth_stencil_state`].
     DepthStencilState(Handle),
     /// `setDepthBias:slopeScale:clamp:`.
@@ -3460,6 +3488,20 @@ impl MeshStep {
             MeshStep::MeshTexture { .. } => "setMeshTexture",
             MeshStep::ObjectSampler { .. } => "setObjectSamplerState",
             MeshStep::MeshSampler { .. } => "setMeshSamplerState",
+            MeshStep::Range { stage, slots, .. } => match (stage, slots) {
+                (MeshStage::Object, MeshSlots::Buffers(_)) => "setObjectBuffers",
+                (MeshStage::Object, MeshSlots::Textures(_)) => "setObjectTextures",
+                (MeshStage::Object, MeshSlots::Samplers(_)) => "setObjectSamplerStates",
+                (MeshStage::Object, MeshSlots::ClampedSamplers(_)) => {
+                    "setObjectSamplerStatesWithLodClamps"
+                }
+                (MeshStage::Mesh, MeshSlots::Buffers(_)) => "setMeshBuffers",
+                (MeshStage::Mesh, MeshSlots::Textures(_)) => "setMeshTextures",
+                (MeshStage::Mesh, MeshSlots::Samplers(_)) => "setMeshSamplerStates",
+                (MeshStage::Mesh, MeshSlots::ClampedSamplers(_)) => {
+                    "setMeshSamplerStatesWithLodClamps"
+                }
+            },
             MeshStep::DepthStencilState(_) => "setDepthStencilState",
             MeshStep::DepthBias(_) => "setDepthBias",
             MeshStep::DrawThreadgroups { .. } => "drawMeshThreadgroups",

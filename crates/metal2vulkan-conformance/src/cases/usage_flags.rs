@@ -8,6 +8,7 @@
 //! | `usage-flags-reads-handles` | the same texture sampled by a fragment function through an argument buffer, after each of the two renderings |
 //! | `usage-flags-extended-slots` | such a texture of each extended-range format, `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`, read (all four channels) and sampled at a fragment function's texture slots |
 //! | `usage-flags-extended-handles` | the same, sampled through an argument buffer |
+//! | `resource-usage-sample` | a texture of `RenderTarget` and `ShaderRead` usage rendered and then sampled through an argument buffer, made resident by `useResource:usage:` of `MTLResourceUsageSample` alone |
 //!
 //! Metal's validation layer stops the passes and the reads at slots; plain Metal carries every one
 //! out. The reads' targets are `BGRA8Unorm` of `ShaderRead` usage alone, the texture a layer's
@@ -155,6 +156,7 @@ enum Row {
     Handles,
     ExtendedSlots,
     ExtendedHandles,
+    SampleUsage,
 }
 
 /// One case of this module.
@@ -168,6 +170,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Row::Handles,
         Row::ExtendedSlots,
         Row::ExtendedHandles,
+        Row::SampleUsage,
     ]
     .into_iter()
     .map(|row| Box::new(UsageFlags(row)) as Box<dyn Case>)
@@ -368,6 +371,22 @@ pub(super) fn solids(
 }
 
 impl UsageFlags {
+    /// The usage of the textures it renders and then reads.
+    fn source_usage(&self) -> TextureUsage {
+        match self.0 {
+            Row::SampleUsage => TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+            _ => TextureUsage::RENDER_TARGET,
+        }
+    }
+
+    /// The usage it declares of a texture an argument buffer names.
+    fn declared(&self) -> ResourceUsage {
+        match self.0 {
+            Row::SampleUsage => ResourceUsage::SAMPLE,
+            _ => ResourceUsage::READ,
+        }
+    }
+
     /// The formats of the textures it renders.
     fn formats(&self) -> &'static [(PixelFormat, u32)] {
         match self.0 {
@@ -383,7 +402,7 @@ impl UsageFlags {
             Row::Renders => vec![targets(&[])],
             Row::Slots => vec![targets(&[READ, SAMPLE]), (KERNELS, vec![KERNEL])],
             Row::ExtendedSlots => vec![targets(&[MASKED, SAMPLE])],
-            Row::Handles | Row::ExtendedHandles => vec![
+            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => vec![
                 targets(&[]),
                 (HANDLES, vec![HANDLE_VERTEX, HANDLE_FRAGMENT]),
             ],
@@ -431,7 +450,7 @@ impl UsageFlags {
                 let readers = vec![("read", (read, true)), ("sample", (sample, false))];
                 (readers, None, None)
             }
-            Row::Handles | Row::ExtendedHandles => {
+            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => {
                 let handles = library(side, sites, HANDLES)?;
                 let pipeline = drawer(side, sites, handles, [HANDLE_VERTEX, HANDLE_FRAGMENT])?;
                 let sampler = made(sites, "sampler", side.sampler(&sampler()))?;
@@ -451,7 +470,7 @@ impl UsageFlags {
         };
         for (at, &(format, _)) in self.formats().iter().enumerate() {
             let name = format!("{format:?}").to_lowercase();
-            let source = side.texture(&texture(format, TextureUsage::RENDER_TARGET));
+            let source = side.texture(&texture(format, self.source_usage()));
             let source = made(sites, &format!("{name}-source"), source)?;
             let arguments = match handle {
                 Some((_, sampler, _)) => {
@@ -491,7 +510,7 @@ impl UsageFlags {
                         RenderStep::Pipeline(pipeline),
                         RenderStep::UseResource {
                             resource: StepResource::Texture(source),
-                            usage: ResourceUsage::READ,
+                            usage: self.declared(),
                         },
                         RenderStep::vertex_buffer(step, 0),
                         RenderStep::fragment_buffer(arguments, 0),
@@ -527,6 +546,7 @@ impl Case for UsageFlags {
             Row::Handles => "usage-flags-reads-handles",
             Row::ExtendedSlots => "usage-flags-extended-slots",
             Row::ExtendedHandles => "usage-flags-extended-handles",
+            Row::SampleUsage => "resource-usage-sample",
         }
     }
 
@@ -536,7 +556,7 @@ impl Case for UsageFlags {
 
     fn allowances(&self) -> Vec<Allowance> {
         match self.0 {
-            Row::Handles | Row::ExtendedHandles => (HANDLE_NOTICES.iter())
+            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => (HANDLE_NOTICES.iter())
                 .map(|kind| crate::replay::notice_allowance(kind.code()))
                 .collect(),
             _ => Vec::new(),
@@ -569,7 +589,7 @@ impl Case for UsageFlags {
             })),
             _ => {
                 for &(format, _) in self.formats() {
-                    let source = texture(format, TextureUsage::RENDER_TARGET);
+                    let source = texture(format, self.source_usage());
                     inputs.push(Input::bytes(format!("source:{format:?}"), &source.words()));
                 }
                 let out = texture(OUT.0, TextureUsage::SHADER_READ);
@@ -579,10 +599,14 @@ impl Case for UsageFlags {
         match self.0 {
             Row::Renders | Row::ExtendedSlots => {}
             Row::Slots => inputs.push(Input::bytes("positions", &positions())),
-            Row::Handles | Row::ExtendedHandles => inputs.extend([
+            Row::Handles | Row::ExtendedHandles | Row::SampleUsage => inputs.extend([
                 Input::bytes("step", &step()),
                 Input::bytes("sampler", &sampler().words()),
             ]),
+        }
+        if self.declared() != ResourceUsage::READ {
+            let usage = self.declared().as_raw().to_le_bytes();
+            inputs.push(Input::bytes("useResource:usage:", &usage));
         }
         Ok(inputs)
     }

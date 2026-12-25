@@ -19,13 +19,22 @@
 //! plainly at both slots; `moved` moves each buffer's offset after binding it, and binds the state
 //! at slot 1 with clamps, the object stage's 1 to 2 and the mesh stage's 0 to 1.
 //!
+//! `mesh-resource-ranges` binds the same things by the setters that take a range of slots:
+//! `setObjectBuffers:offsets:withRange:`, `setObjectTextures:withRange:`,
+//! `setObjectSamplerStates:withRange:` with and without LOD clamps, and the mesh stage's twins.
+//! Its `bound` binds slots 0 and 1 in one call a kind; its `moved` first binds slots 0 and 1 the
+//! wrong way round, then slot 0 and slot 1 each by a range of one from its own place, the buffer
+//! at its moved offset, and clamps both samplers in one call, slot 0's to every level. So both of
+//! its rows answer `mesh-resources`' own words, and a range that lost its first slot, an offset or
+//! a clamp answers others.
+//!
 //! Nothing here can fault a GPU: two passes of one draw, every texture read-only and every read
 //! inside its resource, no loop in the fixture.
 
 use crate::allowance::Allowance;
 use crate::case::{
-    call, made, Abort, Case, Handle, Input, MeshFunctions, MeshStep, MetalSource, SamplerSpec,
-    Side, TARGET_TEXEL,
+    call, made, Abort, Case, Handle, Input, MeshFunctions, MeshSlots, MeshStage, MeshStep,
+    MetalSource, SamplerSpec, Side, TARGET_TEXEL,
 };
 use crate::degradation::Degradation;
 use crate::recording::ShaderRef;
@@ -133,6 +142,16 @@ fn layout() -> ByteLayout {
     }
 }
 
+/// The clamp that keeps every level.
+const EVERY_LEVEL: LodClamp = LodClamp::new(0.0, 16.0);
+
+/// The draw every row ends with.
+const DRAW: MeshStep = MeshStep::DrawThreadgroups {
+    groups: [1; 3],
+    object: [1; 3],
+    mesh: [8, 1, 1],
+};
+
 /// What a row binds.
 #[derive(Clone, Copy)]
 struct Bound {
@@ -219,21 +238,59 @@ impl Bound {
                 },
             ]);
         }
-        steps.push(MeshStep::DrawThreadgroups {
-            groups: [1; 3],
-            object: [1; 3],
-            mesh: [8, 1, 1],
-        });
+        steps.push(DRAW);
+        steps
+    }
+
+    /// The same row's calls by the range setters, `inline` each stage's buffer 1.
+    fn range_steps(&self, inline: [Handle; 2], moved: bool) -> Vec<MeshStep> {
+        let (sampler, levels) = (self.sampler, self.levels);
+        let mut steps = vec![MeshStep::Pipeline(self.pipeline)];
+        for (at, stage) in [MeshStage::Object, MeshStage::Mesh].into_iter().enumerate() {
+            let (buffer, texels) = self.own[at];
+            let mut range = |first, slots| {
+                steps.push(MeshStep::Range {
+                    stage,
+                    first,
+                    slots,
+                });
+            };
+            if moved {
+                range(0, MeshSlots::Buffers(vec![(inline[at], 0), (buffer, 0)]));
+                range(1, MeshSlots::Buffers(vec![(inline[at], 0)]));
+                range(0, MeshSlots::Buffers(vec![(buffer, MOVED)]));
+                range(1, MeshSlots::Textures(vec![levels]));
+                range(0, MeshSlots::Textures(vec![texels]));
+                let clamps = [EVERY_LEVEL, STAGES[at].clamp];
+                let samplers = clamps.map(|clamp| (sampler, clamp)).to_vec();
+                range(0, MeshSlots::ClampedSamplers(samplers));
+            } else {
+                range(0, MeshSlots::Buffers(vec![(buffer, 0), (inline[at], 0)]));
+                range(0, MeshSlots::Textures(vec![texels, levels]));
+                range(0, MeshSlots::Samplers(vec![sampler; 2]));
+            }
+        }
+        steps.push(DRAW);
         steps
     }
 }
 
-/// The case.
-pub struct MeshResources;
+/// The case, over the setters of one slot or over those of a range.
+pub struct MeshResources {
+    ranges: bool,
+}
+
+/// Both cases.
+pub fn all() -> Vec<MeshResources> {
+    [false, true].map(|ranges| MeshResources { ranges }).into()
+}
 
 impl Case for MeshResources {
     fn name(&self) -> &'static str {
-        "mesh-resources"
+        match self.ranges {
+            false => "mesh-resources",
+            true => "mesh-resource-ranges",
+        }
     }
 
     fn metal_source(&self) -> MetalSource {
@@ -267,6 +324,9 @@ impl Case for MeshResources {
             "render-target",
             format!("RGBA32Uint {SIDE}x{SIDE} cleared to zero").as_bytes(),
         ));
+        if self.ranges {
+            inputs.push(Input::bytes("clamp:slot-0", &EVERY_LEVEL.words()));
+        }
         Ok(inputs)
     }
 
@@ -324,13 +384,23 @@ impl Case for MeshResources {
             levels,
             own,
         };
+        let mut inline = [Handle(0); 2];
+        if self.ranges {
+            for (stage, inline) in STAGES.iter().zip(&mut inline) {
+                let at = format!("buffer/{}-1", stage.name);
+                *inline = made(sites, &at, side.buffer(&stage.inline()))?;
+            }
+        }
         for (row, moved) in [("bound", false), ("moved", true)] {
             let target = made(
                 sites,
                 &format!("target/{row}"),
                 side.render_target(SIDE, SIDE),
             )?;
-            let steps = bound.steps(moved);
+            let steps = match self.ranges {
+                false => bound.steps(moved),
+                true => bound.range_steps(inline, moved),
+            };
             let outcome = call(
                 sites,
                 &format!("pass/{row}"),
@@ -350,5 +420,36 @@ impl Case for MeshResources {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::recording::only_outcome;
+
+    /// Metal's range setters bind what its setters of one slot bind: each row's texels are the
+    /// same in both recordings, and the two rows' differ.
+    #[test]
+    fn a_range_binds_what_its_slots_do() {
+        let texels = |case: &str, row: &str| {
+            let root = only_outcome(case).root;
+            let node = root.child("texels").and_then(|node| node.child(row));
+            let node = node.or_else(|| root.child(&format!("texels/{row}")));
+            node.unwrap_or_else(|| panic!("{case}: no texels of {row}"))
+                .observed
+                .value
+                .clone()
+        };
+        for row in ["bound", "moved"] {
+            assert_eq!(
+                texels("mesh-resources", row),
+                texels("mesh-resource-ranges", row),
+                "{row}"
+            );
+        }
+        assert_ne!(
+            texels("mesh-resource-ranges", "bound"),
+            texels("mesh-resource-ranges", "moved")
+        );
     }
 }

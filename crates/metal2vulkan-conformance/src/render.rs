@@ -1101,6 +1101,10 @@ pub struct RenderPipelineSpec<'a> {
     pub input_primitive_topology: PrimitiveTopologyClass,
     /// The descriptor's private fixed-function state ([`PrivateState`]).
     pub private: PrivateState,
+    /// Whether the Metal side writes the descriptor's arrays by `setObject:atIndexedSubscript:`
+    /// ([`RenderPipelineSpec::assigning_arrays`]). The runtime's descriptor is a struct a caller
+    /// fills, so this moves only Metal's leg: both ways must make one pipeline.
+    pub assigned_arrays: bool,
 }
 
 /// The private fixed-function state of `MTLRenderPipelineDescriptor` OpenGL on Metal sets: Apple
@@ -1186,7 +1190,22 @@ impl<'a> RenderPipelineSpec<'a> {
             alpha_to_one: false,
             input_primitive_topology: PrimitiveTopologyClass::Unspecified,
             private: PrivateState::NONE,
+            assigned_arrays: false,
         }
+    }
+
+    /// The pipeline whose colour attachments and vertex descriptor are made as objects of their
+    /// own and assigned: `colorAttachments[i] = attachment`, `attributes[i] = attribute` and
+    /// `layouts[i] = layout`.
+    ///
+    /// Metal's headers say an assignment copies its object and that nil puts the entry back to its
+    /// defaults, so every entry is first given another value, then nil, then its object, which is
+    /// changed after it is assigned; an entry the spec leaves unattached stops at nil. The vertex
+    /// descriptor is given entries the function does not read and `reset` before any of its own.
+    #[must_use]
+    pub const fn assigning_arrays(mut self) -> Self {
+        self.assigned_arrays = true;
+        self
     }
 
     /// The pipeline whose descriptor holds the private state `private`.
@@ -1337,6 +1356,9 @@ impl<'a> RenderPipelineSpec<'a> {
         if self.private != PrivateState::NONE {
             bytes.push(0xf7);
             bytes.extend(self.private.words());
+        }
+        if self.assigned_arrays {
+            bytes.push(0xf6);
         }
         bytes
     }

@@ -88,6 +88,7 @@ pub mod depth_resolve_pairs;
 pub mod depth_stencil_copies;
 pub mod depth_stencil_space;
 pub mod depth_texel_reads;
+pub mod descriptor_array_writes;
 pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
@@ -144,6 +145,7 @@ pub mod int_attributes;
 pub mod integer_color_outputs;
 pub mod integer_storage_writes;
 pub mod kernel_words;
+pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
 pub mod level_sizes;
@@ -439,7 +441,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([mesh_lines::MeshLines]),
         boxed([mesh_depth_bias::MeshDepthBias]),
         boxed([mesh_point_sizes::MeshPointSizes]),
-        boxed([mesh_resources::MeshResources]),
+        boxed(mesh_resources::all()),
         boxed([mesh_simd_groups::MeshSimdGroups]),
         boxed([mesh_clip_distances::MeshClipDistances]),
         boxed([mesh_ids_and_indices::MeshIdsAndIndices]),
@@ -586,6 +588,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         stencil_beside_depth_samples::all(),
         stencil_resolved_sample::all(),
         boxed([resolve_one_aspect::ResolveOneAspect]),
+        boxed([late_aspect_stores::LateAspectStores]),
+        boxed([descriptor_array_writes::DescriptorArrayWrites]),
         layered_targets::all(),
         pass_attachment_pairs::all(),
         pass_bound_pairs::all(),

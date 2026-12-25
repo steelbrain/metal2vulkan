@@ -12,7 +12,8 @@
 use super::states::refuses_as_metal;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{
-    Answer, Failure, Field, Handle, MeshCommand, MeshFunctions, MeshStep, PassOutcome,
+    Answer, Failure, Field, Handle, MeshCommand, MeshFunctions, MeshSlots, MeshStage, MeshStep,
+    PassOutcome,
 };
 use crate::descriptor_reads;
 use crate::mesh_descriptors::{DescriptorSpec, MeshDescriptorFacts};
@@ -167,6 +168,61 @@ impl RtSide<'_> {
         })
     }
 
+    /// A range setter of the object or the mesh stage: the runtime's setter of one slot, once a
+    /// slot of the range.
+    fn mesh_range(
+        &self,
+        encoder: &mut rt::RenderCommandEncoder,
+        stage: MeshStage,
+        first: u32,
+        slots: &MeshSlots,
+    ) -> Answer<()> {
+        let sampler_step = |sampler, clamp, index| match stage {
+            MeshStage::Object => MeshStep::ObjectSampler {
+                sampler,
+                clamp,
+                index,
+            },
+            MeshStage::Mesh => MeshStep::MeshSampler {
+                sampler,
+                clamp,
+                index,
+            },
+        };
+        let steps: Vec<MeshStep> = match slots {
+            MeshSlots::Buffers(buffers) => (buffers.iter().zip(first..))
+                .map(|(&(buffer, offset), index)| match stage {
+                    MeshStage::Object => MeshStep::ObjectBuffer {
+                        buffer,
+                        offset,
+                        index,
+                    },
+                    MeshStage::Mesh => MeshStep::MeshBuffer {
+                        buffer,
+                        offset,
+                        index,
+                    },
+                })
+                .collect(),
+            MeshSlots::Textures(textures) => (textures.iter().zip(first..))
+                .map(|(&texture, index)| match stage {
+                    MeshStage::Object => MeshStep::ObjectTexture { texture, index },
+                    MeshStage::Mesh => MeshStep::MeshTexture { texture, index },
+                })
+                .collect(),
+            MeshSlots::Samplers(samplers) => (samplers.iter().zip(first..))
+                .map(|(&sampler, index)| sampler_step(sampler, None, index))
+                .collect(),
+            MeshSlots::ClampedSamplers(samplers) => (samplers.iter().zip(first..))
+                .map(|(&(sampler, clamp), index)| sampler_step(sampler, Some(clamp), index))
+                .collect(),
+        };
+        for step in &steps {
+            self.mesh_step(encoder, step)?;
+        }
+        Ok(())
+    }
+
     /// One step of a mesh pass on `encoder`.
     fn mesh_step(&self, encoder: &mut rt::RenderCommandEncoder, step: &MeshStep) -> Answer<()> {
         match step {
@@ -241,6 +297,11 @@ impl RtSide<'_> {
                 }
                 .map_err(of_rt)
             }
+            MeshStep::Range {
+                stage,
+                first,
+                slots,
+            } => self.mesh_range(encoder, *stage, *first, slots),
             MeshStep::DepthStencilState(state) => {
                 let state = (self.depth_stencils.get(state.0 as usize)).ok_or_else(|| {
                     Failure::named("NoSuchHandle", format!("depth/stencil state {}", state.0))

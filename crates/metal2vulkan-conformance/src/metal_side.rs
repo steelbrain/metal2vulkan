@@ -20,10 +20,10 @@ use crate::argument_encoders::{ArgumentDescriptorSpec, ArgumentWrite, EncoderFac
 use crate::case::{
     Answer, ArgumentSlot, Bindings, CommandCopier, CommandCopies, CommandDraw, CoordinateProbe,
     CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall, Linking,
-    MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep, PassOutcome,
-    RangeWrite, RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest, SamplerSpec, ShaderSource,
-    Side, StageInRegion, StageInput, TextureRole, TextureSpec, TileFacts, TilePipelineSpec,
-    TileStep, Venue,
+    MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshSlots, MeshStage,
+    MeshStep, PassOutcome, RangeWrite, RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest,
+    SamplerSpec, ShaderSource, Side, StageInRegion, StageInput, TextureRole, TextureSpec,
+    TileFacts, TilePipelineSpec, TileStep, Venue,
 };
 use crate::command_buffer_facts::CommandBufferFacts;
 use crate::compute_descriptors::{
@@ -2148,8 +2148,73 @@ fn set_tessellation(
     descriptor.setTessellationFactorScaleEnabled(factor_scale_enabled);
 }
 
-/// Metal's vertex descriptor for `layout`. The case's enumerations are Metal's own, so each one
-/// crosses as its raw value.
+/// What a case states of one color attachment, set on Metal's descriptor of it.
+fn state_color(attachment: &MTLRenderPipelineColorAttachmentDescriptor, color: &ColorState) {
+    let ColorState {
+        format,
+        write_mask,
+        blend,
+    } = color;
+    attachment.setPixelFormat(MTLPixelFormat(format.as_raw() as usize));
+    attachment.setWriteMask(MTLColorWriteMask(write_mask.as_raw() as usize));
+    if let Some(blend) = blend {
+        let Blend {
+            source_rgb,
+            destination_rgb,
+            rgb,
+            source_alpha,
+            destination_alpha,
+            alpha,
+        } = *blend;
+        let factor =
+            |factor: metal2vulkan::metal::BlendFactor| MTLBlendFactor(factor.as_raw() as usize);
+        let operation = |operation: metal2vulkan::metal::BlendOperation| {
+            MTLBlendOperation(operation.as_raw() as usize)
+        };
+        attachment.setBlendingEnabled(true);
+        attachment.setSourceRGBBlendFactor(factor(source_rgb));
+        attachment.setDestinationRGBBlendFactor(factor(destination_rgb));
+        attachment.setRgbBlendOperation(operation(rgb));
+        attachment.setSourceAlphaBlendFactor(factor(source_alpha));
+        attachment.setDestinationAlphaBlendFactor(factor(destination_alpha));
+        attachment.setAlphaBlendOperation(operation(alpha));
+    }
+}
+
+/// What a case states of one vertex attribute, set on Metal's descriptor of it. The case's
+/// enumerations are Metal's own, so each one crosses as its raw value.
+fn state_attribute(
+    held: &MTLVertexAttributeDescriptor,
+    attribute: &crate::render::VertexAttribute,
+) {
+    held.setFormat(MTLVertexFormat(attribute.format.as_raw() as usize));
+    // SAFETY: the offset and the buffer index are the case's own numbers, both inside the
+    // record the case binds and the buffer array the descriptor holds.
+    unsafe {
+        held.setOffset(attribute.offset as usize);
+        held.setBufferIndex(attribute.buffer as usize);
+    }
+}
+
+/// What a case states of one vertex buffer layout, set on Metal's descriptor of it.
+fn state_layout(
+    held: &MTLVertexBufferLayoutDescriptor,
+    buffer: &crate::render::VertexBufferLayout,
+) {
+    held.setStepFunction(MTLVertexStepFunction(buffer.step.as_raw() as usize));
+    // SAFETY: the stride is the case's own record size, or Metal's own
+    // `MTLBufferLayoutStrideDynamic`, and the rate is the step function's own, 0 for the
+    // constant step and 1 otherwise.
+    unsafe {
+        held.setStride(match buffer.stride {
+            VertexStride::Bytes(stride) => stride as usize,
+            VertexStride::Dynamic => STRIDE_DYNAMIC,
+        });
+        held.setStepRate(buffer.rate as usize);
+    }
+}
+
+/// Metal's vertex descriptor for `layout`.
 fn vertex_descriptor(layout: &crate::render::VertexLayout<'_>) -> Retained<MTLVertexDescriptor> {
     let descriptor = MTLVertexDescriptor::vertexDescriptor();
     for attribute in layout.attributes {
@@ -2160,13 +2225,7 @@ fn vertex_descriptor(layout: &crate::render::VertexLayout<'_>) -> Retained<MTLVe
                 .attributes()
                 .objectAtIndexedSubscript(attribute.index as usize)
         };
-        held.setFormat(MTLVertexFormat(attribute.format.as_raw() as usize));
-        // SAFETY: the offset and the buffer index are the case's own numbers, both inside the
-        // record the case binds and the buffer array the descriptor holds.
-        unsafe {
-            held.setOffset(attribute.offset as usize);
-            held.setBufferIndex(attribute.buffer as usize);
-        }
+        state_attribute(&held, attribute);
     }
     for buffer in layout.layouts {
         // SAFETY: as the attributes', for the layout array.
@@ -2175,20 +2234,71 @@ fn vertex_descriptor(layout: &crate::render::VertexLayout<'_>) -> Retained<MTLVe
                 .layouts()
                 .objectAtIndexedSubscript(buffer.index as usize)
         };
-        held.setStepFunction(MTLVertexStepFunction(buffer.step.as_raw() as usize));
-        // SAFETY: the stride is the case's own record size, or Metal's own
-        // `MTLBufferLayoutStrideDynamic`, and the rate is the step function's own, 0 for the
-        // constant step and 1 otherwise.
-        unsafe {
-            held.setStride(match buffer.stride {
-                VertexStride::Bytes(stride) => stride as usize,
-                VertexStride::Dynamic => STRIDE_DYNAMIC,
-            });
-            held.setStepRate(buffer.rate as usize);
-        }
+        state_layout(&held, buffer);
     }
     descriptor
 }
+
+/// [`vertex_descriptor`]'s, by [`RenderPipelineSpec::assigning_arrays`]' calls: entries of two
+/// slots no case states, `reset`, then each entry given another value, nil, and its object, which
+/// is changed after it is assigned.
+fn assigned_vertex_descriptor(
+    layout: &crate::render::VertexLayout<'_>,
+) -> Retained<MTLVertexDescriptor> {
+    let descriptor = MTLVertexDescriptor::vertexDescriptor();
+    let other_attribute = crate::render::VertexAttribute::new(
+        ASSIGNED_SPARE,
+        metal2vulkan::metal::VertexFormat::Float4,
+        0,
+        ASSIGNED_SPARE,
+    );
+    let other_layout = crate::render::VertexBufferLayout::constant(ASSIGNED_SPARE, 32);
+    let attributes: Retained<MTLVertexAttributeDescriptorArray> = descriptor.attributes();
+    let layouts: Retained<MTLVertexBufferLayoutDescriptorArray> = descriptor.layouts();
+    // SAFETY: the index is below the 31 entries of each array.
+    unsafe {
+        let spare = ASSIGNED_SPARE as usize;
+        state_attribute(
+            &attributes.objectAtIndexedSubscript(spare),
+            &other_attribute,
+        );
+        state_layout(&layouts.objectAtIndexedSubscript(spare), &other_layout);
+    }
+    descriptor.reset();
+    // The arrays again, because `reset` may give the descriptor others.
+    let attributes: Retained<MTLVertexAttributeDescriptorArray> = descriptor.attributes();
+    let layouts: Retained<MTLVertexBufferLayoutDescriptorArray> = descriptor.layouts();
+    for attribute in layout.attributes {
+        let at = attribute.index as usize;
+        let made: Retained<MTLVertexAttributeDescriptor> = MTLVertexAttributeDescriptor::new();
+        state_attribute(&made, attribute);
+        // SAFETY: as above.
+        unsafe {
+            state_attribute(&attributes.objectAtIndexedSubscript(at), &other_attribute);
+            attributes.setObject_atIndexedSubscript(None, at);
+            attributes.setObject_atIndexedSubscript(Some(&made), at);
+        }
+        state_attribute(&made, &other_attribute);
+    }
+    for buffer in layout.layouts {
+        let at = buffer.index as usize;
+        let made: Retained<MTLVertexBufferLayoutDescriptor> =
+            MTLVertexBufferLayoutDescriptor::new();
+        state_layout(&made, buffer);
+        // SAFETY: as above.
+        unsafe {
+            state_layout(&layouts.objectAtIndexedSubscript(at), &other_layout);
+            layouts.setObject_atIndexedSubscript(None, at);
+            layouts.setObject_atIndexedSubscript(Some(&made), at);
+        }
+        state_layout(&made, &other_layout);
+    }
+    descriptor
+}
+
+/// The attribute and layout slot [`assigned_vertex_descriptor`] writes before its `reset`: no
+/// case states it.
+const ASSIGNED_SPARE: u32 = 20;
 
 /// Metal's stage-input descriptor for `stage_input`. The case's enumerations are Metal's own, so
 /// each reaches `MTLAttributeFormat`, `MTLStepFunction` and `MTLIndexType` by its raw ordinal.
@@ -9553,6 +9663,7 @@ impl MetalSide {
             alpha_to_one,
             input_primitive_topology,
             private,
+            assigned_arrays,
         } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
@@ -9590,7 +9701,11 @@ impl MetalSide {
         }
         set_private_state(&descriptor, private)?;
         if let Some(layout) = vertex_layout {
-            descriptor.setVertexDescriptor(Some(&vertex_descriptor(layout)));
+            let made = match assigned_arrays {
+                false => vertex_descriptor(layout),
+                true => assigned_vertex_descriptor(layout),
+            };
+            descriptor.setVertexDescriptor(Some(&made));
         }
         if let Some(format) = depth_format {
             descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
@@ -9598,40 +9713,32 @@ impl MetalSide {
         if let Some(format) = stencil_format {
             descriptor.setStencilAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
         }
+        let attachments: Retained<MTLRenderPipelineColorAttachmentDescriptorArray> =
+            descriptor.colorAttachments();
         for (at, color) in colors.iter().enumerate() {
-            let Some(color) = color else { continue };
-            let ColorState {
-                format,
-                write_mask,
-                blend,
-            } = color;
-            // SAFETY: `at` is below the eight color attachments every Metal pipeline holds, which
-            // the case's own guard keeps it to.
-            let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(at) };
-            attachment.setPixelFormat(MTLPixelFormat(format.as_raw() as usize));
-            attachment.setWriteMask(MTLColorWriteMask(write_mask.as_raw() as usize));
-            if let Some(blend) = blend {
-                let Blend {
-                    source_rgb,
-                    destination_rgb,
-                    rgb,
-                    source_alpha,
-                    destination_alpha,
-                    alpha,
-                } = *blend;
-                let factor = |factor: metal2vulkan::metal::BlendFactor| {
-                    MTLBlendFactor(factor.as_raw() as usize)
-                };
-                let operation = |operation: metal2vulkan::metal::BlendOperation| {
-                    MTLBlendOperation(operation.as_raw() as usize)
-                };
-                attachment.setBlendingEnabled(true);
-                attachment.setSourceRGBBlendFactor(factor(source_rgb));
-                attachment.setDestinationRGBBlendFactor(factor(destination_rgb));
-                attachment.setRgbBlendOperation(operation(rgb));
-                attachment.setSourceAlphaBlendFactor(factor(source_alpha));
-                attachment.setDestinationAlphaBlendFactor(factor(destination_alpha));
-                attachment.setAlphaBlendOperation(operation(alpha));
+            // `at` is below the eight color attachments every Metal pipeline holds, which the
+            // case's own guard keeps it to.
+            if *assigned_arrays {
+                // SAFETY: the same index.
+                unsafe {
+                    let before = attachments.objectAtIndexedSubscript(at);
+                    before.setPixelFormat(MTLPixelFormat::R8Uint);
+                    before.setWriteMask(MTLColorWriteMask::None);
+                    attachments.setObject_atIndexedSubscript(None, at);
+                }
+                let Some(color) = color else { continue };
+                let made: Retained<MTLRenderPipelineColorAttachmentDescriptor> =
+                    MTLRenderPipelineColorAttachmentDescriptor::new();
+                state_color(&made, color);
+                // SAFETY: as above.
+                unsafe { attachments.setObject_atIndexedSubscript(Some(&made), at) };
+                made.setPixelFormat(MTLPixelFormat::R8Uint);
+                made.setWriteMask(MTLColorWriteMask::None);
+            } else if let Some(color) = color {
+                // SAFETY: as above.
+                let held: Retained<MTLRenderPipelineColorAttachmentDescriptor> =
+                    unsafe { attachments.objectAtIndexedSubscript(at) };
+                state_color(&held, color);
             }
         }
         Ok(descriptor)
@@ -9860,6 +9967,85 @@ impl MetalSide {
         Ok(())
     }
 
+    /// Encode a range setter of the object or the mesh stage.
+    fn encode_mesh_range(
+        &self,
+        encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+        stage: MeshStage,
+        first: u32,
+        slots: &MeshSlots,
+    ) -> Answer<()> {
+        let object = stage == MeshStage::Object;
+        let range = |count: usize| NSRange::new(first as usize, count);
+        match slots {
+            MeshSlots::Buffers(buffers) => {
+                let mut held = self.buffer_range(buffers)?;
+                let mut pointers = raw_pointers(&held.held);
+                let range = range(pointers.len());
+                let at = array_pointer(&mut pointers, "NoBuffers")?;
+                let offsets = array_pointer(&mut held.offsets, "NoBuffers")?;
+                // SAFETY: both pointers are to as many entries as the range has slots, living for
+                // the call, over buffers the side's pool holds, and each binding the stage's
+                // function reads lies inside its buffer from its offset.
+                unsafe {
+                    match object {
+                        true => encoder.setObjectBuffers_offsets_withRange(at, offsets, range),
+                        false => encoder.setMeshBuffers_offsets_withRange(at, offsets, range),
+                    }
+                }
+            }
+            MeshSlots::Textures(textures) => {
+                let held = self.texture_range(textures)?;
+                let mut pointers = raw_pointers(&held);
+                let range = range(pointers.len());
+                let at = array_pointer(&mut pointers, "NoTextures")?;
+                // SAFETY: the pointer is to as many textures as the range has slots, living for
+                // the call, and the stage's function declares a texture at each of them.
+                unsafe {
+                    match object {
+                        true => encoder.setObjectTextures_withRange(at, range),
+                        false => encoder.setMeshTextures_withRange(at, range),
+                    }
+                }
+            }
+            MeshSlots::Samplers(samplers) => {
+                let held = self.sampler_range(samplers)?;
+                let mut pointers = raw_pointers(&held);
+                let range = range(pointers.len());
+                let at = array_pointer(&mut pointers, "NoSamplers")?;
+                // SAFETY: each pointer is to as many entries as the range has slots, living for
+                // the call, and the stage's function declares a sampler at each of them.
+                unsafe {
+                    match object {
+                        true => encoder.setObjectSamplerStates_withRange(at, range),
+                        false => encoder.setMeshSamplerStates_withRange(at, range),
+                    }
+                }
+            }
+            MeshSlots::ClampedSamplers(samplers) => {
+                let mut held = self.clamped_sampler_range(samplers)?;
+                let mut pointers = raw_pointers(&held.held);
+                let range = range(pointers.len());
+                let at = array_pointer(&mut pointers, "NoSamplers")?;
+                let low = array_pointer(&mut held.minimums, "NoSamplers")?;
+                let high = array_pointer(&mut held.maximums, "NoSamplers")?;
+                // SAFETY: each pointer is to as many entries as the range has slots, living for
+                // the call, and the stage's function declares a sampler at each of them.
+                unsafe {
+                    match object {
+                        true => encoder.setObjectSamplerStates_lodMinClamps_lodMaxClamps_withRange(
+                            at, low, high, range,
+                        ),
+                        false => encoder.setMeshSamplerStates_lodMinClamps_lodMaxClamps_withRange(
+                            at, low, high, range,
+                        ),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Encode one of a case's render-pass steps into `encoder`.
     fn encode_step(
         &self,
@@ -10000,6 +10186,11 @@ impl MetalSide {
                     }
                 }
             }
+            MeshStep::Range {
+                stage,
+                first,
+                slots,
+            } => self.encode_mesh_range(encoder, *stage, *first, slots)?,
             MeshStep::DepthStencilState(state) => {
                 let state = self
                     .depth_stencil_states

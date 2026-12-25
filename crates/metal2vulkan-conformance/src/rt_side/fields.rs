@@ -68,6 +68,8 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         alpha_to_one,
         input_primitive_topology,
         private,
+        // How Metal's descriptor object is written: the runtime's is a struct.
+        assigned_arrays: _,
     } = *spec;
     let mut color_attachments: [Option<ColorAttachmentDescriptor>; 8] = Default::default();
     for (at, color) in colors.iter().enumerate() {

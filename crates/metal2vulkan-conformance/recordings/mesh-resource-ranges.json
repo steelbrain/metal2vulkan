@@ -1,0 +1,723 @@
+{
+  "format": 1,
+  "case": "mesh-resource-ranges",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_resources.ll",
+      "entry": "mesh_resources_object",
+      "source_sha256": "d851f15a70859a1760869ff09251d21b035213ef43c15c33831be91791fd29db"
+    },
+    {
+      "fixture": "mesh_resources.air.ll",
+      "entry": "mesh_resources_object",
+      "source_sha256": "e1d54f9133a3d09ec3a8462456746ab5ec7a8488ff957dc56c256f39eb6635f0"
+    },
+    {
+      "fixture": "mesh_resources.ll",
+      "entry": "mesh_resources_mesh",
+      "source_sha256": "d851f15a70859a1760869ff09251d21b035213ef43c15c33831be91791fd29db"
+    },
+    {
+      "fixture": "mesh_resources.air.ll",
+      "entry": "mesh_resources_mesh",
+      "source_sha256": "e1d54f9133a3d09ec3a8462456746ab5ec7a8488ff957dc56c256f39eb6635f0"
+    },
+    {
+      "fixture": "mesh_resources.ll",
+      "entry": "mesh_resources_fragment",
+      "source_sha256": "d851f15a70859a1760869ff09251d21b035213ef43c15c33831be91791fd29db"
+    },
+    {
+      "fixture": "mesh_resources.air.ll",
+      "entry": "mesh_resources_fragment",
+      "source_sha256": "e1d54f9133a3d09ec3a8462456746ab5ec7a8488ff957dc56c256f39eb6635f0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "mesh:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d851f15a70859a1760869ff09251d21b035213ef43c15c33831be91791fd29db"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e1d54f9133a3d09ec3a8462456746ab5ec7a8488ff957dc56c256f39eb6635f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "object:resources",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a895a16d7c049ccbcb416d823dac6424f749ebe3e4e4f841eeb3d51b3a238ca0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "object:clamps",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b9c80b5adeca450753a16950c3cc655d271f7bef7a485bc83f112b72fef21d37"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh:resources",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ef139734be0b9376c3990b7626050da67c958ec2e115351730f09c37e71e06a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh:clamps",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "22b6f43bd8d27738d3213f29e96b62d01d9d6c0ab4f9732aaae803186f51eab7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:levels",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1076430e2a5424105e407acdb4dcd084ffcca0b7ededc1d940d4ae558edc2730"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a38855dc154f8d7a20cbd5eea71f3e5a6578ff89e335e9927488031852b3c7b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48ce2595e0b4838286b5d231c89c4ae5f1cc9a264f7af487a4bb1860151244cb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clamp:slot-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48e3ef8c17f22aaed1c3f73798b84c967fb4d1732a83b2e424d7406c82f46d98"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/levels",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/object",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/object",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/mesh",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture/mesh",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/object-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/mesh-1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/bound",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/bound",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/bound",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setObjectBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setObjectTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-setObjectSamplerStates",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "4-setMeshBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "5-setMeshTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "6-setMeshSamplerStates",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "7-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/bound",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels/bound",
+                  "observed": {
+                    "value": {
+                      "bytes": "AQEAAAMBAABJAQAAAwADAAEBAAADAQAASQEAAAMAAwABAgAAAwIAAEkCAAADAAMAAQIAAAMCAABJAgAAAwADAAEBAAADAQAASQEAAAMAAwABAQAAAwEAAEkBAAADAAMAAQIAAAMCAABJAgAAAwADAAECAAADAgAASQIAAAMAAwABAQAAAwEAAEkBAAADAAMAAQEAAAMBAABJAQAAAwADAAECAAADAgAASQIAAAMAAwABAgAAAwIAAEkCAAADAAMAAQEAAAMBAABJAQAAAwADAAEBAAADAQAASQEAAAMAAwABAgAAAwIAAEkCAAADAAMAAQIAAAMCAABJAgAAAwADAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              4,
+                              4,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 16,
+                        "row_pitch": 64,
+                        "rows": 4,
+                        "image_pitch": 256,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target/moved",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass/moved",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program/moved",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setObjectBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setObjectBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-setObjectBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "4-setObjectTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "5-setObjectTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "6-setObjectSamplerStatesWithLodClamps",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "7-setMeshBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "8-setMeshBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "9-setMeshBuffers",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "10-setMeshTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "11-setMeshTextures",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "12-setMeshSamplerStatesWithLodClamps",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "13-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/moved",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels/moved",
+                  "observed": {
+                    "value": {
+                      "bytes": "AgEAAAMBAABJAQAAAwECAAIBAAADAQAASQEAAAMBAgACAgAAAwIAAEkCAAADAAEAAgIAAAMCAABJAgAAAwABAAIBAAADAQAASQEAAAMBAgACAQAAAwEAAEkBAAADAQIAAgIAAAMCAABJAgAAAwABAAICAAADAgAASQIAAAMAAQACAQAAAwEAAEkBAAADAQIAAgEAAAMBAABJAQAAAwECAAICAAADAgAASQIAAAMAAQACAgAAAwIAAEkCAAADAAEAAgEAAAMBAABJAQAAAwECAAIBAAADAQAASQEAAAMBAgACAgAAAwIAAEkCAAADAAEAAgIAAAMCAABJAgAAAwABAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              4,
+                              4,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 16,
+                        "row_pitch": 64,
+                        "rows": 4,
+                        "image_pitch": 256,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "mesh_pass",
+          "message": "Set Object Buffers Validation\nunused object binding in render encoder at Buffer index 1.\nSet Object Buffers Validation\nunused object binding in render encoder at Buffer index 0.\nSet Mesh Buffers Validation\nunused mesh binding in render encoder at Buffer index 1.\nSet Mesh Buffers Validation\nunused mesh binding in render encoder at Buffer index 0."
+        }
+      }
+    }
+  ]
+}
