@@ -1197,7 +1197,7 @@ impl FloatFn {
             FloatFn::FastPowr => 208 + INFINITE_PRODUCT_WORDS,
             // The device's four picks.
             FloatFn::Median3 => 64,
-            // The operand's comparison with zero, the select and the device's `FSign`.
+            // The operand's magnitude, its comparison with zero, the select and the device's `FSign`.
             FloatFn::Sign => 64,
             // Metal's pick: the operands' NaN tests (the bits, 6 instructions each, where the
             // entry does not preserve NaNs), the comparison, and two selects per step, and each
@@ -1442,9 +1442,13 @@ fn float_fn_core(
             // of a zero. MSL states `-0.0` for `-0.0`; an Apple M3 Max answers `+0`, in `float` and
             // `half` (the conformance cases `edge-functions-float` and `edge-functions-half`), and
             // the module answers as it does. The entry declares `SignedZeroInfNanPreserve` for the
-            // operand's width where the device has it (`fp_env`), so the comparison is IEEE's.
+            // operand's width where the device has it (`fp_env`), so the comparison is IEEE's. It is
+            // the magnitude's, one comparison on every device: Mesa writes `FOrdNotEqual` as an
+            // unordered one and a test of the operand against itself, which llvmpipe on a processor
+            // without F16C makes of a widened `half`'s 16 bits, as a module LLVM crashes on.
             let z = fsplat(fb, f, 0.0)?;
-            let number = bin(fb, BinOp::FOrdNotEqual, a, z)?;
+            let magnitude = glsl(fb, GlslOp::FAbs, &[a])?;
+            let number = bin(fb, BinOp::FOrdGreaterThan, magnitude, z)?;
             let a = fb.select(number, a, z)?;
             glsl(fb, GlslOp::FSign, &[a])
         }
