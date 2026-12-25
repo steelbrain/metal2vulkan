@@ -6844,7 +6844,8 @@ Laptop (NVIDIA 615.71.09), and its pipeline is made in 0.5 s at most against 2.6
 Iris Xe of RPL-P (ANV, Mesa 26.3.2) it runs in 3.3 ms, made in 0.15 s, where the copies' pipeline is
 not made in 60 s. No card measured is slower for it. With a call counted as 128 instructions one
 more function keeps its copies, and the dispatch takes 4.1 ms against 3.5 in the same runs on the
-Radeon 780M, the one card that count was tried on.
+Radeon 780M, the one card that count was tried on. The sharing changes no harvested shader of the
+private corpus and no pipeline of two recorded programs: each keeps every word it had.
 
 Render stages have a bound of their own, 99,109, as no helper compiles a render stage: a render
 pipeline with a stage past it is refused (Known gaps of render pipeline states), and one at or
