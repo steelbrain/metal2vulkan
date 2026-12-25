@@ -3825,8 +3825,12 @@ const ALIKE: [&[&str]; 2] = [
 
 /// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not, with
 /// that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a slot, where
-/// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619.
-const AS_METAL: [(&str, &str); 1] = [("texture-routes-slots", "RTX 5080")];
+/// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619. So it does
+/// the `half` unpacked from an 8-bit code: jobs 123648 and 123903.
+const AS_METAL: [(&str, &str); 2] = [
+    ("texture-routes-slots", "RTX 5080"),
+    ("program-kernel-pixel-types-narrow-wide", "RTX 5080"),
+];
 
 /// Each case of `rows` that names some cards of a family of [`ALIKE`] and not the others, with the
 /// cards it leaves out but for [`AS_METAL`]'s.
