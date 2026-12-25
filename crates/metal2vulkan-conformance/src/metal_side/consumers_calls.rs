@@ -130,6 +130,7 @@ impl MetalSide {
             ConsumersCall::RateMapReset => self.rate_map_reset(),
             ConsumersCall::FunctionAnswers => self.function_answers(),
             ConsumersCall::StoredPositions => self.stored_positions(),
+            ConsumersCall::TwoPlaneTextures => self.two_plane_textures(),
         }
     }
 

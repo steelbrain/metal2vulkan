@@ -39,6 +39,7 @@
 //! | [`RATE_RESET`] | private: a rate map's `minFactor` is its descriptor's; `resetUsingDescriptor:` gives it another screen and other rates, and leaves its label and its least factor |
 //! | [`FUNCTION_SAYS`] | private: `renderTargetArrayIndexType`, `returnType`, which only a stitchable function names, `bitCodeHash` and `reflectionWithOptions:` of a function of each kind |
 //! | [`STORED_POSITIONS`] | samples at the program's positions, stored with `setColorStoreActionOptions:atIndex:` and without, and resolved by a later pass |
+//! | [`TWO_PLANES`] | which textures of a two-plane format an Apple GPU makes in memory of its own, of the device and of a private heap: those of the extended-range formats and no Y'CbCr one, nor of the unspecialized format |
 //!
 //! A residency set's label is not told: Metal's documentation gives it the descriptor's, and an
 //! Apple GPU's set answers nil. The order of `allAllocations` is each run's own.
@@ -83,6 +84,7 @@ pub const VIEW_INDEX: &str = "private-view-at-a-resource-index";
 pub const RATE_RESET: &str = "private-rate-map-set-again";
 pub const FUNCTION_SAYS: &str = "private-answers-of-a-function";
 pub const STORED_POSITIONS: &str = "samples-stored-with-their-positions";
+pub const TWO_PLANES: &str = "two-plane-textures-an-apple-gpu-makes";
 
 /// The site every case's node sits at.
 const AT: &str = "call";
@@ -94,7 +96,7 @@ pub struct ConsumersCalls {
 }
 
 /// The family.
-pub fn all() -> [ConsumersCalls; 35] {
+pub fn all() -> [ConsumersCalls; 36] {
     [
         (FAMILIES, ConsumersCall::FamiliesAndLimits),
         (RESIDENCY, ConsumersCall::ResidencySet),
@@ -131,6 +133,7 @@ pub fn all() -> [ConsumersCalls; 35] {
         (RATE_RESET, ConsumersCall::RateMapReset),
         (FUNCTION_SAYS, ConsumersCall::FunctionAnswers),
         (STORED_POSITIONS, ConsumersCall::StoredPositions),
+        (TWO_PLANES, ConsumersCall::TwoPlaneTextures),
     ]
     .map(|(name, call)| ConsumersCalls { name, call })
 }

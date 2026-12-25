@@ -86,6 +86,8 @@ pub enum ConsumersCall {
     FunctionAnswers,
     /// Samples stored with their positions, and resolved by a later pass.
     StoredPositions,
+    /// Which textures of a two-plane format an Apple GPU makes in memory of its own.
+    TwoPlaneTextures,
 }
 
 impl ConsumersCall {
@@ -214,6 +216,10 @@ impl ConsumersCall {
                      returnType or bitCodeHash"
                 }
                 Self::StoredPositions => "metal2vulkan-runtime's store action takes no options",
+                Self::TwoPlaneTextures => {
+                    "metal2vulkan-runtime answers no texture of a format with nil: the program that \
+                     uses metal2vulkan-runtime decides which it makes"
+                }
             },
         )
     }
@@ -238,7 +244,8 @@ impl ConsumersCall {
             | Self::AliasedResources
             | Self::HeldAndTimed
             | Self::ViewAtAnIndex
-            | Self::RateMapReset => &[],
+            | Self::RateMapReset
+            | Self::TwoPlaneTextures => &[],
             Self::WriteRounding => &[STORES_ITS_TEXEL],
             Self::ResidencySet | Self::LibraryUrls | Self::LibraryPlaces => &[READS_BY_ADDRESS],
             Self::Errors => &[REFUSED, REFUSABLE],

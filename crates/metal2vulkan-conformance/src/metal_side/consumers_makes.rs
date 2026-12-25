@@ -18,9 +18,9 @@ use objc2_metal::{
     MTLArgumentEncoder, MTLBinding, MTLBlitCommandEncoder, MTLBlitPassDescriptor, MTLBuffer,
     MTLBufferBinding, MTLClearColor, MTLCommandBuffer, MTLCommandBufferDescriptor,
     MTLCommandBufferErrorOption, MTLCommandEncoder, MTLCommandQueue, MTLComputePipelineDescriptor,
-    MTLDevice, MTLDrawable, MTLFunction, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPipelineOption,
-    MTLPixelFormat, MTLRenderPassDescriptor, MTLSize, MTLStitchedLibraryDescriptor, MTLStorageMode,
-    MTLStoreAction, MTLTexture, MTLTextureUsage,
+    MTLDevice, MTLDrawable, MTLFunction, MTLHeap, MTLHeapDescriptor, MTLLibrary, MTLLoadAction,
+    MTLOrigin, MTLPipelineOption, MTLPixelFormat, MTLRenderPassDescriptor, MTLSize,
+    MTLStitchedLibraryDescriptor, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureUsage,
 };
 use std::sync::mpsc;
 use std::time::Duration;
@@ -130,6 +130,32 @@ impl MetalSide {
                 ]
             };
             facts = facts.truth(format!("{name}/made"), texture.is_some());
+        }
+        Ok(facts)
+    }
+
+    /// [`crate::consumers_calls::ConsumersCall::TwoPlaneTextures`].
+    pub(super) fn two_plane_textures(&self) -> Answer<Facts> {
+        /// The Y'CbCr formats of two planes, the extended-range ones and the unspecialized one,
+        /// which is no format of a texture.
+        const FORMATS: [usize; 28] = [
+            500, 502, 503, 505, 506, 507, 508, 509, 510, 520, 522, 523, 525, 526, 527, 528, 529,
+            530, 540, 541, 542, 543, 544, 545, 550, 551, 263, 80,
+        ];
+        let descriptor = MTLHeapDescriptor::new();
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        descriptor.setSize(16 << 20);
+        let heap = some(self.device.newHeapWithDescriptor(&descriptor), "NewHeap")?;
+        let mut facts = Facts::new();
+        for format in FORMATS {
+            let descriptor = flat(MTLPixelFormat(format), [64, 64]);
+            descriptor.setUsage(MTLTextureUsage::ShaderRead);
+            descriptor.setStorageMode(MTLStorageMode::Private);
+            let of_the_device = self.device.newTextureWithDescriptor(&descriptor);
+            let of_a_heap = heap.newTextureWithDescriptor(&descriptor);
+            facts = facts
+                .truth(format!("{format}/made"), of_the_device.is_some())
+                .truth(format!("{format}/made-in-a-heap"), of_a_heap.is_some());
         }
         Ok(facts)
     }
