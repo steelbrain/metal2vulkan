@@ -1,0 +1,439 @@
+{
+  "format": 1,
+  "case": "layers-flattened-then-laid-over",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "three-frames/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f295ec81bb39b8a0b35cbdeadedbbfea88e5ca09392981bf77f533ac01985d76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c15754ff549a4b9d8a6454a1d89736b6ae35f32033d25fb1da1862ff03893c6d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "818dff2254f11b615c345311d730ffdaf23b542ba1346a78b0e2ef930c39bafe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbe6309389f85f97b32415f83ea613fa3f7b76499c8b92b524fbebd9dc5681b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/11:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/13:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/15:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a38e559ae44452b7a6c1c4f9cb3f08bc41801c1301261e36d0a3f9ffc6fb0256"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/17:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/18:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e752bed148f93e9329b769ebab66d71a8a9f12a833b61dcb5364571da78fc8b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/19:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/20:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/22:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-frames/23:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c4f1a8f9eb46c16eaf00632dc0b9289d667b1b9a8118f3be04f7fad128cf9920"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "three-frames",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "MjU4/z4BBP8KDRD/Fhkc/yIlKP8uMTT//wAA//8AAP//AAD/BAkO/xgdIv8sMTb/AAUK/xQZHv8oLTL/PAEG/xAVGv8lKi//OT4D/w0SF/8hJiv/NTo//wkOE/8dIif/MTY7/wUKD/8ZHiP/LTI3/wEGC/8VGh//KS4z/z0CB/80Nzr/AAMG/wwPEv8YGx7/JCcq/zAzNv88PwL//wAA/zI3PP8GCxD/Gh8k/y4zOP8CBwz/Fhsg/yovNP8+BAn/Exgd/ycsMf87AAX/DxQZ/yMoLf83PAH/CxAV/x8kKf8zOD3/BwwR/xsgJf8vNDn/AwgN/xccIf8rMDb/AAUK/zY5PP8CBQj/DhEU/xodIP8mKSz/MjU4/z4BBP8gJSr/NDk+/wgNEv8cISb/MDU6/wQJDv8YHSL/LTI3/wEGC/8VGh//KS4z/z0CB/8RFhv/JSov/zk+A/8NEhf/ISYr/zU6P/8JDhP/HSIn/zE2O/8FCg//Gh8k/y4zOP8CBwz/ODs+/wQHCv8QExb/HB8i/ygrLv80Nzr/DhMY/yInLP82OwD/Cg8U/x4jKP8yNzz/BgwR/xsgJf8vNDn/AwgN/xccIf8rMDX/PwQJ/xMYHf8nLDH/OwAF/w8UGf8jKC3/NzwB/wsQFf8fJCn/Mzg+/wgNEv8cISb/MDU6/wQJDv86PQD/BgkM/xIVGP8eIST/Ki0x/zc6Pf8QFRr/JCku/zg9Av8MERb/ICUq/zU6P/8JDhP/HSIn/zE2O/8FCg//GR4j/y0yN/8BBgv/FRof/ykuM/89Agf/ERYb/yUqL/85PgP/DRIX/yInLP82OwD/Cg8U/x4jKP8yNzz/BgsQ/zw/Av8ICw7/FBca/yEkJ/8tMDP/OTw//xIXHP8mKzD/Oj8E/w4UGf8jKC3/NzwB/wsQFf8fJCn/Mzg9/wcMEf8bICX/LzQ5/wMIDf8XHCH/KzA1/z8ECf8TGB3/Jywx/zsABv8QFRr/JCku/zg9Av8MERb/ICUq/zQ5Pv8IDRL/GRwf/yUoK/8xNDf/PQAD/wkMD/8VGRz/IiUo/y4xNP86PQD/BgkM/xIVGP8eIST/Ki0w/zY5PP8CBQj/DhEU/xodIP8mKSz/BQoP/xkeI/8tMjf/AQYL/xUaH/8qLzT/PgMI/xIXHP8mKzD/Oj8E/ysyOf8HDhX/Iyox/z8GDf8bHiH/Jyot/zM2Of8/AgX/DA8S/xgbHv8kJyr/MDM2/zw/Av8ICw7/FBca/yAjJv8sLzL/ODs+/wQHCv8QExb/HB8i/ygrLv8HDBH/GyAl/y80Of8DCA7/GB0i/ywxNv8ABQr/FBke/w0QE/8ZHB//JSgr/zE0N/89AAP/CQwP/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP86PQD/BgkM/xIVGP8eIST/Ki0x/wkOE/8dIif/Mjc8/wYLEP8aHyT/LjM4/wIHDP8WGyD/DxIV/xseIf8nKi3/MzY5/z8CBf8MDxL/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8ICw7/FBca/yEkJ/8tMDP/CxAW/yAlKv80OT7/CA0S/xwhJv8wNTr/BAkO/x0kK/8RFBf/HSAj/yksL/81OTz/AgUI/w4RFP8iJSj/LjE0/zo9AP8GCQz/EhUY/x4hJP8qLTD/Njk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEf8XGh3/IyYp/y8yNf8OExj/Iics/zY7AP8KDxT/HiMo/zI3PP8DChH/HyYt/xMWGf8fIiX/LC8y/zg7Pv8EBwr/EBMW/zsEDf8wMzb/PD8C/wgLDv8UFxr/ICMm/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8BBAf/DRAT/wgRGv8sNT7/EBki/zQ9Bv8YISr/PAUO/yAqM/8FDhf/KTI7/w0WH/8xOgP/FR4n/yIlKP8uMTT/Oj0A/wYJDP8SFRj/PQYP/yEqM/8+AQT/Cg0Q/xYZHP8iJSj/LjE0/zo9AP8GCQz/EhUY/x4hJP8qLTH/Nzo9/wMGCf8PEhX/ChMc/y43AP8SGyT/Nj8I/xojLP8/CBH/Iyw1/wcQGf8rND3/Dxgh/zM8Bf8XICn/OwQN/zAzNv88PwL/CAsO/xQXGv8/CBH/Iyw1/wcQGf8MDxL/GBse/yQnKv8wMzb/PD8C/wgLDv8UFxr/ISQn/y0wM/85PD//BQgL/xEUF/8MFR7/MDkC/xQdJv84Agv/HSYv/wEKE/8lLjf/CRIb/y02P/8RGiP/NT4H/xkiK/89Bg//ISoz/z4BBP8KDRD/Fhkc/wEKE/8lLjf/CRIb/y02AP8aHSD/Jiks/zI1OP8+AQT/Cg0R/xcaHf8jJin/LzI1/zs+Af8HCg3/ExYZ/w4XIP8yOwT/FyAp/zsEDf8fKDH/AwwV/ycwOf8LFB3/LzgB/xMcJf83AAn/GyQt/z8IEf8jLDX/BxAZ/wwPEv8YGx7/AwwV/ycwOf8MFR7/MDkC/xQdJv8oKy7/NDc6/wEEB/8NEBP/GRwf/yUoK/8xNDf/PQAD/wkMD/8VGBv/EBoj/zU+B/8ZIiv/PQYP/yEqM/8FDhf/KTI7/w0WH/8xOgP/FR4n/zkCC/8dJi//AQoT/yUuN/8JEhv/LTYA/xodIP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8WGyD/Ki80/z4DCP8SFxz/Jisw/zo/BP8OExj/Iics/zY8Af8LEBX/HyQp/zM4Pf8HDBH/GyAl/y80Of8DCA3/Fxwh/yswNf8/BAn/Exgd/ycsMf//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/BAkO/xgdIv8sMTb/AAUK/xQZHv8oLTL/PAEG/xAVGv8lKi//OT4D/w0SF/8hJiv/NTo//wkOE/8dIif/MTY7/wUKD/8ZHiP/LTI3/wEGC/8VGh//KS4z/zI1OP8+AQT/Cg0Q/xYZHP8iJSj/LjE0//8AAP//AAD//wAA/zI3PP8GCxD/Gh8k/y4zOP8CBwz/Fhsg/yovNP8+BAn/Exgd/ycsMf87AAX/DxQZ/yMoLf83PAH/CxAV/x8kKf8zOD3/BwwR/xsgJf8vNDn/AwgN/xccIf8rMDb/NDc6/wADBv8MDxL/GBse/yQnKv8wMzb/PD8C//8AAP8gJSr/NDk+/wgNEv8cISb/MDU6/wQJDv8YHSL/LTI3/wEGC/8VGh//KS4z/z0CB/8RFhv/JSov/zk+A/8NEhf/ISYr/zU6P/8JDhP/HSIn/zE2O/8FCg//Gh8k/y4zOP82OTz/AgUI/w4RFP8aHSD/Jiks/zI1OP8+AQT/DhMY/yInLP82OwD/Cg8U/x4jKP8yNzz/BgwR/xsgJf8vNDn/AwgN/xccIf8rMDX/PwQJ/xMYHf8nLDH/OwAF/w8UGf8jKC3/NzwB/wsQFf8fJCn/Mzg+/wgNEv8cISb/MDU6/zg7Pv8EBwr/EBMW/xwfIv8oKy7/NDc6/wEEB/8QFRr/JCku/zg9Av8MERb/ICUq/zU6P/8JDhP/HSIn/zE2O/8FCg//GR4j/y0yN/8BBgv/FRof/ykuM/89Agf/ERYb/yUqL/85PgP/DRIX/yInLP82OwD/Cg8U/x4jKP8yNzz/Gx4h/ycqLf8zNjn/PwIF/wwPEv8YGx7/JCcq/zAzNv88PwL/CAsO/xQXGv8gIyb/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/LzQ5/wMIDf8XHCH/KzA1/z8ECf8TGB3/Jywx/zsABv8QFRr/JCku/zg9Av8MERb/ICUq/zQ5Pv8dICP/KSwv/zU5PP8CBQj/DhEU/xodIP8mKSz/MjU4/z4BBP8KDRD/Fhkc/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMf8xNjv/BQoP/xkeI/8tMjf/AQYL/xUaH/8qLzT/DxIV/xseIf8nKi3/MzY5/z8CBf8MDxL/GBse/x8iJf8sLzL/ODs+/wQHCv8QExb/HB8i/ygrLv80Nzr/AAMG/wwPEv8YGx7/JCcq/zAzNv88PwL/CAsO/xQXGv8hJCf/LTAz/zM4Pf8HDBH/GyAl/y80Of8DCA7/GB0i/ywxNv8RFBf/HSAj/yksL/81OTz/AgUI/w4RFP8aHSD/IiUo/y4xNP86PQD/BgkM/xIVGP8eIST/Ki0w/zY5PP8CBQj/DhEU/xodIP8mKSz/MjU4/z4BBP8KDRH/Fxod/yMmKf8vMjX/NTo//wkOE/8dIif/Mjc8/wYLEP8aHyT/LjM4/xMWGf8fIiX/LC8y/zg7Pv8EBwr/EBMW/xwfIv85Agv/MDM2/zw/Av8ICw7/FBca/yAjJv8sLzL/ODs+/wQHCv8QExb/HB8i/ygrLv80Nzr/AQQH/w0QE/8ZHB//JSgr/zE0N/83PAH/CxAW/yAlKv80OT7/CA0S/xwhJv8wNTr/HSQr/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/zsEDf8fKDH/PgEE/woNEP8WGRz/IiUo/y4xNP86PQD/BgkM/xIVGP8eIST/Ki0x/zc6Pf8DBgn/CBEa/yw1Pv8QGSL/ND0G/xghKv88BQ7/ICoz/wUOF/8pMjv/DRYf/zE6A/8VHif/OQIL/zAzNv88PwL/CAsO/xQXGv8gIyb/PQYP/yEqM/8FDhf/DA8S/xgbHv8kJyr/MDM2/zw/Av8ICw7/FBca/yEkJ/8tMDP/OTw//wUIC/8KExz/LjcA/xIbJP82Pwj/GiMs/z8IEf8jLDX/BxAZ/ys0Pf8PGCH/MzwF/xcgKf87BA3/Hygx/z4BBP8KDRD/Fhkc/yIlKP8/CBH/Iyw1/wcQGf8rND3/Gh0g/yYpLP8yNTj/PgEE/woNEf8XGh3/IyYp/y8yNf87PgH/BwoN/wwVHv8wOQL/FB0m/zgCC/8dJi//AQoT/yUuN/8JEhv/LTY//xEaI/81Pgf/GSIr/z0GD/8hKjP/BQ4X/wwPEv8YGx7/JCcq/wEKE/8lLjf/CRIb/y02AP8SGyT/KCsu/zQ3Ov8BBAf/DRAT/xkcH/8lKCv/MTQ3/z0AA/8JDA//Dhcg/zI7BP8XICn/OwQN/x8oMf8DDBX/JzA5/wsUHf8vOAH/Exwl/zcACf8bJC3/PwgR/yMsNf8HEBn/KzQ9/xodIP8mKSz/AwwV/ycwOf8MFR7/MDkC/xQdJv84AQr/HCUu/wAJEv8kLTb/CBEa//8AAP//AAD//wAA//8AAP8QGiP/NT4H/xkiK/89Bg//ISoz/wUOF/8pMjv/DRYf/zE6A/8VHif/OQIL/x0mL/8BChP/JS43/wkSG/8tNgD/Ehsk/ygrLv8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/ygtMv88AQb/EBUa/yQpLv84PQL/DBEW/yAlKv80OT7/CA0S/x0iJ/8xNjv/BQoP/xkeI/8tMjf/AQYL/xUaH/8pLjP/PQIH/xEWG///AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8WGyD/Ki80/z4DCP8SFxz/Jisw/zo/BP8OExj/Iics/zY8Af8LEBX/HyQp/zM4Pf8HDBH/GyAl/y80Of8DCA3/Fxwh/yswNf8/BAn/Exgd//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/BAkO/xgdIv8sMTb/AAUK/xQZHv8oLTL/PAEG/xAVGv8lKi//OT4D/w0SF/8hJiv/NTo//wkOE/8dIif/MTY7/wUKD/8ZHiP/LTI3/wEGC/8VGh///wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/zI3PP8GCxD/Gh8k/y4zOP8CBwz/Fhsg/yovNP8+BAn/Exgd/ycsMf87AAX/DxQZ/yMoLf83PAH/CxAV/x8kKf8zOD3/BwwR/xsgJf8vNDn/AwgN/xccIf8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP//AAD//wAA//8AAP8gJSr/NDk+/wgNEv8cISb/MDU6/wQJDv8YHSL/LTI3/wEGC/8VGh//KS4z/z0CB/8RFhv/JSov/zk+A/8NEhf/ISYr/zU6P/8JDhP/HSIn/zE2O/8FCg//Gh8k/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av//AAD/DhMY/yInLP82OwD/Cg8U/x4jKP8yNzz/BgwR/xsgJf8vNDn/AwgN/xccIf8rMDX/PwQJ/xMYHf8nLDH/OwAF/w8UGf8jKC3/NzwB/wsQFf8fJCn/Mzg+/wgNEv8cISb/HSAj/yksL/81OTz/AgUI/w4RFP8aHSD/Jiks/zI1OP8+AQT/Cg0Q/xYZHP8iJSj/LjE0/zo9AP8GCQz/EhUY/x4hJP8qLTH/GR4j/y0yN/8BBgv/FRof/ykuM/89Agf/ERYb/yUqL/85PgP/DRIX/yInLP82OwD/Cg8U/x4jKP8fIiX/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/NDc6/wADBv8MDxL/GBse/yQnKv8wMzb/PD8C/wgLDv8UFxr/ISQn/y0wM/8bICX/LzQ5/wMIDf8XHCH/KzA1/z8ECf8RFBf/HSAj/yksL/81OTz/AgUI/w4RFP8aHSD/Jiks/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMP82OTz/AgUI/w4RFP8aHSD/Jiks/zI1OP8+AQT/Cg0R/xcaHf8jJin/LzI1/x0iJ/8xNjv/BQoP/xkeI/8tMjf/AQYL/xMWGf8fIiX/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/PD8C/zAzNv88PwL/CAsO/xQXGv8gIyb/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/NDc6/wEEB/8NEBP/GRwf/yUoK/8xNDf/HyQp/zM4Pf8HDBH/GyAl/y80Of8DCA7/GB0i/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMP85Agv/HSYv/z4BBP8KDRD/Fhkc/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMf83Oj3/AwYJ/w8SFf8bHiH/Jyot/zM2Of8hJiv/NTo//wkOE/8dIif/Mjc8/wYLEP8aHyT/LjM4/zAzNv88PwL/CAsO/xQXGv8gIyb/LC8y/zsEDf8fKDH/AwwV/wwPEv8YGx7/JCcq/zAzNv88PwL/CAsO/xQXGv8hJCf/LTAz/zk8P/8IERr/LDU+/xAZIv80PQb/GCEq/zwFDv8gKjP/BQ4X/ykyO/8NFh//MToD/xUeJ/85Agv/HSYv/z4BBP8KDRD/Fhkc/yIlKP8uMTT/PQYP/yEqM/8FDhf/KTI7/xodIP8mKSz/MjU4/z4BBP8KDRH/Fxod/yMmKf8vMjX/Oz4B/woTHP8uNwD/Ehsk/zY/CP8aIyz/PwgR/yMsNf8HEBn/KzQ9/w8YIf8zPAX/FyAp/zsEDf8fKDH/AwwV/wwPEv8YGx7/JCcq/zAzNv8/CBH/Iyw1/wcQGf8rND3/Dxgh/ygrLv80Nzr/AQQH/w0QE/8ZHB//JSgr/zE0N/89AAP/DBUe/zA5Av8UHSb/OAIL/x0mL/8BChP/JS43/wkSG/8tNj//ERoj/zU+B/8ZIiv/PQYP/yEqM/8FDhf/KTI7/xodIP8mKSz/MjU4/wEKE/8lLjf/CRIb/y02AP8SGyT/Nj8I/xojLP8+BxD/Iis0/zM2Of8/AgX//wAA//8AAP8OFyD/MjsE/xcgKf87BA3/Hygx/wMMFf8nMDn/CxQd/y84Af8THCX/NwAJ/xskLf8/CBH/Iyw1/wcQGf8rND3/Dxgh/ygrLv80Nzr/AwwV/ycwOf8MFR7/MDkC/xQdJv84AQr/HCUu/wAJEv8kLTb/CBEa//8AAP//AAD//wAA/xAaI/81Pgf/GSIr/z0GD/8hKjP/BQ4X/ykyO/8NFh//MToD/xUeJ/85Agv/HSYv/wEKE/8lLjf/CRIb/y02AP8SGyT/Nj8I/xojLP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "Set Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid."
+        }
+      }
+    }
+  ]
+}

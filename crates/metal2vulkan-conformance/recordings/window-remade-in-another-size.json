@@ -1,0 +1,1068 @@
+{
+  "format": 1,
+  "case": "window-remade-in-another-size",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "drawn-once/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b112ab1173da47322c824693c49d2beb259cfdfa2afa2e516530e10c91d3a26"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/5:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e752bed148f93e9329b769ebab66d71a8a9f12a833b61dcb5364571da78fc8b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/6:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6532bfc7f7fa9076ac698c724823bd3643b4a49556578e59e6d8063348e6fcf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f4fe531a9f211338278f2a418851c240db587a748d92c4994910c1d4f0ca2b43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "21c2c021ce18e3e2bb4944cf4630f1f3c2c3d75e0b0237251127aedc84d434b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b76ee03f0287532b94ec46ad602ddab7ddb9576cc7d5c4582f11dba52e56a789"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "466d4ebbf40805ca72df7ff9f022d6f8a4d4e4a567beecdfa2f7d0acc761b992"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4fce0aab9922b2fe7edc69391bfbfb5635e6979dcc3ebe75459257db5dbe227e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/17:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4bc92833f2e7f1a68a294124e60d32471f54a63c6dc3cbbf569c3413049bffdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/19:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a16fa25ded62b9a4d74e24a62218af4d17b891144a0d1511897bf592a9d6953f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/20:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ca8b69c56f5f366730a85b54e3c0abecc142dde21c483358fdb7184a9f2f435"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/22:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b146f762a7e8adb8bc74f2be61b8ea70fd1707694d464b11cf39decb6cc6018b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/23:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ca8b69c56f5f366730a85b54e3c0abecc142dde21c483358fdb7184a9f2f435"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/24:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/25:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f93ca2c308eca9721650ec5bde68c964233b64995ebd6b5e0575d4fb5eadd8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/26:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "75d136286ddcb526624a50705ed1253e02c56f59e959cc64ac981391be772638"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/27:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-once/28:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d69df36ada209e93e7c4a13a3b2f58e3bd04a0f3fe58f37153acb3378dd74bd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b112ab1173da47322c824693c49d2beb259cfdfa2afa2e516530e10c91d3a26"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/5:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e752bed148f93e9329b769ebab66d71a8a9f12a833b61dcb5364571da78fc8b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/6:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6532bfc7f7fa9076ac698c724823bd3643b4a49556578e59e6d8063348e6fcf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f4fe531a9f211338278f2a418851c240db587a748d92c4994910c1d4f0ca2b43"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "21c2c021ce18e3e2bb4944cf4630f1f3c2c3d75e0b0237251127aedc84d434b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/11:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b76ee03f0287532b94ec46ad602ddab7ddb9576cc7d5c4582f11dba52e56a789"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "466d4ebbf40805ca72df7ff9f022d6f8a4d4e4a567beecdfa2f7d0acc761b992"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/16:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4fce0aab9922b2fe7edc69391bfbfb5635e6979dcc3ebe75459257db5dbe227e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/17:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4bc92833f2e7f1a68a294124e60d32471f54a63c6dc3cbbf569c3413049bffdd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/19:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a16fa25ded62b9a4d74e24a62218af4d17b891144a0d1511897bf592a9d6953f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/20:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ca8b69c56f5f366730a85b54e3c0abecc142dde21c483358fdb7184a9f2f435"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/21:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/22:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b146f762a7e8adb8bc74f2be61b8ea70fd1707694d464b11cf39decb6cc6018b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/23:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ca8b69c56f5f366730a85b54e3c0abecc142dde21c483358fdb7184a9f2f435"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/24:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/25:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f93ca2c308eca9721650ec5bde68c964233b64995ebd6b5e0575d4fb5eadd8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/26:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "75d136286ddcb526624a50705ed1253e02c56f59e959cc64ac981391be772638"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/27:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "drawn-by-two-passes/28:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "152fd8ab02092ab04e69d8a4aa705aa5fd437c7d6f928b61c770bcea44ab7253"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "drawn-once",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-5",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-6",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "drawn-by-two-passes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADRgj/zkED/8lMDv/ERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wYRHP8yPQj/Hik0/woVIP82AQz/Ii04/w4ZJP86BRD/JjE8/xIdKP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMuOf8PGiX/OwYR/xEkN/8dMAP/KTwP/xEkN/8dMAP/KTwP/zUIG/8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5BA//JTA7/xEcJ/8HGi3/EyY5/x8yBf8HGi3/EyY5/x8yBf8rPhH/Nwod/x4pNP8KFSD/NgEM/yItOP8OGST/OgUQ/yYxPP8SHSj/PgkU/yo1AP8WISz/Ag0Y/y45Bf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxol/zsGEf8nMj3/PRAj/wkcL/8VKDv/PRAj/wkcL/8VKDv/ITQH/y0AE/85DB//ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8AAAAAAAAAAAAAAAAAAAAAAAAAACUwO/8RHCf/PQgT/zMGGf8/EiX/Cx4x/zMGGf8/EiX/Cx4x/xcqPf8jNgn/LwIV/zsOIf8iLTj/Dhkk/zoFEP8mMTz/Eh0o/z4JFP8qNQD/FiEs/wINGP8uOQX/GyYx/wcSHf8zPgn/Hyo1/wsWIf8AAAAAAAAAAAAAAAA7BhH/JzI9/xMeKf8pPA//NQgb/wEUJ/8pPA//NQgb/wEUJ/8NIDP/GSw//yU4C/8xBBf/PREk/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8AAAAAERwn/z0IE/8pND//HzIF/ys+Ef83Ch3/HzIF/ys+Ef83Ch3/AxYp/w8iNf8bLgH/JzoN/zQHGv8AEyb/JjE8/xIdKP8+CRT/KjUA/xYhLP8CDRj/LjkF/xsmMf8HEh3/Mz4J/x8qNf8LFiH/NwIN/yMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/Mj0I/x4pNP8KFSD/NgEM/yItOP8OGST/OgUQ/yYxPP8SHSj/PgkU/yo1AP8WISz/Ag0Y/y45Bf8bJjH/BxId/zM+Cf8fKjX/CxYh/zcCDf8jLjn/Dxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8AAAAABhEc/zI9CP8eKTT/ChUg/zYBDP8iLTj/Dhkk/zoFEP8mMTz/Eh0o/z4JFP8qNQD/FiEs/wINGP8uOQX/GyYx/wcSHf8zPgn/Hyo1/wsWIf83Ag3/Iy45/w8aJf87BhH/JzI9/xMeKf8/ChX/KzYB/xciLf8DDhn/AAAAAAAAAAAAAAAAND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8lMDv/ERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wAAAAAAAAAAAAAAAAAAAAAAAAAAIi04/w4ZJP86BRD/JjE8/xIdKP8+CRT/KjUA/xYhLP8CDRj/LjkF/xsmMf8HEh3/Mz4J/x8qNf8LFiH/NwIN/yMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgkU/yo1AP8WISz/Ag0Y/y45Bf8bJjH/BxId/zM+Cf8fKjX/CxYh/zcCDf8jLjn/Dxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8ZJTD/BhEc/zI9CP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADRgj/zkED/8lMDv/ERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wYRHP8yPQj/Hik0/woVIP82AQz/Ii04/w4ZJP86BRD/JjE8/xIdKP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/Mj0I/x4pNP8KFSD/NgEM/yItOP8OGST/OgUQ/yYxPP8SHSj/PgkU/yo1AP8WISz/Ag0Y/y45Bf8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8AAAAAAAAAAAAAAAAAAAAAAAAAACUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8ZJTD/BhEc/zI9CP8eKTT/ChUg/zYBDP8iLTj/Dhkk/zoFEP8mMTz/Eh0o/z4JFP8qNQD/FiEs/wINGP8uOQX/GyYx/wcSHf8zPgn/Hyo1/wsWIf8AAAAAAAAAAAAAAAA7BhH/JzI9/xMeKf8/ChX/KzYB/xciLf8DDhn/MDsG/xwnMv8IEx7/ND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8AAAAAERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wYRHP8yPQj/Hik0/woVIP82AQz/Ii04/w4ZJP86BRD/JjE8/xIdKP8+CRT/KjUA/xYhLP8CDRj/LjkF/xsmMf8HEh3/Mz4J/x8qNf8LFiH/NwIN/yMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/Mj0I/x4pNP8KFSD/NgEM/yItOP8OGST/OgUQ/yYxPP8SHSj/PgkU/yo1AP8WISz/Ag0Y/y45Bf8bJjH/BxId/zM+Cf8fKjX/CxYh/zcCDf8jLjn/Dxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/FTAL/wEcN/8tCCP/FTAL/wEcN/8tCCP/GTQP/wUgO/8xDCf/HTgT/wkkP/81ECv/IT0Y/w4pBP86FTD/JgEc/xItCP8+GTT/KgUg/xYxDP8CHTj/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8AAAAABhEc/ysGIf8XMg3/Ax45/ysGIf8XMg3/Ax45/y8KJf8bNhH/ByI9/zMOKf8fOhX/CyYB/zgTLv8kPxr/ECsG/zwXMv8oAx7/FC8K/wAbNv8sByL/GDMO/wQfOv87BhH/JzI9/xMeKf8/ChX/KzYB/xciLf8DDhn/AAAAAAAAAAABHDf/LQgj/xk0D/8BHDf/LQgj/xk0D/8FIDv/MQwn/x04E/8JJD//NRAr/yE9GP8OKQT/OhUw/yYBHP8SLQj/Phk0/yoFIP8WMQz/Ah04/y4JJP8aNRD/BiE8/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wAAAAAAAAAAFzIN/wMeOf8vCiX/FzIN/wMeOf8vCiX/GzYR/wciPf8zDin/HzoV/wsmAf84Ey7/JD8a/xArBv88FzL/KAMe/xQvCv8AGzb/LAci/xgzDv8EHzr/MAsm/xw3Ev8IIz7/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8AAAAAAAAAAAAAAAAZNA//BSA7/y0II/8ZNA//BSA7/zEMJ/8dOBP/CSQ//zUQK/8hPRj/DikE/zoVMP8mARz/Ei0I/z4ZNP8qBSD/FjEM/wIdOP8uCST/GjUQ/wYhPP8yDSj/HjkU/wolAP8BDBf/LTgD/xklMP8GERz/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgkU/yo1AP8WISz/Ag0Y/y45Bf8bJjH/BxId/zM+Cf8fKjX/CxYh/zcCDf8jLjn/Dxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8ZJTD/BhEc/zI9CP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-5",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-6",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,665 @@
+{
+  "format": 1,
+  "case": "layers-masked-by-a-picture",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "by-its-alpha/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f295ec81bb39b8a0b35cbdeadedbbfea88e5ca09392981bf77f533ac01985d76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c15754ff549a4b9d8a6454a1d89736b6ae35f32033d25fb1da1862ff03893c6d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/10:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e752bed148f93e9329b769ebab66d71a8a9f12a833b61dcb5364571da78fc8b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/11:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/12:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8af9cdfd6dd7ad03d132a3bb6fa637d6ce6c8b678f9fb5a84fde1243ccff22e7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/13:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4bdaf34822a8d15c351f5300e903936cb5aa0a532d9bb13f8e8b3d7226dc5e4d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/17:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-its-alpha/18:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db4d57325d511571b168201cd1d3245f80e2a32fc62b08d919b948bd3ade5bbf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f295ec81bb39b8a0b35cbdeadedbbfea88e5ca09392981bf77f533ac01985d76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c15754ff549a4b9d8a6454a1d89736b6ae35f32033d25fb1da1862ff03893c6d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/5:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/9:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/10:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e752bed148f93e9329b769ebab66d71a8a9f12a833b61dcb5364571da78fc8b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/11:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/12:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52fb8ffeccb25e60dd28b08d00bb79e81d7d180c6095c46a306ea555b5454e2a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/13:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4bdaf34822a8d15c351f5300e903936cb5aa0a532d9bb13f8e8b3d7226dc5e4d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/17:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "by-what-it-leaves/18:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db4d57325d511571b168201cd1d3245f80e2a32fc62b08d919b948bd3ade5bbf"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "by-its-alpha",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP86PwT/DhMY/yInLP82OwD/JSgr/zE0N/89AAP/BgsQ/xofJP8uNDn/AwgN/zo9AP8GCQz/EhUY/xMYHf8nLDH/OwAF/w8UGf8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/KC0y/zwBBv8QFRr/JCku/xseIf8nKi3/MzY5/zQ5Pv8IDRL/HSIn/zE2O/8wMzb/PD8C/wgLDv8BBgv/FRof/ykuM/89Agf/BAcK/xATFv8cHyL/DRIX/zQ3Ov8BBAf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/xYbIP8qLzT/PgMI/xIXHP8RFBf/HSAj/yksL/8iJyz/NjwB/wsQFf8fJCn/Jiks/zI1OP8+AQT/LzQ5/wMIDf8XHCH/KzA1/zo9AP8GCQz/EhUY/zsABf8PFBn/Iygu/wMGCf8PEhX/Gx4h/ycqLf8A/wD/AP8A/wD/AP8ECQ7/GB0i/ywxNv8ABQr/BwoN/xMWGf8fIiX/EBUa/yUqL/85PgP/EBMW/xwfIv8oKy7/NDc6/x0iJ/8xNjv/BQoP/yQnKv8wMzb/PD8C/wgLDv8pLjP/PQIH/xIXHP8mKzD/BQgL/xEUF/8dICP/KSwv/zU4O/8A/wD/Mjc8/wYLEP8aHyT/LjM4/z0AA/8JDA//FRkc/z4ECf8TGB3/Jywx/wYJDP8SFRj/HiEk/yotMP8LEBX/HyQp/zM4Pf8aHSD/Jiks/zI1OP8+AQT/Fxwh/yswNv8ABQr/FBke/zs+Af8HCg3/ExYZ/x8iJf8rLjH/Nzo9/wMGCf80OT7/CA0S/xwhJv8zNjn/PwIF/wwPEv8tMjf/AQYL/xUaH/88PwL/CAsO/xQXGv8gIyb/OT4D/w0SF/8hJiv/EBMW/xwfIv8oKy7/NDc6/wUKD/8aHyT/LjM4/wIHDP8xNDf/PQAD/wkMD/8SFxz/Jisw/y0wM/85PD//BQgL/zY7AP8KDxT/KSwv/zU5PP8CBQj/GyAl/y80Of8DCA3/MjU4/z4BBP8KDRD/Fhkc/ycsMf87AAX/DxQZ/wYJDP8SFRj/HiEk/yotMf8zOD7/CA0S/xwhJv8wNTr/Jyot/zM2Of8/AgX/AAUK/xQZHv8oLTL/PAEG/zs+Af8HCg3/OD0C/x8iJf8sLzL/ODs+/wkOE/8dIif/MTY7/ygrLv80Nzr/AAMG/wwPEv8VGh//KS4z/z0CB/88PwL/CAsO/xQXGv8hJCf/Iics/zY7AP8KDxT/ERQX/x0gI/8pLC//NTg7/y4zOP8CBwz/Fhsg/yovNP8xNDf/PQAD/wkMD/8A/wD/IiUo/y4xNP83PAH/CxAV/x8kKf8eIST/Ki0w/zY5PP8CBQj/AwgN/xccIf8rMDX/MjU4/z4BBP8KDRH/Fxod/xAVGv8kKS7/OD0C/wcKDf8TFhn/HyIl/ysuMf8cISb/MDU6/wQJDv8YHSL/Jyot/zM2Of8/AgX/AP8A/wD/AP8A/wD/JSov/zk+A/8NEhf/ISYr/yAjJv8sLzL/ODs+/zE2O/8FCg//GR4j/ygrLv80Nzr/AQQH/w0QE/8+Awj/Ehcc/yYrMP89AAP/CQwP/xUYG/8hJCf/Cg8U/x4jKP8yNzz/BgsQ/x0gI/8pLC//NTk8/wD/AP8A/wD/AP8A/xMYHf8nLDH/OwAF/w8UGf8WGRz/IiUo/y4xNP8fJCn/Mzg9/wcMEf8eIST/Ki0x/zc6Pf8DBgn/LDE2/wAFCv8UGR7/MzY5/z8CBf8LDhH/Fxod/zg9Av8MERb/ICUq/zQ5Pv8TFhn/HyIl/ywvMv8A/wD/AP8A/wD/AP8BBgv/FRof/ykuM/89Agf/DA8S/xgbHv8kJyr/DRIX/yEmK/81Oj//CQ4T/yEkJ/8tMDP/OTw//xofJP8uMzj/AgcM/xYbIP81ODv/AQQH/w0QE/8mKzD/Oj8E/w4TGP8iJyz/CQwP/xUZHP8iJSj/AP8A/wD/AP8A/wD/AP8A/wD/AP8XHCH/KzA1/wD/AP8A/wD/Gh0g/zsABf8PFBn/Iygt/zc8Af8XGh3/IyYp/y8yNf8IDRL/HCEm/zA1Ov8ECQ7/Ky4x/zc6Pf8DBgn/FBke/ygtMv88AQb/EBUa/z8CBf8MDxL/GBse/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8pLjP/PQIH/xEWG/8lKi//DRAT/xkcH/8lKCv/NjsA/woPFP8eIyj/Mjc8/yEkJ/8tMDP/OTw//wIHDP8WGyD/Ki80/z4DCP81OTz/AgUI/w4RFP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP81ODv/Oj8E/w4TGP8iJyz/JSgr/zE0N/89AAP/Mjc8/wYLEP8aHyT/LjQ5/zo9AP8GCQz/EhUY/z8ECf8TGB3/Jywx/zsABf8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Ky4x/ygtMv88AQb/EBUa/xseIf8nKi3/MzY5/yAlKv80OT7/CA0S/x0iJ/8wMzb/PD8C/wgLDv8tMjf/AQYL/xUaH/8pLjP/BAcK/xATFv8cHyL/OT4D/w0SF/8BBAf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/yEkJ/8WGyD/Ki80/z4DCP8RFBf/HSAj/yksL/8OExj/Iics/zY8Af8LEBX/Jiks/zI1OP8+AQT/GyAl/y80Of8DCA3/Fxwh/zo9AP8GCQz/EhUY/ycsMf87AAX/DxQZ/yMoLv8PEhX/Gx4h/ycqLf8A/wD/AP8A/wD/AP8XGh3/BAkO/xgdIv8sMTb/BwoN/xMWGf8fIiX/LC8y/xAVGv8lKi//OT4D/xwfIv8oKy7/NDc6/wADBv8dIif/MTY7/wUKD/8wMzb/PD8C/wgLDv8UFxr/KS4z/z0CB/8SFxz/BQgL/xEUF/8dICP/KSwv/zU4O/8A/wD/DRAT/zI3PP8GCxD/Gh8k/z0AA/8JDA//FRkc/yovNP8+BAn/Exgd/ycsMf8SFRj/HiEk/yotMP82OTz/CxAV/x8kKf8zOD3/Jiks/zI1OP8+AQT/Cg0R/xccIf8rMDb/AAUK/zs+Af8HCg3/ExYZ/xAVGv8rLjH/Nzo9/wMGCf8gJSr/NDk+/wgNEv8zNjn/PwIF/wwPEv8YHSL/LTI3/wEGC/8VGh//CAsO/xQXGv8gIyb/LC8y/zk+A/8NEhf/ISYr/xwfIv8oKy7/NDc6/wEEB/8FCg//Gh8k/y4zOP8xNDf/PQAD/wkMD/8+Awj/Ehcc/yYrMP85PD//BQgL/yInLP82OwD/KSwv/zU5PP8CBQj/BgwR/xsgJf8vNDn/AwgN/z4BBP8KDRD/Fhkc/yIlKP8nLDH/OwAF/w8UGf8SFRj/HiEk/yotMf83Oj3/Mzg+/wgNEv8cISb/Jyot/zM2Of8/AgX/LDE2/wAFCv8UGR7/KC0y/zs+Af8HCg3/JCku/x8iJf8sLzL/ODs+/zU6P/8JDhP/HSIn/zE2O/80Nzr/AAMG/wwPEv8YGx7/FRof/ykuM/89Agf/CAsO/xQXGv8hJCf/LTAz/yInLP82OwD/Cg8U/x0gI/8pLC//NTg7/xofJP8uMzj/AgcM/xYbIP8xNDf/PQAD/wkMD/8A/wD/IiUo/y4xNP8jKC3/NzwB/wsQFf8fJCn/Ki0w/zY5PP8CBQj/DhEU/wMIDf8XHCH/KzA1/z4BBP8KDRH/Fxod/yMmKf8QFRr/JCku/zg9Av8TFhn/HyIl/ysuMf8IDRL/HCEm/zA1Ov8ECQ7/Jyot/zM2Of8/AgX/AP8A/wD/AP8A/wD/ERYb/yUqL/85PgP/DRIX/yAjJv8sLzL/ODs+/wQHCv8xNjv/BQoP/xkeI/80Nzr/AQQH/w0QE/8ZHB//PgMI/xIXHP8mKzD/CQwP/xUYG/8hJCf/LTAz/woPFP8eIyj/Mjc8/x0gI/8pLC//NTk8/wD/AP8A/wD/AP8A/z8ECf8TGB3/Jywx/zsABf8WGRz/IiUo/y4xNP86PQD/HyQp/zM4Pf8HDBH/Ki0x/zc6Pf8DBgn/DxIV/ywxNv8ABQr/FBke/z8CBf8LDhH/Fxod/yMmKf84PQL/DBEW/yAlKv8TFhn/HyIl/ywvMv8wNTr/AP8A/wD/AP8A/wD/AQYL/xUaH/8pLjP/DA8S/xgbHv8kJyr/OT4D/w0SF/8hJiv/NTo//yEkJ/8tMDP/OTw//wYLEP8aHyT/LjM4/wIHDP81ODv/AQQH/w0QE/8SFxz/Jisw/zo/BP8OExj/CQwP/xUZHP8iJSj/HiQp/wD/AP8A/wD/AP8A/wD/AP8A/wD/Fxwh/wD/AP8A/wD/Gh0g/ycsMf87AAX/DxQZ/yMoLf8XGh3/IyYp/y8yNf80OT7/CA0S/xwhJv8wNTr/Ky4x/zc6Pf8DBgn/AAUK/xQZHv8oLTL/PAEG/z8CBf8MDxL/GBse/w0SF/8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8VGh//KS4z/z0CB/8RFhv/DRAT/xkcH/8lKCv/Iics/zY7AP8KDxT/HiMo/yEkJ/8tMDP/OTw//y4zOP8CBwz/Fhsg/yovNP81OTz/AgUI/w4RFP87AAX/AP8A/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP81ODv/AQQH/zo/BP8OExj/JSgr/zE0N/89AAP/HiMo/zI3PP8GCxD/Gh8k/zo9AP8GCQz/EhUY/yswNf8/BAn/Exgd/ycsMf8OERT/Gh0g/yYpLP83PAH/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Ky4x/zc6Pf8oLTL/PAEG/xseIf8nKi3/MzY5/wwRFv8gJSr/NDk+/wgNEv8wMzb/PD8C/wgLDv8ZHiP/LTI3/wEGC/8VGh//BAcK/xATFv8cHyL/JSov/zk+A/8NEhf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/yEkJ/8tMDP/Fhsg/yovNP8RFBf/HSAj/yksL/86PwT/DhMY/yInLP82PAH/Jiks/zI1OP8+AQT/BwwR/xsgJf8vNDn/AwgN/zo9AP8GCQz/EhUY/xMYHf8nLDH/OwAF/w8UGf8PEhX/Gx4h/ycqLf8A/wD/AP8A/wD/AP8XGh3/IyYp/wQJDv8YHSL/BwoN/xMWGf8fIiX/KC0y/zwBBv8EBwr/JSov/xwfIv8oKy7/NDc6/wADBv8MDxL/GBse/zE2O/8wMzb/PD8C/wgLDv8UFxr/ISQn/y0wM/89Agf/BQgL/xEUF/8dICP/KSwv/zU4O/8A/wD/DRAT/xkcH/8yNzz/BgsQ/z0AA/8JDA//FRkc/xYbIP8qLzT/PgQJ/xMYHf8SFRj/HiEk/yotMP82OTz/AgUI/w4RFP8fJCn/Jiks/zI1OP8+AQT/Cg0R/xcaHf8jJin/KzA2/zs+Af8HCg3/ExYZ/zwBBv8QFRr/Nzo9/wMGCf8PEhX/ICUq/zQ5Pv8zNjn/PwIF/wwPEv8ECQ7/GB0i/y0yN/8BBgv/CAsO/xQXGv8gIyb/LC8y/zg7Pv8EBwr/DRIX/xwfIv8oKy7/NDc6/wEEB/8NEBP/GRwf/xofJP8xNDf/PQAD/wkMD/8qLzT/PgMI/xIXHP85PD//BQgL/w4TGP8iJyz/KSwv/zU5PP8CBQj/Mjc8/wYMEf8bICX/LzQ5/z4BBP8KDRD/Fhkc/yIlKP8uMTT/Oj0A/zsABf8SFRj/HiEk/yotMf83Oj3/AwYJ/w8SFf8IDRL/Jyot/zM2Of8/AgX/GB0i/ywxNv8ABQr/FBke/zs+Af8HCg3/EBUa/x8iJf8sLzL/ODs+/yAlKv81Oj//CQ4T/x0iJ/80Nzr/AAMG/wwPEv8YGx7/JCcq/zAzNv8pLjP/CAsO/xQXGv8hJCf/LTAz/zk8P/8FCAv/NjsA/x0gI/8pLC//NTg7/wEEB/8aHyT/LjM4/wIHDP8xNDf/PQAD/wkMD/8A/wD/IiUo/y4xNP8OFBn/Iygt/zc8Af8LEBX/Ki0w/zY5PP8CBQj/DhEU/xodIP8mKSz/Fxwh/z4BBP8KDRH/Fxod/yMmKf8vMjX/Oz4B/yQpLv8TFhn/HyIl/ysuMf83Oj3/AwYJ/xwhJv8wNTr/Jyot/zM2Of8/AgX/AP8A/wD/AP8A/wD/PQIH/xEWG/8lKi//OT4D/yAjJv8sLzL/ODs+/wkOE/8QExb/HB8i/wUKD/80Nzr/AQQH/w0QE/8ZHB//JSgr/zE0N/8SFxz/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/HiMo/x0gI/8pLC//NTk8/wD/AP8A/wD/AP8A/yswNf8/BAn/Exgd/ycsMf8WGRz/IiUo/y4xNP83PAH/CxAV/xIVGP8zOD3/Ki0x/zc6Pf8DBgn/DxIV/xseIf8nKi3/AAUK/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wwRFv8TFhn/HyIl/ywvMv8cISb/AP8A/wD/AP8A/wD/AP8A/wEGC/8VGh//DA8S/xgbHv8kJyr/JSov/zk+A/8NEhf/ISYr/yEkJ/8tMDP/OTw//zI3PP8GCxD/Gh8k/y4zOP81ODv/AQQH/w0QE/8+Awj/Ehcc/yYrMP86PwT/CQwP/xUZHP8iJSj/Cg8U/x4kKf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Gh0g/xMYHf8nLDH/OwAF/w8UGf8XGh3/IyYp/y8yNf8gJSr/NDk+/wgNEv8cISb/Ky4x/zc6Pf8DBgn/LDE2/wAFCv8UGR7/KC0y/z8CBf8MDxL/GBse/zg9Av8NEhf/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8BBgv/FRof/ykuM/89Agf/DRAT/xkcH/8lKCv/DhMY/yInLP82OwD/Cg8U/yEkJ/8tMDP/OTw//xofJP8uMzj/AgcM/xYbIP81OTz/AgUI/w4RFP8mLDH/OwAF/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "by-what-it-leaves",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP81ODv/AQQH/w0QE/8ZHB//Cg8U/x4jKP8yNzz/CQwP/xUZHP8iJSj/LjE0/xccIf8rMDX/PwQJ/x4hJP8qLTD/Njk8/wIFCP8jKC3/NzwB/yYpLP8yNTj/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Ky4x/zc6Pf8DBgn/DxIV/zg9Av8MERb/ICUq/z8CBf8MDxL/GBse/yQnKv8FCg//GR4j/y0yN/8UFxr/ICMm/ywvMv84Oz7/ERYb/yUqL/85PgP/KCsu/zQ3Ov8BBAf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/yEkJ/8tMDP/OTw//wUIC/8mKzD/Oj8E/w4TGP81OTz/AgUI/w4RFP8aHSD/Mzg9/wcMEf8bICX/Cg0Q/xYZHP8iJSj/LjE0/z8ECf8TGB3/Jywx/x4hJP8qLTH/Nzo9/wMGCf8PEhX/Gx4h/ycqLf8A/wD/AP8A/wD/AP8XGh3/IyYp/y8yNf87PgH/FBke/ygtMv8fIiX/LC8y/zg7Pv8EBwr/EBMW/yEmK/81Oj//NDc6/wADBv8MDxL/GBse/yQnKv8tMjf/AQYL/wgLDv8UFxr/ISQn/y0wM/85PD//Oj8E/xEUF/8dICP/KSwv/zU4O/8A/wD/DRAT/xkcH/8lKCv/MTQ3/wIHDP8WGyD/FRkc/yIlKP8uMTT/Oj0A/wYJDP8PFBn/Iygt/yotMP82OTz/AgUI/w4RFP8aHSD/GyAl/y80Of8+AQT/Cg0R/xcaHf8jJin/LzI1/ygtMv88AQb/EBUa/x8iJf8rLjH/Nzo9/wMGCf8PEhX/Gx4h/ycqLf8wNTr/BAkO/xgdIv8YGx7/JCcq/zAzNv88PwL/PQIH/xEWG/8gIyb/LC8y/zg7Pv8EBwr/EBMW/wkOE/8dIif/NDc6/wEEB/8NEBP/GRwf/yUoK/8WGyD/Ki80/z4DCP8VGBv/ISQn/y0wM/85PD//BQgL/xEUF/8dICP/HiMo/zI3PP8GDBH/DhEU/xodIP8mKSz/MjU4/yswNf8/BAn/Fhkc/yIlKP8uMTT/Oj0A/wYJDP83PAH/CxAV/yotMf83Oj3/AwYJ/w8SFf8bHiH/BAkO/xgdIv8sMTb/Cw4R/xcaHf8jJin/LzI1/zs+Af8HCg3/ExYZ/wwRFv8gJSr/NTo//wQHCv8QExb/HB8i/ygrLv8ZHiP/LTI3/wwPEv8YGx7/JCcq/zAzNv88PwL/JSov/zk+A/8hJCf/LTAz/zk8P/8FCAv/ERQX/zI3PP8GCxD/Gh8k/wEEB/8NEBP/GRwf/yUoK/8+Awj/PQAD/wkMD/86PwT/DhQZ/yMoLf86PQD/BgkM/xIVGP8eIST/BwwR/xsgJf8CBQj/DhEU/xodIP8mKSz/MjU4/xMYHf8nLDH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8gJSr/NDk+/wgNEv83Oj3/AwYJ/w8SFf8bHiH/LDE2/wAFCv8/AgX/AP8A/z0CB/8RFhv/MDM2/zw/Av8ICw7/FBca/zU6P/8JDhP/ODs+/wQHCv8QExb/HB8i/ygrLv8BBgv/FRof/w0QE/8ZHB//JSgr/zE0N/89AAP/DhMY/yInLP82OwD/LTAz/zk8P/8FCAv/ERQX/xofJP8uMzj/AgcM/wD/AP8A/wD/PwQJ/wD/AP8A/wD/PgEE/woNEP8jKC3/NzwB/y4xNP86PQD/BgkM/xIVGP8eIST/LzQ5/wMIDv8DBgn/DxIV/xseIf8nKi3/MzY5/zwBBv8QFRr/Fxod/yMmKf8vMjX/Oz4B/wcKDf8IDRL/HCEm/zA1Ov8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/ERYb/yUqL/85PgP/MDM2/zw/Av8ICw7/FBca/x0iJ/8yNzz/BgsQ/wUIC/8RFBf/HSAj/yksL/8qLzT/PgMI/xIXHP8ZHB//JSgr/zE0N/89AAP/NjsA/woPFP8eJCn/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8ECf8TGB3/Jywx/yYpLP8yNTj/PgEE/woNEf8LEBb/ICUq/zQ5Pv87PgH/BwoN/xMWGf8fIiX/GB0i/ywxNv8ABQr/DxIV/xseIf8nKi3/MzY5/yQpLv84PQL/DRIX/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8tMjf/AQYL/xUaH/8A/wD/KCsu/zQ3Ov8BBAf/Oj8E/w4TGP8iJyz/MTQ3/z0AA/8JDA//FRgb/wYLEP8aHyT/LjM4/wUIC/8RFBf/HSAj/yksL/8SFxz/Jiwx/zsABf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP81ODv/AQQH/w0QE/8ZHB//NjsA/woPFP8eIyj/CQwP/xUZHP8iJSj/LjE0/wMIDf8XHCH/KzA1/x4hJP8qLTD/Njk8/wIFCP8PFBn/Iygt/zc8Af8yNTj/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Ky4x/zc6Pf8DBgn/DxIV/yQpLv84PQL/DBEW/z8CBf8MDxL/GBse/yQnKv8xNjv/BQoP/xkeI/8UFxr/ICMm/ywvMv84Oz7/PQIH/xEWG/8lKi//KCsu/zQ3Ov8BBAf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/yEkJ/8tMDP/OTw//wUIC/8SFxz/Jisw/zo/BP81OTz/AgUI/w4RFP8aHSD/HyQp/zM4Pf8HDBH/Cg0Q/xYZHP8iJSj/LjE0/yswNf8/BAn/Exgd/x4hJP8qLTH/Nzo9/wMGCf8PEhX/Gx4h/ycqLf8A/wD/AP8A/wD/AP8XGh3/IyYp/y8yNf87PgH/AAUK/xQZHv8oLTL/LC8y/zg7Pv8EBwr/EBMW/xwfIv8hJiv/NTo//wADBv8MDxL/GBse/yQnKv8wMzb/LTI3/wEGC/8UFxr/ISQn/y0wM/85PD//Jisw/zo/BP8dICP/KSwv/zU4O/8A/wD/DRAT/xkcH/8lKCv/MTQ3/y4zOP8CBwz/Fhsg/yIlKP8uMTT/Oj0A/wYJDP8SFRj/DxQZ/yMoLf82OTz/AgUI/w4RFP8aHSD/Jiks/xsgJf8vNDn/Cg0R/xcaHf8jJin/LzI1/xQZHv8oLTL/PAEG/x8iJf8rLjH/Nzo9/wMGCf8PEhX/Gx4h/ycqLf8cISb/MDU6/wQJDv8YGx7/JCcq/zAzNv88PwL/CAsO/z0CB/8RFhv/LC8y/zg7Pv8EBwr/EBMW/xwfIv8JDhP/HSIn/wEEB/8NEBP/GRwf/yUoK/8CBwz/Fhsg/yovNP8VGBv/ISQn/y0wM/85PD//BQgL/xEUF/8dICP/Cg8U/x4jKP8yNzz/DhEU/xodIP8mKSz/MjU4/z4BBP8rMDX/PwQJ/yIlKP8uMTT/Oj0A/wYJDP8SFRj/NzwB/wsQFf83Oj3/AwYJ/w8SFf8bHiH/Jyot/wQJDv8YHSL/Cw4R/xcaHf8jJin/LzI1/zs+Af8HCg3/ExYZ/zg9Av8MERb/ICUq/wQHCv8QExb/HB8i/ygrLv80Nzr/GR4j/y0yN/8YGx7/JCcq/zAzNv88PwL/CAsO/yUqL/85PgP/LTAz/zk8P/8FCAv/ERQX/x0gI/8yNzz/BgsQ/wEEB/8NEBP/GRwf/yUoK/8qLzT/PQAD/wkMD/8mKzD/Oj8E/w4UGf86PQD/BgkM/xIVGP8eIST/Mzg9/wcMEf8bICX/DhEU/xodIP8mKSz/MjU4/z4BBP8TGB3/Jywx/yMmKf8vMjX/Oz4B/wcKDf8TFhn/ICUq/zQ5Pv83Oj3/AwYJ/w8SFf8bHiH/GB0i/ywxNv8/AgX/AP8A/ygtMv89Agf/MDM2/zw/Av8ICw7/FBca/yEmK/81Oj//CQ4T/wQHCv8QExb/HB8i/ygrLv80Nzr/AQYL/xUaH/8ZHB//JSgr/zE0N/89AAP/CQwP/w4TGP8iJyz/LTAz/zk8P/8FCAv/ERQX/wYLEP8aHyT/LjM4/wD/AP8A/wD/KzA1/wD/AP8A/wD/PgEE/woNEP8PFBn/Iygt/zc8Af86PQD/BgkM/xIVGP8eIST/Ki0x/y80Of8DCA7/DxIV/xseIf8nKi3/MzY5/z8CBf88AQb/EBUa/yMmKf8vMjX/Oz4B/wcKDf80OT7/CA0S/xwhJv8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/PQIH/xEWG/8lKi//MDM2/zw/Av8ICw7/FBca/wkOE/8dIif/Mjc8/wUIC/8RFBf/HSAj/yksL/8WGyD/Ki80/z4DCP8ZHB//JSgr/zE0N/89AAP/Iics/zY7AP8KDxT/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/yswNf8/BAn/Exgd/yYpLP8yNTj/PgEE/woNEf83PAH/CxAW/yAlKv87PgH/BwoN/xMWGf8fIiX/BAkO/xgdIv8sMTb/DxIV/xseIf8nKi3/MzY5/xAVGv8kKS7/OD0C/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/LTI3/wEGC/8A/wD/KCsu/zQ3Ov8BBAf/JSov/zo/BP8OExj/MTQ3/z0AA/8JDA//FRgb/zI3PP8GCxD/Gh8k/wUIC/8RFBf/HSAj/yksL/8+Awj/Ehcc/yYsMf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTk8/wIFCP8OERT/Gh0g/yYpLP8yNTj/PgEE/woNEP8WGRz/IiUo/y4xNP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ywvMv84Oz7/BAcK/xATFv8cHyL/KCsu/zQ3Ov8AAwb/DA8S/xgbHv8kJyr/MDM2/zw/Av8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP81ODv/AQQH/w0QE/8ZHB//Iics/zY7AP8KDxT/CQwP/xUZHP8iJSj/LjE0/y40Of8DCA3/Fxwh/x4hJP8qLTD/Njk8/wIFCP87AAX/DxQZ/yMoLf8yNTj/PgEE/woNEf8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/Ky4x/zc6Pf8DBgn/DxIV/xAVGv8kKS7/OD0C/z8CBf8MDxL/GBse/yQnKv8dIif/MTY7/wUKD/8UFxr/ICMm/ywvMv84Oz7/KS4z/z0CB/8RFhv/KCsu/zQ3Ov8BBAf/DRAT/xkcH/8A/wD/AP8A/wD/AP8A/wD/AP8A/yEkJ/8tMDP/OTw//wUIC/8+Awj/Ehcc/yYrMP81OTz/AgUI/w4RFP8aHSD/CxAV/x8kKf8zOD3/Cg0Q/xYZHP8iJSj/LjE0/xccIf8rMDX/PwQJ/x4hJP8qLTH/Nzo9/wMGCf8jKC7/Gx4h/ycqLf8A/wD/AP8A/wD/AP8XGh3/IyYp/y8yNf87PgH/LDE2/wAFCv8UGR7/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/NDc6/wADBv8MDxL/GBse/yQnKv8wMzb/PD8C/wgLDv8UFxr/ISQn/y0wM/85PD//Ehcc/yYrMP86PwT/KSwv/zU4O/8A/wD/DRAT/xkcH/8lKCv/MTQ3/xofJP8uMzj/AgcM/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMP82OTz/AgUI/w4RFP8aHSD/Jiks/zI1OP8+AQT/Cg0R/xcaHf8jJin/LzI1/zs+Af8UGR7/KC0y/x8iJf8rLjH/Nzo9/wMGCf8PEhX/Gx4h/ycqLf8IDRL/HCEm/zA1Ov8YGx7/JCcq/zAzNv88PwL/CAsO/xQXGv8gIyb/LC8y/zg7Pv8EBwr/EBMW/xwfIv8oKy7/NDc6/wEEB/8NEBP/GRwf/yUoK/8xNDf/PQAD/xYbIP8VGBv/ISQn/y0wM/85PD//BQgL/xEUF/8dICP/NjsA/woPFP8eIyj/DhEU/xodIP8mKSz/MjU4/wMIDf8KDRD/Fhkc/yIlKP8uMTT/Oj0A/wYJDP8SFRj/HiEk/yotMf83Oj3/AwYJ/w8SFf8bHiH/Jyot/zM2Of8/AgX/Cw4R/xcaHf8jJin/LzI1/zs+Af8HCg3/ExYZ/yQpLv84PQL/DBEW/wQHCv8QExb/HB8i/ygrLv8xNjv/BQoP/wwPEv8YGx7/JCcq/zAzNv88PwL/CAsO/xQXGv8hJCf/LTAz/zk8P/8FCAv/ERQX/x0gI/8pLC//NTg7/wEEB/8NEBP/GRwf/yUoK/8WGyD/PQAD/wkMD/8SFxz/Jisw/zo/BP86PQD/BgkM/xIVGP8eIST/HyQp/zM4Pf8HDBH/DhEU/xodIP8mKSz/MjU4/z4BBP8KDRH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8TFhn/HyIl/ysuMf83Oj3/AwYJ/w8SFf8bHiH/BAkO/xgdIv8/AgX/AP8A/xQZHv8oLTL/MDM2/zw/Av8ICw7/FBca/w0SF/8hJiv/NTo//wQHCv8QExb/HB8i/ygrLv80Nzr/AQQH/w0QE/8ZHB//JSgr/zE0N/89AAP/CQwP/xUYG/8hJCf/LTAz/zk8P/8FCAv/ERQX/zI3PP8GCxD/Gh8k/wD/AP8A/wD/AP8A/wD/AP8A/wD/PgEE/woNEP87AAX/DxQZ/yMoLf86PQD/BgkM/xIVGP8eIST/Ki0x/zc6Pf8DBgn/DxIV/xseIf8nKi3/MzY5/z8CBf8LDhH/Fxod/yMmKf8vMjX/Oz4B/wcKDf8gJSr/NDk+/wgNEv8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/KS4z/z0CB/8RFhv/MDM2/zw/Av8ICw7/FBca/zU6P/8JDhP/HSIn/wUIC/8RFBf/HSAj/yksL/8CBwz/Fhsg/yovNP8ZHB//JSgr/zE0N/89AAP/DhMY/yInLP82OwD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/xccIf8rMDX/PwQJ/yYpLP8yNTj/PgEE/woNEf8jKC3/NzwB/wsQFv87PgH/BwoN/xMWGf8fIiX/MDU6/wQJDv8YHSL/DxIV/xseIf8nKi3/MzY5/zwBBv8QFRr/JCku/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/y0yN/8A/wD/KCsu/zQ3Ov8BBAf/ERYb/yUqL/86PwT/MTQ3/z0AA/8JDA//FRgb/x4jKP8yNzz/BgsQ/wUIC/8RFBf/HSAj/yksL/8qLzT/PgMI/xIXHP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "redundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid."
+        }
+      }
+    }
+  ]
+}
