@@ -370,77 +370,58 @@ jobs:
           set -euo pipefail
           scripts/lavapipe-image/lavapipe-image replay target/cpu-icd/conformance
 
-      # The runtime's device tests and the conformance replay again on a device without the
-      # attachment feedback loop and without VK_EXT_image_drm_format_modifier: lavapipe through a
-      # driver shim that leaves both extensions out of its devices' extension lists
+      # The runtime's device tests, and in a step of its own the conformance replay, on a device
+      # without the attachment feedback loop and without VK_EXT_image_drm_format_modifier: lavapipe
+      # through a driver shim that leaves both extensions out of its devices' extension lists
       # (crates/metal2vulkan-devtools/examples/no_feedback_loop_icd.rs), so every pass renders
       # through render pass objects and attachment reads take their copies, and a dma-buf surface
       # takes the copy form for the missing modifier (`SurfaceCopy::NoModifier`; the surface test
       # that prints its form shows it here), from the archive and the conformance build of the
       # build step. The replay's venue names the runtime's form without the loop, which the
       # ledger's rows of answers only the loop gives do not cover (known-gaps-rt.tsv's header).
-      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without either
-      # extension.
+      # Each step fails unless vulkaninfo shows llvmpipe without the extensions
+      # (scripts/lavapipe-image/shimmed), here and in the three steps below. Each of the five holds
+      # one run, so that they can also run side by side on several machines.
       - name: Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
-          out=target/cpu-icd
-          manifest=$PWD/target/no-feedback-loop-icd.json
-          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
-            "$PWD/$out/libno_feedback_loop_icd.so" > "$manifest"
-          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
-          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-shim.txt"
-          grep -E 'deviceName|attachment_feedback_loop|image_drm_format_modifier' "$out/vulkaninfo-shim.txt" | sort -u
-          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-shim.txt"
-          for hidden in VK_EXT_attachment_feedback_loop_layout VK_EXT_image_drm_format_modifier; do
-            if grep -q "$hidden" "$out/vulkaninfo-shim.txt"; then
-              echo "the shim's device lists $hidden" >&2
-              exit 1
-            fi
-          done
-          echo "the shim's device lists neither VK_EXT_attachment_feedback_loop_layout nor VK_EXT_image_drm_format_modifier"
-          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
-          scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" "$out/conformance"
+          scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_feedback_loop_icd.so \
+            VK_EXT_attachment_feedback_loop_layout,VK_EXT_image_drm_format_modifier \
+            target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
 
-      # The runtime's device tests and the conformance replay again on a device without
-      # VK_KHR_unified_image_layouts: lavapipe through a driver shim that leaves that extension out
-      # of its devices' extension lists
+      - name: Replay the conformance suite without the attachment feedback loop on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          scripts/lavapipe-image/shimmed replay target/cpu-icd/libno_feedback_loop_icd.so \
+            VK_EXT_attachment_feedback_loop_layout,VK_EXT_image_drm_format_modifier target/cpu-icd/conformance
+
+      # The same two runs on a device without VK_KHR_unified_image_layouts: lavapipe through a
+      # driver shim that leaves that extension out of its devices' extension lists
       # (crates/metal2vulkan-devtools/examples/no_unified_layouts_icd.rs), so each image takes its
       # use's own layout with the moves between them, where lavapipe's own device keeps every image
-      # in the general layout; from the archive and the conformance build of the build step. The
-      # replay's venue is the one the plain leg names: an image's layout changes no answer.
-      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without the
-      # extension. The device tests then run once more through the same shim with the attachment
-      # feedback loop hidden too, where a pass's own layouts and an attachment read's copies meet.
+      # in the general layout. The replay's venue is the one the plain leg names: an image's layout
+      # changes no answer. The device tests then run once more, in the third step, through the same
+      # shim with the attachment feedback loop hidden too, where a pass's own layouts and an
+      # attachment read's copies meet.
       - name: Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
-          out=target/cpu-icd
-          manifest=$PWD/target/no-unified-layouts-icd.json
-          printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' \
-            "$PWD/$out/libno_unified_layouts_icd.so" > "$manifest"
-          shim=(--env VK_DRIVER_FILES="$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
-          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-unified.txt"
-          grep -E 'deviceName|unified_image_layouts' "$out/vulkaninfo-unified.txt" | sort -u
-          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-unified.txt"
-          if grep -q VK_KHR_unified_image_layouts "$out/vulkaninfo-unified.txt"; then
-            echo "the shim's device lists VK_KHR_unified_image_layouts" >&2
-            exit 1
-          fi
-          echo "the shim's device does not list VK_KHR_unified_image_layouts"
-          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
-          scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" "$out/conformance"
-          shim+=(--env M2V_SHIM_HIDE=VK_EXT_attachment_feedback_loop_layout)
-          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-neither.txt"
-          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-neither.txt"
-          if grep -E 'VK_KHR_unified_image_layouts|VK_EXT_attachment_feedback_loop_layout' "$out/vulkaninfo-neither.txt"; then
-            echo "the shim's device lists an extension it hides" >&2
-            exit 1
-          fi
-          echo "the shim's device lists neither VK_KHR_unified_image_layouts nor VK_EXT_attachment_feedback_loop_layout"
-          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+          scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_unified_layouts_icd.so VK_KHR_unified_image_layouts \
+            target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
+
+      - name: Replay the conformance suite without unified image layouts on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          scripts/lavapipe-image/shimmed replay target/cpu-icd/libno_unified_layouts_icd.so VK_KHR_unified_image_layouts \
+            target/cpu-icd/conformance
+
+      - name: Test the runtime without unified image layouts and the attachment feedback loop on the CPU Vulkan ICD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          scripts/lavapipe-image/shimmed nextest target/cpu-icd/libno_unified_layouts_icd.so \
+            VK_KHR_unified_image_layouts,VK_EXT_attachment_feedback_loop_layout \
+            --env M2V_SHIM_HIDE=VK_EXT_attachment_feedback_loop_layout \
+            target/cpu-icd/cpu-icd.tar.zst target/cpu-icd/device-tests-runtime --no-fail-fast
 
       # The converted two-plane YCbCr textures' tests of planes that take no store, on a device whose
       # linear tiling of the plane formats (R8, RG8, R16 and RG16 unorm) lacks the storage image and

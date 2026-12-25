@@ -5,7 +5,7 @@
 //! runtime's form for such a device (CI's lavapipe leg without unified layouts), each image in its
 //! use's own layout with the moves between them, where the driver's own devices keep every image in
 //! the general layout. With `M2V_SHIM_HIDE=VK_EXT_attachment_feedback_loop_layout` it is the venue
-//! of a device without the attachment feedback loop either (the same leg's second run).
+//! of a device without the attachment feedback loop either (a leg of its own).
 //!
 //! The loader takes it through a manifest whose `library_path` names this library
 //! (`VK_DRIVER_FILES`). Linux alone, as CI's lavapipe image is; elsewhere the library is empty. The

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Run the device tests or the conformance replay in the lavapipe image on a device that lacks some
+# extensions: lavapipe through a driver shim of crates/metal2vulkan-devtools/examples.
+#
+#   shimmed nextest|replay SHIM EXTENSION[,EXTENSION]... [--env NAME=VALUE]... ARG...
+#       Print the device's name from vulkaninfo, and fail unless it is llvmpipe and lists none of
+#       the EXTENSIONs. Then run `lavapipe-image nextest` or `lavapipe-image replay` with ARG on
+#       it. SHIM is the shim's library, a path under the checkout; each --env is for the shim too
+#       (M2V_SHIM_HIDE names one more extension for it to hide).
+set -euo pipefail
+
+if [ $# -lt 4 ] || { [ "$1" != nextest ] && [ "$1" != replay ]; }; then
+    sed -n '5p' "$0" >&2
+    exit 2
+fi
+image=$(dirname "$0")/lavapipe-image
+what=$1 shim=$(realpath "$2") hidden=${3//,/ }
+shift 3
+manifest=$shim.json
+printf '{"file_format_version": "1.0.1", "ICD": {"library_path": "%s", "api_version": "1.3.0"}}\n' "$shim" >"$manifest"
+options=(--env "VK_DRIVER_FILES=$manifest" --env M2V_SHIM_DRIVER=/usr/lib/libvulkan_lvp.so)
+while [ "${1:-}" = --env ]; do
+    options+=("$1" "$2")
+    shift 2
+done
+info=$("$image" run "${options[@]}" -- vulkaninfo)
+grep -E 'deviceName' <<<"$info" | sort -u
+grep -q 'deviceName *= llvmpipe' <<<"$info"
+for extension in $hidden; do
+    if grep "$extension" <<<"$info"; then
+        echo "shimmed: the device lists $extension" >&2
+        exit 1
+    fi
+    echo "shimmed: the device does not list $extension"
+done
+exec "$image" "$what" "${options[@]}" "$@"
