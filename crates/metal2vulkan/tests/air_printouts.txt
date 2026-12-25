@@ -543,6 +543,7 @@ sampling.ll c01eaf95300b1c3e
 sampling_completion.ll ec0a14ed88352259
 sampling_tail.ll 409773d1ca2f90b0
 sas_slot_argument_sampler.ll c1975475a6b7692e
+scene_feeds.ll 8998a338ca52325d
 selected_member_texture.ll 873d733ed8495835
 selected_texture_packs.ll fb92f10fd843bb5b
 self_pointing_structs.ll 332a6de2da7cbae4
