@@ -15,6 +15,8 @@
 //! - `depth-left-by-one-command-buffer-written-by-the-next`: a clear or a draw in one command buffer,
 //!   and a blit or a copy over the whole of it in the next, with the draws in that one or in a third.
 //! - `depth-uploaded-then-tested-at-each-size`: targets from one texel to 130 by 70.
+//! - `depth-copied-from-and-into-odd-places`: a depth of 16 bits and a stencil uploaded from, and
+//!   copied out into, a buffer at an offset and with rows that are whole texels and not whole words.
 //!
 //! The written depth is 0.75 and 0.25 by turns from column to column. The first pass draws at 0.375
 //! where that is nearer, and writes it. The second loads the same depth and draws at 0.3125, writing
@@ -60,6 +62,7 @@ pub fn all() -> Vec<Scene> {
             over_the_last,
         ),
         Scene::new("depth-uploaded-then-tested-at-each-size", at_each_size),
+        Scene::new("depth-copied-from-and-into-odd-places", odd_places),
     ]
 }
 
@@ -719,6 +722,50 @@ fn at_each_size(b: &mut Bench<'_>) {
                 work.extend(tested.work.iter().cloned());
                 b.render(&work)?;
                 tested.shows(b, &held)
+            });
+        }
+    }
+}
+
+fn odd_places(b: &mut Bench<'_>) {
+    const PART: [u32; 2] = [13, 9];
+    for (format_name, format, texel) in [
+        ("depth16unorm", PixelFormat::Depth16Unorm, 2),
+        ("stencil8", PixelFormat::Stencil8, 1),
+    ] {
+        // Whole words apart from an odd offset, and rows of an odd length from a whole word.
+        for (name, offset, row) in [
+            ("offset", 4 + texel, 64),
+            ("rows", 8, texel * (PART[0] + 2)),
+            ("both", 4 + texel, texel * (PART[0] + 2)),
+        ] {
+            b.row(&format!("{format_name}/{name}"), |b| {
+                let held = Held::new(b, format, PART)?;
+                let length = (offset + row * PART[1]) as usize;
+                let texels: Vec<u8> = (0..length as u32).map(|n| (n * 37 + n / 5) as u8).collect();
+                let from = b.buffer(&texels)?;
+                let into = b.zeroed(length)?;
+                b.render(&[
+                    RenderWork::WriteTexture {
+                        from,
+                        offset: offset.into(),
+                        row_pitch: row,
+                        size: PART,
+                        texture: held.texture,
+                    },
+                    RenderWork::ReadTexture {
+                        texture: held.texture,
+                        into,
+                        offset: offset.into(),
+                        row_pitch: row,
+                        size: PART,
+                        plane: Plane::Whole,
+                        at: ReadAt::BASE,
+                    },
+                ])?;
+                let bytes = b.read(into, length)?;
+                b.shows("copied-out", bytes, Element::U8, length as u32);
+                Ok(())
             });
         }
     }
