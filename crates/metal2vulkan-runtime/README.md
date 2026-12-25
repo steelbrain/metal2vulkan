@@ -4363,10 +4363,10 @@ same colour with the larger mantissas.
   a level of odd size, which no 2x2 holds, is no Mac's measured answer (the probe's sizes were
   even down to its last level).
   An integer format whose blits the device's format query does not offer is `Gap::MipmapFilter`.
-- `Texture::get_bytes` of a tiled texture's level past the first returns the level's contents,
-  where Metal's `getBytes:` returns bytes of the buffer, not the level's contents (the conformance
-  crate's probe `linear_texture_pitches.m`, group `tiledlevels`, on an AMD Radeon Pro 5300M and an
-  Intel UHD Graphics 630). Where in the buffer Metal reads them is not measured.
+- `Texture::get_bytes` of a tiled texture's level past the first returns the level's contents, as
+  Metal documents `getBytes:`. Metal's own returned bytes of the buffer there, not the level's
+  contents (the conformance crate's probe `linear_texture_pitches.m`, group `tiledlevels`, on an AMD
+  Radeon Pro 5300M and an Intel UHD Graphics 630): the runtime does not copy that.
 - A tiled texture over a Shared buffer placed in a heap is made as over any other Shared buffer,
   and takes the fill it owes in a command buffer that names it: a slot, a blit, a render pass or
   `use_resource`. `use_heap` of its heap names none of the heap's tiled textures, so a use that
