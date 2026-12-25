@@ -1867,8 +1867,9 @@ pub enum Gap {
     /// texture whose image the device's blits do not filter, and whose levels the runtime's own
     /// draw does not make: the format query lacks blits from or to the image's format, or its
     /// linear filtering, or the texture is a view in another format than its image's, whose blit
-    /// would filter the image's, and it is no 2D texture or 2D array, or is swizzled, or its
-    /// image takes no colour attachment or no read; or the image holds the pixel format through a
+    /// would filter the image's, and it is swizzled, or its image takes no colour attachment (a 3D
+    /// texture's made without `PixelFormatView` or `RenderTarget` usage) or no read, or it is a
+    /// cube on a device whose set 1 has no fetch tail, or a full one; or the image holds the pixel format through a
     /// conversion (an extended-range or YCbCr format), or is a render target's that renders
     /// through its word (`metal::format::WordAttachment`), whose image is of the word's unsigned
     /// integer format. Also
@@ -1880,7 +1881,7 @@ pub enum Gap {
     /// query lacks blits from or to the image's format, or its image is held as above.
     ///
     /// Basis: ours (the device's format query; the levels are the device's blit chain, or the
-    /// runtime's draws of a 2D texture's or array's).
+    /// runtime's draws).
     MipmapFilter {
         /// The texture's pixel format.
         pixel_format: PixelFormat,

@@ -320,6 +320,7 @@ surface! {
         fn own_ycbcr_draw;
         fn own_level_draw;
         struct LevelBlock E;
+        enum LevelSource E;
         struct OwnDrawModules N;
         enum SampleAspect E;
         struct SampleBytes E;

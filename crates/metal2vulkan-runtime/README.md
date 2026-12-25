@@ -6290,8 +6290,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the image would not average, has its levels drawn: each slice of a level by the runtime's own
   draw, which weighs the four texels the linear filter does, reads them through the view and writes
   through an attachment view of the view's format, one barrier between each level and the next. So
-  has a 2D texture or 2D array whose format the device renders but does not filter in a blit (Known
-  gaps of blit encoders names the rest). An Apple M3 Max averages the values of such an sRGB view
+  has a texture whose format the device renders but does not filter in a blit (Known gaps of blit
+  encoders names the rest). A cube's faces are read as a 2D array's slices, and a 3D texture's level
+  is drawn a depth plane at a time, each between two planes of the level above. An Apple M3 Max averages the values of such an sRGB view
   too (the conformance recording `blit-generated-mipmaps-srgb-view`).
 - The blit commands that are not built are those marked missing in [docs/METAL-COVERAGE.md](../../docs/METAL-COVERAGE.md), under
   `MTLBlitCommandEncoder.h`.
@@ -6324,11 +6325,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   own, that takes more than 65,536 `vkCmdCopyBuffer`s is refused (`Limit::OverlappingCopy`), where
   Metal copies the bytes: such a copy takes one for each shift's length of its range, so 64 KiB
   moved by one byte go and one byte more does not. Trigger: a guest's copy the limit counts.
-- `generate_mipmaps` draws a level (above) of a 2D texture or 2D array that shaders read
-  (`ShaderRead`, or a render target, which this runtime samples), through no swizzle, and whose
-  image is a colour attachment: a render target's, or one of a format the device renders. A cube, a
-  1D or a 3D view in another format than its image's, and any other the draw does not take, is
-  `Gap::MipmapFilter`, where Metal makes the levels.
+- `generate_mipmaps` draws a level (above) of a texture that shaders read (`ShaderRead`, or a render
+  target, which this runtime samples), through no swizzle, and whose image is a colour attachment: a
+  render target's, or one of a format the device renders, a 3D texture's of more than one level
+  where it was made with `PixelFormatView` usage. Any other, and a cube on a device whose set 1 has
+  no fetch tail, or a full one, is `Gap::MipmapFilter`, where Metal makes the levels.
 - `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
   alpha to 0 and 1 first (an M3 Max, the conformance recording `blit-generated-mipmaps-bgra10xr`).
   A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a

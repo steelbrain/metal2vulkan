@@ -3926,8 +3926,10 @@ pub(crate) struct Plan {
     /// into it as Metal resolves into a texture of any usage ([`RenderPassKind::ResolveUsage`]): a
     /// one-sample colour texture, 2D, a 2D array, a cube or a cube array, made without
     /// `RenderTarget` usage, where the format's features hold the attachment and the device's image
-    /// format query makes the image with it at the texture's extent ([`plan`]). A linear image in
-    /// place over a buffer takes it on its own terms (`linear_resolves`).
+    /// format query makes the image with it at the texture's extent ([`plan`]). So does a 3D
+    /// texture of more than one level made for views in other formats, whose levels through such a
+    /// view the runtime draws (`crate::blit`'s levels). A linear image in place over a buffer takes
+    /// it on its own terms (`linear_resolves`).
     resolves: bool,
     /// The linear image of a texture in place over a buffer of the runtime's own memory takes the
     /// colour attachment usage too, so that a pass resolves into it as into the optimal image of
@@ -4226,7 +4228,7 @@ impl Plan {
             flags |= vk::ImageCreateFlags::EXTENDED_USAGE;
         }
         if shape.image_type == vk::ImageType::TYPE_3D
-            && self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            && (self.image_usage()).contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
         {
             flags |= vk::ImageCreateFlags::TYPE_2D_ARRAY_COMPATIBLE;
         }
@@ -5479,21 +5481,26 @@ fn planned(
     }
     // A one-sample colour texture that Metal does not render into takes the attachment usage
     // too, where its format's features hold it, so that a pass resolves into it
-    // (`Plan::resolves`). It is no render target: it reads no attachment of its own pass.
-    let mut resolves = plan.samples == vk::SampleCountFlags::TYPE_1
+    // (`Plan::resolves`). It is no render target: it reads no attachment of its own pass. A 3D
+    // texture takes it for the levels the runtime draws of its views in other formats alone.
+    let volume = d.texture_type == TextureType::Type3D
+        && d.mipmap_level_count > 1
+        && usage.contains(TextureUsage::PIXEL_FORMAT_VIEW);
+    plan.resolves = plan.samples == vk::SampleCountFlags::TYPE_1
         && plan.aspects == vk::ImageAspectFlags::COLOR
         && !image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
         && plan
             .supported
             .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-        && matches!(
-            d.texture_type,
-            TextureType::Type2D
-                | TextureType::Type2DArray
-                | TextureType::Cube
-                | TextureType::CubeArray
-        );
-    let resolve_usage = match resolves {
+        && (volume
+            || matches!(
+                d.texture_type,
+                TextureType::Type2D
+                    | TextureType::Type2DArray
+                    | TextureType::Cube
+                    | TextureType::CubeArray
+            ));
+    let resolve_usage = match plan.resolves {
         true => vk::ImageUsageFlags::COLOR_ATTACHMENT,
         false => vk::ImageUsageFlags::empty(),
     };
@@ -5516,9 +5523,10 @@ fn planned(
                 && shape.layers <= p.max_array_layers
         })
     };
-    if resolves && !fits(&properties) {
-        resolves = false;
+    if plan.resolves && !fits(&properties) {
+        plan.resolves = false;
         query.usage = image_usage;
+        query.flags = plan.flags(shape) | cube_flag(cube);
         properties = ask(&query);
     }
     // A square 2D array whose format the device does not make cube-compatible is made without
@@ -5588,7 +5596,6 @@ fn planned(
     plan.usage = image_usage;
     plan.attachment_reads = attachment_reads;
     plan.cube = cube;
-    plan.resolves = resolves;
     let plane_fits = |second: Plan| {
         let query = crate::facts::ImageQuery {
             format: second.format,
@@ -10211,8 +10218,21 @@ pub(crate) trait TextureObject {
         self.tail_element(self.object().format, aspect)
     }
 
+    /// The element of set 1's sampled-image array that reads a cube's faces as a 2D array's slices,
+    /// for the runtime's own draws of its levels (`crate::blit`'s levels), its image at home. `None`
+    /// where shaders do not read the texture, and as [`tail_element`](Self::tail_element) says.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn faces_element(&self) -> Result<Option<u32>, Error> {
+        if !self.has_sampled_element() {
+            return Ok(None);
+        }
+        self.tail_element(self.object().format, vk::ImageAspectFlags::COLOR)
+    }
+
     /// The texture's one element of the fetch tail, of a view of `aspect` of its image as `format`,
-    /// made at the first ask. `None` where the device has no fetch tail or it is full.
+    /// a cube's as a 2D array of its faces, as Vulkan fetches no texel of a cube, made at the first
+    /// ask. `None` where the device has no fetch tail or it is full.
     ///
     /// Err: [`Error::Vulkan`] where the view cannot be made.
     fn tail_element(
@@ -10236,7 +10256,13 @@ pub(crate) trait TextureObject {
                 layer_count: shape.layers,
             };
             let whole = vk::ComponentMapping::default();
-            let (of, usage) = (shape.view_type, Some(sampled));
+            let of = match shape.view_type {
+                vk::ImageViewType::CUBE | vk::ImageViewType::CUBE_ARRAY => {
+                    vk::ImageViewType::TYPE_2D_ARRAY
+                }
+                of => of,
+            };
+            let usage = Some(sampled);
             // SAFETY: the image is bound, of the view's format or listing it, with the sampled
             // usage, and holds the texture's levels and layers.
             unsafe { image_view(core, image.image, of, format, whole, range, usage) }

@@ -8,7 +8,9 @@
 //! at `u = (p + 1/2) * s / d - 1/2` between the texels `floor(u)` and `floor(u) + 1`, each held to
 //! the level, along each axis: the linear filter of a `vkCmdBlitImage` of the whole level, which
 //! for an even `s` is the mean of the 2 x 2 texels under the pixel. It weighs the texels itself,
-//! by fetches, and so asks no sampler and no linear filtering of the format.
+//! by fetches, and so asks no sampler and no linear filtering of the format. A level of a 3D texture
+//! is drawn a depth plane at a time, the depth an axis like the others: between two planes of the
+//! level above.
 
 use super::samples::{block_address, f32_value, triangle, types, verified, OwnDrawModules};
 use super::word;
@@ -18,7 +20,7 @@ use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, Stage, StorageFormatClass,
 };
-use crate::spirv::builder::ModuleBuilder;
+use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{
@@ -36,29 +38,55 @@ impl LevelBlock {
     pub const TEXTURE_AT: u32 = 0;
     /// The level read, in the element's view.
     pub const LEVEL_AT: u32 = 4;
-    /// The slice read of an arrayed element, in its view.
+    /// The slice read of an arrayed element, in its view, or the depth plane drawn of a 3D one.
     pub const LAYER_AT: u32 = 8;
     /// The width of the level read, then its height.
     pub const FROM_AT: u32 = 12;
     /// The width of the level drawn, then its height.
     pub const INTO_AT: u32 = 20;
+    /// The depth of the level read, then of the level drawn, of a 3D element.
+    pub const DEPTHS_AT: u32 = 28;
     /// The block's bytes.
-    pub const BYTES: u32 = 28;
+    pub const BYTES: u32 = 36;
 }
 
-/// The modules of the draw that makes one slice of a level of a 2D texture, or where `arrayed` of
-/// a 2D array, from the level above it, for a device of `profile`: one triangle over the level,
-/// into one colour attachment, its parameter block a [`LevelBlock`].
+/// The element of set 1's sampled-image array that [`own_level_draw`]'s draw reads a level through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LevelSource {
+    /// A 2D texture's.
+    Plane,
+    /// A 2D array's, or of a cube's faces as one.
+    Array,
+    /// A 3D texture's.
+    Volume,
+}
+
+/// The modules of the draw that makes one slice, or one depth plane, of a level from the level
+/// above it, read through a `source` element, for a device of `profile`: one triangle over the
+/// level, into one colour attachment, its parameter block a [`LevelBlock`].
 ///
 /// Err: what the verifier finds the profile lacks.
-pub fn own_level_draw(arrayed: bool, profile: &DeviceProfile) -> Result<OwnDrawModules, Error> {
+pub fn own_level_draw(
+    source: LevelSource,
+    profile: &DeviceProfile,
+) -> Result<OwnDrawModules, Error> {
     Ok(OwnDrawModules {
         vertex: verified(triangle()?, profile)?,
-        fragment: verified(fragment(arrayed)?, profile)?,
+        fragment: verified(fragment(source)?, profile)?,
     })
 }
 
-fn fragment(arrayed: bool) -> BResult<TypedModule> {
+/// One axis of the draw: the two texels of the level read that the fragment lies between, and the
+/// second's weight, a lane for each channel.
+type Axis = ([Value; 2], Value);
+
+fn fragment(source: LevelSource) -> BResult<TypedModule> {
+    let arrayed = source == LevelSource::Array;
+    let (dim, handle, lanes) = match source {
+        LevelSource::Plane => (Dim::D2, ImageDim::D2, 2),
+        LevelSource::Array => (Dim::D2, ImageDim::D2, 3),
+        LevelSource::Volume => (Dim::D3, ImageDim::D3, 3),
+    };
     let mut mb = ModuleBuilder::new();
     let t = types(&mut mb)?;
     let vec4 = mb.ty(Type::Vector {
@@ -67,12 +95,12 @@ fn fragment(arrayed: bool) -> BResult<TypedModule> {
     })?;
     let place = mb.ty(Type::Vector {
         elem: t.i32_,
-        len: if arrayed { 3 } else { 2 },
+        len: lanes,
     })?;
     let void = mb.ty(Type::Void)?;
     let image = mb.ty(Type::Image(ImageType {
         sampled_type: t.f32_,
-        dim: Dim::D2,
+        dim,
         depth: false,
         arrayed,
         multisampled: false,
@@ -84,7 +112,7 @@ fn fragment(arrayed: bool) -> BResult<TypedModule> {
         stride: None,
     })?;
     let class = ImageHandleClass {
-        dim: ImageDim::D2,
+        dim: handle,
         arrayed,
         multisampled: false,
         sampled_type: SampledType::Float,
@@ -115,15 +143,13 @@ fn fragment(arrayed: bool) -> BResult<TypedModule> {
         f32_value(&mut fb, t.f32_, 0.5)?,
         f32_value(&mut fb, t.f32_, 1.0)?,
     ];
-    // Along each axis the two texels the pixel lies between, and the second's weight.
-    let mut axes = Vec::with_capacity(2);
-    for axis in 0..2 {
-        let [from, into] = [LevelBlock::FROM_AT, LevelBlock::INTO_AT];
-        let from = word(&mut fb, block, from + 4 * axis)?;
+    // The axis whose level read is as long as the word at `from`, and the drawn as the one at
+    // `into`, at the pixel centre `pixel`.
+    let axis = |fb: &mut FunctionBuilder, pixel: Value, [from, into]: [u32; 2]| {
+        let from = word(fb, block, from)?;
         let from = fb.convert(ConvOp::ConvertUToF, from, t.f32_)?;
-        let into = word(&mut fb, block, into + 4 * axis)?;
+        let into = word(fb, block, into)?;
         let into = fb.convert(ConvOp::ConvertUToF, into, t.f32_)?;
-        let pixel = fb.composite_extract(at, &[axis])?;
         let scaled = fb.binary(BinOp::FMul, pixel, from)?;
         let scaled = fb.binary(BinOp::FDiv, scaled, into)?;
         let u = fb.binary(BinOp::FSub, scaled, half)?;
@@ -137,38 +163,58 @@ fn fragment(arrayed: bool) -> BResult<TypedModule> {
         };
         let texels = [texel(low)?, texel(high)?];
         let weight = fb.composite_construct(vec4, &[weight; 4])?;
-        axes.push((texels, weight));
-    }
+        BResult::<Axis>::Ok((texels, weight))
+    };
+    let [from, into] = [LevelBlock::FROM_AT, LevelBlock::INTO_AT];
+    let pixel = fb.composite_extract(at, &[0])?;
+    let (columns, across) = axis(&mut fb, pixel, [from, into])?;
+    let pixel = fb.composite_extract(at, &[1])?;
+    let (rows, down) = axis(&mut fb, pixel, [from + 4, into + 4])?;
     let element = word(&mut fb, block, LevelBlock::TEXTURE_AT)?;
     let heap = fb.module().global_value(heap)?;
     let element = fb.access_chain(heap, &[element])?;
     let image = fb.load(element, MemAccess::default())?;
     let level = word(&mut fb, block, LevelBlock::LEVEL_AT)?;
     let level = fb.convert(ConvOp::Bitcast, level, t.i32_)?;
-    let layer = match arrayed {
-        true => {
+    // The third coordinate of each picture the draw weighs, and the second picture's weight.
+    let (pictures, behind) = match source {
+        LevelSource::Plane => (vec![None], None),
+        LevelSource::Array => {
             let layer = word(&mut fb, block, LevelBlock::LAYER_AT)?;
-            Some(fb.convert(ConvOp::Bitcast, layer, t.i32_)?)
+            let layer = fb.convert(ConvOp::Bitcast, layer, t.i32_)?;
+            (vec![Some(layer)], None)
         }
-        false => None,
+        LevelSource::Volume => {
+            let plane = word(&mut fb, block, LevelBlock::LAYER_AT)?;
+            let plane = fb.convert(ConvOp::ConvertUToF, plane, t.f32_)?;
+            let plane = fb.binary(BinOp::FAdd, plane, half)?;
+            let depths = LevelBlock::DEPTHS_AT;
+            let (planes, behind) = axis(&mut fb, plane, [depths, depths + 4])?;
+            (planes.map(Some).to_vec(), Some(behind))
+        }
     };
     let ops = ImageOperands {
         lod: Some(level),
         ..ImageOperands::default()
     };
-    let (columns, across) = axes[0];
-    let (rows, down) = axes[1];
-    let mut means = Vec::with_capacity(2);
-    for y in rows {
-        let mut row = Vec::with_capacity(2);
-        for x in columns {
-            let lanes: Vec<Value> = [x, y].into_iter().chain(layer).collect();
-            let at = fb.composite_construct(place, &lanes)?;
-            row.push(fb.fetch(image, at, &ops)?);
+    let mut drawn = Vec::with_capacity(2);
+    for picture in pictures {
+        let mut means = Vec::with_capacity(2);
+        for y in rows {
+            let mut row = Vec::with_capacity(2);
+            for x in columns {
+                let lanes: Vec<Value> = [x, y].into_iter().chain(picture).collect();
+                let at = fb.composite_construct(place, &lanes)?;
+                row.push(fb.fetch(image, at, &ops)?);
+            }
+            means.push(fb.glsl(GlslOp::FMix, &[row[0], row[1], across])?);
         }
-        means.push(fb.glsl(GlslOp::FMix, &[row[0], row[1], across])?);
+        drawn.push(fb.glsl(GlslOp::FMix, &[means[0], means[1], down])?);
     }
-    let mean = fb.glsl(GlslOp::FMix, &[means[0], means[1], down])?;
+    let mean = match behind {
+        Some(behind) => fb.glsl(GlslOp::FMix, &[drawn[0], drawn[1], behind])?,
+        None => drawn[0],
+    };
     let out = fb.module().global_value(out)?;
     fb.store(out, mean, MemAccess::default())?;
     fb.ret(None)?;
@@ -181,18 +227,18 @@ fn fragment(arrayed: bool) -> BResult<TypedModule> {
 mod tests {
     use super::*;
 
-    /// Both draws verify for every committed profile, and their modules are valid.
+    /// Every draw verifies for every committed profile, and their modules are valid.
     #[test]
     fn the_draw_of_a_level_is_valid_on_every_committed_profile() {
         let profiles = crate::spirv::testing::committed_profiles().expect("the profiles");
         for (stem, profile) in &profiles {
-            for arrayed in [false, true] {
-                if let Err(e) = own_level_draw(arrayed, profile) {
-                    panic!("{stem}, arrayed {arrayed}: {e}");
+            for source in [LevelSource::Plane, LevelSource::Array, LevelSource::Volume] {
+                if let Err(e) = own_level_draw(source, profile) {
+                    panic!("{stem}, {source:?}: {e}");
                 }
-                let module = fragment(arrayed).expect("the fragment module");
+                let module = fragment(source).expect("the fragment module");
                 if let Err(e) = crate::spirv::testing::check_valid(module, profile) {
-                    panic!("{stem}, arrayed {arrayed}: {e}");
+                    panic!("{stem}, {source:?}: {e}");
                 }
             }
         }

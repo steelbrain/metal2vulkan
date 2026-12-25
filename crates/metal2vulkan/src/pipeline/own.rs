@@ -13,7 +13,7 @@ mod samples;
 mod visibility;
 
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
-pub use levels::{own_level_draw, LevelBlock};
+pub use levels::{own_level_draw, LevelBlock, LevelSource};
 pub use samples::{
     own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
     YCbCrDraw,

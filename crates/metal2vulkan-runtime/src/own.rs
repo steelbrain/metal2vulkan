@@ -21,8 +21,8 @@ use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, OwnDrawModules, OwnKernel, SampleAspect,
-    SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
+    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, LevelSource, OwnDrawModules, OwnKernel,
+    SampleAspect, SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -36,10 +36,10 @@ pub(crate) struct DrawKey {
     pub(crate) samples: vk::SampleCountFlags,
 }
 
-/// What a draw that makes a texture's level from the one above it is made for: whether the
-/// texture's element is a 2D array's, and the format of the attachment. As many as the colour
-/// formats a device filters and renders, twice.
-type LevelKey = (bool, vk::Format);
+/// What a draw that makes a texture's level from the one above it is made for: the texture's
+/// element, and the format of the attachment. As many as the colour formats a device filters and
+/// renders, for each of the three elements.
+type LevelKey = (LevelSource, vk::Format);
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -572,9 +572,9 @@ impl OwnKernels {
             return Ok(pipeline);
         }
         let began = host_time();
-        let (arrayed, format) = key;
+        let (source, format) = key;
         let words =
-            own_level_draw(arrayed, core.translator.profile()).map_err(Error::translation)?;
+            own_level_draw(source, core.translator.profile()).map_err(Error::translation)?;
         let formats = [format];
         let states = DrawStates {
             of: (format, vk::SampleCountFlags::TYPE_1),

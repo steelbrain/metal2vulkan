@@ -5,12 +5,17 @@
 //! set 1's sampled-image array, at home, the level written through an attachment view of the
 //! view's format: one rendering a slice, a barrier between two levels, as the blit chain has.
 //!
-//! It takes a view of a 2D texture or 2D array that shaders read, of a format held as it is, read
-//! through no swizzle, whose image takes the colour attachment usage: every render target's does,
-//! and every other's whose format the device renders at its size (`Plan`'s `resolves`). Any other
-//! is [`Gap::MipmapFilter`].
+//! A cube's faces are read as a 2D array's slices, through a view of the runtime's own in set 1's
+//! fetch tail, as Vulkan fetches no texel of a cube. A 3D texture's level is drawn a depth plane at
+//! a time.
+//!
+//! It takes a texture that shaders read, of a format held as it is, read through no swizzle, whose
+//! image takes the colour attachment usage: every render target's does, and every other's whose
+//! format the device renders at its size, of a 3D texture where it may be viewed in another format
+//! (`Plan`'s `resolves`). Any other is [`Gap::MipmapFilter`], and so is a cube's on a device with
+//! no fetch tail, or a full one.
 
-use super::{BlitCommandEncoder, Touched};
+use super::{level_size, slices, BlitCommandEncoder, Touched};
 use crate::counters::{home_moves, Metric};
 use crate::error::{Error, Gap};
 use crate::hazard::Access;
@@ -20,18 +25,19 @@ use crate::texture::{Attachment, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
 use metal2vulkan::metal::TextureType;
-use metal2vulkan::pipeline::LevelBlock;
+use metal2vulkan::pipeline::{LevelBlock, LevelSource};
 use std::sync::Arc;
 
-/// One slice of a level: the view it is drawn through, and its parameter block's address.
+/// One slice of a level, or one of its depth planes: the view it is drawn through, and its
+/// parameter block's address.
 struct Slice {
     attachment: Attachment,
     block: u64,
 }
 
-/// The parameter block of the draw of slice `slice` of the level `into` texels large, from the
-/// level `level` above it, `from` texels large, of the texture's element `element`.
-fn block(element: u32, [level, slice]: [u32; 2], from: [u32; 2], into: [u32; 2]) -> Vec<u8> {
+/// The parameter block of the draw of slice, or depth plane, `slice` of the level `into` texels
+/// large, from the level `level` above it, `from` texels large, of the texture's element `element`.
+fn block(element: u32, [level, slice]: [u32; 2], from: [u32; 3], into: [u32; 3]) -> Vec<u8> {
     let mut block = vec![0; LevelBlock::BYTES as usize];
     for (at, word) in [
         (LevelBlock::TEXTURE_AT, element),
@@ -41,6 +47,8 @@ fn block(element: u32, [level, slice]: [u32; 2], from: [u32; 2], into: [u32; 2])
         (LevelBlock::FROM_AT + 4, from[1]),
         (LevelBlock::INTO_AT, into[0]),
         (LevelBlock::INTO_AT + 4, into[1]),
+        (LevelBlock::DEPTHS_AT, from[2]),
+        (LevelBlock::DEPTHS_AT + 4, into[2]),
     ] {
         block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
     }
@@ -58,9 +66,12 @@ impl BlitCommandEncoder {
         let d = *texture.descriptor();
         let pixel_format = d.pixel_format;
         let refused = Error::Unsupported(Gap::MipmapFilter { pixel_format });
-        let arrayed = match d.texture_type {
-            TextureType::Type2D => false,
-            TextureType::Type2DArray => true,
+        let source = match d.texture_type {
+            TextureType::Type2D => LevelSource::Plane,
+            TextureType::Type2DArray | TextureType::Cube | TextureType::CubeArray => {
+                LevelSource::Array
+            }
+            TextureType::Type3D => LevelSource::Volume,
             _ => return Err(refused),
         };
         let core = Arc::clone(self.parts().0);
@@ -74,20 +85,28 @@ impl BlitCommandEncoder {
         {
             return Err(refused);
         }
-        let Some(element) = texture.sampled_element()? else {
+        let element = match d.texture_type {
+            TextureType::Cube | TextureType::CubeArray => texture.faces_element()?,
+            _ => texture.sampled_element()?,
+        };
+        let Some(element) = element else {
             return Err(refused);
         };
-        let extent = |level: u32| [d.width, d.height].map(|side| (side >> level).max(1));
+        let extent = |level: u32| level_size(&d, level);
         // The views, the pipeline and the ring's blocks first: a refusal records nothing.
         let mut drawn = Vec::new();
         for level in 1..d.mipmap_level_count {
-            let mut slices = Vec::new();
-            for slice in 0..d.array_length {
-                slices.push(texture.attachment_view(level, slice, None, 1)?);
-            }
-            drawn.push(slices);
+            let views = match source {
+                LevelSource::Volume => (0..extent(level)[2])
+                    .map(|plane| texture.attachment_view(level, 0, Some(plane), 1))
+                    .collect::<Result<Vec<_>, Error>>()?,
+                _ => (0..slices(&d))
+                    .map(|slice| texture.attachment_view(level, slice, None, 1))
+                    .collect::<Result<Vec<_>, Error>>()?,
+            };
+            drawn.push(views);
         }
-        let pipeline = core.own.level_draw(&core, (arrayed, texture.format()))?;
+        let pipeline = core.own.level_draw(&core, (source, texture.format()))?;
         let building = self.building();
         // A segment of its own past a signal, which `touch` marks what the levels do in.
         building.open_segment()?;
@@ -140,7 +159,7 @@ impl BlitCommandEncoder {
                         command,
                         Some((pipeline, block)),
                         &attachments,
-                        into,
+                        [into[0], into[1]],
                     );
                 }
             }
