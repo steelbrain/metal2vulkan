@@ -3,7 +3,9 @@
 //! [`plan()`].
 //!
 //! The spaces a pointer may be in come forward from the casts that make pointers generic, through
-//! `getelementptr`, casts, `phi` and `select`. One of a single space, or null, stays what it is.
+//! `getelementptr`, casts, `phi` and `select`, and through the slots of thread memory that generic
+//! pointers pass through ([`cells`]). One of a single space, or null, stays what it
+//! is.
 //! One of several (a *mixed* pointer) becomes a tag, an `i32` holding 0 for null and 1, 2 or 3 for
 //! device, thread and threadgroup, and one *part* a space, whose value counts only where the tag
 //! names its space:
@@ -15,9 +17,12 @@
 //!   both;
 //! - a query asks the tag, and whether the part it names is null; `==` asks whether both tags name
 //!   one space and its parts are equal, or both pointers are null;
-//! - a cast to a named space is that space's part.
+//! - a cast to a named space is that space's part;
+//! - a slot that holds pointers of several spaces is taken apart as they are: beside its `alloca`
+//!   is one like it for the tags, and one for each space's parts, and a store or a load of such a
+//!   slot is that of the tag and of each part, at the same place of each.
 //!
-//! A mixed pointer met anywhere else (stored, in an aggregate, passed to a call, made
+//! A mixed pointer met anywhere else (stored in other memory, in an aggregate, passed to a call, made
 //! an integer, ordered) leaves the body as it was, refused as it was.
 //!
 //! [`plan()`]: super::plan::plan
@@ -33,8 +38,9 @@ use crate::ir::{Inst, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId,
 
 use super::super::out::Blocks;
 use super::super::rewrite::{filled, invariant, Renamed, UNBUILT};
-use super::plan::linked;
-use super::{atomic, Cx, Space};
+use super::cells::{self, Cells};
+use super::plan::{linked, Shared};
+use super::{atomic, Cx, Space, DEPTH};
 
 /// The spaces a part may have, by its number; the tag of the part numbered `k` is `k + 1`.
 const SPACES: [AddrSpace; 3] = [AddrSpace::Device, AddrSpace::Thread, AddrSpace::Threadgroup];
@@ -63,19 +69,103 @@ fn spaces(cx: &Cx<'_>, sets: &[u8], v: Value) -> Result<u8, Error> {
     })
 }
 
-/// The spaces each generic instruction may be in, to a fixpoint: sets only grow.
-fn flow(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Vec<u8>, Error> {
+/// The slots of thread memory generic pointers pass through, and the spaces each may hold.
+struct Slots {
+    cells: Option<Cells>,
+    sets: Vec<u8>,
+}
+
+impl Slots {
+    fn new(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Slots, Error> {
+        let cells = cells::find(cx, m, held)?;
+        let slots = cells.as_ref().map_or(0, |c| c.slots);
+        let sets = filled(m, held, slots, 0u8)?;
+        Ok(Slots { cells, sets })
+    }
+
+    /// The slot that generic load or store `i` reaches.
+    fn of(&self, i: InstId) -> Option<usize> {
+        self.cells.as_ref()?.reach(i)?.map(|s| s as usize)
+    }
+
+    /// The spaces slot `s` may hold.
+    fn set(&self, s: usize) -> u8 {
+        self.sets.get(s).copied().unwrap_or(OTHER)
+    }
+
+    /// Add `set` to slot `s`; whether it grew.
+    fn add(&mut self, s: usize, set: u8) -> bool {
+        let Some(slot) = self.sets.get_mut(s) else {
+            return false;
+        };
+        let grew = *slot | set != *slot;
+        *slot |= set;
+        grew
+    }
+
+    /// Carry the sets between the slots of one group, and from a copy's source to its destination;
+    /// whether one grew.
+    fn carry(&mut self, m: &mut Meter) -> Result<bool, Error> {
+        let mut grew = false;
+        for k in 0.. {
+            let Some(&(a, b)) = self.cells.as_ref().and_then(|c| c.links.get(k)) else {
+                break;
+            };
+            m.tick(1)?;
+            let set = self.set(a as usize) | self.set(b as usize);
+            grew |= self.add(a as usize, set);
+            grew |= self.add(b as usize, set);
+        }
+        for k in 0.. {
+            let Some(&(to, from)) = self.cells.as_ref().and_then(|c| c.moves.get(k)) else {
+                break;
+            };
+            m.tick(1)?;
+            grew |= self.add(to as usize, self.set(from as usize));
+        }
+        Ok(grew)
+    }
+
+    /// Whether slot `s` holds pointers of several spaces.
+    fn mixed(&self, s: usize) -> bool {
+        self.set(s).count_ones() > 1
+    }
+
+    /// Whether a copy moves the pointers of a slot that holds several spaces', or some one's into
+    /// one: the bytes copied hold no tag.
+    fn moved(&self) -> bool {
+        let moves = self.cells.as_ref().map_or(&[][..], |c| &c.moves);
+        (moves.iter()).any(|&(a, b)| self.mixed(a as usize) || self.mixed(b as usize))
+    }
+}
+
+/// The spaces each generic instruction may be in, to a fixpoint, and each slot of thread memory:
+/// sets only grow.
+fn flow(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<(Vec<u8>, Slots), Error> {
+    let mut slots = Slots::new(cx, m, held)?;
     let mut sets = filled(m, held, cx.body.insts.len(), 0u8)?;
     let mut grew = true;
     while grew {
         grew = false;
         for (i, inst) in cx.body.insts.iter() {
             m.tick(1)?;
+            if let (InstKind::Store { val, .. }, Some(s)) = (&inst.kind, slots.of(i)) {
+                let set = spaces(cx, &sets, *val)?;
+                grew |= slots.add(s, set);
+            }
             if !cx.generic(inst.ty) {
                 continue;
             }
             let mut set = 0;
             match (&inst.kind, linked(&inst.kind).as_slice()) {
+                (InstKind::Load { ptr, .. }, _) => {
+                    set = match (slots.of(i), Shared::of(cx, *ptr)) {
+                        (Some(s), _) => slots.set(s),
+                        // A buffer holds device pointers ([`Shared`]).
+                        (None, Some(Shared::Buffers)) => set_of(AddrSpace::Device),
+                        _ => OTHER,
+                    }
+                }
                 (_, []) => set = OTHER,
                 (InstKind::Cast { .. }, &[v]) if !cx.is_generic(v) => {
                     set = match cx.ty(v).and_then(|t| cx.parts.types.get(t)) {
@@ -94,8 +184,9 @@ fn flow(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Vec<u8>, Error> 
                 grew = true;
             }
         }
+        grew |= slots.carry(m)?;
     }
-    Ok(sets)
+    Ok((sets, slots))
 }
 
 /// A generic pointer taken apart: its tag, and its part in each space it may be in.
@@ -194,6 +285,9 @@ struct Split<'a> {
     cx: Cx<'a>,
     words: Words,
     sets: Vec<u8>,
+    slots: Slots,
+    /// The `alloca`s beside each one that has a slot of several spaces: the tags', and each part's.
+    beside: BTreeMap<InstId, (Value, [Value; SPACES.len()])>,
     out: Blocks,
     renamed: Renamed,
     /// The mixed pointers built.
@@ -307,6 +401,91 @@ impl Split<'_> {
         Ok(is)
     }
 
+    /// The `alloca` that `ptr` steps from, through address arithmetic alone.
+    fn alloca(&self, ptr: Value) -> Option<InstId> {
+        let mut v = ptr;
+        for _ in 0..=DEPTH {
+            let Value::Inst(i) = v else { return None };
+            v = match &self.cx.body.insts.get(i)?.kind {
+                InstKind::Alloca { .. } => return Some(i),
+                InstKind::Gep { base, .. } => *base,
+                InstKind::Cast {
+                    op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                    v,
+                }
+                | InstKind::Freeze(v) => *v,
+                _ => return None,
+            };
+        }
+        None
+    }
+
+    /// The place of `ptr`, an address in an `alloca`, in the one at `base` that is like it.
+    fn place(
+        &mut self,
+        ptr: Value,
+        base: Value,
+        depth: u32,
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        let lost = || invariant("an address of an alloca");
+        let Value::Inst(i) = ptr else {
+            return Err(lost());
+        };
+        let inst = self.cx.body.insts.get(i).ok_or_else(lost)?;
+        let from = match &inst.kind {
+            InstKind::Alloca { .. } => return Ok(base),
+            InstKind::Gep { base, .. } => *base,
+            InstKind::Cast { v, .. } | InstKind::Freeze(v) => *v,
+            _ => return Err(lost()),
+        };
+        if depth > DEPTH {
+            return Err(lost());
+        }
+        let from = self.place(from, base, depth + 1, m)?;
+        let mut kind = self.renamed.kind(&inst.kind);
+        match &mut kind {
+            InstKind::Gep { base: v, .. } | InstKind::Cast { v, .. } | InstKind::Freeze(v) => {
+                *v = from;
+            }
+            _ => return Err(lost()),
+        }
+        self.out.push(inst.ty, kind, m)
+    }
+
+    /// The `alloca`s beside the one that load or store `i` through `ptr` accesses, where the slot it
+    /// reaches holds pointers of several spaces.
+    fn held(&self, i: InstId, ptr: Value) -> Option<(Value, [Value; SPACES.len()])> {
+        self.beside.get(&self.alloca(ptr)?).copied().filter(|_| {
+            let slot = self.slots.of(i);
+            slot.is_some_and(|s| self.slots.mixed(s))
+        })
+    }
+
+    /// Whether generic load or store `i` reaches a slot of several spaces.
+    fn slotted(&self, i: InstId) -> bool {
+        self.slots.of(i).is_some_and(|s| self.slots.mixed(s))
+    }
+
+    /// The store or load `kind` of one word of a pointer, of `value` where a store, at the place of
+    /// `ptr` in the `alloca` at `base`.
+    fn word(
+        &mut self,
+        (kind, ty): (&InstKind, TypeId),
+        (ptr, base): (Value, Value),
+        value: Option<Value>,
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
+        let at = self.place(ptr, base, 0, m)?;
+        let mut kind = kind.clone();
+        match (&mut kind, value) {
+            (InstKind::Load { ptr, .. }, None) => *ptr = at,
+            (InstKind::Store { ptr, val, .. }, Some(v)) => (*ptr, *val) = (at, v),
+            _ => return Err(invariant("a load or a store of a pointer")),
+        }
+        self.out.push(ty, kind, m)
+    }
+
     /// The access `inst` through `p`, one branch of the tag for each space but the last, which is
     /// the arm of a null pointer too; its value, where it has one.
     fn access(&mut self, inst: &Inst, p: &Pointer, m: &mut Meter) -> Result<Value, Error> {
@@ -417,6 +596,23 @@ impl Split<'_> {
                 Some(p) => made = p,
                 None => return Ok(false),
             },
+            InstKind::Load {
+                ptr,
+                volatile: false,
+                atomic: None,
+                ..
+            } => {
+                let Some((tags, parts)) = self.held(i, *ptr) else {
+                    return Ok(false);
+                };
+                made.tag = self.word((&inst.kind, self.words.i32), (*ptr, tags), None, m)?;
+                for k in has {
+                    let base = (parts.get(k)).ok_or_else(|| invariant("a part's number"))?;
+                    let ty = self.words.generic;
+                    let part = self.word((&inst.kind, ty), (*ptr, *base), None, m)?;
+                    made.set(k, part);
+                }
+            }
             _ => return Ok(false),
         }
         self.pointers.insert(i, made);
@@ -429,6 +625,33 @@ impl Split<'_> {
         inst.kind
             .for_each_value(|v| mixed += u32::from(self.mixed(v)));
         let value = match &inst.kind {
+            InstKind::Store {
+                val,
+                ptr,
+                volatile: false,
+                atomic: None,
+                ..
+            } if self.slotted(i) => {
+                let (Some(p), Some((tags, parts))) = (self.pointer(*val)?, self.held(i, *ptr))
+                else {
+                    return Ok(false);
+                };
+                self.word((&inst.kind, inst.ty), (*ptr, tags), Some(p.tag), m)?;
+                for (part, base) in p.parts.iter().zip(parts) {
+                    if let Some(part) = *part {
+                        self.word((&inst.kind, inst.ty), (*ptr, base), Some(part), m)?;
+                    }
+                }
+                self.words.null
+            }
+            InstKind::Store { .. } if self.slotted(i) => return Ok(false),
+            InstKind::Alloca { .. } if self.beside.contains_key(&i) => {
+                let kind = self.renamed.kind(&inst.kind);
+                let mut like = || self.out.push(inst.ty, kind.clone(), m);
+                let (own, beside) = (like()?, (like()?, [like()?, like()?, like()?]));
+                self.beside.insert(i, beside);
+                own
+            }
             InstKind::ICmp { pred, a, b } if self.compares(*a, *b)? => {
                 let (Some(a), Some(b)) = (self.pointer(*a)?, self.pointer(*b)?) else {
                     return Ok(false);
@@ -534,7 +757,10 @@ pub(super) fn split(
         parts,
         params,
     };
-    let sets = flow(&cx, m, held)?;
+    let (sets, slots) = flow(&cx, m, held)?;
+    if slots.moved() {
+        return Ok(None);
+    }
     let mut missing = [words.null; SPACES.len()];
     let mut met = 0;
     for (inst, set) in body.insts.values().zip(&sets) {
@@ -566,11 +792,24 @@ pub(super) fn split(
         cx,
         words,
         sets,
+        slots,
+        beside: BTreeMap::new(),
         out: Blocks::default(),
         pointers: BTreeMap::new(),
         phis: Vec::new(),
         missing,
     };
+    for (i, inst) in body.insts.iter() {
+        if let InstKind::Load { ptr, .. } | InstKind::Store { ptr, .. } = &inst.kind {
+            if s.slotted(i) {
+                let Some(a) = s.alloca(*ptr) else {
+                    return Ok(None);
+                };
+                let none = s.words.null;
+                s.beside.insert(a, (none, [none; SPACES.len()]));
+            }
+        }
+    }
     // Per old block: its first new block and the one that holds its terminator. What a block reads
     // is built before it, in the order that puts a block after each that dominates it.
     let mut ends: Vec<Option<(BlockId, BlockId)>> = filled(m, held, body.blocks.len(), None)?;

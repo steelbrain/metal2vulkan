@@ -7454,7 +7454,8 @@ cache is answered compile-required on both.
 - Some pointers a kernel makes are refused on every device, as `Error::Translation`. A generic
   pointer (MSL 4.1's, of no address space) that points into one of two or three spaces as the run
   decides is read, written, stepped, compared for equality, asked its space, cast to a named one and
-  used by atomics; one that is stored, held in an aggregate, passed to a function the compiler
+  used by atomics, and passes through thread memory, an array of such pointers included; one that is
+  stored in other memory, held in an aggregate register, passed to a function the compiler
   keeps, made an integer or ordered against another is `Unsupported{GenericPointer(TwoSpaces)}`. One
   loaded from a buffer is a device pointer or null, as any other space's points at nothing once its
   threads are over; a kernel that stores another space's in a buffer and loads one from a buffer is

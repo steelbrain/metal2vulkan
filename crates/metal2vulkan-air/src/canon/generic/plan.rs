@@ -60,7 +60,7 @@ pub(super) fn linked(kind: &InstKind) -> Vec<Value> {
 /// entry that stores another space's pointer in one and loads a generic pointer from one is
 /// refused as two spaces. Threadgroup memory starts with none.
 #[derive(Clone, Copy)]
-enum Shared {
+pub(super) enum Shared {
     Buffers,
     Threadgroup,
 }
@@ -68,7 +68,7 @@ enum Shared {
 impl Shared {
     /// The shared memory `ptr` points into; `None` for thread memory and for a pointer whose space
     /// is not stated.
-    fn of(cx: &Cx<'_>, ptr: Value) -> Option<Shared> {
+    pub fn of(cx: &Cx<'_>, ptr: Value) -> Option<Shared> {
         match cx.ty(ptr).and_then(|t| cx.parts.types.get(t))? {
             Type::Ptr {
                 space: AddrSpace::Device | AddrSpace::Constant,

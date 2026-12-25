@@ -528,12 +528,19 @@ fn a_generic_pointer_of_two_spaces_is_read_in_the_arm_of_its_space() {
 }
 
 #[test]
-fn a_generic_pointer_of_two_spaces_in_memory_or_of_memory_is_refused() {
-    assert!(refused(
-        queried(Held::MixedStored),
-        GenericPointer::TwoSpaces
-    ));
-    assert!(refused(queried(Held::AnySlot), GenericPointer::TwoSpaces));
+fn thread_memory_holds_a_pointer_of_two_spaces_as_its_tag_and_a_pointer_of_each() {
+    for held in [Held::MixedStored, Held::AnySlot] {
+        let e = queried(held).unwrap_or_else(|e| panic!("{held:?}: {e}"));
+        let text = body_text(&e);
+        assert!(!names_generic(&e), "{held:?}: {text}");
+        // The memory of the tags and of each space's pointers, beside the original.
+        assert!(text.matches(" = alloca ").count() >= 4, "{held:?}: {text}");
+        assert_eq!(stored(&e).last(), Some(&None), "{held:?}: {text}");
+    }
+}
+
+#[test]
+fn a_generic_pointer_of_memory_or_of_an_array_of_two_spaces_is_refused() {
     assert!(refused(queried(Held::Overwritten), GenericPointer::Memory));
     assert!(refused(queried(Held::Escaped), GenericPointer::Memory));
     // An array's elements share one space.
