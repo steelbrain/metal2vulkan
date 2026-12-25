@@ -112,6 +112,8 @@ pub(crate) struct Stands {
     /// The image format queries the device's own kept answers asked of it
     /// (`Core::image_format_properties`).
     pub(crate) image_format_asks: AtomicU64,
+    /// The forms the device's own kept answers walked its profile for (`texture::Kept::form`).
+    pub(crate) forms_made: AtomicU64,
     /// The linear image query of a texture over a buffer refuses the input attachment usage
     /// (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling query makes the image
     /// without it does. Read in `texture::linear_refused`.

@@ -1,6 +1,7 @@
 //! What a texture's plan asks the device (`crate::facts`), under a device cfg, on every device of
 //! the cfg's kind: a descriptor made again asks the device's image format query nothing, its plan
-//! taking the answers its first make asked; the kept answers are bounded and go with the device;
+//! taking the answers its first make asked, and a view of a class made before walks the device's
+//! profile no more; the kept answers are bounded and go with the device;
 //! a plan from them is the plan from answers asked now, for every pixel format of every texture
 //! type and of several usages (each plan under the device cfgs is compared so, `texture::plan`);
 //! and a pixel format's minimum linear texture alignment is planned once for each usage it tries,
@@ -10,8 +11,8 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::{
-        PixelFormat, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
-        TextureUsage,
+        IndexClass, PixelFormat, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
+        TextureType, TextureUsage,
     };
     use std::sync::atomic::Ordering::Relaxed;
 
@@ -44,6 +45,41 @@ mod on_device {
                 again.0, again.1
             );
             assert_eq!(again, (0, 100), "{name}");
+        });
+    }
+
+    /// The first view of a class (its pixel format, type, usage and swizzle) walks the device's
+    /// profile once, and 100 more of the class, of other levels too, walk it no more. Each view's
+    /// form is compared with one made now (`texture::view_form`), so a difference panics.
+    #[test]
+    fn every_device_walks_the_profile_once_for_a_class_of_view() {
+        each_device(|name, _, device| {
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
+            d.mipmap_level_count = 3;
+            let texture = device.new_texture_for_views(&d);
+            let texture = texture.unwrap_or_else(|error| panic!("{name}: {error}"));
+            let made = || device.core().stands.forms_made.load(Relaxed);
+            const FIRST: u32 = 4096;
+            (device.grant_indices(IndexClass::Texture, FIRST, 128))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let mut index = FIRST;
+            let mut view = |pf, levels| {
+                let view =
+                    texture.new_texture_view(pf, TextureType::Type2D, levels, 0..1, Some(index));
+                index += 1;
+                drop(view.unwrap_or_else(|error| panic!("{name}: {pf:?}: {error}")));
+            };
+            let start = made();
+            view(PixelFormat::RGBA8UnormSRGB, 0..3);
+            assert_eq!(made() - start, 1, "{name}: the class's first view");
+            for level in 0..100 {
+                view(PixelFormat::RGBA8UnormSRGB, level % 3..3);
+            }
+            assert_eq!(made() - start, 1, "{name}: 100 more of the class");
+            view(PixelFormat::RGBA8Uint, 0..3);
+            assert_eq!(made() - start, 2, "{name}: another class's first");
         });
     }
 

@@ -12,8 +12,9 @@
 //! - the part of a plan the device profile alone decides (its form, the formats its image lists
 //!   and whether it is extended for their storage: `crate::texture`'s `form` and `listed`), for
 //!   each pixel format, texture type, usage, swizzle, sample count and extension asked
-//!   ([`FormKey`]), the descriptor's fields those read. A form the profile refuses is not kept:
-//!   its refusal is asked again.
+//!   ([`FormKey`]), the descriptor's fields those read; and the form alone for each class of view
+//!   of a texture's image, which lists no formats. A form the profile refuses is not kept: its
+//!   refusal is asked again.
 //!
 //! Neither holds anything that depends on an image or its memory: the extent, levels and layers
 //! of each texture are compared against the kept answer's limits at each make, and memory
@@ -132,8 +133,9 @@ pub(crate) struct FormKey {
     pub(crate) usage: TextureUsage,
     pub(crate) swizzle: TextureSwizzleChannels,
     pub(crate) sample_count: u32,
-    /// Whether the plan is extended for its views' storage where it takes it (`Plan::extended`).
-    pub(crate) extend: bool,
+    /// Whether the plan is extended for its views' storage where it takes it (`Plan::extended`),
+    /// or `None` for the form alone, a view's of another texture's image.
+    pub(crate) extend: Option<bool>,
 }
 
 /// The device's kept answers ([module docs](self)).

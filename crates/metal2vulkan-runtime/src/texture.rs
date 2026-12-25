@@ -5335,6 +5335,62 @@ struct Kept<'a> {
     counters: Option<&'a Counters>,
 }
 
+impl Kept<'_> {
+    /// The part of a plan the device profile alone decides, from the descriptor's format, type,
+    /// swizzle and sample count and the usage, and kept by those (`crate::facts::FormKey`):
+    /// [`form`]'s, with what [`listed`] adds for an image of its own that `extend` states, or
+    /// `None` for a view of another texture's image. The key holds no level count, which [`form`]
+    /// reads of a linear padded plane ([`padded_plane`]): a caller asks one of a single level only.
+    fn form(
+        self,
+        core: &Core,
+        d: &TextureDescriptor,
+        usage: TextureUsage,
+        extend: Option<bool>,
+    ) -> Result<Plan, Error> {
+        let key = crate::facts::FormKey {
+            pixel_format: d.pixel_format,
+            texture_type: d.texture_type,
+            usage,
+            swizzle: d.swizzle,
+            sample_count: d.sample_count,
+            extend,
+        };
+        let profile = core.translator.profile();
+        self.facts.form(key, self.counters, || {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            if self.counters.is_some() {
+                (core.stands.forms_made).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            let plan = form(profile, d, usage)?;
+            Ok(match extend {
+                Some(extend) => listed(profile, d, usage, plan, extend),
+                None => plan,
+            })
+        })
+    }
+}
+
+/// [`form`]'s plan of a view of `d` and `usage` over another texture's image, from what the device
+/// keeps ([`Kept::form`]): a view of a class made before walks no profile.
+fn view_form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan, Error> {
+    if d.mipmap_level_count != 1 && padded_plane(d.pixel_format).is_some() {
+        return form(core.translator.profile(), d, usage);
+    }
+    let kept = Kept {
+        facts: &core.facts,
+        counters: Some(&core.counters),
+    };
+    let taken = kept.form(core, d, usage, None);
+    // The device tests compare every view's form from the kept answers with one made now.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    assert!(
+        taken.as_ref().ok() == form(core.translator.profile(), d, usage).as_ref().ok(),
+        "a view of {d:?} from the kept answers is not the one made now"
+    );
+    taken
+}
+
 /// [`plan`]'s plan, its answers from `kept`.
 fn plan_from(
     core: &Core,
@@ -5364,7 +5420,6 @@ fn planned(
     shape: &Shape,
     extend: bool,
 ) -> Result<Plan, Error> {
-    let profile = core.translator.profile();
     let pf = d.pixel_format;
     let gap = |cause| {
         Error::Unsupported(Gap::TextureFormat {
@@ -5372,23 +5427,11 @@ fn planned(
             cause,
         })
     };
-    // FormKey omits levels. Check even on a cache hit. Views call form directly.
+    // FormKey omits levels. Check even on a cache hit.
     if d.mipmap_level_count != 1 && padded_plane(pf).is_some() {
         return Err(gap(TextureFormatCause::Conversion));
     }
-    // The parts the device profile alone decides, from the descriptor's format, type, swizzle and
-    // sample count and the usage: kept by those (`crate::facts::FormKey`).
-    let key = crate::facts::FormKey {
-        pixel_format: pf,
-        texture_type: d.texture_type,
-        usage,
-        swizzle: d.swizzle,
-        sample_count: d.sample_count,
-        extend,
-    };
-    let mut plan = kept.facts.form(key, kept.counters, || {
-        form(profile, d, usage).map(|plan| listed(profile, d, usage, plan, extend))
-    })?;
+    let mut plan = kept.form(core, d, usage, Some(extend))?;
     // A texture of a format with a second plane that shaders read or a pass renders holds the
     // plane in an image of its own ([`Image`]'s `plane`): one of a type but 2D, or that shaders
     // read on a device that holds no set 2 layout (`crate::arrays`), whose element the plane's
@@ -9096,7 +9139,7 @@ impl Texture {
         // A view takes its descriptor's checks but the swizzle's with its usage, which Metal
         // makes of a texture's own descriptor alone.
         let (shape, usage) = checked(&d)?;
-        let mut plan = form(inner.core.translator.profile(), &d, usage)?;
+        let mut plan = view_form(&inner.core, &d, usage)?;
         // A view of a format with a second plane, or of a texture holding one, that shaders read
         // or a pass renders: in the texture's own format, over a second plane the texture holds
         // (its image's, or a surface's alpha plane), it takes that plane of its own levels and

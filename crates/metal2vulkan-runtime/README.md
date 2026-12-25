@@ -343,8 +343,8 @@ in its memory.
   least recently used entry past their capacity: the image format query's answer, by everything the
   query reads (format, image type, tiling, usage, flags and the formats the image lists; at most
   4,096), and the part of a plan the device's profile alone decides, by pixel format, texture type,
-  usage, swizzle and sample count (at most 1,024; a refusal is asked again). So a descriptor of a
-  class made before asks the device nothing; its extent, levels and layers are compared at each plan
+  usage, swizzle and sample count (at most 1,024; a refusal is asked again), a texture's and a
+  view's apart. So a descriptor of a class made before asks the device nothing; its extent, levels and layers are compared at each plan
   against the kept limits, and its memory requirements are asked per image. `Gauges::texture_facts`
   counts both maps' entries, and they go with the device. A lookup holds its map's lock for a hash
   lookup and a copy of the entry, and a miss asks with no lock held. Vulkan states no sentence that
