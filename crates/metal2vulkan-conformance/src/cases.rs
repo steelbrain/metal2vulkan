@@ -91,6 +91,7 @@ pub mod copy_offsets;
 pub mod copy_out_strides;
 pub mod cube_reads;
 pub mod debug_info_library;
+pub mod decoder_outputs;
 pub mod denormal_word_fetches;
 pub mod depth_clear_codes;
 pub mod depth_colour_reads;
@@ -677,6 +678,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(screen_sized::all()),
         boxed(screen_kinds::all()),
         boxed(screen_memory::all()),
+        boxed(decoder_outputs::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

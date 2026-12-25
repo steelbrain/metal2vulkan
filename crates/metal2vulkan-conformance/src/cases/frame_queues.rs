@@ -82,19 +82,19 @@ pub fn all() -> Vec<Scene> {
 
 /// The two queues' turns, in the order they run, and the buffers they leave a picture in.
 #[derive(Default)]
-struct Turns {
+pub(super) struct Turns {
     /// Each turn: whether it is the second queue's, and its work.
-    turns: Vec<(bool, Vec<RenderWork>)>,
+    pub(super) turns: Vec<(bool, Vec<RenderWork>)>,
     /// Each picture's name, its buffer, its bytes, what an element is and how many lie in a row.
-    shown: Vec<(String, Handle, usize, Element, u32)>,
+    pub(super) shown: Vec<(String, Handle, usize, Element, u32)>,
 }
 
 impl Turns {
-    fn main(&mut self, work: Vec<RenderWork>) {
+    pub(super) fn main(&mut self, work: Vec<RenderWork>) {
         self.turns.push((false, work));
     }
 
-    fn other(&mut self, work: Vec<RenderWork>) {
+    pub(super) fn other(&mut self, work: Vec<RenderWork>) {
         self.turns.push((true, work));
     }
 
@@ -113,7 +113,10 @@ impl Turns {
 
 /// Run what `build` states with the command buffers committed in their order, and with the second
 /// queue's first. Each turn waits for the last one's value and signals its own.
-fn both_orders(b: &mut Bench<'_>, build: fn(&mut Bench<'_>) -> Result<Turns, Abort>) {
+pub(super) fn both_orders(
+    b: &mut Bench<'_>,
+    build: impl Fn(&mut Bench<'_>) -> Result<Turns, Abort>,
+) {
     for (name, ahead) in [("in-order", false), ("second-queue-first", true)] {
         b.row(name, |b| {
             let Turns { turns, shown } = build(b)?;
@@ -131,13 +134,21 @@ fn both_orders(b: &mut Bench<'_>, build: fn(&mut Bench<'_>) -> Result<Turns, Abo
                 queued.sort_by_key(|queued| !queued.other);
             }
             b.render_on_queues(&queued)?;
-            for (name, buffer, length, element, across) in shown {
-                let bytes = b.read(buffer, length)?;
-                b.shows(&name, bytes, element, across);
-            }
-            Ok::<(), Abort>(())
+            show(b, shown)
         });
     }
+}
+
+/// Emit what each buffer of [`Turns::shown`] holds.
+pub(super) fn show(
+    b: &mut Bench<'_>,
+    shown: Vec<(String, Handle, usize, Element, u32)>,
+) -> Result<(), Abort> {
+    for (name, buffer, length, element, across) in shown {
+        let bytes = b.read(buffer, length)?;
+        b.shows(&name, bytes, element, across);
+    }
+    Ok(())
 }
 
 /// The attachment of `texture` that frame `at` draws on: cleared by the first.
