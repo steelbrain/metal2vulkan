@@ -128,7 +128,7 @@ const TWO_PLANES: PixelFormat = PixelFormat::RGB10A82PXR10;
 const YCBCR: PixelFormat = PixelFormat::YCBCR84202P;
 
 /// The rows of [`READ`].
-const ROWS: [Read; 10] = [
+const ROWS: [Read; 11] = [
     read("gbgr422-swizzled", From::Host, PixelFormat::GBGR422, READS).swizzled(),
     read("bgrg422-swizzled", From::Host, PixelFormat::BGRG422, READS).swizzled(),
     read(
@@ -160,6 +160,8 @@ const ROWS: [Read; 10] = [
     read("two-planes-over-a-buffer", From::Buffer, TWO_PLANES, READS),
     read("ycbcr-swizzled", From::Surface, YCBCR, READS).swizzled(),
     read("ycbcr-view", From::Surface, YCBCR, READS).viewed(YCBCR, PLAIN),
+    read("ycbcr-view-srgb", From::Surface, YCBCR, READS)
+        .viewed(PixelFormat::YCBCR84202PSRGB, PLAIN),
 ];
 
 /// The bytes of the `420f` surface: [`H`] rows of luma, then one of chroma pairs.

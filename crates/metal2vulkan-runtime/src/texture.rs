@@ -9416,9 +9416,9 @@ impl Texture {
     /// lowered for the texture read it alike; nothing is copied. It has no image of floats: a pass
     /// into it is refused at its start ([`YCbCrPlanesGap::RenderTarget`]).
     ///
-    /// Err: [`Refusal::TextureViewFormat`] for a pixel format Metal views it in under no usage;
-    /// [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::View`] for any other format or texture type but
-    /// its own, and of [`YCbCrPlanesGap::Swizzle`] for a swizzle other than each channel's own;
+    /// Err: [`Refusal::TextureViewFormat`] for a pixel format of one plane, which Metal views it in
+    /// under no usage; [`Gap::YCbCrPlanes`] of [`YCbCrPlanesGap::View`] for any other format or
+    /// texture type but its own, its sRGB twin among them, which Metal makes a view in, and of [`YCbCrPlanesGap::Swizzle`] for a swizzle other than each channel's own;
     /// [`Refusal::TextureIndex`]; what placing it at `index` answers.
     fn planes_view(
         &self,
@@ -9428,7 +9428,9 @@ impl Texture {
     ) -> Result<Texture, Error> {
         let inner = &self.inner;
         let d = inner.descriptor;
-        if !formats::views_with_usage(d.pixel_format, pixel_format) {
+        let viewed =
+            formats::views_with_usage(d.pixel_format, pixel_format) || formats::ycbcr(pixel_format);
+        if !viewed {
             return Err(Error::Refused(Refusal::TextureViewFormat {
                 texture: d.pixel_format,
                 view: pixel_format,

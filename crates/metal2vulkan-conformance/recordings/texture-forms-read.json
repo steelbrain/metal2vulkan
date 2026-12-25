@@ -162,6 +162,16 @@
                       }
                     },
                     {
+                      "name": "ycbcr-view-srgb",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "97b06eba215503ef891b5db7ce0493237b7eedd22f70312d3288a122b7796e50"
+                        }
+                      }
+                    },
+                    {
                       "name": "surface",
                       "observed": {
                         "value": "absent",
@@ -1143,6 +1153,114 @@
                   "observed": {
                     "value": {
                       "bytes": "AICzPgAAAAAAgCk+AACAPwDApj4AAAs+AEDiPgAAgD8AAAE+AEDQPgDgVz8AAIA/AADEPQAAHj8AAIA/AACAPwAAgD8AwCc/ACBkPwAAgD8AwIg+AACdPQBAxD4AAIA/AAAAAACAFz4AoBU/AACAPwAAAAAAQLc+AKBaPwAAgD8="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 128
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 4,
+                        "row_pitch": 16,
+                        "rows": 8,
+                        "image_pitch": 128,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/surface",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/view",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ycbcr-view-srgb/texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AIDOPQAAAAAAAL88AACAPwDAsT0AAIc8AEAoPgAAgD8AAG48AAANPgD4LT8AAIA/AAAaPABwrT4AAIA/AACAPwAAgD8A8MU+ACBFPwAAgD8AgG09AADgOwDA+D0AAIA/AAAAAAAAnTwA4Jk+AACAPwAAAAAAANg9AAAzPwAAgD8="
                     },
                     "shape": {
                       "bytes": {
