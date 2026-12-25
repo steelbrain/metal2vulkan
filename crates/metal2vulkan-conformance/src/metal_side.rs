@@ -9493,6 +9493,9 @@ impl MetalSide {
         if let Some(plane) = &over.plane {
             return self.target_over_a_buffers_surface(spec, over, plane);
         }
+        if let Some(video) = &over.video {
+            return self.target_over_a_video_plane(spec, over, video);
+        }
         let buffer = self.held(over.buffer)?;
         // SAFETY: the descriptor constructor reads only the format and the size it is given.
         let descriptor = unsafe {
@@ -9536,41 +9539,89 @@ impl MetalSide {
         let pitch = u32::try_from(over.bytes_per_row)
             .map_err(|_| Failure::named("NoSuchPitch", over.bytes_per_row.to_string()))?;
         let plane = crate::surface::PlaneSpec::new(0, plane.size, pitch, plane.texel, 0);
-        let held = (self.surfaces_of_buffers.iter()).find(|(buffer, _)| *buffer == over.buffer);
-        let at = match held {
-            Some(&(_, at)) => at,
-            None => {
-                let bytes = {
-                    let buffer = self.held(over.buffer)?;
-                    // SAFETY: the buffer's own shared storage, whole, and no command uses it.
-                    unsafe {
-                        std::slice::from_raw_parts(
-                            buffer.contents().as_ptr().cast::<u8>(),
-                            buffer.length(),
-                        )
-                        .to_vec()
-                    }
-                };
-                let surface = crate::metal_surface::Surface::single_plane(
-                    None,
-                    plane.plane,
-                    plane.texel,
-                    plane.row_pitch,
-                    plane.pad,
-                )
-                .map_err(|why| Failure::named("IOSurfaceCreate", why))?;
-                surface
-                    .is_as_asked(plane.plane, plane.row_pitch)
-                    .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
-                surface
-                    .fill(&bytes)
-                    .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
-                self.surfaces.push(surface);
-                let at = self.surfaces.len() - 1;
-                self.surfaces_of_buffers.push((over.buffer, at));
-                at
+        let at = self.surface_of_a_buffer(over.buffer, |_| {
+            let surface = crate::metal_surface::Surface::single_plane(
+                None,
+                plane.plane,
+                plane.texel,
+                plane.row_pitch,
+                plane.pad,
+            )
+            .map_err(|why| Failure::named("IOSurfaceCreate", why))?;
+            surface
+                .is_as_asked(plane.plane, plane.row_pitch)
+                .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
+            Ok(surface)
+        })?;
+        self.target_over_a_surface(spec, at, 0)
+    }
+
+    /// [`Self::target_over_a_buffers_surface`] of one plane of a surface of two.
+    fn target_over_a_video_plane(
+        &mut self,
+        spec: &TargetSpec,
+        over: &crate::render::OverBuffer,
+        video: &crate::render::VideoPlane,
+    ) -> Answer<Handle> {
+        let [width, height] = video.size.map(u64::from);
+        let plane = |at: usize, halved: u64, codes: u64| crate::metal_surface::PlaneLayout {
+            width: width / halved,
+            height: height / halved,
+            offset: video.planes[at].0,
+            bytes_per_row: video.planes[at].1,
+            bytes_per_element: codes * u64::from(video.code),
+        };
+        let planes = [plane(0, 1, 1), plane(1, 2, 2)];
+        let at = self.surface_of_a_buffer(over.buffer, |length| {
+            crate::metal_surface::planes_hold_their_texels(&planes, length)
+                .map_err(|why| Failure::named("PlanesPastTheBuffer", why))?;
+            let surface =
+                crate::metal_surface::Surface::two_plane(video.ostype, video.size, &planes, length)
+                    .map_err(|why| Failure::named("IOSurfaceCreate", why))?;
+            surface
+                .planes_are_as_asked(&planes)
+                .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
+            Ok(surface)
+        })?;
+        self.target_over_a_surface(spec, at, video.plane as usize)
+    }
+
+    /// Where the surface `buffer` stands for is held: the one made at the first texture over it, or
+    /// the one `make` answers for the buffer's length, filled with the buffer's bytes.
+    fn surface_of_a_buffer(
+        &mut self,
+        buffer: Handle,
+        make: impl FnOnce(usize) -> Answer<crate::metal_surface::Surface>,
+    ) -> Answer<usize> {
+        if let Some(&(_, at)) = (self.surfaces_of_buffers.iter()).find(|(held, _)| *held == buffer)
+        {
+            return Ok(at);
+        }
+        let bytes = {
+            let buffer = self.held(buffer)?;
+            // SAFETY: the buffer's own shared storage, whole, and no command uses it.
+            unsafe {
+                std::slice::from_raw_parts(buffer.contents().as_ptr().cast::<u8>(), buffer.length())
+                    .to_vec()
             }
         };
+        let surface = make(bytes.len())?;
+        surface
+            .fill(&bytes)
+            .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
+        self.surfaces.push(surface);
+        let at = self.surfaces.len() - 1;
+        self.surfaces_of_buffers.push((buffer, at));
+        Ok(at)
+    }
+
+    /// The target over plane `plane` of the surface held at `at`.
+    fn target_over_a_surface(
+        &mut self,
+        spec: &TargetSpec,
+        at: usize,
+        plane: usize,
+    ) -> Answer<Handle> {
         // SAFETY: the descriptor constructor reads only the format and the size it is given.
         let descriptor = unsafe {
             MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
@@ -9582,7 +9633,7 @@ impl MetalSide {
         };
         descriptor.setUsage(target_usage(spec));
         descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = self.texture_of_surface(&descriptor, &self.surfaces[at])?;
+        let texture = self.texture_of_surface(&descriptor, &self.surfaces[at], plane)?;
         Ok(keep(&mut self.textures, texture))
     }
 
@@ -9648,7 +9699,7 @@ impl MetalSide {
         surface
             .is_as_asked(plane.plane, plane.row_pitch)
             .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
-        let texture = self.texture_of_surface(&descriptor, &surface)?;
+        let texture = self.texture_of_surface(&descriptor, &surface, 0)?;
         let handle = keep(&mut self.textures, texture);
         let at = self.surfaces.len();
         self.surfaces.push(surface);
@@ -9660,15 +9711,16 @@ impl MetalSide {
         Ok(handle)
     }
 
-    /// `newTextureWithDescriptor:iosurface:plane:` of plane 0, by selector.
+    /// `newTextureWithDescriptor:iosurface:plane:` of plane `at`, by selector.
     ///
-    /// The plane's bytes are already the pad byte: [`crate::metal_surface::Surface::single_plane`]
-    /// sets them, so there is no window in which Metal could read a surface this side had not
-    /// written.
+    /// The surface's bytes are already the case's or the pad byte
+    /// ([`crate::metal_surface::Surface::single_plane`] sets it), so there is no window in which
+    /// Metal could read a surface this side had not written.
     fn texture_of_surface(
         &self,
         descriptor: &MTLTextureDescriptor,
         surface: &crate::metal_surface::Surface,
+        at: usize,
     ) -> Answer<Retained<ProtocolObject<dyn MTLTexture>>> {
         let selector = objc2::sel!(newTextureWithDescriptor:iosurface:plane:);
         require_selector(
@@ -9684,7 +9736,7 @@ impl MetalSide {
                 &*self.device,
                 newTextureWithDescriptor: descriptor,
                 iosurface: surface.as_ptr(),
-                plane: 0usize,
+                plane: at,
             ]
         };
         texture.ok_or_else(|| Failure::named("NewTextureWithIoSurface", "returned nil"))

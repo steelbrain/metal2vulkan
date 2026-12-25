@@ -175,6 +175,24 @@ pub struct OverBuffer {
     /// (`newTextureWithDescriptor:iosurface:plane:`): Metal's side makes one surface of the buffer's
     /// bytes for every texture over it, and the runtime's keeps the buffer.
     pub plane: Option<PlaneTexels>,
+    /// The surface and the plane of it, where the buffer stands for a surface of two planes. Metal's
+    /// side makes one surface of the buffer's bytes for every texture over either plane.
+    pub video: Option<VideoPlane>,
+}
+
+/// One plane of a 4:2:0 surface of two planes, luma first, that a buffer stands for from byte 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoPlane {
+    /// The surface's four-character OSType.
+    pub ostype: [u8; 4],
+    /// The picture's width and height, both even. Chroma has half of each.
+    pub size: [u32; 2],
+    /// The bytes of one code: 1, or 2 for a 10-bit surface.
+    pub code: u32,
+    /// Each plane's first byte and its `bytesPerRow`.
+    pub planes: [(u64, u64); 2],
+    /// The plane the texture lies over, 0 or 1.
+    pub plane: u32,
 }
 
 /// The plane of the surface a buffer stands for: its texels, which a texture over it need not be of.
@@ -195,6 +213,7 @@ impl OverBuffer {
             bytes_per_row,
             row_bytes,
             plane: None,
+            video: None,
         }
     }
 
@@ -203,6 +222,17 @@ impl OverBuffer {
     pub const fn of_a_surface(mut self, plane: PlaneTexels) -> Self {
         self.plane = Some(plane);
         self
+    }
+
+    /// The target over plane `video.plane` of the two-plane surface `buffer` stands for, whole.
+    pub const fn of_a_video_surface(buffer: Handle, video: VideoPlane) -> Self {
+        let (offset, bytes_per_row) = video.planes[video.plane as usize];
+        // A row of luma has a code for each of the picture's columns, and one of chroma half as many
+        // pairs: the same bytes.
+        let row_bytes = (video.size[0] * video.code) as u64;
+        let mut over = Self::new(buffer, offset, bytes_per_row, row_bytes);
+        over.video = Some(video);
+        over
     }
 
     /// Why handing this backing to Metal would end the process, where it would.
@@ -232,6 +262,17 @@ impl OverBuffer {
             bytes.extend(b"newTextureWithDescriptor:iosurface:plane:");
             for word in [plane.size[0], plane.size[1], plane.texel] {
                 bytes.extend(word.to_le_bytes());
+            }
+        }
+        if let Some(video) = &self.video {
+            bytes.extend(b"newTextureWithDescriptor:iosurface:plane:");
+            bytes.extend(video.ostype);
+            for word in [video.size[0], video.size[1], video.code, video.plane] {
+                bytes.extend(word.to_le_bytes());
+            }
+            for (offset, row) in video.planes {
+                bytes.extend(offset.to_le_bytes());
+                bytes.extend(row.to_le_bytes());
             }
         }
         bytes

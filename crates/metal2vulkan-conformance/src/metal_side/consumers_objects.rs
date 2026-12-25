@@ -384,7 +384,7 @@ impl MetalSide {
                 let () = msg_send![&*descriptor, setFramebufferOnly: only];
                 let () = msg_send![&*descriptor, setIsDrawable: drawable];
             }
-            let texture = self.texture_of_surface(&descriptor, &surface)?;
+            let texture = self.texture_of_surface(&descriptor, &surface, 0)?;
             facts = told(facts, name.to_string(), &texture)?;
             let view = some(
                 texture.newTextureViewWithPixelFormat(MTLPixelFormat::BGRA8Unorm_sRGB),
@@ -630,8 +630,8 @@ impl MetalSide {
             true => MTLStorageMode::Shared,
             false => MTLStorageMode::Managed,
         });
-        let written = self.texture_of_surface(&descriptor, &surface)?;
-        let read = self.texture_of_surface(&descriptor, &surface)?;
+        let written = self.texture_of_surface(&descriptor, &surface, 0)?;
+        let read = self.texture_of_surface(&descriptor, &surface, 0)?;
         let ahead = some(
             device.newBufferWithLength_options(BEFORE, MTLResourceOptions::StorageModePrivate),
             "NewBuffer",

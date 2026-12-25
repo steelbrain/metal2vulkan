@@ -67,7 +67,7 @@ impl Turning for Metal<'_> {
         };
         descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
         descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = (self.side).texture_of_surface(&descriptor, &self.surfaces[surface])?;
+        let texture = (self.side).texture_of_surface(&descriptor, &self.surfaces[surface], 0)?;
         self.textures[through] = Some(texture);
         Ok(())
     }

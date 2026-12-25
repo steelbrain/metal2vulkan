@@ -285,6 +285,7 @@ pub mod stencil_resolved_sample;
 pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod surface_fills;
+pub mod surface_targets;
 pub mod surface_textures;
 pub mod surface_turns;
 pub mod swizzled_storage;
@@ -586,6 +587,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(drawn_objects::all()),
         boxed(plane_textures::all()),
         boxed(host_texels::all()),
+        boxed(surface_targets::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),

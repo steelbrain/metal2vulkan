@@ -6252,6 +6252,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - The levels `generate_mipmaps` makes of a `BGR10_XR` texture hold in each word's two top bits the
   average of the level above's, where an M3 Max writes ones (`blit-generated-mipmaps-bgr10xr`).
   No shader reads them: a program sees them only in a level's bytes it copies out.
+- A pass that loads a `BGR10_XR` target leaves the two top bits of a word no draw writes as they
+  were, where a pass of Metal's writes them as ones in texels it only loads (an Apple M3 Max, macOS
+  27.0.1, `surface-targets-of-each-format`, which compares the other thirty). A draw's store writes
+  them as ones on both. No channel holds them and no shader reads them: only the host, or a copy,
+  that reads the target's raw bytes sees them.
 - A fill whose whole words are fewer than 64 KiB and start at a nonzero multiple of 64 KiB of the
   `VkBuffer` its bytes lie in, a blit's `fill_buffer` or a zero fill in the upload, writes its first
   word by one `vkCmdUpdateBuffer` of four inline bytes and the rest by `vkCmdFillBuffer`, one
