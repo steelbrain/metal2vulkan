@@ -371,6 +371,7 @@ pub mod vertex_offset_misaligned;
 pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
 pub mod vertex_unread_attributes;
+pub mod video_frames;
 pub mod viewport_cuts;
 pub mod viewport_maps;
 pub mod visibility;
@@ -660,6 +661,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(renderer_frames::all()),
         boxed(compositor_layers::all()),
         boxed(renderer_passes::all()),
+        boxed(video_frames::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),

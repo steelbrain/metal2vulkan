@@ -103,9 +103,45 @@ impl Placed {
     /// [`Placed::steps`] with each texel `scale` pixels wide and high.
     pub(super) fn enlarged(
         &self,
-        (texture, size): (Handle, [u32; 2]),
+        texture: (Handle, [u32; 2]),
         (from, extent): ([u32; 2], [u32; 2]),
         (at, scale): ([i32; 2], u32),
+        onto: ([f32; 4], [u32; 2]),
+    ) -> Vec<RenderStep> {
+        let scale = scale as f32;
+        let begins = [0, 1].map(|axis| at[axis] as f32 - scale * from[axis] as f32);
+        let axes = [[scale, 0.0], [0.0, scale]];
+        self.mapped(texture, (from, extent), (axes, begins), onto)
+    }
+
+    /// [`Placed::steps`] with the part turned clockwise by `quarters` quarter turns, and the corner
+    /// that then lies at the top and the left at pixel `at`.
+    pub(super) fn turned(
+        &self,
+        texture: (Handle, [u32; 2]),
+        (from, extent): ([u32; 2], [u32; 2]),
+        (at, quarters): ([i32; 2], u32),
+        onto: ([f32; 4], [u32; 2]),
+    ) -> Vec<RenderStep> {
+        let [right, bottom] = [0, 1].map(|axis| (from[axis] + extent[axis]) as f32);
+        let [left, top] = from.map(|n| n as f32);
+        let (axes, [x, y]) = match quarters % 4 {
+            0 => ([[1.0, 0.0], [0.0, 1.0]], [-left, -top]),
+            1 => ([[0.0, 1.0], [-1.0, 0.0]], [bottom, -left]),
+            2 => ([[-1.0, 0.0], [0.0, -1.0]], [right, bottom]),
+            _ => ([[0.0, -1.0], [1.0, 0.0]], [-top, right]),
+        };
+        let begins = [at[0] as f32 + x, at[1] as f32 + y];
+        self.mapped(texture, (from, extent), (axes, begins), onto)
+    }
+
+    /// The steps that draw the `extent` texels at `from`, texel (x, y) at the pixel `begins` moved by x
+    /// of the first of `axes` and by y of the second.
+    fn mapped(
+        &self,
+        (texture, size): (Handle, [u32; 2]),
+        (from, extent): ([u32; 2], [u32; 2]),
+        (axes, begins): ([[f32; 2]; 2], [f32; 2]),
         (tint, screen): ([f32; 4], [u32; 2]),
     ) -> Vec<RenderStep> {
         let [left, top, width, height] = [from[0], from[1], extent[0], extent[1]].map(|n| n as f32);
@@ -116,13 +152,15 @@ impl Placed {
         let corners = [[u0, v0], [u1, v0], [u0, v1], [u1, v0], [u1, v1], [u0, v1]];
         // The columns of the matrix that takes a texel's place in the texture to the screen's.
         let half = screen.map(|side| side as f32 / 2.0);
-        let scale = scale as f32;
         let mut uniforms = [0.0f32; 24];
-        uniforms[0] = scale * size[0] as f32 / half[0];
-        uniforms[5] = -scale * size[1] as f32 / half[1];
+        for (column, axis) in axes.into_iter().enumerate() {
+            let side = size[column] as f32;
+            uniforms[4 * column] = axis[0] * side / half[0];
+            uniforms[4 * column + 1] = 0.0 - axis[1] * side / half[1];
+        }
         uniforms[10] = 1.0;
-        uniforms[12] = (at[0] as f32 - scale * left) / half[0] - 1.0;
-        uniforms[13] = 1.0 - (at[1] as f32 - scale * top) / half[1];
+        uniforms[12] = begins[0] / half[0] - 1.0;
+        uniforms[13] = 1.0 - begins[1] / half[1];
         uniforms[15] = 1.0;
         let bytes =
             |floats: &[f32]| -> Vec<u8> { floats.iter().flat_map(|v| v.to_le_bytes()).collect() };

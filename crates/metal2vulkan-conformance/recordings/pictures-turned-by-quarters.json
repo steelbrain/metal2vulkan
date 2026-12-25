@@ -1,0 +1,405 @@
+{
+  "format": 1,
+  "case": "pictures-turned-by-quarters",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_vertex",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_fragment",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "four-turns/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c15754ff549a4b9d8a6454a1d89736b6ae35f32033d25fb1da1862ff03893c6d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9fb3833708c06138f6c2e656997b610b3f95297f3c9b4e56a71c666f5154db59"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:api_probes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/3:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c0dfb07e5774567b270f9d96a4796668dd83b1ca0764bf51fef7afdb8f72f08"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/4:sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "640e494dd31edb66b0748239aa90547d77e8ab37843b5bc8352a5f39e5296f06"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b38235d457aba2a119fe75572ad82f2830fd3bc8659edb487f1d0052524933e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b38235d457aba2a119fe75572ad82f2830fd3bc8659edb487f1d0052524933e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/7:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b38235d457aba2a119fe75572ad82f2830fd3bc8659edb487f1d0052524933e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b38235d457aba2a119fe75572ad82f2830fd3bc8659edb487f1d0052524933e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/9:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f8f83ba523fb552e934aa1292e013e2b7d1e217e3299ea4d6a4d939237b1302"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/11:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6910638bfa80dd2c09a7ef58b3c77af8756df6f22278bf5a7d2d7c8c81e4dcc6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/13:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6910638bfa80dd2c09a7ef58b3c77af8756df6f22278bf5a7d2d7c8c81e4dcc6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/15:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6910638bfa80dd2c09a7ef58b3c77af8756df6f22278bf5a7d2d7c8c81e4dcc6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a02ae51509464de11084e34346a86574191b861de2cb5cf064661b459c9bc9e4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "four-turns/17:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6910638bfa80dd2c09a7ef58b3c77af8756df6f22278bf5a7d2d7c8c81e4dcc6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "four-turns",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "quarters-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "quarters-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "quarters-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "quarters-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 4096
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 32,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "Set Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 32\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <MTLDebugSamplerState: 0xADDR> -> <AGXG15XFamilySampler: 0xADDR>\n    label = <none>\n    device = <AGXG15CDevice: 0xADDR>\n        name = Apple M3 Max<MTLSamplerDescriptorInternal: 0xADDR>\n    label = <none>\n    minFilter = MTLSamplerMinMagFilterNearest\n    magFilter = MTLSamplerMinMagFilterNearest\n    mipFilter = MTLSamplerMipFilterNotMipmapped\n    maxAnisotropy = 1\n    sAddressMode = MTLSamplerAddressModeClampToEdge\n    tAddressMode = MTLSamplerAddressModeClampToEdge\n    rAddressMode = MTLSamplerAddressModeClampToEdge\n    normalizedCoordinates = 1\n    borderColor = MTLSamplerBorderColorTransparentBlack\n    borderColorcustomValue0 = 0\n    borderColorcustomValue1 = 0\n    borderColorcustomValue2 = 0\n    borderColorcustomValue3 = 0\n    forceSeamsOnCubemapFiltering = 0\n    lodMinClamp = 0\n    lodMaxClamp = 3.402823e+38\n    lodAverage = 0\n    compareFunction = MTLCompareFunctionNever\n    supportArgumentBuffers = 0\n    reductionMode = MTLSamplerReductionModeWeightedAverage\n    forceResourceIndex = 0\n    resourceIndex = 0\n    pixelFormat = MTLPixelFormatInvalid."
+        }
+      }
+    }
+  ]
+}
