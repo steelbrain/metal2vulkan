@@ -19,6 +19,7 @@ use crate::error::Error;
 use crate::pipeline::made_through_cache;
 use crate::times::host_time;
 use ash::vk;
+use metal2vulkan::metal::format::WordAttachment;
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
     own_draw, own_kernel, own_level_draw, own_ycbcr_draw, LevelSource, OwnDrawModules, OwnKernel,
@@ -37,9 +38,9 @@ pub(crate) struct DrawKey {
 }
 
 /// What a draw that makes a texture's level from the one above it is made for: the texture's
-/// element, and the format of the attachment. As many as the colour formats a device filters and
-/// renders, for each of the three elements.
-type LevelKey = (LevelSource, vk::Format);
+/// element, the format of the attachment, and the word its texels are stored as, where they are. As
+/// many as the colour formats a device filters and renders, for each of the three elements.
+type LevelKey = (LevelSource, vk::Format, Option<WordAttachment>);
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -572,9 +573,9 @@ impl OwnKernels {
             return Ok(pipeline);
         }
         let began = host_time();
-        let (source, format) = key;
+        let (source, format, word) = key;
         let words =
-            own_level_draw(source, core.translator.profile()).map_err(Error::translation)?;
+            own_level_draw(source, word, core.translator.profile()).map_err(Error::translation)?;
         let formats = [format];
         let states = DrawStates {
             of: (format, vk::SampleCountFlags::TYPE_1),

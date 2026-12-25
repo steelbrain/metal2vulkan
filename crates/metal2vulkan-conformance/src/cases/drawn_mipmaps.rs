@@ -4,9 +4,15 @@
 //!
 //! - `mipmaps-of-drawn-formats`: a level 0 drawn, its levels made, read level by level by a draw, a
 //!   part of level 0 drawn over, and the levels made again, in one command buffer, for eleven formats.
+//! - `mipmaps-of-drawn-words`: the same of formats few devices render, which are drawn there as the
+//!   words of their texels; and of an `RGB9E5Float` whose means lie between two of its words, of which
+//!   Metal stores the lower.
 //! - `mipmaps-of-drawn-sizes`: levels of sides that are no power of two, of one texel and of a line.
+//! - `mipmaps-of-a-drawn-line`: levels of seven texels in a row.
 //! - `mipmaps-of-drawn-slices`: an array's slices, a cube's faces and a 3D texture's planes, each
 //!   drawn by a pass of its own.
+//! - `mipmaps-of-drawn-word-slices`: the same of `RGB9E5Float`, whose texels few devices render but as
+//!   words, at values it holds whole on each level.
 //!
 //! In the formats' case every mean of four texels is a code of its format, or the linear mean of an
 //! sRGB format lies clear of half-way between two; in the slices' case a half holds it. In the
@@ -35,8 +41,19 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("mipmaps-of-drawn-formats", formats)
             .announcing(&[Degradation::PixelSamplerScaling]),
+        Scene::new("mipmaps-of-drawn-words", words).announcing(&[
+            Degradation::PixelSamplerScaling,
+            Degradation::SharedExponentKept,
+        ]),
         Scene::new("mipmaps-of-drawn-sizes", sizes),
-        Scene::new("mipmaps-of-drawn-slices", slices),
+        Scene::new("mipmaps-of-a-drawn-line", line),
+        Scene::new("mipmaps-of-drawn-slices", |b| {
+            slices(b, HALVES, (Element::F16, 4))
+        }),
+        Scene::new("mipmaps-of-drawn-word-slices", |b| {
+            slices(b, PixelFormat::RGB9E5Float, (Element::U32, 1));
+        })
+        .announcing(&[Degradation::SharedExponentKept]),
     ]
 }
 
@@ -107,13 +124,17 @@ enum Texel {
     Tens,
     /// 16 a step.
     Whole,
+    /// 256 and one a step: a mean of four is a whole number and some quarters, and an `RGB9E5Float`
+    /// holds whole numbers alone from 256 to 511.
+    Quarters,
+    /// A quarter of a channel's codes a step, for channels of these bits. The levels past the second
+    /// lie between two codes.
+    Fields([u32; 3]),
     /// 0 or 1: an sRGB format's texel ([`dots`]).
     Linear,
 }
 
 fn formats(b: &mut Bench<'_>) {
-    const SIZE: [u32; 2] = [16, 8];
-    const LEVELS: u32 = 4;
     use {Element as E, PixelFormat as P, Texel as T};
     for (name, format, texel, element, lanes) in [
         ("r8unorm", P::R8Unorm, T::Codes, E::U8, 1),
@@ -128,72 +149,111 @@ fn formats(b: &mut Bench<'_>) {
         ("r32float", P::R32Float, T::Whole, E::F32, 1),
         ("rgba32float", P::RGBA32Float, T::Whole, E::F32, 4),
     ] {
-        b.row(name, |b| {
-            let spec = TargetSpec::read(format, SIZE).shaped(TargetShape::chain(LEVELS));
-            let texture = b.target(&spec)?;
-            let shown = [16, LEVELS];
-            let shows = [
-                b.target(&TargetSpec::read(format, shown))?,
-                b.target(&TargetSpec::read(format, shown))?,
-            ];
-            let draws = drawing(b, format)?;
-            let colors = [Some(ColorState::new(format))];
-            let spec = RenderPipelineSpec::new("pc_boxes", "pc_levels", &colors);
-            let reads = b.pipeline(FIXTURE, &spec)?;
-            let mut sampler = SamplerSpec::new();
-            sampler.mip_filter = SamplerMipFilter::Nearest;
-            let sampler = b.sampler(&sampler)?;
-            let whole = boxes(b, shown, &[Drawn::whole(shown, 0)])?;
-            let mut work = Vec::new();
-            for (turn, show) in (0u32..).zip(shows) {
-                let made = |x: u32, y: u32| {
-                    let value = |lane: u32| {
-                        let step = step(x, y, turn + lane) as f32;
-                        match texel {
-                            Texel::Codes => 64.0 * step / 255.0,
-                            Texel::Tens => 256.0 * step / 1023.0,
-                            Texel::Whole => 16.0 * step,
-                            Texel::Linear => dots(x, y, turn + lane) as f32,
-                        }
-                    };
-                    [value(0), value(1), value(2), 1.0]
-                };
-                work.push(drawn(
-                    b,
-                    draws,
-                    (texture, AttachmentPlace::BASE),
-                    SIZE,
-                    turn > 0,
-                    made,
-                )?);
-                work.push(RenderWork::GenerateMipmaps(texture));
-                let mut steps = vec![
-                    RenderStep::Pipeline(reads),
-                    RenderStep::FragmentTexture { texture, index: 0 },
-                    RenderStep::FragmentSampler { sampler, index: 0 },
-                ];
-                steps.extend(at_once(whole, 1));
-                let pass =
-                    RenderPass::clearing(vec![PassColor::cleared(show, [0.0; 4])]).drawing(steps);
-                work.push(RenderWork::Pass(pass));
-            }
-            b.render(&work)?;
-            for (name, show) in ["read-first", "read-again"].into_iter().zip(shows) {
-                b.shows_texels(name, show, shown, element, lanes)?;
-            }
-            for level in 0..LEVELS {
-                shows_level(
-                    b,
-                    texture,
-                    SIZE,
-                    ReadAt::new(level, 0),
-                    (element, lanes),
-                    "",
-                )?;
-            }
-            Ok(())
-        });
+        chain(b, name, (format, texel), (element, lanes), 4);
     }
+}
+
+fn words(b: &mut Bench<'_>) {
+    use {Element as E, PixelFormat as P, Texel as T};
+    let nines = P::RGB9E5Float;
+    chain(b, "rgb9e5float", (nines, T::Whole), (E::U32, 1), 4);
+    chain(
+        b,
+        "rgb9e5float-between",
+        (nines, T::Quarters),
+        (E::U32, 1),
+        4,
+    );
+    for (name, format, bits) in [
+        ("b5g6r5unorm", P::B5G6R5Unorm, [5, 6, 5]),
+        ("a1bgr5unorm", P::A1BGR5Unorm, [5; 3]),
+        ("bgr5a1unorm", P::BGR5A1Unorm, [5; 3]),
+        ("abgr4unorm", P::ABGR4Unorm, [4; 3]),
+    ] {
+        chain(b, name, (format, T::Fields(bits)), (E::U16, 1), 2);
+    }
+}
+
+/// The row `name`: a level 0 of `format`, a `texel` each, drawn, its `levels` levels made and read, a
+/// part of level 0 drawn over, and the levels made and read again.
+fn chain(
+    b: &mut Bench<'_>,
+    name: &str,
+    (format, texel): (PixelFormat, Texel),
+    (element, lanes): (Element, u32),
+    levels: u32,
+) {
+    const SIZE: [u32; 2] = [16, 8];
+    b.row(name, |b| {
+        let spec = TargetSpec::read(format, SIZE).shaped(TargetShape::chain(levels));
+        let texture = b.target(&spec)?;
+        let shown = [16, levels];
+        let shows = [
+            b.target(&TargetSpec::read(format, shown))?,
+            b.target(&TargetSpec::read(format, shown))?,
+        ];
+        let draws = drawing(b, format)?;
+        let colors = [Some(ColorState::new(format))];
+        let spec = RenderPipelineSpec::new("pc_boxes", "pc_levels", &colors);
+        let reads = b.pipeline(FIXTURE, &spec)?;
+        let mut sampler = SamplerSpec::new();
+        sampler.mip_filter = SamplerMipFilter::Nearest;
+        let sampler = b.sampler(&sampler)?;
+        let whole = boxes(b, shown, &[Drawn::whole(shown, 0)])?;
+        let mut work = Vec::new();
+        for (turn, show) in (0u32..).zip(shows) {
+            let made = |x: u32, y: u32| {
+                let value = |lane: u32| {
+                    let step = step(x, y, turn + lane) as f32;
+                    match texel {
+                        Texel::Codes => 64.0 * step / 255.0,
+                        Texel::Tens => 256.0 * step / 1023.0,
+                        Texel::Whole => 16.0 * step,
+                        Texel::Quarters => 256.0 + step,
+                        Texel::Fields(bits) => {
+                            let codes = 1u32 << bits[lane as usize];
+                            step * (codes / 4) as f32 / (codes - 1) as f32
+                        }
+                        Texel::Linear => dots(x, y, turn + lane) as f32,
+                    }
+                };
+                [value(0), value(1), value(2), 1.0]
+            };
+            work.push(drawn(
+                b,
+                draws,
+                (texture, AttachmentPlace::BASE),
+                SIZE,
+                turn > 0,
+                made,
+            )?);
+            work.push(RenderWork::GenerateMipmaps(texture));
+            let mut steps = vec![
+                RenderStep::Pipeline(reads),
+                RenderStep::FragmentTexture { texture, index: 0 },
+                RenderStep::FragmentSampler { sampler, index: 0 },
+            ];
+            steps.extend(at_once(whole, 1));
+            let pass =
+                RenderPass::clearing(vec![PassColor::cleared(show, [0.0; 4])]).drawing(steps);
+            work.push(RenderWork::Pass(pass));
+        }
+        b.render(&work)?;
+        for (name, show) in ["read-first", "read-again"].into_iter().zip(shows) {
+            b.shows_texels(name, show, shown, element, lanes)?;
+        }
+        for level in 0..levels {
+            shows_level(
+                b,
+                texture,
+                SIZE,
+                ReadAt::new(level, 0),
+                (element, lanes),
+                "",
+            )?;
+        }
+        Ok(())
+    });
 }
 
 /// Emit the level, slice or plane `at` of `texture`, whose level 0 is of `size`.
@@ -212,10 +272,10 @@ fn shows_level(
     Ok(())
 }
 
-/// The format of the slices.
+/// The format of the slices, but for the words'.
 const HALVES: PixelFormat = PixelFormat::RGBA16Float;
 
-/// A texel of [`HALVES`] of place `of`.
+/// A texel of the slices of place `of`.
 fn halves(x: u32, y: u32, of: u32) -> [f32; 4] {
     [64 * step(x, y, of), 16 * (x + 8 * of), 16 * y, 64].map(|value| value as f32)
 }
@@ -223,40 +283,49 @@ fn halves(x: u32, y: u32, of: u32) -> [f32; 4] {
 /// The format of the sizes.
 const TENS: PixelFormat = PixelFormat::RGB10A2Unorm;
 
+fn line(b: &mut Bench<'_>) {
+    size(b, "7-by-1", [7, 1], 3);
+}
+
 fn sizes(b: &mut Bench<'_>) {
-    for (name, size, levels) in [
+    for (name, of, levels) in [
         ("5-by-7", [5, 7], 3),
         ("1-by-9", [1, 9], 4),
         ("3-by-3", [3, 3], 2),
         ("17-by-6", [17, 6], 5),
         ("12-by-10", [12, 10], 4),
     ] {
-        b.row(name, |b| {
-            let spec = TargetSpec::read(TENS, size).shaped(TargetShape::chain(levels));
-            let texture = b.target(&spec)?;
-            let draws = drawing(b, TENS)?;
-            let pass = drawn(
-                b,
-                draws,
-                (texture, AttachmentPlace::BASE),
-                size,
-                false,
-                |x, y| {
-                    let part = 96 * ((x / 2 + y / 2) % 2);
-                    [48 * x, 48 * y, part, 1023].map(|code| code as f32 / 1023.0)
-                },
-            )?;
-            b.render(&[pass, RenderWork::GenerateMipmaps(texture)])?;
-            for level in 0..levels {
-                let at = ReadAt::new(level, 0);
-                shows_level(b, texture, size, at, (Element::U32, 1), "")?;
-            }
-            Ok(())
-        });
+        size(b, name, of, levels);
     }
 }
 
-fn slices(b: &mut Bench<'_>) {
+/// The row `name`: a level 0 of `size` texels drawn and its `levels` levels made.
+fn size(b: &mut Bench<'_>, name: &str, size: [u32; 2], levels: u32) {
+    b.row(name, |b| {
+        let spec = TargetSpec::read(TENS, size).shaped(TargetShape::chain(levels));
+        let texture = b.target(&spec)?;
+        let draws = drawing(b, TENS)?;
+        let pass = drawn(
+            b,
+            draws,
+            (texture, AttachmentPlace::BASE),
+            size,
+            false,
+            |x, y| {
+                let part = 96 * ((x / 2 + y / 2) % 2);
+                [48 * x, 48 * y, part, 1023].map(|code| code as f32 / 1023.0)
+            },
+        )?;
+        b.render(&[pass, RenderWork::GenerateMipmaps(texture)])?;
+        for level in 0..levels {
+            let at = ReadAt::new(level, 0);
+            shows_level(b, texture, size, at, (Element::U32, 1), "")?;
+        }
+        Ok(())
+    });
+}
+
+fn slices(b: &mut Bench<'_>, format: PixelFormat, texels: (Element, u32)) {
     const SIZE: [u32; 2] = [8, 8];
     const LEVELS: u32 = 3;
     for (name, texture_type, slices, planes) in [
@@ -274,8 +343,8 @@ fn slices(b: &mut Bench<'_>) {
                 },
                 depth: planes,
             };
-            let texture = b.target(&TargetSpec::read(HALVES, SIZE).shaped(shape))?;
-            let draws = drawing(b, HALVES)?;
+            let texture = b.target(&TargetSpec::read(format, SIZE).shaped(shape))?;
+            let draws = drawing(b, format)?;
             let mut work = Vec::new();
             for at in 0..slices * planes {
                 let place = match planes {
@@ -295,7 +364,7 @@ fn slices(b: &mut Bench<'_>) {
                         depth_plane: if planes == 1 { 0 } else { at },
                     };
                     let of = format!("place-{at}-");
-                    shows_level(b, texture, SIZE, place, (Element::F16, 4), &of)?;
+                    shows_level(b, texture, SIZE, place, texels, &of)?;
                 }
             }
             Ok(())

@@ -4021,9 +4021,9 @@ same colour with the larger mantissas.
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
-  - `BlitCommandEncoder::generate_mipmaps` of such a target: `Gap::MipmapFilter`, as a blit
-    filters the image's own format, an unsigned integer one (no committed profile offers a blit
-    into a format it renders through its word either);
+  - `BlitCommandEncoder::generate_mipmaps` of such a target read through a swizzle, or of a cube
+    where set 1 has no fetch tail, or a full one: `Gap::MipmapFilter` (another's levels are drawn,
+    as its passes are);
   - an 8-bit sRGB texture on a device that does not sample its own Vulkan format, which holds it
     in no other format (`R8G8_SRGB` on every NVIDIA venue and on the Iris Xe under ANV; `R8_SRGB`
     and `R8G8_SRGB` on lavapipe and on the UHD 630 under Intel's Windows driver):
@@ -6332,17 +6332,18 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   colour-renderable, filterable formats alone: a depth or stencil, compressed, YCbCr or integer
   format. Not built (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its
   format query), one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the
-  extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`), and a
-  render target held through a word view, whose image is of the word's unsigned integer format
-  (`WordAttachment::of`). A `BGR10_XR` or `BGRA10_XR` texture's levels are the device's filter of
+  extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`). A `BGR10_XR` or `BGRA10_XR` texture's levels are the device's filter of
   its codes, which are linear in its values; Metal's differ (Known gaps of blit encoders). A view in
   another format than its image's (an sRGB view of a `RGBA8Unorm` texture), whose values a blit of
   the image would not average, has its levels drawn: each slice of a level by the runtime's own
   draw, which weighs the four texels the linear filter does, reads them through the view and writes
   through an attachment view of the view's format, one barrier between each level and the next. So
   has a texture whose format the device renders but does not filter in a blit (Known gaps of blit
-  encoders names the rest). A cube's faces are read as a 2D array's slices, and a 3D texture's level
-  is drawn a depth plane at a time, each between two planes of the level above. An Apple M3 Max averages the values of such an sRGB view
+  encoders names the rest), and one that renders through its word (`WordAttachment::of`), read as its
+  own format, the word of each mean stored, an `RGB9E5Float`'s mantissas truncated, as an M3 Max's
+  are (the conformance recording `mipmaps-of-drawn-words`). A cube's faces are read as a 2D array's
+  slices, and a 3D texture's level is drawn a depth plane at a time, each between two planes of the
+  level above. An Apple M3 Max averages the values of such an sRGB view
   too (the conformance recording `blit-generated-mipmaps-srgb-view`).
 - The blit commands that are not built are those marked missing in [docs/METAL-COVERAGE.md](../../docs/METAL-COVERAGE.md), under
   `MTLBlitCommandEncoder.h`.
@@ -9646,7 +9647,8 @@ cache is answered compile-required on both.
   it, not the fragments of its own draw that cover the same pixel, which Metal orders in primitive
   order: such a fetch may read the texel from before its draw, so overlapping read-modify-writes
   of one draw may leave one application. Exact for a draw whose primitives do not overlap at a
-  pixel. A fetch in place through an input attachment where `raster_order` holds (Attachment
+  pixel. In 22 minutes of a macOS 14 desktop, 5 of 59,985 draws that fetch had such an overlap, of
+  at most 112 pixels each. A fetch in place through an input attachment where `raster_order` holds (Attachment
   reads), and one through a tile image (below), are ordered as Metal's. The note
   (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
   fetch but a tile image's and one its module requires ordered (a `BGR10_XR` or `BGRA10_XR`

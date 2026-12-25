@@ -5,6 +5,10 @@
 //! set 1's sampled-image array, at home, the level written through an attachment view of the
 //! view's format: one rendering a slice, a barrier between two levels, as the blit chain has.
 //!
+//! A render target the device renders through its word (`metal::format::WordAttachment`) is read as
+//! its own format and written as the words of the means, its image's own format, an unsigned integer
+//! one, being none a blit filters.
+//!
 //! A cube's faces are read as a 2D array's slices, through a view of the runtime's own in set 1's
 //! fetch tail, as Vulkan fetches no texel of a cube. A 3D texture's level is drawn a depth plane at
 //! a time.
@@ -75,8 +79,9 @@ impl BlitCommandEncoder {
             _ => return Err(refused),
         };
         let core = Arc::clone(self.parts().0);
-        let rendered = (core.format_features(texture.format()).1)
-            .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
+        let (format, word) = texture.attachment_format();
+        let rendered =
+            (core.format_features(format).1).contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
         if texture.emulation() != FormatEmulation::Direct
             || formats::second_plane(pixel_format).is_some()
             || texture.swizzled()
@@ -106,7 +111,7 @@ impl BlitCommandEncoder {
             };
             drawn.push(views);
         }
-        let pipeline = core.own.level_draw(&core, (source, texture.format()))?;
+        let pipeline = core.own.level_draw(&core, (source, format, word))?;
         let building = self.building();
         // A segment of its own past a signal, which `touch` marks what the levels do in.
         building.open_segment()?;

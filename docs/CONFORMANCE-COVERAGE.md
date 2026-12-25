@@ -41,7 +41,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 384 |
 | of those exercised, a case reaching it loosens some site | 349 |
 | case modules | 403 |
-| committed recordings | 2912 |
+| committed recordings | 2915 |
 | of those, our side answers nothing of the case on any venue | 164 |
 | distinct SDK items the Metal leg reaches, of any status | 1017 |
 | of those, reached only where this cannot name the family | 2 |
@@ -386,12 +386,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 403 |
-| committed recordings | 2912 |
+| committed recordings | 2915 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2338 |
-| cases whose Metal answer is `metal_run` | 2798 |
+| cases running a committed shader fixture | 2341 |
+| cases whose Metal answer is `metal_run` | 2801 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -402,12 +402,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 182 |
 | `Side` methods the Metal leg reaches an SDK item through | 175 |
-| SDK items a case's Metal leg reaches, median | 112 |
+| SDK items a case's Metal leg reaches, median | 111 |
 | the same, least and most | 0 and 358 |
 | Metal call sites in the leg | 3870 |
 | distinct selectors the leg sends | 903 |
 | of those, resolved to an item of the coverage map | 815 |
-| oracles the recordings name | `apple-m3-max` ×2912 |
+| oracles the recordings name | `apple-m3-max` ×2915 |
 
 ## By family
 
@@ -499,7 +499,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `draw_facts` | 13 | 13 | 0 | every field | 0 |
 | `draw_offsets` | 1 | 1 | 0 | every field | 0 |
 | `draw_state_changes` | 1 | 1 | 0 | every field | 154 |
-| `drawn_mipmaps` | 3 | 3 | 0 | every field | 0 |
+| `drawn_mipmaps` | 6 | 6 | 0 | every field | 0 |
 | `drawn_objects` | 4 | 4 | 0 | every field | 0 |
 | `drawn_shapes` | 3 | 3 | 0 | every field | 0 |
 | `drawn_textures` | 5 | 5 | 0 | every field | 0 |

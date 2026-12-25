@@ -2,7 +2,9 @@
 //! ([`own_level_draw`]): Metal's `generateMipmapsForTexture:` of a view whose format is not its
 //! image's, where Vulkan's blit would filter the image's own format. The draw reads through the
 //! view and writes through an attachment view of the same format, so an sRGB view's levels are the
-//! means of its linear values.
+//! means of its linear values. A texture the device renders through its word
+//! (`metal::format::WordAttachment`) is read through its own format and written as the words of the
+//! means.
 //!
 //! The fragment at pixel `p` of a level `d` texels long, made from one `s` long, takes the value
 //! at `u = (p + 1/2) * s / d - 1/2` between the texels `floor(u)` and `floor(u) + 1`, each held to
@@ -13,9 +15,12 @@
 //! level above.
 
 use super::samples::{block_address, f32_value, triangle, types, verified, OwnDrawModules};
-use super::word;
+use super::word as block_word;
 use crate::device::DeviceProfile;
 use crate::error::Error;
+use crate::lower::arith::{FloatFmt, Form, Held};
+use crate::lower::stage_io::word_color;
+use crate::metal::format::WordAttachment;
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, Stage, StorageFormatClass,
@@ -63,16 +68,20 @@ pub enum LevelSource {
 
 /// The modules of the draw that makes one slice, or one depth plane, of a level from the level
 /// above it, read through a `source` element, for a device of `profile`: one triangle over the
-/// level, into one colour attachment, its parameter block a [`LevelBlock`].
+/// level, into one colour attachment, its parameter block a [`LevelBlock`]. Into an attachment of
+/// `word`, each fragment stores the word a `float` output of its value stores, an `RGB9E5Float`'s
+/// mantissas truncated, as an Apple M3 Max's levels are (the conformance recording
+/// `mipmaps-of-drawn-words`).
 ///
 /// Err: what the verifier finds the profile lacks.
 pub fn own_level_draw(
     source: LevelSource,
+    word: Option<WordAttachment>,
     profile: &DeviceProfile,
 ) -> Result<OwnDrawModules, Error> {
     Ok(OwnDrawModules {
         vertex: verified(triangle()?, profile)?,
-        fragment: verified(fragment(source)?, profile)?,
+        fragment: verified(fragment(source, word)?, profile)?,
     })
 }
 
@@ -80,7 +89,7 @@ pub fn own_level_draw(
 /// second's weight, a lane for each channel.
 type Axis = ([Value; 2], Value);
 
-fn fragment(source: LevelSource) -> BResult<TypedModule> {
+fn fragment(source: LevelSource, word: Option<WordAttachment>) -> BResult<TypedModule> {
     let arrayed = source == LevelSource::Array;
     let (dim, handle, lanes) = match source {
         LevelSource::Plane => (Dim::D2, ImageDim::D2, 2),
@@ -132,7 +141,8 @@ fn fragment(source: LevelSource) -> BResult<TypedModule> {
     let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
     let push = mb.push_global()?;
     let frag_coord = mb.builtin(crate::spv::BuiltIn::FragCoord, IoDir::Input, vec4)?;
-    let out = mb.fixed_io(0, IoDir::Output, vec4, false)?;
+    let stored = if word.is_some() { t.u32_ } else { vec4 };
+    let out = mb.fixed_io(0, IoDir::Output, stored, false)?;
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
     let block = block_address(&mut fb, push, field.index)?;
@@ -146,9 +156,9 @@ fn fragment(source: LevelSource) -> BResult<TypedModule> {
     // The axis whose level read is as long as the word at `from`, and the drawn as the one at
     // `into`, at the pixel centre `pixel`.
     let axis = |fb: &mut FunctionBuilder, pixel: Value, [from, into]: [u32; 2]| {
-        let from = word(fb, block, from)?;
+        let from = block_word(fb, block, from)?;
         let from = fb.convert(ConvOp::ConvertUToF, from, t.f32_)?;
-        let into = word(fb, block, into)?;
+        let into = block_word(fb, block, into)?;
         let into = fb.convert(ConvOp::ConvertUToF, into, t.f32_)?;
         let scaled = fb.binary(BinOp::FMul, pixel, from)?;
         let scaled = fb.binary(BinOp::FDiv, scaled, into)?;
@@ -170,22 +180,22 @@ fn fragment(source: LevelSource) -> BResult<TypedModule> {
     let (columns, across) = axis(&mut fb, pixel, [from, into])?;
     let pixel = fb.composite_extract(at, &[1])?;
     let (rows, down) = axis(&mut fb, pixel, [from + 4, into + 4])?;
-    let element = word(&mut fb, block, LevelBlock::TEXTURE_AT)?;
+    let element = block_word(&mut fb, block, LevelBlock::TEXTURE_AT)?;
     let heap = fb.module().global_value(heap)?;
     let element = fb.access_chain(heap, &[element])?;
     let image = fb.load(element, MemAccess::default())?;
-    let level = word(&mut fb, block, LevelBlock::LEVEL_AT)?;
+    let level = block_word(&mut fb, block, LevelBlock::LEVEL_AT)?;
     let level = fb.convert(ConvOp::Bitcast, level, t.i32_)?;
     // The third coordinate of each picture the draw weighs, and the second picture's weight.
     let (pictures, behind) = match source {
         LevelSource::Plane => (vec![None], None),
         LevelSource::Array => {
-            let layer = word(&mut fb, block, LevelBlock::LAYER_AT)?;
+            let layer = block_word(&mut fb, block, LevelBlock::LAYER_AT)?;
             let layer = fb.convert(ConvOp::Bitcast, layer, t.i32_)?;
             (vec![Some(layer)], None)
         }
         LevelSource::Volume => {
-            let plane = word(&mut fb, block, LevelBlock::LAYER_AT)?;
+            let plane = block_word(&mut fb, block, LevelBlock::LAYER_AT)?;
             let plane = fb.convert(ConvOp::ConvertUToF, plane, t.f32_)?;
             let plane = fb.binary(BinOp::FAdd, plane, half)?;
             let depths = LevelBlock::DEPTHS_AT;
@@ -215,6 +225,13 @@ fn fragment(source: LevelSource) -> BResult<TypedModule> {
         Some(behind) => fb.glsl(GlslOp::FMix, &[drawn[0], drawn[1], behind])?,
         None => drawn[0],
     };
+    let mean = match word {
+        Some(word) => {
+            let held = Held::Float(FloatFmt::F32);
+            word_color::encode(&mut fb, word, (Form { held, lanes: 4 }, mean))?
+        }
+        None => mean,
+    };
     let out = fb.module().global_value(out)?;
     fb.store(out, mean, MemAccess::default())?;
     fb.ret(None)?;
@@ -227,21 +244,34 @@ fn fragment(source: LevelSource) -> BResult<TypedModule> {
 mod tests {
     use super::*;
 
-    /// Every draw verifies for every committed profile, and their modules are valid.
+    /// Every draw verifies for every committed profile, and its modules are valid: into the format
+    /// read, and into each word the device renders a texture through.
     #[test]
     fn the_draw_of_a_level_is_valid_on_every_committed_profile() {
         let profiles = crate::spirv::testing::committed_profiles().expect("the profiles");
+        let mut drawn = 0;
         for (stem, profile) in &profiles {
-            for source in [LevelSource::Plane, LevelSource::Array, LevelSource::Volume] {
-                if let Err(e) = own_level_draw(source, profile) {
-                    panic!("{stem}, {source:?}: {e}");
-                }
-                let module = fragment(source).expect("the fragment module");
-                if let Err(e) = crate::spirv::testing::check_valid(module, profile) {
-                    panic!("{stem}, {source:?}: {e}");
+            let mut words: Vec<_> = (crate::metal::PixelFormat::ALL.iter())
+                .filter_map(|&pf| WordAttachment::of(pf, profile))
+                .map(Some)
+                .collect();
+            drawn += words.len();
+            words.push(None);
+            for word in words {
+                for source in [LevelSource::Plane, LevelSource::Array, LevelSource::Volume] {
+                    if let Err(e) = own_level_draw(source, word, profile) {
+                        panic!("{stem}, {source:?}, {word:?}: {e}");
+                    }
+                    let module = fragment(source, word).expect("the fragment module");
+                    if let Err(e) = crate::spirv::testing::check_valid(module, profile) {
+                        panic!("{stem}, {source:?}, {word:?}: {e}");
+                    }
                 }
             }
         }
-        assert!(!profiles.is_empty(), "no committed profile");
+        assert!(
+            drawn > 0,
+            "no committed profile renders a texture through its word"
+        );
     }
 }

@@ -1849,12 +1849,11 @@ pub enum Gap {
     /// texture whose image the device's blits do not filter, and whose levels the runtime's own
     /// draw does not make: the format query lacks blits from or to the image's format, or its
     /// linear filtering, or the texture is a view in another format than its image's, whose blit
-    /// would filter the image's, and it is swizzled, or its image takes no colour attachment (a 3D
-    /// texture's made without `PixelFormatView` or `RenderTarget` usage) or no read, or it is a
-    /// cube on a device whose set 1 has no fetch tail, or a full one; or the image holds the pixel format through a
-    /// conversion (an extended-range or YCbCr format), or is a render target's that renders
-    /// through its word (`metal::format::WordAttachment`), whose image is of the word's unsigned
-    /// integer format. Also
+    /// would filter the image's, or a render target's that renders through its word
+    /// (`metal::format::WordAttachment`), and it is swizzled, or its image takes no colour
+    /// attachment (a 3D texture's made without `PixelFormatView` or `RenderTarget` usage) or no
+    /// read, or it is a cube on a device whose set 1 has no fetch tail, or a full one; or the image
+    /// holds the pixel format through a conversion (an extended-range or YCbCr format). Also
     /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
     /// whose levels past the first are made by the same blits, of such an image or of a format
     /// other than an integer one and `RGB9E5Float` that `generate_mipmaps` refuses

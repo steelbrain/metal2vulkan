@@ -10505,6 +10505,15 @@ pub(crate) trait TextureObject {
             .is_some_and(|image| image.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT))
     }
 
+    /// The format a pass's attachment of it is of, and the word that format is the unsigned integer
+    /// one of, where its image renders through it ([`Plan`]'s `attachment_word`).
+    fn attachment_format(&self) -> (vk::Format, Option<WordAttachment>) {
+        let object = self.object();
+        let word = object.attachment_word;
+        let format = word.map_or(object.format, |word| word.word_format().into());
+        (format, word)
+    }
+
     /// The barriers that move `placed`'s level and layer, every aspect, from home to `layout` for
     /// the runtime's own work of `stage` and `access` (its reads or its writes), after every
     /// earlier command's writes, and back home once it ran, its writes visible to every later
