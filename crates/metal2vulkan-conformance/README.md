@@ -124,6 +124,15 @@ same discipline, so they share one file and one mechanism. Nothing else is ever 
 unrecorded case and a stale recording must fail loudly, and a venue that honestly lacks a feature
 the case needs is not a gap of ours at all — that is its own verdict, per site.
 
+A third word is no verdict: **`loses`** names a case, a device and a driver version where the driver
+loses a colour write now and then (RADV on RDNA3; the runtime's README, Known gaps of textures). Where
+such a case differs there in one or two words of a look and in no other way, `replay` runs it twice more, and
+where both answer as Metal it prints `lost colour write`, the case, at how many places of its pictures
+and in how many looks at them, and the words, and does not fail for it. A third such case in one replay fails all three, and so does the case on any other venue. A picture's word
+is a sum over a tile, so nothing here judges which colour its texels held; `lost_writes` says what that
+could hide. The replay's last line on such a venue is the count, 0 included, and a venue whose driver is of
+another version than the rows' is named above it, so that somebody looks again.
+
 A row may also name the **venue** it is expected on, because a gap can be one venue's and not
 another's: a pipeline the runtime refuses on MoltenVK for a structural reason can translate on
 lavapipe, and a global row would then fail the lavapipe run for existing. The field is held, without
@@ -330,6 +339,7 @@ one.
 | `rt_side` | `metal2vulkan-runtime` as a side |
 | `metal_side` | Native Metal as a side (macOS only), which record mode runs |
 | `validated` | The second oracle: the same case under Metal's API validation layer, in a child process |
+| `lost_writes` | The colour writes a driver loses now and then, and which difference passes for one |
 | `record`, `replay` | Taking Metal's answer, and comparing a run against it |
 | `report` | Verdict counts and the matrix of case against venue |
 | `work`, `rt_side::work`, `metal_work` | The copy-and-fill vocabulary a case states as data, and the two sides that run it |

@@ -81,6 +81,7 @@ pub mod known_gaps;
 pub mod lacked_features;
 pub mod library_facts;
 pub mod linked_runs;
+pub mod lost_writes;
 pub mod managed_naming;
 pub mod measured;
 pub mod memory_probes;

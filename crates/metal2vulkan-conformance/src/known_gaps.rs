@@ -57,6 +57,13 @@
 //! other, and is held while the run answers any of them ([`KnownGap::answers`]): a third answer is
 //! still a new gap, and a site that no longer diverges still reads the row as fixed.
 //!
+//! # A write a driver loses now and then
+//!
+//! One word names no gap of a site: `loses`, of a case, a device and the driver's version, for a driver
+//! that loses a colour write in some replays and in none after ([`crate::lost_writes`] says which
+//! difference such a row takes, and what it cannot tell). Its site is `case/*`, and neither direction
+//! above holds it: a replay that loses nothing is the usual one.
+//!
 //! # Typed reasons
 //!
 //! Three reasons are the ledger's own vocabulary ([`Reason`]), stated at the head of a row's last
@@ -87,9 +94,9 @@ pub const EVERY_VENUE: &str = "*";
 /// What stands between the answers of a row that lists more than one ([`KnownGap::answers`]).
 pub const ANSWER_SEPARATOR: &str = " | ";
 
-/// The verdict a row expects at its site.
+/// The verdict a row expects at its site, or that its driver loses a colour write now and then.
 ///
-/// Only these two. A case with no Metal answer, a stale recording and a case the venue could not
+/// Only these. A case with no Metal answer, a stale recording and a case the venue could not
 /// run are never written down: the first two must fail loudly rather than be expected, and the
 /// third is not a gap of ours at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -98,7 +105,13 @@ pub enum Expects {
     Refused,
     /// A field differs and nothing we announced justifies it.
     Divergent,
+    /// The venue's driver loses a colour write of the case now and then
+    /// ([`crate::lost_writes`]). The row's answer is the driver version it was written on.
+    Loses,
 }
+
+/// The site field of a row of [`Expects::Loses`], which stands for whichever site a loss shows at.
+pub const ANY_SITE: &str = "case/*";
 
 impl Expects {
     /// The word the ledger's third field holds, which is also the verdict's own word.
@@ -106,6 +119,7 @@ impl Expects {
         match self {
             Expects::Refused => "refused",
             Expects::Divergent => "divergent",
+            Expects::Loses => "loses",
         }
     }
 
@@ -114,6 +128,7 @@ impl Expects {
         match self {
             Expects::Refused => "refuses",
             Expects::Divergent => "diverges at",
+            Expects::Loses => "loses a write at",
         }
     }
 
@@ -122,6 +137,7 @@ impl Expects {
         match word {
             "refused" => Some(Expects::Refused),
             "divergent" => Some(Expects::Divergent),
+            "loses" => Some(Expects::Loses),
             _ => None,
         }
     }
@@ -616,21 +632,28 @@ pub fn parse(text: &str) -> Result<Vec<KnownGap>, String> {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {} tab-separated fields, and a row has six: the \
                  case, the venue ({EVERY_VENUE} for every venue), the verdict it expects \
-                 (refused or divergent), the site, our answer there and the gap it waits on",
+                 (refused, divergent or loses), the site, our answer there and the gap it waits on",
                 fields.len()
             ));
         };
         let Some(expects) = Expects::of(expects.trim()) else {
             return Err(format!(
-                "known-gaps-rt.tsv line {at}: {case} expects {expects:?}, and a row expects either \
-                 refused — a call plain Metal answered and we did not — or divergent, a field that \
-                 differs with nothing announced to justify it"
+                "known-gaps-rt.tsv line {at}: {case} expects {expects:?}, and a row expects \
+                 refused, a call plain Metal answered and we did not; divergent, a field that \
+                 differs with nothing announced to justify it; or loses, a driver that loses a \
+                 colour write now and then"
             ));
         };
         if venue.trim().is_empty() {
             return Err(format!(
                 "known-gaps-rt.tsv line {at}: {case} names no venue. A row that holds everywhere \
                  says so with {EVERY_VENUE}, because an empty field reads as a row nobody scoped"
+            ));
+        }
+        if expects == Expects::Loses && (venue.trim() == EVERY_VENUE || site.trim() != ANY_SITE) {
+            return Err(format!(
+                "known-gaps-rt.tsv line {at}: {case}: a row of a driver that loses writes names its \
+                 device and the site {ANY_SITE}"
             ));
         }
         if waiting_on.trim().is_empty() {
@@ -708,8 +731,9 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
     // The other direction, which is what keeps the file from rotting into a silencer: a row the
     // run no longer holds is a gap that looks fixed, and the ledger has to lose it. Held per
     // venue, and only against the cases a run selected, so replaying one case does not read the
-    // rest as fixed and a run on one venue does not read another venue's rows as fixed.
-    for gap in ledger {
+    // rest as fixed and a run on one venue does not read another venue's rows as fixed. A row of a
+    // driver that loses writes is held in neither direction (`crate::lost_writes`).
+    for gap in ledger.iter().filter(|gap| gap.expects != Expects::Loses) {
         for (row, gaps) in &held {
             if row.case != gap.case || !gap.covers_venue(&row.venue) || !compared(row) {
                 continue;

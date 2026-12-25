@@ -139,6 +139,8 @@ fn command() -> Result<bool, String> {
             // kept apart from the ledger: it is not a difference from Metal, and a one-shot gate
             // cannot tell it from one.
             let steady = stability.is_stable();
+            let lost =
+                metal2vulkan_conformance::lost_writes::lines(report.rows(), report.lost(), &ledger);
             if !steady {
                 println!(
                     "\n{} reading(s) moved between runs of the same selection; they are listed \
@@ -172,6 +174,7 @@ fn command() -> Result<bool, String> {
                          expects on this venue, each one a bug with a todo behind it"
                     );
                 }
+                print!("{lost}");
                 return Ok(true);
             }
             // Grouped by what each is, each group under its count: a gap with no row for this
@@ -212,6 +215,7 @@ fn command() -> Result<bool, String> {
                     println!("{row}");
                 }
             }
+            print!("{lost}");
             Ok(false)
         }
         "repeat" => {
