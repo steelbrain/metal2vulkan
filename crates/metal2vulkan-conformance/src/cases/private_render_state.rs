@@ -22,6 +22,11 @@
 //!   restart as a strip does: at the all-ones index of an encoder that sets nothing, at the index set
 //!   with a `YES`, and nowhere after a `NO`, of any index or of none; under both index types, direct and
 //!   indirect. Every line is along a row and forward, its ends off the pixels' centres.
+//! - `private-render-state-opengl-pass-draws`: the other draws of such a pass: a line strip; lists and
+//!   strips of two instances, which each restart alike; the commands of an indirect command buffer,
+//!   which take neither the pass's mode nor the encoder's index, so that their strips restart at the
+//!   all-ones index and their lists nowhere; what an encoder sets between its draws and before
+//!   another pipeline state, and what the next encoder of such a pass starts with.
 //! - `private-render-state-sample-mask`: the samples of a 4-sample target a mask keeps, beside a
 //!   mask the fragment function writes, over a depth target with no fragment function, and at one
 //!   sample.
@@ -76,6 +81,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(
             "private-render-state-opengl-pass-restart",
             opengl_pass_restart,
+        )),
+        Box::new(Scene::new(
+            "private-render-state-opengl-pass-draws",
+            opengl_pass_draws,
         )),
         Box::new(Scene::new("private-render-state-sample-mask", sample_mask)),
         Box::new(Scene::new("private-render-state-alpha-test", alpha_test)),
@@ -268,6 +277,7 @@ struct Drawn {
     count: u32,
     indices: Handle,
     base_vertex: i32,
+    instances: u32,
 }
 
 impl Drawn {
@@ -289,6 +299,7 @@ impl Drawn {
             count: indices.len() as u32,
             indices: b.buffer(&bytes)?,
             base_vertex: 0,
+            instances: 1,
         })
     }
 
@@ -299,7 +310,7 @@ impl Drawn {
             index_type: self.index_type,
             indices: self.indices,
             offset: 0,
-            instances: 1,
+            instances: self.instances,
             base_vertex: self.base_vertex,
             base_instance: 0,
         }
@@ -311,9 +322,14 @@ impl Drawn {
             index_type: self.index_type,
             indices: self.indices,
             index_offset: 0,
-            arguments: b.words(&[self.count, 1, 0, self.base_vertex as u32, 0])?,
+            arguments: b.words(&self.arguments())?,
             offset: 0,
         })
+    }
+
+    /// `MTLDrawIndexedPrimitivesIndirectArguments` of the draw.
+    fn arguments(self) -> [u32; 5] {
+        [self.count, self.instances, 0, self.base_vertex as u32, 0]
     }
 
     /// The draw as the one command of an indirect command buffer that inherits the pipeline state.
@@ -328,7 +344,7 @@ impl Drawn {
             index_type: self.index_type,
             indices: self.indices,
             offset: 0,
-            instances: 1,
+            instances: self.instances,
             base_vertex: self.base_vertex,
             base_instance: 0,
         }]);
@@ -651,6 +667,211 @@ fn opengl_pass_restart(b: &mut Bench<'_>) {
         };
         restarted_in(b, vec![(steps(0), true), (steps(1), false)])
     });
+}
+
+/// The fixture whose instances lie one below another.
+const INSTANCED: &str = "opengl_restart";
+/// The sides of what one draw of it covers: an instance a half.
+const HALVES: [u32; 2] = [32, 16];
+
+/// The viewport of draw `at` of the fixture, a sixteenth of a pixel off the centres of each half's
+/// first row where the draw's places all lie on it ([`row_band`]).
+fn halves(at: u32, on_a_row: bool) -> RenderStep {
+    let [width, height] = HALVES.map(f64::from);
+    let off = if on_a_row { 7.0 / 16.0 } else { 0.0 };
+    let origin = [off, f64::from(at) * height + off];
+    RenderStep::Viewports(vec![ViewportRect::new(origin, [width, height])])
+}
+
+/// Render `passes` in OpenGL mode one after another into one target of two draws' halves, and emit
+/// one more than the place and than the instance each pixel's primitive takes its flat values from.
+fn drawn_in_halves(b: &mut Bench<'_>, passes: Vec<Vec<RenderStep>>) -> Result<(), Abort> {
+    let size = [HALVES[0], 2 * HALVES[1]];
+    let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, size))?;
+    let work: Vec<RenderWork> = (passes.into_iter().enumerate())
+        .map(|(at, steps)| {
+            let color = match at {
+                0 => PassColor::cleared(target, [0.0; 4]),
+                _ => PassColor::loaded(target),
+            };
+            RenderWork::Pass(
+                RenderPass::clearing(vec![color])
+                    .drawing(steps)
+                    .in_opengl_mode(),
+            )
+        })
+        .collect();
+    b.render(&work)?;
+    let texels = b.texels(target, size, Element::U32, 4)?;
+    for (name, lane) in [("places", 0), ("instances", 4)] {
+        let words = texels.chunks(16).map(|texel| texel[lane]).collect();
+        b.shows(name, words, Element::U8, size[0]);
+    }
+    Ok(())
+}
+
+/// The fixture's state for `primitive`, one that indirect commands take where `commands`.
+fn halves_state(
+    b: &mut Bench<'_>,
+    primitive: PrimitiveType,
+    commands: bool,
+) -> Result<RenderStep, Abort> {
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    let mut spec = RenderPipelineSpec::new("or_place", "or_shade", &colors);
+    if primitive == PrimitiveType::Point {
+        spec.input_primitive_topology = PrimitiveTopologyClass::Point;
+    }
+    if commands {
+        spec = spec.for_indirect_commands();
+    }
+    Ok(RenderStep::Pipeline(b.pipeline(INSTANCED, &spec)?))
+}
+
+/// The draw of [`OPENGL`]'s `indices`, `cut` for [`CUT`], and whether its places all lie on a row.
+fn opengl_draw(
+    b: &mut Bench<'_>,
+    primitive: PrimitiveType,
+    index_type: IndexType,
+    (indices, cut): (&[u32], u32),
+) -> Result<(Drawn, bool), Abort> {
+    let indices: Vec<u32> = (indices.iter())
+        .map(|&index| if index == CUT { cut } else { index })
+        .collect();
+    let on_a_row = !matches!(
+        primitive,
+        PrimitiveType::Triangle | PrimitiveType::TriangleStrip
+    );
+    let mut drawn = Drawn::of(b, primitive, index_type, &indices)?;
+    if on_a_row {
+        drawn.base_vertex = -1;
+    }
+    Ok((drawn, on_a_row))
+}
+
+fn opengl_pass_draws(b: &mut Bench<'_>) {
+    use RenderStep::{PrimitiveRestart, PrimitiveRestartIndex, PrimitiveRestartOff};
+    const LINE_STRIP: (&str, PrimitiveType, u32, &[u32]) = (
+        "line-strip",
+        PrimitiveType::LineStrip,
+        7,
+        &[1, 3, 5, CUT, 9, 11],
+    );
+    const TYPES: [(IndexType, u32, u32); 2] = [
+        (IndexType::UInt16, 16, 0xffff),
+        (IndexType::UInt32, 32, u32::MAX),
+    ];
+    // What an encoder sets before a draw whose index is the all-ones one, or its own place.
+    let sets = |place: u32| {
+        let place = u64::from(place);
+        [
+            ("unset-ones", None, true),
+            ("unset", None, false),
+            ("on", Some(PrimitiveRestartIndex(place)), false),
+            ("off", Some(PrimitiveRestartOff(place)), false),
+        ]
+    };
+    // A line strip, direct and indirect; then the lists and the strips of two instances.
+    let (_, primitive, place, indices) = LINE_STRIP;
+    for (index_type, bits, all_ones) in TYPES {
+        for (set, step, ones) in sets(place) {
+            b.row(&format!("line-strip-{bits}-{set}"), |b| {
+                let state = halves_state(b, primitive, false)?;
+                let cut = if ones { all_ones } else { place };
+                let (drawn, row) = opengl_draw(b, primitive, index_type, (indices, cut))?;
+                let mut steps = vec![state];
+                steps.extend(step);
+                let indirect = drawn.indirect(b)?;
+                steps.extend([halves(0, row), drawn.direct(), halves(1, row), indirect]);
+                drawn_in_halves(b, vec![steps])
+            });
+        }
+    }
+    for (draw, primitive, place, indices) in OPENGL.into_iter().chain([LINE_STRIP]) {
+        for (set, step, ones) in sets(place) {
+            b.row(&format!("{draw}-two-instances-{set}"), |b| {
+                let state = halves_state(b, primitive, false)?;
+                let cut = if ones { 0xffff } else { place };
+                let (mut drawn, row) =
+                    opengl_draw(b, primitive, IndexType::UInt16, (indices, cut))?;
+                drawn.instances = 2;
+                let mut steps = vec![state];
+                steps.extend(step);
+                let indirect = drawn.indirect(b)?;
+                steps.extend([halves(0, row), drawn.direct(), halves(1, row), indirect]);
+                drawn_in_halves(b, vec![steps])
+            });
+        }
+    }
+    // A command takes neither the mode nor what the encoder set: the direct draw after it does.
+    for (draw, primitive, place, indices) in OPENGL.into_iter().chain([LINE_STRIP]) {
+        for (set, step, ones) in [
+            ("unset-ones", None, true),
+            ("on", Some(PrimitiveRestartIndex(place.into())), false),
+            ("off-ones", Some(PrimitiveRestartOff(place.into())), true),
+        ] {
+            b.row(&format!("commands-{draw}-{set}"), |b| {
+                let state = halves_state(b, primitive, true)?;
+                let cut = if ones { 0xffff } else { place };
+                let (drawn, row) = opengl_draw(b, primitive, IndexType::UInt16, (indices, cut))?;
+                let mut steps = vec![state];
+                steps.extend(step);
+                steps.push(halves(0, row));
+                steps.extend(drawn.executed(b)?);
+                steps.extend([halves(1, row), drawn.direct()]);
+                drawn_in_halves(b, vec![steps])
+            });
+        }
+    }
+    // A list of triangles whose place 3 is its cut, drawn twice.
+    let (_, list, place, indices) = OPENGL[0];
+    let on = PrimitiveRestartIndex(place.into());
+    let off = PrimitiveRestartOff(place.into());
+    let between = [
+        ("held", on.clone(), None),
+        ("on-then-off", on.clone(), Some(off.clone())),
+        ("off-then-on", off.clone(), Some(on.clone())),
+        ("off-then-ones", off, Some(PrimitiveRestart(true))),
+        ("on-then-ones", on.clone(), Some(PrimitiveRestart(true))),
+    ];
+    for (name, first, second) in between {
+        b.row(name, |b| {
+            let states = [halves_state(b, list, false)?, halves_state(b, list, true)?];
+            let (drawn, _) = opengl_draw(b, list, IndexType::UInt16, (indices, place))?;
+            let (ones, _) = opengl_draw(b, list, IndexType::UInt16, (indices, 0xffff))?;
+            let last = match second {
+                Some(PrimitiveRestart(_)) => ones,
+                _ => drawn,
+            };
+            let [state, other] = states;
+            let mut steps = vec![state, first, halves(0, false), drawn.direct(), other];
+            steps.extend(second);
+            steps.extend([halves(1, false), last.direct()]);
+            drawn_in_halves(b, vec![steps])
+        });
+    }
+    // Each encoder starts at the all-ones index, whatever the one before it set.
+    for (name, set) in [
+        ("next-encoder-after-on", true),
+        ("next-encoder-after-off", false),
+    ] {
+        b.row(name, |b| {
+            let state = halves_state(b, list, false)?;
+            let (drawn, _) = opengl_draw(b, list, IndexType::UInt16, (indices, place))?;
+            let (ones, _) = opengl_draw(b, list, IndexType::UInt16, (indices, 0xffff))?;
+            let set = match set {
+                true => PrimitiveRestartIndex(place.into()),
+                false => PrimitiveRestartOff(place.into()),
+            };
+            let next = if set == on { drawn } else { ones };
+            drawn_in_halves(
+                b,
+                vec![
+                    vec![state.clone(), set, halves(0, false), drawn.direct()],
+                    vec![state, halves(1, false), next.direct()],
+                ],
+            )
+        });
+    }
 }
 
 /// The viewport of band `at` for lines and points: the fixture's first row of places, which theirs

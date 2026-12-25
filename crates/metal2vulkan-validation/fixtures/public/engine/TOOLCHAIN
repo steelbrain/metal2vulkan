@@ -354,6 +354,7 @@ fixture ob3_stage_input: metal: Apple metal version 32023.921 (metalfe-32023.921
 fixture ob3_texture_array: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture ob3_vertex_input: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture oor_texture_reads: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
+fixture opengl_restart: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture overlapping_slots: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture pab_present_buffers_merged: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture pad_simd_shape: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)

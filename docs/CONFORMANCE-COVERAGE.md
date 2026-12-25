@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 329 |
 | of those exercised, a case reaching it loosens some site | 306 |
 | case modules | 279 |
-| committed recordings | 2054 |
+| committed recordings | 2055 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 837 |
 | of those, reached only where this cannot name the family | 3 |
@@ -391,12 +391,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 279 |
-| committed recordings | 2054 |
+| committed recordings | 2055 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1545 |
-| cases whose Metal answer is `metal_run` | 1940 |
+| cases running a committed shader fixture | 1546 |
+| cases whose Metal answer is `metal_run` | 1941 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
@@ -412,7 +412,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1998 |
 | distinct selectors the leg sends | 701 |
 | of those, resolved to an item of the coverage map | 681 |
-| oracles the recordings name | `apple-m3-max` ×2054 |
+| oracles the recordings name | `apple-m3-max` ×2055 |
 
 ## By family
 
@@ -579,7 +579,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pixel_samplers` | 20 | 20 | 0 | every field | 52 |
 | `primitive_places` | 2 | 2 | 0 | every field | 124 |
 | `primitive_type_crossings` | 1 | 1 | 0 | every field | 123 |
-| `private_render_state` | 9 | 9 | 0 | every field | 0 |
+| `private_render_state` | 10 | 10 | 0 | every field | 0 |
 | `programs` | 142 | 142 | 0 | every field | 93 |
 | `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 36 |
 | `pvrtc_rows` | 8 | 8 | 8 | nothing | 36 |
