@@ -113,7 +113,9 @@ use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::tables::{Bound, Tables};
-use crate::texture::{live_padded_plane, TexelBytes, Texture, TextureInner, TextureObject};
+use crate::texture::{
+    live_padded_plane, ResolveCopy, TexelBytes, Texture, TextureInner, TextureObject,
+};
 use crate::unordered::{Early, Unordered};
 use crate::visibility::Results;
 use ash::vk;
@@ -8417,6 +8419,10 @@ impl RenderCommandEncoder {
                 if !r.at_home && r.moves() {
                     back.push(r.barrier(r.layout, r.attachment.home));
                 }
+                // The texture's own depth image moves from home for the copy into it, below.
+                if let Some(ResolveCopy::Depth(into)) = &r.copy {
+                    back.push(into.barrier(true));
+                }
             }
         }
         if begun && (self.wrote || !any) {
@@ -8448,8 +8454,9 @@ impl RenderCommandEncoder {
             }
         }
         ended(&mut building, self.command, &back);
-        // A resolve into a resolve image copies its render area into the buffer's bytes, at the
-        // texture's pitch, after the barrier that moved the image home; the barrier that orders
+        // A resolve into a resolve image copies its render area into the texture's own depth image,
+        // or into the buffer's bytes at the texture's pitch, after the barrier that moved the image
+        // home; the barrier that orders
         // the copy before later commands, and their reads of the bytes through the texture's
         // linear image, is owed.
         let [width, height] = self.pass.reach;
@@ -8458,6 +8465,38 @@ impl RenderCommandEncoder {
             .flatten()
             .filter_map(|r| Some((r.attachment.image, r.attachment.home, r.copy.as_ref()?)));
         for (image, source, copy) in copies {
+            let copy = match copy {
+                ResolveCopy::Bytes(copy) => copy,
+                ResolveCopy::Depth(into) => {
+                    let reach = self.pass.reach;
+                    let home = [into.barrier(false)];
+                    // SAFETY: the command buffer records outside any rendering and keeps the
+                    // texture, and so both images, until it retires; the resolve image is in its
+                    // home layout and the texture's in the one the barrier above moved it to; the
+                    // region, the render area of the resolved aspects, lies in both, which are of
+                    // one format. The texture's image then moves home.
+                    unsafe {
+                        device.cmd_copy_image(
+                            self.command,
+                            image,
+                            source,
+                            into.image(),
+                            into.written_in(),
+                            &[into.region(reach)],
+                        );
+                        device.cmd_pipeline_barrier2(
+                            self.command,
+                            &vk::DependencyInfo::default().image_memory_barriers(&home),
+                        );
+                    }
+                    building.count(Metric::OtherBarriers);
+                    building.count_by(Metric::HomeMoves, home_moves(&home));
+                    core.counters.resolve_copied(into.bytes(reach));
+                    building.wrote_memory();
+                    building.owe_pass();
+                    continue;
+                }
+            };
             let region = vk::BufferImageCopy {
                 image_extent: vk::Extent3D {
                     width,

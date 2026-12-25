@@ -2817,8 +2817,16 @@ pub enum RenderPassKind {
     /// 550, the RX 7900 XTX, the Iris Xe, the RTX 3090 (where its query makes the image) and
     /// llvmpipe, so no texture leaves its place for it; the linear tiling features of the RTX 3090
     /// and of KosmicKrisp hold the attachment for none of them, so there no such texture takes it.
-    /// No depth format was measured, so a depth or stencil texture takes no attachment usage for a
-    /// resolve alone.
+    /// A depth or stencil texture takes no attachment usage for a resolve alone, since that costs
+    /// memory on a card whose program never resolves so: of optimal `Depth16Unorm`, `Depth32Float`
+    /// and `Depth32Float_Stencil8` images of `ShaderRead` usage, 256 x 256 and 1920 x 1080 of one
+    /// level and a full chain and 2048 x 2048 of one, adding it grew all 15 on the RX 7900 XTX
+    /// (`Depth32Float` at 1920 x 1080 of one level from 8,847,360 to 9,175,296 bytes, 1.037 times,
+    /// and at 256 x 256 with a full chain from 393,216 to 786,688) and doubled their alignment to
+    /// 128 KiB. It grew no `Stencil8` one there and none of any format on the RTX 2080. So a pass
+    /// resolves into a resolve image of the level, made at the first such pass and freed with the
+    /// texture, and its end copies the render area of the aspects it resolved into the texture,
+    /// the other aspect untouched: a copy Metal does not make (`Metrics::resolve_copies`).
     ResolveUsage,
     /// A depth or stencil resolve the device's resolve modes do not offer
     /// (`VkPhysicalDeviceDepthStencilResolveProperties`): a depth attachment's `Min` or `Max`

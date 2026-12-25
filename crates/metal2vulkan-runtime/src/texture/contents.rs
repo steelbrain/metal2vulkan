@@ -577,6 +577,7 @@ impl TextureInner {
             view_formats: plan.view_formats,
             cube: false,
             stand_ins: None,
+            depth_resolved: OnceLock::new(),
             first: vk::ImageLayout::UNDEFINED,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),

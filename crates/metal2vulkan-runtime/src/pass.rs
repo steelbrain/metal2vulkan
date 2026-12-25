@@ -50,7 +50,8 @@ use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind, YCbCrPlanesGap};
 use crate::ring::Reserved;
 use crate::texture::{
-    barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, Texture, TextureObject,
+    barrier_layers, Attachment, AttachmentView, OverCopy, ResolveCopy, ResolvedDepth, Texture,
+    TextureObject,
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
@@ -628,9 +629,10 @@ pub(crate) struct Resolve {
     /// whose home is shader-read-only, which the pass moves there and back.
     pub(crate) layout: vk::ImageLayout,
     pub(crate) mode: vk::ResolveModeFlags,
-    /// Where it resolves into the texture's resolve image, in place of a linear image that takes
-    /// no attachment usage: the copy of the image into the buffer's bytes, which the pass's end
-    /// records, cut to its render area (`Texture::resolve_attachment`).
+    /// Where it resolves into the texture's resolve image, in place of a linear or a depth image
+    /// that takes no attachment usage: the copy of the image into the buffer's bytes or into the
+    /// texture's image, which the pass's end records, cut to its render area
+    /// (`Texture::resolve_attachment`).
     pub(crate) copy: Option<ResolveCopy>,
     /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
@@ -651,6 +653,14 @@ impl Resolve {
             stand_in: None,
             at_home: false,
             ..*self
+        }
+    }
+
+    /// Where its copy writes a depth or stencil texture, where it makes that one.
+    fn depth(&self) -> Option<&ResolvedDepth> {
+        match &self.copy {
+            Some(ResolveCopy::Depth(into)) => Some(into),
+            _ => None,
         }
     }
 
@@ -1972,7 +1982,10 @@ impl Pass {
             let modes = &core.resolve_modes;
             match (&depth.resolve, &stencil.resolve) {
                 _ if !any_resolve => {}
-                (Some(d), Some(s)) if d.attachment.view != s.attachment.view => {
+                // Two slices of a texture share a depth resolve image, but not its copy.
+                (Some(d), Some(s))
+                    if d.attachment.view != s.attachment.view || d.depth() != s.depth() =>
+                {
                     return Err(gap(RenderPassKind::Resolve))
                 }
                 (Some(d), Some(s)) if d.mode != s.mode && !modes.independent => {
@@ -1995,6 +2008,22 @@ impl Pass {
             };
             if resolves[0].xor(resolves[1]).is_some_and(pair) {
                 return Err(gap(RenderPassKind::ResolveFilter));
+            }
+        }
+        // A copy of a depth resolve image writes the aspects the pass resolves into it alone, so a
+        // texture of both keeps the other. The depth's resolve makes the one copy of both.
+        if any_resolve {
+            use vk::ImageAspectFlags as Aspects;
+            let mut resolves =
+                [&mut self.depth, &mut self.stencil].map(|t| t.as_mut()?.resolve.as_deref_mut());
+            let written = [Aspects::DEPTH, Aspects::STENCIL].into_iter();
+            let written = (written.zip(&resolves))
+                .filter(|(_, r)| r.is_some())
+                .fold(Aspects::empty(), |all, (aspect, _)| all | aspect);
+            for r in resolves.iter_mut().flatten() {
+                if let Some(ResolveCopy::Depth(copy)) = &mut r.copy {
+                    copy.aspects = written;
+                }
             }
         }
         if two_planes {
@@ -2223,8 +2252,7 @@ struct ResolveInto<'a> {
 /// another pixel format, of more than one sample, or whose level is not the attachment level's
 /// width and height; what the resolve texture's resolve attachment returns, [`Gap::RenderPass`]
 /// of [`RenderPassKind::ResolveUsage`] for a resolve texture whose image has no attachment usage
-/// and that has no resolve image among it, and of [`RenderPassKind::TextureType`] for a 3D one
-/// whose image has it.
+/// and that has no resolve image among it, and of [`RenderPassKind::TextureType`] for a 3D one.
 fn resolve(
     core: &Arc<Core>,
     texture: &Texture,

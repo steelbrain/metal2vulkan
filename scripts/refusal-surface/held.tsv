@@ -258,7 +258,7 @@ rt:Gap	RenderPass:DepthStencilViews	metal	An M3 Max's validation layer stops it 
 rt:Gap	RenderPass:ClearDepth	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "clear depth (1.500000) is outside of the range [0..1]"
 rt:Gap	RenderPass:SampleCounts	no-oracle ?
 rt:Gap	RenderPass:Resolve	no-oracle ?
-rt:Gap	RenderPass:ResolveUsage	case depth-resolved-into-textures-no-pass-renders
+rt:Gap	RenderPass:ResolveUsage	consumer	Every kind of texture a Metal program makes has the usage or a resolve image; a texture over the consumer's dma-buf has neither
 rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
 rt:Gap	RenderPass:SamplePositions	owed

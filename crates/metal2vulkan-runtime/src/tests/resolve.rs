@@ -18,7 +18,9 @@
 //! - Under a device cfg, on every device of the cfg's kind and through render pass objects where it
 //!   renders otherwise: a pass that attaches the depth alone, or the stencil alone, of a 4-sample
 //!   `Depth32Float_Stencil8` and resolves it into a texture of the format writes that aspect, and
-//!   the texture's other aspect keeps what an earlier pass resolved into it. A render pass object
+//!   the texture's other aspect keeps what an earlier pass resolved into it, in a texture of
+//!   `RenderTarget` usage and in one of `ShaderRead` usage alone, where each pass makes one copy of
+//!   the aspects it resolved. A render pass object
 //!   loads that aspect and stores nothing, and is `ResolveFilter` where the device's
 //!   `independentResolveNone` is false.
 //! - Under a device cfg, on every device of the cfg's kind, as Metal resolves into a texture of
@@ -38,8 +40,12 @@
 //!   keeps the bytes past each row's texels; a pass after it in the same command buffer reads the
 //!   clear through the texture; a second resolve into it makes no image and no allocation; a pass
 //!   of a smaller area copies its render area alone, the texels past it untouched; in place, a view
-//!   of the texture of its format resolves as the texture does. A depth
-//!   resolve into a `Depth32Float` texture of `ShaderRead` usage is the gap `ResolveUsage`.
+//!   of the texture of its format resolves as the texture does.
+//! - Under a device cfg, on every device of the cfg's kind, a depth resolve into a `Depth32Float`
+//!   texture of `ShaderRead` usage, whose image takes no attachment usage: the pass resolves into a
+//!   resolve image, one counted copy each, and a second pass makes no image. A pass of two layers
+//!   resolves into slices 1 and 2 of level 1 of an array of four, through an image of its own, and
+//!   every other slice reads what it held. Both images go with the texture.
 //! - Under a device cfg, on every device of the cfg's kind, opened as a driver of the row
 //!   `DriverBug::DrawlessResolve`: the 900 x 900 pass and the 600 x 600 ones resolve by
 //!   `vkCmdResolveImage` and begin no rendering, with the same bytes, copies, images and
@@ -53,7 +59,7 @@
 //! - Under a device cfg, on every device of the cfg's kind, as Metal with its validation layer off
 //!   resolves (probe `resolve_depth_planes.m`): a 4-sample colour, depth and stencil each resolve
 //!   into a one-sample 2D texture at `resolveDepthPlane` 3 as at 0, the same resolves and texels;
-//!   a 3D resolve texture is `TextureType` at either plane.
+//!   a 3D resolve texture is `TextureType` at either plane, rendered into or only read.
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
@@ -100,11 +106,11 @@ fn a_resolving_action_needs_a_resolve_texture_and_unknown_resolves_where_one_is_
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::floor::DriverBug;
-    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_in_both_forms,
         each_device_in_both_forms_with, each_device_with, Without,
     };
+    use crate::tests::command::on_device::{ran, within};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, state, target, Buffers, SIDE,
     };
@@ -697,32 +703,54 @@ pub(crate) mod on_device {
                     " load/none stencil any/store",
                 ),
             ] {
-                let into = target(&device, FORMAT, TextureUsage::RENDER_TARGET);
-                let both = resolving([true; 2], (0.25, 5), &into);
-                passes(name, &device, &[&both]);
-                let one = resolving(attached, (0.75, 9), &into);
-                let paired = device.core().resolve_modes.independent_none;
-                let error = refused(&device, &one).map(|error| error.to_string());
-                let unpaired = gap(RenderPassKind::ResolveFilter).to_string();
-                let refusal = (objects && !paired).then_some(unpaired);
-                assert_eq!(error, refusal, "{name}: {case}");
-                if refusal.is_some() {
-                    println!("{name}: {case}: refused, as the device pairs no such resolves");
-                    continue;
+                for usage in [TextureUsage::RENDER_TARGET, TextureUsage::SHADER_READ] {
+                    let into = target(&device, FORMAT, usage);
+                    let both = resolving([true; 2], (0.25, 5), &into);
+                    let copies = || {
+                        let m = device.counters().metrics();
+                        [m.resolve_copies, m.resolve_copy_bytes]
+                    };
+                    let before = copies();
+                    passes(name, &device, &[&both]);
+                    let of_both = copies();
+                    let one = resolving(attached, (0.75, 9), &into);
+                    let paired = device.core().resolve_modes.independent_none;
+                    let error = refused(&device, &one).map(|error| error.to_string());
+                    let unpaired = gap(RenderPassKind::ResolveFilter).to_string();
+                    let refusal = (objects && !paired).then_some(unpaired);
+                    assert_eq!(error, refusal, "{name}: {case}");
+                    if refusal.is_some() {
+                        println!("{name}: {case}: refused, as the device pairs no such resolves");
+                        continue;
+                    }
+                    crate::render_pass::log_begins();
+                    let of_one = copies();
+                    passes(name, &device, &[&one]);
+                    let begins = device.core().render_passes.begins();
+                    // Five bytes a texel of both, then the depth's four or the stencil's one.
+                    let texels = u64::from(SIDE * SIDE);
+                    let (copy, texel) = match (usage == TextureUsage::SHADER_READ, attached[0]) {
+                        (true, true) => (1, 4),
+                        (true, false) => (1, 1),
+                        (false, _) => (0, 0),
+                    };
+                    let grown = |from: [u64; 2], to: [u64; 2]| [to[0] - from[0], to[1] - from[1]];
+                    assert_eq!(
+                        [grown(before, of_both), grown(of_one, copies())],
+                        [[copy, 5 * copy * texels], [copy, texel * texels]],
+                        "{name}: {case}: {usage:?}"
+                    );
+                    let (depths, stencils) = both_aspects(name, &device, &into);
+                    let differ = (depths.iter().filter(|&&got| got != depth)).count()
+                        + (stencils.iter().filter(|&&got| got != stencil)).count();
+                    println!("{name}: {case}: {differ} texels differ; begins {begins:?}");
+                    assert_eq!(differ, 0, "{name}: {case}: {depths:?} {stencils:?}");
+                    assert_eq!(begins.len(), usize::from(objects), "{name}: {case}");
+                    assert!(
+                        begins.iter().all(|begin| begin.ends_with(ops)),
+                        "{name}: {case}: {begins:?} do not end with{ops}"
+                    );
                 }
-                crate::render_pass::log_begins();
-                passes(name, &device, &[&one]);
-                let begins = device.core().render_passes.begins();
-                let (depths, stencils) = both_aspects(name, &device, &into);
-                let differ = (depths.iter().filter(|&&got| got != depth)).count()
-                    + (stencils.iter().filter(|&&got| got != stencil)).count();
-                println!("{name}: {case}: {differ} texels differ; begins {begins:?}");
-                assert_eq!(differ, 0, "{name}: {case}: {depths:?} {stencils:?}");
-                assert_eq!(begins.len(), usize::from(objects), "{name}: {case}");
-                assert!(
-                    begins.iter().all(|begin| begin.ends_with(ops)),
-                    "{name}: {case}: {begins:?} do not end with{ops}"
-                );
             }
         });
     }
@@ -999,8 +1027,8 @@ pub(crate) mod on_device {
     /// Probe `resolve_texture_usage.m`'s case, which Metal resolves: a 4-sample
     /// `BGRA8Unorm_sRGB` attachment cleared to (0.25, 0.5, 0.75, 1) resolves into a one-sample
     /// Shared texture of `ShaderRead` usage, and of `ShaderRead | ShaderWrite`, whose image took
-    /// the attachment usage. And the resolve the runtime does not build into a texture of no
-    /// `RenderTarget` usage: a depth one.
+    /// the attachment usage. A depth one takes none: the pass resolves into its resolve image,
+    /// made once, and copies that.
     #[test]
     fn every_device_resolves_into_a_texture_of_shader_read_usage() {
         each_device(|name, _, device| {
@@ -1047,21 +1075,165 @@ pub(crate) mod on_device {
                 &device,
                 PixelFormat::Depth32Float,
                 TextureUsage::SHADER_READ,
-                StorageMode::Private,
+                StorageMode::Shared,
                 SIDE,
             );
-            let mut p = pass(&color, None);
-            let z = &mut p.depth_attachment;
-            z.texture = Some(depth.clone());
-            z.store_action = StoreAction::MultisampleResolve;
-            z.resolve_texture = Some(into);
-            assert_eq!(
-                refused(&device, &p).map(|e| e.to_string()),
-                Some(gap(RenderPassKind::ResolveUsage).to_string()),
-                "{name}: a depth resolve into a ShaderRead texture"
+            let image = into.object().image_usage();
+            assert!(
+                !image.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT),
+                "{name}: the depth image's usage {:#x}",
+                image.as_raw()
             );
+            for clear in [0.25, 0.75] {
+                let mut p = pass(&color, None);
+                let z = &mut p.depth_attachment;
+                z.texture = Some(depth.clone());
+                z.clear_depth = f64::from(clear);
+                z.store_action = StoreAction::MultisampleResolve;
+                z.resolve_texture = Some(into.clone());
+                let before = device.counters().metrics();
+                passes(name, &device, &[&p]);
+                let after = device.counters().metrics();
+                let made = [
+                    after.resolves - before.resolves,
+                    after.resolve_copies - before.resolve_copies,
+                    after.resolve_copy_bytes - before.resolve_copy_bytes,
+                    device.counters().gauges().resolve_images,
+                ];
+                assert_eq!(
+                    made,
+                    [1, 1, u64::from(SIDE * SIDE * 4), 1],
+                    "{name}: {clear}"
+                );
+                if into.unit().is_none() {
+                    println!("{name}: the depth's bytes are not copied on this device");
+                    continue;
+                }
+                let got = read_at(&into, SIDE, 4, 0, 0);
+                let depths = got
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|d| f32::from_le_bytes(*d));
+                assert_eq!(depths.filter(|d| *d != clear).count(), 0, "{name}: {clear}");
+            }
+            drop(into);
+            within("the resolve images freed", || {
+                device.counters().gauges().resolve_images == 0
+            });
 
             drop((samples, color, depth));
+        });
+    }
+
+    /// A layered depth pass resolves into slices of a texture made for shader reads alone, through a
+    /// resolve image of the texture's four slices, and passes of one layer through another of one:
+    /// each slice reads the last clear resolved into it, 0 where none was. A depth and a stencil
+    /// resolved into two slices of one such texture are the gap `Resolve`, as into any two views.
+    #[test]
+    fn every_device_resolves_depth_into_slices_of_a_shader_read_texture() {
+        const LEVEL: u32 = 1;
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            let samples = |format, layers| {
+                let kind = TextureType::Type2DMultisampleArray;
+                let mut td = TextureDescriptor::new(kind, format, SIDE, SIDE);
+                (td.sample_count, td.array_length) = (4, layers);
+                td.usage = TextureUsage::RENDER_TARGET;
+                td.storage_mode = StorageMode::Private;
+                (device.new_texture_for_views(&td))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let slices = |format| {
+                let kind = TextureType::Type2DArray;
+                let mut td = TextureDescriptor::new(kind, format, SIDE * 2, SIDE * 2);
+                (td.mipmap_level_count, td.array_length) = (2, 4);
+                td.usage = TextureUsage::SHADER_READ;
+                td.storage_mode = StorageMode::Shared;
+                (device.new_texture_for_views(&td))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let depth = samples(PixelFormat::Depth32Float, 2);
+            let into = slices(PixelFormat::Depth32Float);
+            let resolving = |layers: u32, slice: u32, clear: f64| {
+                let mut p = crate::RenderPassDescriptor {
+                    render_target_array_length: layers,
+                    ..Default::default()
+                };
+                let z = &mut p.depth_attachment;
+                z.texture = Some(depth.clone());
+                (z.load_action, z.clear_depth) = (LoadAction::Clear, clear);
+                z.store_action = StoreAction::MultisampleResolve;
+                z.resolve_texture = Some(into.clone());
+                (z.resolve_level, z.resolve_slice) = (LEVEL, slice);
+                p
+            };
+            let before = device.counters().metrics().resolve_copy_bytes;
+            let (two, one, last) = (
+                resolving(2, 1, 0.25),
+                resolving(1, 2, 0.5),
+                resolving(1, 3, 0.75),
+            );
+            passes(name, &device, &[&two, &one, &last]);
+            let bytes = device.counters().metrics().resolve_copy_bytes - before;
+            assert_eq!(
+                bytes,
+                4 * u64::from(SIDE * SIDE * 4),
+                "{name}: four layers copied"
+            );
+            assert_eq!(device.counters().gauges().resolve_images, 2, "{name}");
+            for (slice, want) in [(0, 0.0), (1, 0.25), (2, 0.5), (3, 0.75)] {
+                if into.unit().is_none() {
+                    println!("{name}: the depth's bytes are not copied on this device");
+                    break;
+                }
+                let got = read_at(&into, SIDE, 4, LEVEL, slice);
+                let depths = got
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|d| f32::from_le_bytes(*d));
+                assert_eq!(
+                    depths.filter(|d| *d != want).count(),
+                    0,
+                    "{name}: slice {slice}"
+                );
+            }
+            assert_eq!(
+                refused(&device, &resolving(2, 3, 0.0)).map(|e| e.to_string()),
+                Some(
+                    Error::Refused(Refusal::AttachmentPlace {
+                        level: LEVEL,
+                        slice: 4
+                    })
+                    .to_string()
+                ),
+                "{name}: past the last slice"
+            );
+            drop((two, one, last, into));
+            within("the resolve images freed", || {
+                device.counters().gauges().resolve_images == 0
+            });
+
+            let both = samples(PixelFormat::Depth32FloatStencil8, 1);
+            let into = slices(PixelFormat::Depth32FloatStencil8);
+            let mut p = crate::RenderPassDescriptor::default();
+            let z = &mut p.depth_attachment;
+            (z.texture, z.resolve_texture) = (Some(both.clone()), Some(into.clone()));
+            z.store_action = StoreAction::MultisampleResolve;
+            let s = &mut p.stencil_attachment;
+            (s.texture, s.resolve_texture) = (Some(both), Some(into));
+            s.store_action = StoreAction::MultisampleResolve;
+            (
+                p.depth_attachment.resolve_level,
+                p.stencil_attachment.resolve_level,
+            ) = (1, 1);
+            p.stencil_attachment.resolve_slice = 1;
+            assert_eq!(
+                refused(&device, &p).map(|e| e.to_string()),
+                Some(gap(RenderPassKind::Resolve).to_string()),
+                "{name}: a depth and a stencil into two slices"
+            );
+            drop((p, depth));
         });
     }
 
@@ -1794,11 +1966,16 @@ pub(crate) mod on_device {
             let mut td =
                 TextureDescriptor::new(TextureType::Type3D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             td.depth = 4;
-            td.usage = usage;
             td.storage_mode = StorageMode::Private;
-            let volume = (device.new_texture_for_views(&td))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            for plane in [0, 3] {
+            for (usage, plane) in [
+                (usage, 0),
+                (usage, 3),
+                (TextureUsage::SHADER_READ, 0),
+                (TextureUsage::SHADER_READ, 3),
+            ] {
+                td.usage = usage;
+                let volume = (device.new_texture_for_views(&td))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let mut p = pass(&color, None);
                 let c = &mut p.color_attachments[0];
                 c.store_action = StoreAction::MultisampleResolve;
@@ -1807,10 +1984,10 @@ pub(crate) mod on_device {
                 assert_eq!(
                     refused(&device, &p).map(|e| e.to_string()),
                     Some(gap(RenderPassKind::TextureType).to_string()),
-                    "{name}: a 3D resolve texture at plane {plane}"
+                    "{name}: a 3D resolve texture of {usage:?} at plane {plane}"
                 );
             }
-            drop((color, depth, stencil, volume));
+            drop((color, depth, stencil));
         });
     }
 

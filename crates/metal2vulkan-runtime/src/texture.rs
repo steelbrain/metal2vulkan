@@ -82,7 +82,7 @@ use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, St
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 mod contents;
 
@@ -904,12 +904,12 @@ enum AttachmentOf {
 }
 
 impl AttachmentView {
-    /// `view`, of an image of one level and layer.
-    fn whole(view: vk::ImageView) -> Arc<AttachmentView> {
+    /// `view`, of an image of one level and `layers` layers.
+    fn whole(view: vk::ImageView, layers: u32) -> Arc<AttachmentView> {
         Arc::new(AttachmentView {
             level: 0,
             layer: 0,
-            layers: 1,
+            layers,
             of: AttachmentOf::Texels,
             view,
         })
@@ -1248,6 +1248,10 @@ pub(crate) struct Image {
     /// pass resolves into in its place is made of, and that image once a pass made it
     /// (`TextureObject::resolve_attachment`). `None` for every other image.
     resolving: Option<Box<Resolving>>,
+    /// Of a depth or stencil image that takes no attachment usage: the images passes resolved into
+    /// in its place ([`DepthResolved`]), none until one did
+    /// (`TextureObject::resolve_attachment`).
+    depth_resolved: OnceLock<Box<Mutex<Vec<DepthResolved>>>>,
     /// Every aspect of the image's format, which a change of layout names.
     aspects: vk::ImageAspectFlags,
     /// The image's format, the usage it was made with, and the formats it lists for views of
@@ -1430,15 +1434,16 @@ impl Resolving {
                 Some(vk::ImageUsageFlags::COLOR_ATTACHMENT),
             )
         }?;
-        let view = AttachmentView::whole(view);
+        let view = AttachmentView::whole(view, 1);
         made.views.push((format, Arc::clone(&view)));
         Ok((made.image, view))
     }
 }
 
-/// The one-sample image a pass resolves into in place of a texture's linear image, and its
-/// attachment views, one per format a pass resolves into. The image and its views are made
-/// on first use and freed together with the texture. The resolve images gauges count it.
+/// The one-sample image a pass resolves into in place of a texture's own, one that takes no
+/// attachment usage, and its attachment views, one per format a pass resolves into. The image and
+/// its views are made on first use and freed together with the texture. The resolve images gauges
+/// count it.
 struct Resolved {
     core: Arc<Core>,
     image: vk::Image,
@@ -1457,6 +1462,17 @@ impl Drop for Resolved {
         };
         self.core.pool.release(&self.core, free);
     }
+}
+
+/// An image passes resolve into in place of a level of a depth or stencil texture whose image takes
+/// no attachment usage (`Image`'s `depth_resolved`): a one-sample optimal image of the texture's
+/// format and the level's size with that usage, of one layer for the passes of one and of as many
+/// as the texture has slices for the layered ones, so a texture has at most two a level. Made at
+/// the first such pass and freed with the texture.
+struct DepthResolved {
+    extent: [u32; 2],
+    layers: u32,
+    image: Resolved,
 }
 
 /// A marked plane's stand-ins (`Image`'s `stand_ins`): the optimal images a pass that mixes the
@@ -1496,15 +1512,106 @@ impl Drop for StandIn {
 }
 
 /// A pass's resolve into a texture's resolve image (`Resolved`): the copy of what it resolved
-/// into the bytes shaders reach of the buffer the texture lies over, at the texture's pitch.
+/// into the texture.
 #[derive(Clone)]
-pub(crate) struct ResolveCopy {
+pub(crate) enum ResolveCopy {
+    /// Into the bytes shaders reach of the buffer the texture lies over, at the texture's pitch.
+    Bytes(ResolvedBytes),
+    /// Into the image of a depth or stencil texture ([`DepthResolved`]).
+    Depth(ResolvedDepth),
+}
+
+/// The bytes of a [`ResolveCopy`].
+#[derive(Clone)]
+pub(crate) struct ResolvedBytes {
     /// The `VkBuffer` of those bytes: the block's, or a Managed buffer's device copy's.
     pub(crate) buffer: vk::Buffer,
     /// The copy of the texture's whole level, which the pass cuts to its render area.
     pub(crate) region: vk::BufferImageCopy,
     /// A texel's bytes.
     pub(crate) texel: u64,
+}
+
+/// The level and slices of a depth or stencil texture's image a [`ResolveCopy`] writes.
+#[derive(Clone, PartialEq)]
+pub(crate) struct ResolvedDepth {
+    image: vk::Image,
+    format: vk::Format,
+    /// The image's home layout, which the copy moves it from and back to.
+    home: vk::ImageLayout,
+    level: u32,
+    layer: u32,
+    layers: u32,
+    /// Every aspect of the image, which its moves name.
+    whole: vk::ImageAspectFlags,
+    /// The aspects the pass resolved, which the copy writes alone: the texture keeps the other.
+    pub(crate) aspects: vk::ImageAspectFlags,
+}
+
+impl ResolvedDepth {
+    /// The layout the copy writes the image in: its home where that is the general layout.
+    pub(crate) fn written_in(&self) -> vk::ImageLayout {
+        match self.home {
+            vk::ImageLayout::GENERAL => vk::ImageLayout::GENERAL,
+            _ => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        }
+    }
+
+    /// The barrier that moves its level and slices from home to the layout the copy writes them in
+    /// (`out`), or back, after every earlier command and before every later one.
+    pub(crate) fn barrier(&self, out: bool) -> vk::ImageMemoryBarrier2<'static> {
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: self.whole,
+            base_mip_level: self.level,
+            level_count: 1,
+            base_array_layer: self.layer,
+            layer_count: self.layers,
+        };
+        let (old, new) = match out {
+            true => (self.home, self.written_in()),
+            false => (self.written_in(), self.home),
+        };
+        crate::pass::layout_barrier(self.image, range, old, new)
+    }
+
+    pub(crate) fn image(&self) -> vk::Image {
+        self.image
+    }
+
+    /// The copy of the render area `reach` of the resolve image.
+    pub(crate) fn region(&self, reach: [u32; 2]) -> vk::ImageCopy {
+        let layers = |mip_level, base_array_layer| vk::ImageSubresourceLayers {
+            aspect_mask: self.aspects,
+            mip_level,
+            base_array_layer,
+            layer_count: self.layers,
+        };
+        vk::ImageCopy {
+            src_subresource: layers(0, 0),
+            src_offset: vk::Offset3D::default(),
+            dst_subresource: layers(self.level, self.layer),
+            dst_offset: vk::Offset3D::default(),
+            extent: vk::Extent3D {
+                width: reach[0],
+                height: reach[1],
+                depth: 1,
+            },
+        }
+    }
+
+    /// The bytes of that copy: 2 or 4 a texel of the depth, and 1 of the stencil.
+    pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
+        let depth = match self.format {
+            vk::Format::D16_UNORM | vk::Format::D16_UNORM_S8_UINT => 2,
+            _ => 4,
+        };
+        let of = |aspect, bytes| match self.aspects.contains(aspect) {
+            true => bytes,
+            false => 0,
+        };
+        let texel = of(vk::ImageAspectFlags::DEPTH, depth) + of(vk::ImageAspectFlags::STENCIL, 1);
+        u64::from(reach[0]) * u64::from(reach[1]) * u64::from(self.layers) * texel
+    }
 }
 
 /// What holds the memory an image lies in that is not its own.
@@ -2064,6 +2171,7 @@ impl Image {
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
             stand_ins: None,
+            depth_resolved: OnceLock::new(),
             first: vk::ImageLayout::UNDEFINED,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
@@ -2982,6 +3090,7 @@ impl Device {
             view_formats: Vec::new(),
             cube: false,
             stand_ins: None,
+            depth_resolved: OnceLock::new(),
             first: vk::ImageLayout::UNDEFINED,
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
@@ -3441,6 +3550,7 @@ impl Device {
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
             stand_ins: None,
+            depth_resolved: OnceLock::new(),
             first,
             imported,
             // Unmoved, it owes the uploads no move (`crate::alias`).
@@ -4972,6 +5082,82 @@ fn own_checks(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     Ok((shape, usage))
 }
 
+/// The image passes resolve a level of `texture`, a depth or stencil one whose image takes no
+/// attachment usage, into ([`DepthResolved`]): of the texture's format, `extent` and `layers`, the
+/// image a Private render target of them is made with, and its one view of every layer.
+///
+/// Err: what that render target refuses as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of
+/// [`RenderPassKind::ResolveUsage`] where its image is of another format; [`Error::Vulkan`] where
+/// the image or its view cannot be made.
+fn depth_resolve_image(
+    texture: &TextureInner,
+    extent: [u32; 2],
+    layers: u32,
+) -> Result<Resolved, Error> {
+    let core = &texture.core;
+    let (kind, view_type) = match layers {
+        1 => (TextureType::Type2D, vk::ImageViewType::TYPE_2D),
+        _ => (TextureType::Type2DArray, vk::ImageViewType::TYPE_2D_ARRAY),
+    };
+    let pixel_format = texture.root().descriptor.pixel_format;
+    let mut d = TextureDescriptor::new(kind, pixel_format, extent[0], extent[1]);
+    d.array_length = layers;
+    d.usage = TextureUsage::RENDER_TARGET;
+    d.storage_mode = StorageMode::Private;
+    let (shape, usage) = own_checks(&d)?;
+    // It is resolved into and copied out of alone: no shader's view.
+    let plan = Plan {
+        sampled: None,
+        storage: false,
+        alias: None,
+        ..plan(core, &d, usage, &shape)?
+    };
+    if plan.format != texture.format {
+        return Err(Error::Unsupported(Gap::RenderPass {
+            kind: RenderPassKind::ResolveUsage,
+        }));
+    }
+    // SAFETY: the device is live, and the plan was checked against its image format query.
+    let (image, backing, bytes, ..) = unsafe { make(core, &d, &shape, &plan, Bind::Pooled) }
+        .map_err(|unmade| unmade.error(&d))?;
+    core.counters.rise(Gauge::ResolveImages);
+    core.counters.rise_by(Gauge::ResolveImageBytes, bytes);
+    let mut made = Resolved {
+        core: Arc::clone(core),
+        image,
+        backing,
+        bytes,
+        views: Vec::new(),
+    };
+    let range = vk::ImageSubresourceRange {
+        aspect_mask: plan.aspects,
+        base_mip_level: 0,
+        level_count: 1,
+        base_array_layer: 0,
+        layer_count: layers,
+    };
+    let (identity, usage) = (
+        vk::ComponentMapping::default(),
+        vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+    );
+    // SAFETY: the image is bound, of one level and these layers, of the plan's format, with the
+    // attachment usage that a render target's plan gives it; a refusal frees it as `made` drops.
+    let view = unsafe {
+        image_view(
+            core,
+            image,
+            view_type,
+            plan.format,
+            identity,
+            range,
+            Some(usage),
+        )
+    }?;
+    made.views
+        .push((plan.format, AttachmentView::whole(view, layers)));
+    Ok(made)
+}
+
 /// `swizzle` over `parent`'s, as Metal combines a view's swizzle with its parent texture's: each
 /// channel the view takes from red, green, blue or alpha is that channel of the parent as the
 /// parent's swizzle reads it, and zero and one stay (Apple's example: `[R, G, A, B]` over
@@ -6277,6 +6463,7 @@ fn second_plane(
         view_formats: Vec::new(),
         cube: false,
         stand_ins: None,
+        depth_resolved: OnceLock::new(),
         first: vk::ImageLayout::UNDEFINED,
         homed: AtomicBool::new(false),
         released: Mutex::new(None),
@@ -10341,16 +10528,16 @@ pub(crate) trait TextureObject {
     /// does not render its format, or its attachment backing exceeds its own rows or its buffer),
     /// where its plan's optimal image does, resolves into its resolve image (`Resolved`, made at
     /// its first resolve), as do its renderable views, with the copy the pass's end
-    /// makes of it into the buffer's bytes, a copy Metal does not make.
+    /// makes of it into the buffer's bytes, a copy Metal does not make. So does a depth or stencil
+    /// texture made without `RenderTarget` usage, into a resolve image of the level
+    /// ([`DepthResolved`]) that the pass's end copies into the texture.
     ///
     /// Err: [`Gap::RenderPass`] of [`RenderPassKind::ResolveUsage`] for a texture whose image has
-    /// none and that has no resolve image: a depth or stencil texture made without `RenderTarget`
-    /// usage, a colour texture of a type but 2D, a 2D array, a cube or a cube array or whose format
-    /// the device's optimal image does not render, a texture in place over a dma-buf's import, and
-    /// a view whose format cannot render into the resolve image;
-    /// [`Refusal::AttachmentPlace`] past a texture over a buffer's one level and slice;
-    /// [`Error::Vulkan`] where its resolve image cannot be made; as [`attachment`] of no depth
-    /// plane for the rest, so a 3D texture is [`Gap::RenderPass`] of
+    /// none and that has no resolve image: a colour texture whose format the device's optimal image
+    /// does not render, a texture in place over a dma-buf's import, and a view whose format cannot
+    /// render into the resolve image; [`Refusal::AttachmentPlace`] past the texture's levels and
+    /// slices; [`Error::Vulkan`] where its resolve image cannot be made; as [`attachment`] of no
+    /// depth plane for the rest, so a 3D texture is [`Gap::RenderPass`] of
     /// [`RenderPassKind::TextureType`].
     ///
     /// [`attachment`]: TextureObject::attachment
@@ -10367,11 +10554,20 @@ pub(crate) trait TextureObject {
         if image.is_some_and(|image| image.usage.intersects(renders)) {
             return Ok((self.attachment_view(level, slice, None, layers)?, None));
         }
+        if object.descriptor.texture_type == TextureType::Type3D {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::TextureType,
+            }));
+        }
         let gap = || {
             Error::Unsupported(Gap::RenderPass {
                 kind: RenderPassKind::ResolveUsage,
             })
         };
+        let depth = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+        if let Some(image) = image.filter(|image| image.aspects.intersects(depth)) {
+            return self.depth_resolve_attachment(image, level, slice, layers);
+        }
         let resolving = image.and_then(|image| image.resolving.as_deref());
         let (Some(resolving), Some(named), Some(unit)) = (resolving, &object.named, object.unit)
         else {
@@ -10411,11 +10607,85 @@ pub(crate) trait TextureObject {
             view_usage: vk::ImageUsageFlags::COLOR_ATTACHMENT,
         };
         let texel = u64::from(unit.bytes);
-        let copy = ResolveCopy {
+        let copy = ResolveCopy::Bytes(ResolvedBytes {
             buffer,
             region,
             texel,
+        });
+        Ok((attachment, Some(copy)))
+    }
+
+    /// [`resolve_attachment`](Self::resolve_attachment) of a depth or stencil texture whose image,
+    /// `image`, takes no attachment usage: the first `layers` layers of its resolve image for the
+    /// level ([`DepthResolved`]), made where no pass made it yet, and the copy into the texture's
+    /// level and slices.
+    fn depth_resolve_attachment(
+        &self,
+        image: &Image,
+        level: u32,
+        slice: u32,
+        layers: u32,
+    ) -> Result<(Attachment, Option<ResolveCopy>), Error> {
+        let object = self.object();
+        let (d, count) = (&object.descriptor, slices(&object.descriptor));
+        if level >= d.mipmap_level_count || slice >= count {
+            return Err(Error::Refused(Refusal::AttachmentPlace { level, slice }));
+        }
+        if count - slice < layers {
+            return Err(Error::Refused(Refusal::AttachmentPlace {
+                level,
+                slice: slice + layers - 1,
+            }));
+        }
+        let core = &object.core;
+        let extent = [(d.width >> level).max(1), (d.height >> level).max(1)];
+        let held = if layers == 1 { 1 } else { count };
+        let mut kept = lock(image.depth_resolved.get_or_init(Box::default));
+        let at = (kept.iter()).position(|made| made.extent == extent && made.layers == held);
+        let made = match at {
+            Some(at) => &kept[at].image,
+            None => {
+                let image = depth_resolve_image(object, extent, held)?;
+                kept.push(DepthResolved {
+                    extent,
+                    layers: held,
+                    image,
+                });
+                &kept[kept.len() - 1].image
+            }
         };
+        let (_, view) = (made.views.first()).expect("a depth resolve image is made with its view");
+        let attachment = Attachment {
+            view: view.view,
+            held: Some(Arc::clone(view)),
+            image: made.image,
+            level: 0,
+            layer: 0,
+            // Every layer the view holds: each must be in the rendering's layout, resolved into or
+            // not (`VUID-vkCmdDraw-None-09600`), and the pass moves the layers named here.
+            layers: held,
+            volume: false,
+            aspects: image.aspects,
+            // As a texture over a buffer's resolve image, above.
+            home: core.home(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+            extent,
+            format: object.format,
+            word: None,
+            samples: vk::SampleCountFlags::TYPE_1,
+            linear: false,
+            view_usage: vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+        };
+        let [first_level, first_layer] = TextureInner::base(object);
+        let copy = ResolveCopy::Depth(ResolvedDepth {
+            image: image.image,
+            format: object.format,
+            home: image.home,
+            level: first_level + level,
+            layer: first_layer + slice,
+            layers,
+            whole: image.aspects,
+            aspects: image.aspects,
+        });
         Ok((attachment, Some(copy)))
     }
 
@@ -10486,7 +10756,7 @@ pub(crate) trait TextureObject {
         // attachment usage that a render target's plan gives it; a refusal frees it as
         // `stand_in` drops.
         let view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
-        let view = AttachmentView::whole(view);
+        let view = AttachmentView::whole(view, 1);
         stand_in.view = Some(Arc::clone(&view));
         made.push(stand_in);
         Ok((view, image))
@@ -12911,6 +13181,7 @@ impl Device {
             view_formats: made.view_formats,
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),
+            depth_resolved: OnceLock::new(),
             first: vk::ImageLayout::UNDEFINED,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).

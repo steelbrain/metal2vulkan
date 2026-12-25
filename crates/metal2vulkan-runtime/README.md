@@ -8546,12 +8546,16 @@ cache is answered compile-required on both.
   place), and where its attachment backing reaches past its own rows or its buffer, as a resolve "may
   read and write back any memory locations within the image subresource bound for that
   attachment" (Vulkan's multisample resolve operations; measured on every venue counted where a
-  buffer ends at the texture's last texel and its rows are padded). A resolve into a texture made
+  buffer ends at the texture's last texel and its rows are padded). A depth or stencil texture made
+  without `RenderTarget` usage takes no attachment usage, which costs memory on an RX 7900 XTX
+  whether or not a pass ever resolves into the texture (`RenderPassKind::ResolveUsage` has the
+  measures): the pass resolves into a resolve image of the level, made at the first such pass, and
+  its end copies the render area of the aspects it resolved into the texture, one copy more than
+  Metal makes, a known gap. A resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage and that has no resolve image
-  is a known gap (`RenderPassKind::ResolveUsage`): a depth or stencil texture, a colour texture of
-  another type or of a format the device's optimal image does not render, a texture in place over
-  a dma-buf's import, and a view whose format is unavailable for rendering into the resolve
-  image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
+  is a known gap (`RenderPassKind::ResolveUsage`): a colour texture of a format the device's optimal
+  image does not render, a texture in place over a dma-buf's import, and a view whose format is
+  unavailable for rendering into the resolve image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
 - On a device without the attachment feedback loop, a pass can resolve into persistent textures
@@ -9733,9 +9737,9 @@ cache is answered compile-required on both.
   optimal image takes where its format renders, and a texture's linear image in place over a
   buffer of the runtime's own memory where the device's linear tiling renders its format (where
   it does not, or where its backing reaches past its own rows or its buffer, the pass resolves
-  into the texture's resolve image and copies it into the buffer, above), and a depth or stencil
-  texture does not, nor a texture in place over a dma-buf's import, nor a view whose format
-  cannot render into the resolve image. The usage grows a 1920 x 1080 `RGBA8Unorm`
+  into the texture's resolve image and copies it into the buffer, above), and a texture in place
+  over a dma-buf's import does not, nor a view whose format cannot render into the resolve image; a
+  depth or stencil texture has its resolve images and their copies, above). The usage grows a 1920 x 1080 `RGBA8Unorm`
   optimal image of one level 1.0056 times on the Radeon 780M and changes no linear image's layout,
   `RenderPassKind::ResolveUsage` has the measures; on an RX 7900 XTX a recorded workload whose
   textures took it for resolves alone, and made none, ran in the same GPU time without it, 0.2%

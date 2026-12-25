@@ -3057,7 +3057,9 @@ counted! {
     /// Copies of what a pass resolved into a texture's resolve image, which Metal does not make:
     /// one for each resolve into a texture in place over a buffer whose linear image takes no
     /// attachment usage, of the pass's render area into the buffer's bytes at the texture's pitch
-    /// as the pass ends. The images are [`Gauges::resolve_images`].
+    /// as the pass ends; and one for each resolve, or pair of a depth's and a stencil's, into a
+    /// depth or stencil texture made without `RenderTarget` usage, of the render area of the
+    /// aspects resolved into the texture's image. The images are [`Gauges::resolve_images`].
     resolve_copies: u64 = ResolveCopies,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     resolve_copy_bytes: u64 = ResolveCopyBytes,
@@ -4260,8 +4262,10 @@ counted! {
     /// The bytes of the shadows' memory.
     shadow_bytes: u64 = ShadowBytes,
     /// Resolve images: one for each texture in place over a buffer whose linear image takes no
-    /// attachment usage that a pass resolved into, made at the first such pass and freed with
-    /// the texture ([`Metrics::resolve_copies`]).
+    /// attachment usage that a pass resolved into, and one for each level of a depth or stencil
+    /// texture made without `RenderTarget` usage that a pass of one layer resolved into, with one
+    /// more for each that a layered pass did, of all the texture's slices. Each is made at the
+    /// first such pass and freed with the texture ([`Metrics::resolve_copies`]).
     resolve_images: u64 = ResolveImages,
     /// The bytes of the resolve images' memory.
     resolve_image_bytes: u64 = ResolveImageBytes,
