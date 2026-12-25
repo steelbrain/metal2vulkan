@@ -65,6 +65,7 @@ pub mod buffer_texture_blits;
 pub mod buffer_textures;
 pub mod chroma_pairs;
 pub mod color_attachment_maps;
+pub mod color_hand_overs;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
 pub mod command_buffer_facts;
@@ -266,6 +267,7 @@ pub mod sample_fills;
 pub mod sample_interpolants;
 pub mod sample_position_reads;
 pub mod sample_positions;
+pub mod sample_turns;
 pub mod sampled_shapes;
 pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
@@ -365,6 +367,7 @@ pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod write_after_read;
+pub mod written_buffers;
 pub mod xr10_surface_planes;
 pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
@@ -731,6 +734,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(function_constant_setters::all()),
         boxed(edge_functions::all()),
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
+        boxed(written_buffers::all()),
+        boxed(color_hand_overs::all()),
+        boxed(sample_turns::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
