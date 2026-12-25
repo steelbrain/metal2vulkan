@@ -155,7 +155,7 @@ declare { <3 x float> } @control.MTL_CONTROL_POINT_FN(i32, ptr) section "air.ext
         air_ll: air_ll.into(),
         blob_b64: Some(
             base64::engine::general_purpose::STANDARD
-                .encode(compile_metal_fixture("tessellation_literal")),
+                .encode(compile_metal_fixture("engine/tessellation_literal")),
         ),
         lib_sha256s: vec!["11".repeat(32)],
         label: "test/tessellation-literal.air".into(),

@@ -6,6 +6,7 @@
 //! |---|---|
 //! | [`OPEN`] | `patch_control_point<T>::size()` as a loop's bound, for draws of four and of five control points a quad |
 //! | [`BASES`] | `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` of draws from patch and instance bases, plain, through a patch index buffer and from an argument buffer |
+//! | [`LITERAL`] | the first of sixteen control points a quad, whose position lies in a `float3`, and an attribute of the patch |
 //! | [`INDEXED`] | three control points' values of patches drawn in order, and through control-point indices of 16 and 32 bits, each with and without a patch index buffer |
 //!
 //! # Why this family is safe
@@ -28,6 +29,7 @@ use metal2vulkan::metal::{
 /// The cases' names.
 pub const OPEN: &str = "shader-patch-control-point-count";
 pub const BASES: &str = "shader-patch-draw-bases";
+pub const LITERAL: &str = "shader-patch-sixteen-control-points";
 pub const INDEXED: &str = "shader-patch-control-point-indices";
 
 /// The notices a pipeline that tessellates announces.
@@ -42,6 +44,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(Scene::new(OPEN, control_point_count).announcing(&TESSELLATED)),
         Box::new(Scene::new(BASES, draw_bases).announcing(&TESSELLATED)),
+        Box::new(Scene::new(LITERAL, sixteen_control_points).announcing(&TESSELLATED)),
         Box::new(Scene::new(INDEXED, indexed).announcing(&TESSELLATED)),
     ]
 }
@@ -124,6 +127,56 @@ fn control_point_count(b: &mut Bench<'_>) {
             b.shows_texels("colors", target, SIZE, Element::U8, 4)
         });
     }
+}
+
+/// `[[patch(quad, 16)]]`: each patch a quad of the whole target, moved by its first control point.
+fn sixteen_control_points(b: &mut Bench<'_>) {
+    const FIXTURE: &str = "tessellation_literal";
+    const SIZE: [u32; 2] = [8, 4];
+    const POINTS: usize = 16;
+    b.row("colors", |b| {
+        let colors = [Some(ColorState::new(PixelFormat::RGBA8Unorm))];
+        let color = b.library("tess_rendered_patches")?;
+        let mut spec = RenderPipelineSpec::of(
+            StageFunction::named(FIXTURE),
+            Some(StageFunction::of(color, "tess_rendered_patches_fragment")),
+            &colors,
+        );
+        let attributes = [
+            VertexAttribute::new(0, VertexFormat::Float3, 0, 0),
+            VertexAttribute::new(4, VertexFormat::Float4, 0, 1),
+        ];
+        let a_patch = VertexBufferLayout {
+            step: VertexStepFunction::PerPatch,
+            ..control_points(1, 16)
+        };
+        let layouts = [control_points(0, 12), a_patch];
+        spec.vertex_layout = Some(VertexLayout::new(&attributes, &layouts));
+        spec.tessellation = Some(TessellationState::new());
+        let pipeline = b.pipeline(FIXTURE, &spec)?;
+        // The first patch moves by a target's half to the left, the second to the right. The
+        // points past a patch's first, which nothing reads, name themselves.
+        let held: Vec<f32> = (0..2 * POINTS)
+            .flat_map(|at| match at {
+                0 => [-1.0, 0.0, 9.0],
+                POINTS => [1.0, 0.0, 9.0],
+                _ => [at as f32; 3],
+            })
+            .collect();
+        let held = b.floats(&held)?;
+        let of_patches = b.floats(&[1.0, 0.0, 0.2, 1.0, 0.0, 1.0, 0.4, 0.6])?;
+        let factors = factors(b, TWO)?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, SIZE))?;
+        let pass = RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]);
+        b.render(&[RenderWork::Pass(pass.drawing(vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::vertex_buffer(held, 0),
+            RenderStep::vertex_buffer(of_patches, 1),
+            factors,
+            patches(POINTS as u32, [0, 2], None, [1, 0]),
+        ]))])?;
+        b.shows_texels("colors", target, SIZE, Element::U8, 4)
+    });
 }
 
 /// `drawPatches:` of `[first, count]` patches of `points` control points, through the patch indices

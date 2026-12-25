@@ -397,23 +397,56 @@ const CASES: [(&str, TableSpec<'static>); 27] = [
     ),
 ];
 
+/// The kernel that calls entry 0 of its table alone, and the visible function of a library of its
+/// own that the entry holds.
+const WORD_CALLER: Fixture = Fixture {
+    name: "linked/kernel_visible_function_table_word",
+    entry: "kernel_visible_function_table_word",
+};
+const WORD_FUNCTION: Fixture = Fixture {
+    name: "linked/visible_function_add_one",
+    entry: "visible_function_add_one",
+};
+
 /// A case over one state, one table and one dispatch or draw.
 pub struct VisibleTablesCase {
     name: &'static str,
     spec: TableSpec<'static>,
+    /// The caller's library and the functions', where they are not the family's own.
+    libraries: Option<[Fixture; 2]>,
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<VisibleTablesCase> {
+    const ADD_ONE: &str = WORD_FUNCTION.entry;
+    let word = VisibleTablesCase {
+        name: "visible-tables-compute-one-word",
+        spec: TableSpec {
+            entry: WORD_CALLER.entry,
+            linked: LinkedSpec::callable(&[(ADD_ONE, LinkedList::Functions)]),
+            handles: &[ADD_ONE],
+            threads: Some(1),
+            ..compute(1, &[Entry::Function(ADD_ONE)])
+        },
+        libraries: Some([WORD_CALLER, WORD_FUNCTION]),
+    };
     CASES
         .into_iter()
-        .map(|(name, spec)| VisibleTablesCase { name, spec })
+        .map(|(name, spec)| VisibleTablesCase {
+            name,
+            spec,
+            libraries: None,
+        })
+        .chain([word])
         .collect()
 }
 
 impl VisibleTablesCase {
     /// The caller fixture the case's state is made from.
     fn caller(&self) -> Fixture {
+        if let Some([caller, _]) = self.libraries {
+            return caller;
+        }
         Fixture {
             name: match self.spec.maker {
                 Maker::Compute => COMPUTE_CALLER,
@@ -424,8 +457,11 @@ impl VisibleTablesCase {
         }
     }
 
-    /// The library of visible functions, whose own kernel is its entry point.
+    /// The library of visible functions, whose own kernel is its entry point, or its one function.
     fn functions(&self) -> Fixture {
+        if let Some([_, functions]) = self.libraries {
+            return functions;
+        }
         Fixture {
             name: FUNCTIONS,
             entry: FUNCTIONS,
