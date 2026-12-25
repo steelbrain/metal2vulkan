@@ -433,9 +433,9 @@ pub struct Hoist {
 
 /// The most (texture, sampler) combinations whose LOD queries a fragment `calculate_*_lod` through
 /// a switch-at-use evaluates before the switch. Every fragment runs each candidate's query, so this
-/// bounds the call's cost at sixteen image instructions; past it the call is
-/// `DivergentImplicitLod`, not implemented (the binding-array rule would make one query).
-pub const LOD_QUERY_CANDIDATES: usize = 16;
+/// bounds the call's cost: every texture slot of a stage, 128, through one sampler. Past it the
+/// call is `DivergentImplicitLod`, not implemented (the binding-array rule would make one query).
+pub const LOD_QUERY_CANDIDATES: usize = 128;
 
 /// The estimated words of `bias_gradients` with the two derivatives it scales: the derivatives, the
 /// largest magnitude, its exponent, the two normalizations, the clamped exponent sum, `Exp2`, and

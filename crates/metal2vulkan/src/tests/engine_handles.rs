@@ -356,16 +356,18 @@ fn an_unbiased_chosen_sample_is_the_device_s_own() {
     }
 }
 
-/// A fragment `calculate_clamped_lod` through element `pos.x` of an `n`-texture array, one
-/// runtime sampler: a switch-at-use over `n` candidates.
-fn lod_query_array(n: u32) -> Vec<u8> {
+/// A fragment `calculate_clamped_lod` through element `pos.x` of an `n`-texture array and of an
+/// array of `samplers` samplers: a switch-at-use over the pairs.
+fn lod_query_array(n: u32, samplers: u32) -> Vec<u8> {
     assemble(&format!(
-        r#"define <4 x float> @lod_query_array(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr addrspace(2) %s) {{
+        r#"define <4 x float> @lod_query_array(<4 x float> %pos, ptr readonly byval([{n} x ptr addrspace(1)]) %ts, ptr readonly byval([{samplers} x ptr addrspace(2)]) %ss) {{
   %x = extractelement <4 x float> %pos, i64 0
   %i = fptoui float %x to i32
   %k = zext i32 %i to i64
   %pt = getelementptr inbounds [{n} x ptr addrspace(1)], ptr %ts, i64 0, i64 %k
   %t = load ptr addrspace(1), ptr %pt, align 8
+  %ps = getelementptr inbounds [{samplers} x ptr addrspace(2)], ptr %ss, i64 0, i64 %k
+  %s = load ptr addrspace(2), ptr %ps, align 8
   %c = shufflevector <4 x float> %pos, <4 x float> poison, <2 x i32> <i32 0, i32 1>
   %l = call float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> %c, i32 0)
   %v = insertelement <4 x float> zeroinitializer, float %l, i64 0
@@ -381,23 +383,23 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
 !3 = !{{!4, !5, !6}}
 !4 = !{{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}}
 !5 = !{{i32 1, !"air.texture", !"air.location_index", i32 0, i32 {n}, !"air.sample", !"air.arg_type_name", !"array<texture2d<float, sample>, {n}>", !"air.arg_name", !"ts"}}
-!6 = !{{i32 2, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}}
+!6 = !{{i32 2, !"air.sampler", !"air.location_index", i32 0, i32 {samplers}, !"air.arg_type_name", !"array<sampler, {samplers}>", !"air.arg_name", !"ss"}}
 !7 = !{{i32 2, i32 8, i32 0}}
 !8 = !{{!"Metal", i32 4, i32 0, i32 0}}
 "#
     ))
 }
 
-/// The bound: a fragment runs every candidate's LOD query, so up to `LOD_QUERY_CANDIDATES` (16)
-/// candidate combinations are queried before the switch, and one more is `DivergentImplicitLod`,
+/// The bound: a fragment runs every candidate's LOD query, so up to `LOD_QUERY_CANDIDATES` (128)
+/// candidate combinations are queried before the switch, and two more are `DivergentImplicitLod`,
 /// not implemented, on every committed profile.
 #[test]
 fn lod_query_candidates_are_bounded() {
-    let (at, past) = (lod_query_array(16), lod_query_array(17));
+    let (at, past) = (lod_query_array(128, 1), lod_query_array(65, 2));
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compiled(&at, "lod_query_array", &p);
         assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
-        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 16, "{stem}");
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 128, "{stem}");
         assert_no_tangled_in_a_switch(&a);
         let u = unsupported(compile(&past, "lod_query_array", &p).expect_err(&stem));
         assert_eq!(u.feature, Feature::DivergentImplicitLod, "{stem}");

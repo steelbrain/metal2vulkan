@@ -242,6 +242,7 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-hpr-reads",
             "drawn-icb-direct-arguments",
             "drawn-icb-linked-arguments",
+            "drawn-level-queries",
             "drawn-rch-uniform-branch",
             "drawn-render",
             "drawn-sampling",
