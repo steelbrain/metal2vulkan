@@ -44,6 +44,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
+mod api_probes;
 mod compute;
 mod descriptors;
 mod events;
@@ -1991,6 +1992,14 @@ impl Side for RtSide<'_> {
 
     fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes> {
         self.held_times_probe()
+    }
+
+    fn api_probe(
+        &mut self,
+        probe: crate::api_probes::ApiProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_probe(probe, library)
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {

@@ -37,6 +37,7 @@
 
 pub mod alpha_coverage_pairs;
 pub mod alpha_to_one_formats;
+pub mod api_probes;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
 pub mod astc_textures;
@@ -507,6 +508,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(linked_functions::all()),
         boxed([debug_info_library::DebugInfoLibrary]),
         boxed(queue_orders::all()),
+        boxed(api_probes::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

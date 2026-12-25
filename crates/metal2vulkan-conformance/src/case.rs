@@ -2441,6 +2441,14 @@ side! { pub trait Side {
     /// ([`crate::queue_orders::HeldTimes`]).
     fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes>;
 
+    /// One of [`crate::api_probes`]' programs over Metal's own objects, its functions of
+    /// `library`.
+    fn api_probe(
+        &mut self,
+        probe: crate::api_probes::ApiProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///
