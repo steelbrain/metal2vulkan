@@ -34,6 +34,7 @@ use super::frame_steps::{depth_state, over_words};
 use super::frame_targets::{loaded, pass};
 use super::surface_composites::SIZE;
 use crate::case::{Abort, Handle};
+use crate::degradation::Degradation;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, Queued, ReadAt, RenderPass,
     RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec,
@@ -46,22 +47,26 @@ use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOp
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
+    /// The notice of a blit into a 32-bit float depth.
+    const UPLOADS: &[Degradation] = &[Degradation::RestrictedDepthUpload];
     vec![
-        Scene::new("depth-from-each-writer-then-tested", depths),
+        Scene::new("depth-from-each-writer-then-tested", depths).announcing(UPLOADS),
         Scene::new("depth16-from-each-writer-then-tested", depths_of_16),
         Scene::new("stencil-from-each-writer-then-tested", stencils),
         Scene::new("depth-and-stencil-from-each-writer-then-tested", both),
-        Scene::new("depth-written-in-part-then-tested", in_part),
-        Scene::new("depth-from-each-writer-read-then-tested", read_first),
+        Scene::new("depth-written-in-part-then-tested", in_part).announcing(UPLOADS),
+        Scene::new("depth-from-each-writer-read-then-tested", read_first).announcing(UPLOADS),
         Scene::new(
             "depth-from-a-command-buffer-of-its-own-then-tested",
             on_its_own,
-        ),
+        )
+        .announcing(UPLOADS),
         Scene::new(
             "depth-left-by-one-command-buffer-written-by-the-next",
             over_the_last,
-        ),
-        Scene::new("depth-uploaded-then-tested-at-each-size", at_each_size),
+        )
+        .announcing(UPLOADS),
+        Scene::new("depth-uploaded-then-tested-at-each-size", at_each_size).announcing(UPLOADS),
         Scene::new("depth-copied-from-and-into-odd-places", odd_places),
     ]
 }

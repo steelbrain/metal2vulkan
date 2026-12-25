@@ -39,6 +39,8 @@ pub struct Scene {
     pub build: fn(&mut Bench<'_>),
     /// The static notes the scene's work announces on the runtime, past the suite's native ones.
     pub notices: &'static [Degradation],
+    /// The values another device may answer beside Metal's, each with what justifies it.
+    pub alternatives: fn() -> Vec<Allowance>,
 }
 
 impl Scene {
@@ -48,6 +50,7 @@ impl Scene {
             name,
             build,
             notices: &[],
+            alternatives: Vec::new,
         }
     }
 
@@ -55,6 +58,13 @@ impl Scene {
     #[must_use]
     pub const fn announcing(mut self, notices: &'static [Degradation]) -> Self {
         self.notices = notices;
+        self
+    }
+
+    /// The scene whose sites may hold `alternatives` too.
+    #[must_use]
+    pub const fn or(mut self, alternatives: fn() -> Vec<Allowance>) -> Self {
+        self.alternatives = alternatives;
         self
     }
 
@@ -104,6 +114,7 @@ impl Case for Scene {
     fn allowances(&self) -> Vec<Allowance> {
         (self.notices.iter())
             .map(|kind| crate::replay::notice_allowance(kind.code()))
+            .chain((self.alternatives)())
             .collect()
     }
 

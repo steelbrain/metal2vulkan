@@ -2662,12 +2662,21 @@ category, and says what makes an operation carry the note and what may differ. E
   `Texture::import_contents` into one, decided by the format, never by the bytes; the
   samples of a texture that has more than one go in as a fragment's depth
   (`SampleWrite::Depth32`) under a viewport depth range of `[0, 1]`, past which Vulkan leaves
-  what is stored undefined. Metal keeps every
-  `float` there bit for bit, and its comparisons compare it unclamped (measured on an Apple M3 Max
-  under macOS 27.0.1, and an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS
-  26.7.1: negative values, values above 1, denormals, infinities and NaNs). Vulkan takes no value
-  outside `[0, 1]` into a depth aspect without `VK_EXT_depth_range_unrestricted`
-  (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), which no runtime enables. Measured on a
+  what is stored undefined. Metal's copies keep every `float` there bit for bit while no pass
+  has attached the texture, and a sampler's comparison takes it unclamped (measured on an Apple
+  M3 Max under macOS 27.0.1, and an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under
+  macOS 26.7.1: negative values, values above 1, denormals, infinities and NaNs). What a pass
+  makes of one is measured on the M3 Max alone. A pass that loads and stores the texture keeps
+  every value from 0 to infinity, denormals included. Where a draw's state writes the depth it
+  takes the sign off any other: `-0.0` leaves as `0.0`, -1 as 1, `-inf` as `+inf` and a negative
+  NaN as a positive one; where none does, every bit stays. Its depth test orders by the bits
+  without the sign in both: 0 to infinity unclamped, a denormal above 0, `-0.0` as 0, -1
+  as 1, `-inf` as `+inf`, and a NaN of either sign above every number, so that a fragment passes
+  `Less`, `LessEqual` and `NotEqual` against one and fails `Equal`, `Greater` and
+  `GreaterEqual`. The answers for a negative value and for a NaN are that GPU's own until
+  another Mac gives the same. Vulkan takes no value outside `[0, 1]` into a depth aspect without
+  `VK_EXT_depth_range_unrestricted` (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), which no
+  runtime enables. Measured on a
   Private 4 x 4 texture by a blit's copy (16 values: `-0.0`, three denormals of either sign, -1,
   -0.25, 2, the next float above 1, 1e30, both infinities, three NaNs, 0.25 and 0.5): NVIDIA's
   driver (620.70.06, an RTX 3090) keeps every value bit for bit and compares it unclamped, as

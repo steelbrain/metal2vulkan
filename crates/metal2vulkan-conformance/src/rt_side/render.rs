@@ -541,6 +541,7 @@ impl RtSide<'_> {
                     texture,
                 } => (|| {
                     let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
+                    let note = super::upload_note(texture, rt::BlitOption::None);
                     let layout = rt::BufferLayout {
                         offset: *offset,
                         bytes_per_row: u64::from(*row_pitch),
@@ -557,6 +558,7 @@ impl RtSide<'_> {
                         blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
                     self.updates(|fence| blit.update_fence(fence))?;
                     blit.end_encoding();
+                    self.encoder_notes.extend(note);
                     copied.map_err(of_rt)
                 })(),
                 RenderWork::WriteTextureAt {
@@ -568,6 +570,7 @@ impl RtSide<'_> {
                     origin,
                 } => (|| {
                     let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
+                    let note = super::upload_note(texture, rt::BlitOption::None);
                     let layout = rt::BufferLayout {
                         offset: *offset,
                         bytes_per_row: u64::from(*row_pitch),
@@ -578,6 +581,7 @@ impl RtSide<'_> {
                     let copied =
                         blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
                     blit.end_encoding();
+                    self.encoder_notes.extend(note);
                     copied.map_err(of_rt)
                 })(),
                 RenderWork::WriteTexturePlane {

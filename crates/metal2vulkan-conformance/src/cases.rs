@@ -94,6 +94,7 @@ pub mod depth_clear_codes;
 pub mod depth_colour_reads;
 pub mod depth_hand_overs;
 pub mod depth_past_range;
+pub mod depth_past_unit;
 pub mod depth_qualifiers;
 pub mod depth_resolve_pairs;
 pub mod depth_stencil_copies;
@@ -648,6 +649,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(texture_hand_overs::all()),
         boxed(many_draws::all()),
         boxed(heap_places::all()),
+        boxed(depth_past_unit::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
