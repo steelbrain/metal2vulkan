@@ -970,6 +970,7 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
                 words.extend(number.to_le_bytes());
             }
         }
+        RenderWork::GenerateMipmaps(_) => {}
         RenderWork::WaitForEvent(value) | RenderWork::SignalEvent(value) => {
             words.extend(value.to_le_bytes());
         }

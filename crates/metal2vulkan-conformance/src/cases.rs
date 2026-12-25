@@ -100,6 +100,7 @@ pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
 pub mod draw_state_changes;
+pub mod drawn_mipmaps;
 pub mod drawn_objects;
 pub mod drawn_textures;
 pub mod drawn_words;
@@ -204,6 +205,7 @@ pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
 pub mod pass_bound_pairs;
 pub mod pass_bytes;
+pub mod pass_company;
 pub mod pass_nil_attachments;
 pub mod pass_sequence_actions;
 pub mod pass_start_reads;
@@ -219,6 +221,7 @@ pub mod pipeline_options;
 pub mod pipeline_reflection;
 pub mod pixel_downscales;
 pub mod pixel_samplers;
+pub mod place_actions;
 pub mod plane_textures;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
@@ -256,6 +259,7 @@ pub mod sample_fills;
 pub mod sample_interpolants;
 pub mod sample_position_reads;
 pub mod sample_positions;
+pub mod sampled_shapes;
 pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
 pub mod sampler_filtering;
@@ -610,6 +614,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(frame_rounds::all()),
         boxed(frame_steps::all()),
         boxed(frame_targets::all()),
+        boxed(pass_company::all()),
+        boxed(place_actions::all()),
+        boxed(drawn_mipmaps::all()),
+        boxed(sampled_shapes::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),

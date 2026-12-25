@@ -3083,6 +3083,9 @@ pub enum RenderWork {
         into: Handle,
         into_index: u64,
     } => "copyIndirectCommandBuffer",
+    /// One blit encoder holding `generateMipmapsForTexture:`: every level past the first made again
+    /// from the one before it, in every slice.
+    GenerateMipmaps(value: Handle) => "generateMipmapsForTexture",
     /// One blit encoder holding `optimizeIndirectCommandBuffer:withRange:` over `count` of a
     /// buffer's commands from `first`.
     ///

@@ -450,6 +450,7 @@ overlapping_slots.ll ef9a6f93a12e7738
 pab_present_buffers_merged.ll 309ed4a5f87b42fd
 pad_simd_shape.ll 3a761127931c6c48
 parked_heap_handles.ll a0024aadd3ebe50f
+pass_company.ll c004ebd07846cdf8
 patch_control_point_open.ll b09ed06ef2d55c67
 pdc_compare_clamp.ll 14b76d8080745fb1
 pdc_post_depth_coverage.ll 68b01af8b5532da2

@@ -639,6 +639,13 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
+                RenderWork::GenerateMipmaps(texture) => (|| {
+                    let texture = self.held_texture(*texture)?;
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let made = blit.generate_mipmaps(texture);
+                    blit.end_encoding();
+                    made.map_err(of_rt)
+                })(),
                 RenderWork::OptimizeCommands {
                     commands,
                     first,

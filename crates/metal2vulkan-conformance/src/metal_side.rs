@@ -10531,6 +10531,13 @@ impl MetalSide {
                     }
                     blit.endEncoding();
                 }
+                RenderWork::GenerateMipmaps(texture) => {
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    let blit = blit_encoder(command_buffer)?;
+                    blit.generateMipmapsForTexture(&texture);
+                    blit.endEncoding();
+                }
                 RenderWork::OptimizeCommands {
                     commands,
                     first,
