@@ -4591,10 +4591,12 @@ same colour with the larger mantissas.
   (`Texture::precision_note`). Shader-write and render-target usage, a swizzle, and a function
   compiled outside the runtime that would read such a texture are `Gap::ChromaPairsUse`; a type
   other than 2D, an odd width, more than one level and a view are `Refusal::ChromaPairs`, as Metal
-  refuses them. A copy between a buffer and such a texture of more than one row whose buffer rows
-  lie closer together than the region's rows are long, which Metal takes, is `Gap::ChromaPairsUse`
-  of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
-  row, each at its row's own buffer offset, would build it with no extra copy.
+  refuses them. Metal takes a copy between a buffer and such a texture whose buffer rows lie closer
+  together than the region's rows are long, so that they overlap. A copy into the texture reads
+  each row through a region of its own, with no extra copy, as one Vulkan region takes no row
+  stride below its width. One into the buffer goes through a block of the runtime's own
+  (`Metrics::aside_copies`), and what the bytes that two rows share hold is the device's own, as
+  Metal states no order for them.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
   `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and
   `YCBCR8_444_2P`) is two images over its surface's bytes. Its luma plane is at its index's

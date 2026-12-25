@@ -62,7 +62,7 @@ use crate::copy_out;
 use crate::counters::{home_moves, Metric, Site};
 use crate::device::Core;
 use crate::encoder::{recording, Resource};
-use crate::error::{ChromaPairsGap, Error, Gap, Limit, Refusal, TextureBytesCause, TwoPlaneGap};
+use crate::error::{Error, Gap, Limit, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
 use crate::floor::DriverBug;
 use crate::hazard::Access;
@@ -2641,6 +2641,10 @@ pub(crate) struct BufferCopy {
     pub(crate) offset: u64,
     /// A row's stride in texels; 0 for a region one row high.
     pub(crate) row_length: u32,
+    /// The bytes from one row to the next where the rows are read closer together than they are
+    /// long, which no region's row stride states: each row is a region of its own, at its own
+    /// offset.
+    pub(crate) close: Option<u64>,
     pub(crate) bytes_per_image: u64,
     pub(crate) slabs: Option<Slabs>,
     pub(crate) asides: Asides,
@@ -2772,19 +2776,16 @@ impl BufferCopy {
     }
 
     /// Its copy commands' regions, slab by slab in the order the slabs run: one region an image
-    /// of the slab, each with its own offset (a stride of images that is no whole number of rows
-    /// needs no row count). A slab's bytes start as far on as its first texel: whole texels across,
+    /// of the slab, or a row of it where the rows are close ([`close`](Self::close)), each with its
+    /// own offset (a stride of images that is no whole number of rows needs no row count). A slab's bytes start as far on as its first texel: whole texels across,
     /// rows down, as a texture in place over the buffer, of one texel an element, is cut. What goes
     /// aside is left out ([`Asides`]).
     pub(crate) fn slabs(
         &self,
     ) -> impl Iterator<Item = impl Iterator<Item = vk::BufferImageCopy> + '_> + '_ {
         let texel = u64::from(self.unit.bytes);
-        let step = [
-            texel,
-            u64::from(self.row_length) * texel,
-            self.bytes_per_image,
-        ];
+        let stride = (self.close).unwrap_or(u64::from(self.row_length) * texel);
+        let step = [texel, stride, self.bytes_per_image];
         self.slabs.into_iter().flat_map(move |slabs| {
             slabs.of(self.placed).map(move |(start, placed)| {
                 let offset = (start.iter().zip(step))
@@ -2793,20 +2794,29 @@ impl BufferCopy {
                     });
                 let [x, y, z] = placed.origin;
                 let [width, height, depth] = placed.size;
-                (0..depth).filter_map(move |image| {
+                let block = self.unit.block[1];
+                let (runs, tall) = match self.close {
+                    Some(_) => (height.div_ceil(block), block),
+                    None => (1, height),
+                };
+                let each = (0..depth).flat_map(move |image| (0..runs).map(move |run| (image, run)));
+                each.filter_map(move |(image, run)| {
+                    let down = run * tall;
                     let region = vk::BufferImageCopy {
-                        buffer_offset: offset + u64::from(image) * self.bytes_per_image,
+                        buffer_offset: offset
+                            + u64::from(image) * self.bytes_per_image
+                            + u64::from(run) * stride,
                         buffer_row_length: self.row_length,
                         buffer_image_height: 0,
                         image_subresource: placed.layers(self.unit.aspect),
                         image_offset: vk::Offset3D {
                             x: x as i32,
-                            y: y as i32,
+                            y: (y + down) as i32,
                             z: (z + image) as i32,
                         },
                         image_extent: vk::Extent3D {
                             width,
-                            height,
+                            height: tall.min(height - down),
                             depth: 1,
                         },
                     };
@@ -2824,8 +2834,9 @@ impl BufferCopy {
 /// Metal's validation stops an offset or a row stride of a format of single texels that is no
 /// whole number of its texels, rows or images closer than the region's, and a region past the
 /// buffer's end ([`Refusal::BufferCopyLayout`]), but takes a `GBGR422` or `BGRG422` region's rows
-/// closer than the region's (the conformance case `chroma-pair-copies`, an Apple M3 Max), which
-/// is a gap ([`Gap::ChromaPairsUse`] of [`ChromaPairsGap::CloseRows`]), and an
+/// closer than the region's (the conformance cases `chroma-pair-copies-*`, an Apple M3 Max): read
+/// from the buffer, each is a region of its own ([`BufferCopy::close`]), and written into it, where
+/// they overlap in no order either API states, they go aside. It takes too an
 /// `RGB10A8_2P_XR10` layout of Metal's 2-byte texels that its 4-byte color words do not fill
 /// ([`Gap::TwoPlaneUse`] of [`TwoPlaneGap::TexelPitch`]). A copy command in the
 /// floor further takes an offset of whole texel blocks, a multiple of 4 for a depth or stencil
@@ -2833,8 +2844,7 @@ impl BufferCopy {
 /// ([`Asides`]).
 ///
 /// Err: [`Gap::TextureBytes`]; [`Refusal::TextureRegion`];
-/// [`Refusal::BufferCopyLayout`]; [`Gap::ChromaPairsUse`]; [`Gap::TwoPlaneUse`];
-/// [`Refusal::AliasingCopy`].
+/// [`Refusal::BufferCopyLayout`]; [`Gap::TwoPlaneUse`]; [`Refusal::AliasingCopy`].
 pub(crate) fn buffer_copy(
     texture: &Side<'_>,
     at: TexturePlace,
@@ -2916,12 +2926,14 @@ pub(crate) fn buffer_copy(
     if single && !whole(bytes) {
         return Err(texel_pitch());
     }
-    let pairs = matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422);
+    let close = rows > 1
+        && (1..row).contains(&bytes_per_row)
+        && matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422);
     // The bytes the region's rows and images reach from `offset` where a row is `row` bytes long.
     let span_of = |row: u64| -> Result<Option<u64>, Error> {
         let image_span = match rows {
             1 => Some(row),
-            _ if bytes_per_row < row => return Err(refused()),
+            _ if bytes_per_row < row && !close => return Err(refused()),
             _ => (rows - 1)
                 .checked_mul(bytes_per_row)
                 .and_then(|span| span.checked_add(row)),
@@ -2938,11 +2950,6 @@ pub(crate) fn buffer_copy(
     let fits = |span: Option<u64>| {
         span.filter(|span| span.checked_add(offset).is_some_and(|end| end <= len))
     };
-    if rows > 1 && bytes_per_row < row && pairs {
-        return Err(Error::Unsupported(Gap::ChromaPairsUse {
-            cause: ChromaPairsGap::CloseRows,
-        }));
-    }
     let span = match span_of(row) {
         Ok(span) => fits(span),
         Err(error) if pitch == bytes => return Err(error),
@@ -2961,8 +2968,12 @@ pub(crate) fn buffer_copy(
         _ => 4,
     };
     let start = base + offset;
+    // A texture in place over the buffer may share the region's bytes, which its whole copy
+    // aside reads before it writes any.
+    let over = (texture.rows).is_some_and(|rows| rows.buffer == buffer);
     let row_length = match rows {
         1 => Some(0),
+        _ if close => (into_image && !over && bytes_per_row % bytes == 0).then_some(0),
         _ if bytes_per_row % bytes != 0 => None,
         _ => u32::try_from(bytes_per_row / bytes)
             .ok()
@@ -2975,9 +2986,6 @@ pub(crate) fn buffer_copy(
     };
     let aligned = start % align == 0 && (images == 1 || bytes_per_image % align == 0);
     if row_length.is_none() || !aligned {
-        // A texture in place over the buffer may share the region's bytes, which its whole copy
-        // aside reads before it writes any.
-        let over = (texture.rows).is_some_and(|rows| rows.buffer == buffer);
         for image in 0..images {
             let past = (start + image * bytes_per_image) % align;
             let columns = match row_length {
@@ -3038,6 +3046,7 @@ pub(crate) fn buffer_copy(
         unit,
         offset: start,
         row_length,
+        close: close.then_some(bytes_per_row),
         bytes_per_image,
         slabs,
         asides,

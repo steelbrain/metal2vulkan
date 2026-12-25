@@ -95,7 +95,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "1f7fc8213b0f3e9dfeab66f7b4c022de562dd377b2fa44fb88619e8fc96ce2a6"
+                          "hex": "dc6837f0d05ea6b95ac4c061cbb6f8979002b253c5d5afde7b8146f9d3c21906"
                         }
                       }
                     }
@@ -117,24 +117,6 @@
                   "observed": {
                     "value": {
                       "list": [
-                        {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        },
-                        {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        },
-                        {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        },
                         {
                           "variant": {
                             "name": "Completed",
@@ -1034,97 +1016,7 @@
                       }
                     },
                     {
-                      "name": "bgrg422/into/gbgr422",
-                      "observed": {
-                        "value": {
-                          "bytes": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 512
-                              }
-                            },
-                            "element": "u16",
-                            "row_offset": 0,
-                            "row_elements": 256,
-                            "row_pitch": 512,
-                            "rows": 1,
-                            "image_pitch": 512,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        },
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b"
-                        }
-                      }
-                    },
-                    {
-                      "name": "bgrg422/into/bgrg422",
-                      "observed": {
-                        "value": {
-                          "bytes": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 512
-                              }
-                            },
-                            "element": "u16",
-                            "row_offset": 0,
-                            "row_elements": 256,
-                            "row_pitch": 512,
-                            "rows": 1,
-                            "image_pitch": 512,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        },
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b"
-                        }
-                      }
-                    },
-                    {
-                      "name": "bgrg422/into/rg8unorm",
-                      "observed": {
-                        "value": {
-                          "bytes": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 512
-                              }
-                            },
-                            "element": "u16",
-                            "row_offset": 0,
-                            "row_elements": 256,
-                            "row_pitch": 512,
-                            "rows": 1,
-                            "image_pitch": 512,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        },
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "110009dcee21620b166f3abfecb5eff7a873be729d1c2d53822e7acc5f34eb9b"
-                        }
-                      }
-                    },
-                    {
-                      "name": "bgrg422/into/r16uint",
+                      "name": "bgrg422/texture-copy/whole",
                       "observed": {
                         "value": {
                           "bytes": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8="
@@ -1187,7 +1079,7 @@
       "validated": {
         "stopped": {
           "call": "work",
-          "message": "Copy From Buffer Validation\ndestinationOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\ndestinationOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\nsourceOffset (2) must be a multiple of 4 bytes.\nCopy From Buffer Validation\nsourceBytesPerRow (34) must be a multiple of 4 bytes.\nCopy From Buffer Validation\nsourceBytesPerRow(30) must be >= (32).\nsourceBytesPerRow (30) must be a multiple of 4 bytes.\nCopy From Texture Validation\nsourceOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsourceOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\ndestinationOffset (2) must be a multiple of 4 bytes.\nCopy From Buffer Validation\ndestinationBytesPerRow (34) must be a multiple of 4 bytes.\ndestinationBytesPerRow (34) must be a multiple of 4 bytes.\nReplace Region Validation\norigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nbytesPerRow(6) must be >= (8).\nbytesPerRow(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nbytesPerImage(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nReplace Region Validation\norigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nbytesPerRow(2) must be >= (4).\nbytesPerRow(2) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nReplace Region Validation\nbytesPerRow(34) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\norigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nbytesPerRow(6) must be >= (8).\nbytesPerRow(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\norigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nbytesPerRow(2) must be >= (4).\nbytesPerRow(2) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\nbytesPerRow(34) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nCopy From Texture Validation\nsourceOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\ndestinationOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\n[sourceTexture pixelFormat](MTLPixelFormatBGRG422) must equal [destinationTexture pixelFormat](MTLPixelFormatGBGR422)\nCopy From Texture Validation\n[sourceTexture pixelFormat](MTLPixelFormatBGRG422) must equal [destinationTexture pixelFormat](MTLPixelFormatRG8Unorm)\nCopy From Texture Validation\n[sourceTexture pixelFormat](MTLPixelFormatBGRG422) must equal [destinationTexture pixelFormat](MTLPixelFormatR16Uint)"
+          "message": "Copy From Buffer Validation\ndestinationOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\ndestinationOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Buffer Validation\nsourceOffset (2) must be a multiple of 4 bytes.\nCopy From Buffer Validation\nsourceBytesPerRow (34) must be a multiple of 4 bytes.\nCopy From Buffer Validation\nsourceBytesPerRow(30) must be >= (32).\nsourceBytesPerRow (30) must be a multiple of 4 bytes.\nCopy From Texture Validation\nsourceOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsourceOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\ndestinationOffset (2) must be a multiple of 4 bytes.\nCopy From Buffer Validation\ndestinationBytesPerRow (34) must be a multiple of 4 bytes.\ndestinationBytesPerRow (34) must be a multiple of 4 bytes.\nReplace Region Validation\norigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nbytesPerRow(6) must be >= (8).\nbytesPerRow(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nbytesPerImage(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nReplace Region Validation\norigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nReplace Region Validation\nbytesPerRow(2) must be >= (4).\nbytesPerRow(2) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nReplace Region Validation\nbytesPerRow(34) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\norigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nbytesPerRow(6) must be >= (8).\nbytesPerRow(6) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\norigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nGetBytes Validation\nbytesPerRow(2) must be >= (4).\nbytesPerRow(2) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nGetBytes Validation\nbytesPerRow(34) must be a multiple of MTLPixelFormatBGRG422 block bytes(4).\nCopy From Texture Validation\nsourceOrigin.x(1) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\ndestinationOrigin.x(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nCopy From Texture Validation\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2).\nsize.width(3) must be a multiple of MTLPixelFormatBGRG422 blockWidth(2)."
         }
       }
     }

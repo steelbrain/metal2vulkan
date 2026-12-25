@@ -209,7 +209,6 @@ rt:Gap	ChromaPairsUse:ShaderWrite	case texture-forms-read
 rt:Gap	ChromaPairsUse:RenderTarget	case texture-forms-read
 rt:Gap	ChromaPairsUse:Swizzle	case texture-forms-read
 rt:Gap	ChromaPairsUse:CompiledFunction	consumer
-rt:Gap	ChromaPairsUse:CloseRows	case chroma-pair-copies-bgrg422
 rt:Gap	TwoPlaneUse:CompiledFunction	consumer
 rt:Gap	TwoPlaneUse:Swizzle	case texture-forms-read
 rt:Gap	TwoPlaneUse:TexelPitch	case heap-sizes-two-plane-extended-range

@@ -1225,6 +1225,33 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
     let copy = blocks(4, 16);
     assert_eq!(regions(&copy), []);
     assert_eq!(rows(&copy), [[4, 32, 32]]);
+    // The rows of a 4:2:2 texture closer together than they are long, which Metal takes: into the
+    // texture a region a row, each at its own offset, and into the buffer aside. Rows no bytes
+    // apart are refused, as closer rows of any other format are.
+    let pairs = descriptor(TextureType::Type2D, PixelFormat::GBGR422, [16, 16, 1]);
+    let pairs = side(&pairs, vk::Format::R8G8_UNORM, color(2));
+    let close = |stride, into_image| {
+        let lies = lies(0, 4096, 4, stride, 0);
+        buffer_copy(&pairs, at(0, 0, [0; 3]), [16, 3, 1], lies, into_image)
+    };
+    let copy = buffer_copied(close(30, true));
+    assert_eq!(
+        regions(&copy),
+        [
+            (4, [0, 0, 0], [16, 1, 1]),
+            (34, [0, 1, 0], [16, 1, 1]),
+            (64, [0, 2, 0], [16, 1, 1])
+        ]
+    );
+    assert_eq!(copy.asides.bytes, 0);
+    let copy = buffer_copied(close(30, false));
+    assert_eq!(regions(&copy), []);
+    assert_eq!(rows(&copy), [[4, 32, 32], [34, 64, 32], [64, 96, 32]]);
+    assert_eq!(
+        refused(close(0, true)),
+        layout(4, 0, 0, 4096),
+        "rows no bytes apart"
+    );
     // The buffer's own offset in its block counts.
     let copy = buffer_copied(two_rows(lies(2, 4096, 0, 16, 0), true));
     assert_eq!((regions(&copy), copy.asides.bytes), (vec![], 32));

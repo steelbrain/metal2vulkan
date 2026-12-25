@@ -8902,7 +8902,6 @@ variant	metal2vulkan-runtime::BoundState::Render	Render(u64)
 variant	metal2vulkan-runtime::BufferTextureClass::Compressed	Compressed
 variant	metal2vulkan-runtime::BufferTextureClass::Depth	Depth
 variant	metal2vulkan-runtime::BufferTextureClass::Stencil	Stencil
-variant	metal2vulkan-runtime::ChromaPairsGap::CloseRows	CloseRows
 variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::ChromaPairsGap::ShaderWrite	ShaderWrite

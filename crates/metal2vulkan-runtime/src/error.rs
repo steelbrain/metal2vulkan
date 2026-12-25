@@ -1827,8 +1827,7 @@ pub enum Gap {
     /// themselves, and a function compiled outside the runtime is not lowered for the texture.
     ///
     /// Basis: ours (Metal's render pipelines refuse the formats as colour attachments, and the
-    /// runtime builds reads, samples, gathers and copies of them, but for a copy of rows closer
-    /// than the region's, `ChromaPairsGap::CloseRows`).
+    /// runtime builds reads, samples, gathers and copies of them).
     ChromaPairsUse {
         /// The use not built.
         cause: ChromaPairsGap,
@@ -2980,11 +2979,6 @@ pub enum ChromaPairsGap {
     /// reads, or, while one lives on the device, runs such a function that may reach a `float`
     /// colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
-    /// A copy between a buffer and the texture of more than one row whose buffer rows are closer
-    /// together than the region's rows are long, which Metal takes (the source's rows then
-    /// overlap); one Vulkan copy region takes no row stride below its width
-    /// (`VUID-VkBufferImageCopy-bufferRowLength-09101`), and a region a row would express it.
-    CloseRows,
 }
 
 /// What of a texture of a format Metal holds in two planes the runtime does not build

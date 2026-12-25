@@ -27,8 +27,9 @@
 //! in and out, the host's whole `replaceRegion:`/`getBytes:`, seven blits in of regions whose x
 //! and width fall off the 2-texel pairs at buffer offsets and pitches of 34 and 30 bytes, six
 //! blits out of such regions, four host copies in and four host reads out, three copies between
-//! two textures of the format off the pairs, and four copies into a texture of `GBGR422`,
-//! `BGRG422`, `RG8Unorm` and `R16Uint`. Each read-back's bytes are recorded whole under a layout
+//! two textures of the format off the pairs, and one of a whole texture into another. A copy
+//! between two formats is not here: Apple's page rules it out, and the cases `format-copies-*`
+//! hold what the runtime answers one. Each read-back's bytes are recorded whole under a layout
 //! that names the row and the texel, so a diff says which texel of which sub-case moved. Every
 //! byte compares exactly; the case's allowances are on the notices site alone.
 //!
@@ -547,33 +548,23 @@ impl ChromaCopies {
             reads.push(self.read(&mut work, &site, out, WHOLE));
         }
 
-        // The whole texture copied into a texture of each format whose texel is the same two
-        // bytes: the other chroma pair, `RG8Unorm` and `R16Uint`.
-        for (into, named) in [
-            (PixelFormat::GBGR422, "gbgr422"),
-            (PixelFormat::BGRG422, "bgrg422"),
-            (PixelFormat::RG8Unorm, "rg8unorm"),
-            (PixelFormat::R16Uint, "r16uint"),
-        ] {
-            let target = work.add(Resource::Texture {
-                spec: WorkTexture::texture_2d(into.as_raw(), SIDE, SIDE),
-            });
-            let out = work.buffer(before.clone());
-            work.step(Step::CopyTextureToTexture {
-                from: private,
-                from_slice: 0,
-                from_level: 0,
-                from_origin: [0, 0, 0],
-                size: [SIDE, SIDE, 1],
-                to: target,
-                to_slice: 0,
-                to_level: 0,
-                to_origin: [0, 0, 0],
-            });
-            work.step(texture_to_buffer(target, whole, out, 0, ROW));
-            work.step(Step::Commit);
-            reads.push(self.read(&mut work, &format!("into/{named}"), out, WHOLE));
-        }
+        // The whole texture copied into another of the format.
+        let target = work.add(self.texture(true));
+        let out = work.buffer(before);
+        work.step(Step::CopyTextureToTexture {
+            from: private,
+            from_slice: 0,
+            from_level: 0,
+            from_origin: [0, 0, 0],
+            size: [SIDE, SIDE, 1],
+            to: target,
+            to_slice: 0,
+            to_level: 0,
+            to_origin: [0, 0, 0],
+        });
+        work.step(texture_to_buffer(target, whole, out, 0, ROW));
+        work.step(Step::Commit);
+        reads.push(self.read(&mut work, "texture-copy/whole", out, WHOLE));
         (work, reads)
     }
 
@@ -1021,8 +1012,8 @@ mod tests {
             let (work, reads) = case.program();
             assert_eq!(work.reads(), reads.len(), "{word}");
             // The rows: two whole copies, seven blits in, six out, four host puts, four
-            // host gets, three texture copies and four copies into another format.
-            assert_eq!(reads.len(), 2 + 7 + 6 + 4 + 4 + 3 + 4);
+            // host gets, three texture copies off the pairs and a whole one.
+            assert_eq!(reads.len(), 2 + 7 + 6 + 4 + 4 + 3 + 1);
             let names: BTreeSet<&str> = reads.iter().map(|read| read.name.as_str()).collect();
             assert_eq!(names.len(), reads.len(), "{word}: two reads share a site");
             for read in &reads {
