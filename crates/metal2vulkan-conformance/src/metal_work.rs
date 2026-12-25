@@ -162,6 +162,7 @@ pub fn run(
         resources: &work.resources,
         kernels,
         command_buffer: None,
+        aside: None,
         encoder: None,
         pending: Vec::new(),
         reads: vec![None; work.reads()],
@@ -507,6 +508,8 @@ struct Run<'a> {
     /// The pipeline states a per-sample read-back runs, made before the program started.
     kernels: Kernels<'a>,
     command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
+    /// The command buffer a [`Step::OtherQueue`] set aside, which the next commit commits first.
+    aside: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
     encoder: Option<Retained<ProtocolObject<dyn MTLBlitCommandEncoder>>>,
     /// The reads whose bytes only exist once the command buffer completed.
     pending: Vec<Pending>,
@@ -1045,6 +1048,22 @@ impl Run<'_> {
                     .encodeSignalEvent_value(as_event, *value);
                 Ok(())
             }
+            Step::WaitEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                let as_event: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event);
+                self.command_buffer()?
+                    .encodeWaitForEvent_value(as_event, *value);
+                Ok(())
+            }
+            Step::OtherQueue => {
+                self.end_encoding();
+                let other = (self.device.newCommandQueue())
+                    .and_then(|queue| queue.commandBuffer())
+                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+                self.aside = self.command_buffer.replace(other);
+                Ok(())
+            }
             Step::ReadEvent { event } => {
                 let value = self.shared_event(*event)?.signaledValue();
                 let slot = self.slot();
@@ -1161,25 +1180,28 @@ impl Run<'_> {
         }
     }
 
-    /// Close the encoder, commit the command buffer, wait for it and record its status, error and
-    /// GPU times.
+    /// Close the encoder, commit the command buffer, behind the one set aside where there is one,
+    /// wait for each and record its status, error and GPU times.
     fn close(&mut self) -> Answer<()> {
         self.end_encoding();
-        let Some(command_buffer) = self.command_buffer.take() else {
-            return Ok(());
-        };
-        command_buffer.commit();
-        // Metal's own wait, as the probes these cases came from used. A case here encodes copies
-        // alone, so there is nothing for the GPU to spin on.
-        crate::metal_side::waited(&command_buffer);
-        self.statuses
-            .push(crate::metal_side::status_word(command_buffer.status()).to_owned());
-        self.errors.push(
-            (command_buffer.error())
-                .map_or_else(|| "None".to_owned(), |error| error_word(error.code())),
-        );
-        self.gpu_times
-            .push([command_buffer.GPUStartTime(), command_buffer.GPUEndTime()]);
+        let open = [self.aside.take(), self.command_buffer.take()];
+        for command_buffer in open.iter().flatten() {
+            command_buffer.commit();
+        }
+        for command_buffer in open.iter().flatten() {
+            // Metal's own wait, as the probes these cases came from used. A case here encodes
+            // copies alone, so there is nothing for the GPU to spin on, and signals every value
+            // it waits for.
+            crate::metal_side::waited(command_buffer);
+            self.statuses
+                .push(crate::metal_side::status_word(command_buffer.status()).to_owned());
+            self.errors.push(
+                (command_buffer.error())
+                    .map_or_else(|| "None".to_owned(), |error| error_word(error.code())),
+            );
+            self.gpu_times
+                .push([command_buffer.GPUStartTime(), command_buffer.GPUEndTime()]);
+        }
         let pending = std::mem::take(&mut self.pending);
         for read in pending {
             let bytes = read_buffer(&read.buffer, 0, read.length)?;

@@ -14,6 +14,11 @@
 //! - `texture-heap-older-read-first`: two textures over the same bytes of a heap. The older one
 //!   keeps its texels until the newer one is written, though the newer one is made before the read;
 //!   the newer one then takes its own writes, and the older one its next.
+//! - `texture-heap-written-by-two-queues`: a command buffer clears one of two textures over the
+//!   same bytes of a heap, signals an event and waits for its next value; another queue's clears
+//!   the other in between; and the first goes on. The texture written last keeps its texels,
+//!   whichever of the two each queue cleared: around a part the next command buffer writes, and
+//!   around a part written after the wait of the texture the other queue cleared.
 //! - `texture-heap-host-written`: a texture of a Shared heap whose bytes another texture was
 //!   written over takes the host's `replaceRegion:`, and the GPU's next write of a part of it keeps
 //!   the host's other texels.
@@ -201,6 +206,15 @@ impl Program {
             level: part.level,
             origin: part.origin,
             plane: Plane::Whole,
+        });
+    }
+
+    /// A render pass that clears an `RGBA8Unorm` texture to the little-endian bytes of `texel`.
+    fn clear(&mut self, texture: usize, texel: u32) {
+        self.work.step(Step::ClearPass {
+            texture,
+            slice: 0,
+            clear: Clear::Color(texel.to_le_bytes().map(|code| f64::from(code) / 255.0)),
         });
     }
 
@@ -469,6 +483,58 @@ fn heap_older_read_first() -> Program {
     p.take("older-again", old);
     p.commit();
     p.take("older-later", old);
+    p.commit();
+    p
+}
+
+/// Two textures over one place of a heap that render passes clear, large enough that a device keeps
+/// what a pass writes compressed: a write that forgets the texels before it shows.
+const CLEARED: TextureSpec = TextureSpec::texture_2d(RGBA8, 512, 512).used(TARGET);
+
+fn heap_written_by_two_queues() -> Program {
+    let spec = CLEARED;
+    let mut p = Program::new();
+    let heap = p.work.add(Resource::HeapForTexture {
+        spec,
+        storage: Storage::Private,
+    });
+    let placed = Resource::HeapTexture {
+        heap,
+        spec,
+        offset: 0,
+    };
+    let kept = p.work.add(placed.clone());
+    let other = p.work.add(placed);
+    let event = p.work.add(Resource::SharedEvent);
+    // The part a copy writes, and the texels read back, the last 16 of the part each way and 16
+    // past it.
+    let part = Part::new(kept, 64, 64, 4);
+    let around = Part::new(kept, 32, 32, 4).at(48, 48);
+    // The first clear, then on the other queue the second, and the first command buffer goes on.
+    let between = |p: &mut Program, value, first: (usize, u32), second: (usize, u32)| {
+        p.clear(first.0, first.1);
+        p.work.step(Step::SignalEvent { event, value });
+        let next = value + 1;
+        p.work.step(Step::WaitEvent { event, value: next });
+        move |p: &mut Program| {
+            p.work.step(Step::OtherQueue);
+            p.work.step(Step::WaitEvent { event, value });
+            p.clear(second.0, second.1);
+            p.work.step(Step::SignalEvent { event, value: next });
+            p.commit();
+        }
+    };
+    let on_the_other_queue = between(&mut p, 1, (kept, 0x4030_2010), (other, 0x8070_6050));
+    p.clear(kept, 0xc0b0_a090);
+    on_the_other_queue(&mut p);
+    p.put(part, 130);
+    p.commit();
+    p.take("written-around-the-other", around);
+    p.commit();
+    let on_the_other_queue = between(&mut p, 3, (other, 0x1121_3141), (kept, 0x5161_7181));
+    p.put(part, 77);
+    on_the_other_queue(&mut p);
+    p.take("written-between-and-after", around);
     p.commit();
     p
 }
@@ -976,7 +1042,7 @@ pub struct TextureProgram {
 }
 
 /// Every case of the family.
-const CASES: [TextureProgram; 14] = [
+const CASES: [TextureProgram; 15] = [
     TextureProgram {
         name: "texture-heap-neighbours",
         program: heap_neighbours,
@@ -988,6 +1054,10 @@ const CASES: [TextureProgram; 14] = [
     TextureProgram {
         name: "texture-heap-older-read-first",
         program: heap_older_read_first,
+    },
+    TextureProgram {
+        name: "texture-heap-written-by-two-queues",
+        program: heap_written_by_two_queues,
     },
     TextureProgram {
         name: "texture-heap-host-written",
@@ -1123,6 +1193,7 @@ impl Case for TextureProgram {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     /// The texture `at` of `work`, through its views and its heap.
     fn spec(work: &Work, at: usize) -> TextureSpec {
@@ -1259,6 +1330,42 @@ mod tests {
             names.sort();
             names.dedup();
             assert_eq!(names.len(), program.names.len(), "{}", case.name);
+        }
+    }
+
+    /// No command buffer waits for ever: the two command buffers each commit commits reach their
+    /// ends in turn, every value one waits for signalled by then.
+    #[test]
+    fn every_wait_is_signalled() {
+        for case in &CASES {
+            let steps = (case.program)().work.steps;
+            let mut held = BTreeMap::new();
+            for committed in steps.split(|step| *step == Step::Commit) {
+                let mut left: Vec<&[Step]> =
+                    committed.split(|step| *step == Step::OtherQueue).collect();
+                assert!(left.len() <= 2, "{}: {} queues", case.name, left.len());
+                while left.iter().any(|steps| !steps.is_empty()) {
+                    let before: usize = left.iter().map(|steps| steps.len()).sum();
+                    for steps in &mut left {
+                        while let Some((step, rest)) = steps.split_first() {
+                            match *step {
+                                Step::SignalEvent { event, value } => {
+                                    held.insert(event, value);
+                                }
+                                Step::WaitEvent { event, value }
+                                    if held.get(&event).is_none_or(|held| *held < value) =>
+                                {
+                                    break;
+                                }
+                                _ => {}
+                            }
+                            *steps = rest;
+                        }
+                    }
+                    let after: usize = left.iter().map(|steps| steps.len()).sum();
+                    assert!(after < before, "{}: a wait no signal meets", case.name);
+                }
+            }
         }
     }
 

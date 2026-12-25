@@ -667,11 +667,20 @@ pub enum Step {
     /// takes the call only with no encoder open: the event takes `value` once the commands before
     /// it complete.
     SignalEvent { event: usize, value: u64 },
+    /// `encodeWaitForEvent:value:` of the command buffer, after its blit encoder is closed: the
+    /// commands behind it wait until the event holds `value`. A program signals every value it
+    /// waits for, from the other of the two command buffers a [`Step::Commit`] commits
+    /// ([`Step::OtherQueue`]) or before that commit, so no command buffer waits for ever.
+    WaitEvent { event: usize, value: u64 },
+    /// Set the open command buffer aside, its blit encoder closed, and encode the steps up to the
+    /// next [`Step::Commit`] into a command buffer of a queue made for it. The commit commits
+    /// both, the one set aside first, and then waits for both.
+    OtherQueue,
     /// The host's read of a shared event's `signaledValue` at this step, which answers a read: the
     /// value as eight little-endian bytes.
     ReadEvent { event: usize },
-    /// Close the blit encoder, commit the command buffer and wait for it: its status is recorded
-    /// and every read-back the steps before it asked for is answered.
+    /// Close the blit encoder, commit the command buffer (and the one a [`Step::OtherQueue`] set
+    /// aside, ahead of it) and wait for it: its status is recorded and every read-back the steps before it asked for is answered.
     Commit,
 }
 

@@ -402,6 +402,8 @@ struct Run<'a> {
     resources: &'a [Resource],
     kernels: Option<&'static str>,
     command_buffer: Option<rt::CommandBuffer>,
+    /// The command buffer a [`Step::OtherQueue`] set aside, which the next commit commits first.
+    aside: Option<rt::CommandBuffer>,
     encoder: Option<rt::BlitCommandEncoder>,
     pending: Vec<Pending>,
     reads: Vec<Option<Vec<u8>>>,
@@ -434,6 +436,7 @@ pub(super) fn run(
         resources: &work.resources,
         kernels: work.kernels,
         command_buffer: None,
+        aside: None,
         encoder: None,
         pending: Vec::new(),
         reads: vec![None; work.reads()],
@@ -897,6 +900,20 @@ impl Run<'_> {
                     .encode_signal_event(event.as_event(), *value)
                     .map_err(of_rt)
             }
+            Step::WaitEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                (self.command_buffer()?)
+                    .encode_wait_for_event(event.as_event(), *value)
+                    .map_err(of_rt)
+            }
+            Step::OtherQueue => {
+                self.end_encoding();
+                let queue = (self.on.device.new_command_queue(1)).map_err(of_rt)?;
+                let other = queue.command_buffer().map_err(of_rt)?;
+                self.aside = self.command_buffer.replace(other);
+                Ok(())
+            }
             Step::ReadEvent { event } => {
                 let value = self.shared_event(*event)?.signaled_value();
                 let slot = self.slot();
@@ -1058,24 +1075,27 @@ impl Run<'_> {
         }
     }
 
-    /// Close the encoder, commit the command buffer, wait for it within [`WAIT`], record its
-    /// status, error and GPU times and answer every read-back asked for so far.
+    /// Close the encoder, commit the command buffer, behind the one set aside where there is one,
+    /// wait for each within [`WAIT`], record its status, error and GPU times and answer every
+    /// read-back asked for so far.
     fn close(&mut self) -> Answer<()> {
         self.end_encoding();
-        let Some(command_buffer) = self.command_buffer.take() else {
-            return Ok(());
-        };
-        command_buffer.commit().map_err(of_rt)?;
-        let Some(word) = waited_for(&command_buffer, WAIT) else {
-            self.statuses.push("NeverReturned".to_owned());
-            return Err(Failure::named(
-                "WaitRanOut",
-                "the command buffer did not complete inside the bound",
-            ));
-        };
-        self.statuses.push(word);
-        self.errors.push(error_word(command_buffer.error()));
-        self.gpu_times.push(gpu_times(&command_buffer));
+        let open = [self.aside.take(), self.command_buffer.take()];
+        for command_buffer in open.iter().flatten() {
+            command_buffer.commit().map_err(of_rt)?;
+        }
+        for command_buffer in open.iter().flatten() {
+            let Some(word) = waited_for(command_buffer, WAIT) else {
+                self.statuses.push("NeverReturned".to_owned());
+                return Err(Failure::named(
+                    "WaitRanOut",
+                    "the command buffer did not complete inside the bound",
+                ));
+            };
+            self.statuses.push(word);
+            self.errors.push(error_word(command_buffer.error()));
+            self.gpu_times.push(gpu_times(command_buffer));
+        }
         for read in self.pending.drain(..) {
             let bytes = read_buffer(&read.buffer, 0, read.length)?;
             let bytes = match read.samples {
