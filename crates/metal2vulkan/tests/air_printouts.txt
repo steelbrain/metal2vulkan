@@ -75,7 +75,11 @@ air_2_4_front_end.ll a87fc61e24703ee4
 air_2_9_front_end.ll a916d1b07789c1be
 alv_levels.ll 871ab3cd8cc54949
 ani_cube_grad.ll 7760b44acaa5c027
+api_forms.ll 548f759ad2f6384b
+api_orders.ll ef64e9978bde1699
 api_probes.ll 57d3a8457b4bd657
+api_programs.ll 173a752a67fda8a7
+api_resources.ll 914bdb2f9260f935
 argument_buffer_elements.ll 6e961bdbf18d27a9
 argument_buffer_indices.ll c1ac5e25dc8761cc
 argument_buffer_locals.ll 62b2e41e896f1b07
@@ -540,6 +544,7 @@ sampling_tail.ll 409773d1ca2f90b0
 sas_slot_argument_sampler.ll c1975475a6b7692e
 selected_member_texture.ll 873d733ed8495835
 selected_texture_packs.ll fb92f10fd843bb5b
+self_pointing_structs.ll 332a6de2da7cbae4
 seq_programs.ll fcfb207eeb302f1f
 sfd_discard_fetch.ll 56f1864420e2cc88
 sfo_split_fetch.ll 80e57d2f321bd63d
@@ -681,6 +686,7 @@ vft_vertex_caller.ll fbc7aa237db95fa3
 visible_table_caller.ll 9323ba289c5eb72d
 visible_table_functions.ll 9069e60dd506758a
 vv1_sixteen_byte_units.ll cf42cf360829dfe0
+width_metal24.ll cb8ee93f8026126b
 wlk_readers.ll 909903d6f8fe1c1b
 wm_samples.ll e2e76a485243f451
 wps_shuffles.ll 09cbfba74cd0190b

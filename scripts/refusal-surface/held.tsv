@@ -113,7 +113,6 @@ rt:Refusal	NotExported	consumer
 rt:Refusal	SurfacePlanes	consumer
 rt:Refusal	SurfaceModifiers	consumer
 rt:Refusal	ModifiedRange	no-oracle
-rt:Refusal	InScheduledHandler	consumer
 rt:Refusal	WaitOnOwnThread	no-oracle ?
 rt:Refusal	OtherDevice	host
 rt:Refusal	ReplayIdentity	consumer
@@ -207,35 +206,34 @@ rt:Gap	StageIn:IndirectRegion	case stage-in-region-clamps
 rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
 rt:Gap	PartialSimdgroups	owed
 rt:Gap	PartialThreadgroups	case ragged-grid-over-full-threadgroup-memory
-rt:Gap	NoStageInRegion	no-oracle ?
 rt:Gap	IndirectPrivateArena	case private-array-past-the-floor-counted-in-a-buffer
 rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
 rt:Gap	TextureFormat	case astc-10x10-hdr
-rt:Gap	ChromaPairsUse:ShaderWrite	owed
-rt:Gap	ChromaPairsUse:RenderTarget	owed
-rt:Gap	ChromaPairsUse:Swizzle	owed
+rt:Gap	ChromaPairsUse:ShaderWrite	case texture-forms-read
+rt:Gap	ChromaPairsUse:RenderTarget	case texture-forms-read
+rt:Gap	ChromaPairsUse:Swizzle	case texture-forms-read
 rt:Gap	ChromaPairsUse:CompiledFunction	consumer
 rt:Gap	ChromaPairsUse:CloseRows	case chroma-pair-copies-bgrg422
 rt:Gap	TwoPlaneUse:CompiledFunction	consumer
-rt:Gap	TwoPlaneUse:Swizzle	owed
+rt:Gap	TwoPlaneUse:Swizzle	case texture-forms-read
 rt:Gap	TwoPlaneUse:TexelPitch	case heap-sizes-two-plane-extended-range
 rt:Gap	YCbCrPlanes:SecondPlaneArray	host ?
 rt:Gap	YCbCrPlanes:RenderTarget	no-oracle ?
-rt:Gap	YCbCrPlanes:Swizzle	owed
-rt:Gap	YCbCrPlanes:View	owed
+rt:Gap	YCbCrPlanes:Swizzle	case texture-forms-read
+rt:Gap	YCbCrPlanes:View	case texture-forms-read
 rt:Gap	YCbCrPlanes:Displaced	consumer
 rt:Gap	YCbCrPlanes:LinearStorage	host ?
-rt:Gap	MipmapFilter	owed
+rt:Gap	MipmapFilter	case texture-forms-copied
 rt:Gap	TextureBytes:BothAspects	metal
 rt:Gap	TextureBytes:NoSuchAspect	no-oracle ?
 rt:Gap	TextureBytes:PackedDepth	host ?
-rt:Gap	TextureBytes:Multisample	owed
-rt:Gap	TextureBytes:MultisampleUnrendered	owed
-rt:Gap	TextureBytes:MultisampleUnread	owed
-rt:Gap	TextureBytes:YCbCrPlanes	owed
-rt:Gap	TextureCopy	owed
+rt:Gap	TextureBytes:Multisample	case texture-forms-copied
+rt:Gap	TextureBytes:MultisampleUnrendered	case texture-forms-copied
+rt:Gap	TextureBytes:MultisampleUnread	case texture-forms-copied
+rt:Gap	TextureBytes:YCbCrPlanes	case texture-forms-read
+rt:Gap	TextureCopy	case texture-forms-copied
 rt:Gap	OverlappingCopy	owed
-rt:Gap	TextureOverBuffer	owed
+rt:Gap	TextureOverBuffer	case texture-forms-read
 rt:Gap	HeapTexture	consumer
 rt:Gap	SurfaceUsage	host ?
 rt:Gap	RenderPipeline:DepthStencilFormats	case depthstencil-depth-slot
@@ -253,7 +251,7 @@ rt:Gap	StorageElement	case read-write-tier-round-trip-float
 rt:Gap	BicubicTexels	case bicubic-texel-classes
 rt:Gap	TextureView:PixelFormat	owed
 rt:Gap	TextureView:SurfacePixelFormat	owed
-rt:Gap	TextureView:TextureType	owed
+rt:Gap	TextureView:TextureType	case texture-forms-copied
 rt:Gap	TextureView:CubeOfArray	host ?
 rt:Gap	TextureView:TextureBuffer	metal
 rt:Gap	TextureView:SecondPlane	owed
