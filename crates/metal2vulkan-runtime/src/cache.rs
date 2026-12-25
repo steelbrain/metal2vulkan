@@ -31,10 +31,15 @@
 //! driver (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
 //! A full part's data is read once, as it fills, and never again.
 //!
-//! **The first creation runs alone** ([`First`]): until the process's first creation has ended, on
-//! whichever device, one another thread begins waits for it, counted as a wait for a look is.
-//! NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside `vkCreateGraphicsPipelines`
-//! where the first ones of a process ran at once.
+//! **The first compile runs alone** ([`First`]): until a creation that compiles a shader has ended in
+//! the process, on whichever device, each creation asks the driver to fail where it would compile
+//! (`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`). One a cache answers is made by that
+//! call, beside any other. One that would compile is called again with no flag, the first of those
+//! alone, and another thread's waits for it, counted as a wait for a look is. From then on a creation
+//! takes one load and is called once. NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted
+//! inside `vkCreateGraphicsPipelines` where the first ones of a process ran at once, and also where
+//! an earlier one had ended that a cache answered, the driver's own among them. That driver answers
+//! the asking call from its own disk cache too, and refuses it where it would compile.
 //!
 //! **The files of the store.** A lowering's bytes are the translator's self-checking encoding
 //! (`CompiledFunction::to_bytes`), and bytes that do not decode for the key are a miss. A
@@ -1909,15 +1914,15 @@ pub(crate) struct Creation<'a> {
     /// The create call's time where the cache did not answer it, in nanoseconds.
     compiled: u64,
     _shared: RwLockReadGuard<'a, ()>,
-    /// Held by the process's first creation: let go last.
-    _first: Option<Alone<'static>>,
 }
 
-/// The process's first pipeline creation, which runs alone (the module's doc).
-struct First {
-    /// Whether a creation has ended.
+/// The process's first compile of a pipeline, which runs alone (the module's doc). One that fails
+/// ends it too: nothing shows that the driver is set up then, but a process whose creates fail does
+/// not go on asking twice for each, and the fault is rare beside a failure that is rare itself.
+pub(crate) struct First {
+    /// Whether a compile has ended.
     ended: AtomicBool,
-    /// Held by a creation begun while none has ended.
+    /// Held by a compile begun while none has ended.
     running: Mutex<()>,
 }
 
@@ -1926,23 +1931,45 @@ struct First {
 static FIRST: First = First::new();
 
 /// [`First::running`] held, and [`First::ended`] set once it is dropped.
-struct Alone<'a> {
+pub(crate) struct Alone<'a> {
     ended: &'a AtomicBool,
     _running: MutexGuard<'a, ()>,
 }
 
 impl First {
-    const fn new() -> First {
+    pub(crate) const fn new() -> First {
         First {
             ended: AtomicBool::new(false),
             running: Mutex::new(()),
         }
     }
 
-    /// A creation's start: held by the first until it ends, and nothing for every later one, which
-    /// waits here while the first runs, the wait counted
-    /// (`Metrics::pipeline_cache_lock_wait_nanos`).
-    fn enter(&self, counters: &Counters) -> Option<Alone<'_>> {
+    /// What `create`, a pipeline's create call with the flags it is given, answers: called once,
+    /// with none, where a compile of the process has ended. Until one has, it is called with
+    /// `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` first, beside any other: what a
+    /// cache answers then is its answer, and says nothing of a compile. Where that is `refused`,
+    /// the call that compiles holds the others that compile until it ends, the first of them alone,
+    /// their wait counted (`Metrics::pipeline_cache_lock_wait_nanos`).
+    pub(crate) fn create<T>(
+        &self,
+        counters: &Counters,
+        mut create: impl FnMut(vk::PipelineCreateFlags) -> T,
+        refused: impl FnOnce(&T) -> bool,
+    ) -> T {
+        if self.ended.load(SeqCst) {
+            return create(vk::PipelineCreateFlags::empty());
+        }
+        let asked = create(vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED);
+        if !refused(&asked) {
+            return asked;
+        }
+        let _alone = self.enter(counters);
+        create(vk::PipelineCreateFlags::empty())
+    }
+
+    /// A compile's start: held by the first until it ends, and nothing for every later one, which
+    /// waits here while the first runs.
+    pub(crate) fn enter(&self, counters: &Counters) -> Option<Alone<'_>> {
         if self.ended.load(SeqCst) {
             return None;
         }
@@ -1958,10 +1985,26 @@ impl First {
     }
 }
 
-/// Makes the process's next creation its first again, for a test.
+/// [`First::create`] of the process, for a creation of `key`. A link of libraries, which has no
+/// key, and a library that takes no shader stage compile no shader: each is called once, with no
+/// flag, and neither waits nor counts as the first compile.
+pub(crate) fn first_compile_alone<T>(
+    core: &Core,
+    key: Option<Key>,
+    mut create: impl FnMut(vk::PipelineCreateFlags) -> T,
+    refused: impl FnOnce(&T) -> bool,
+) -> T {
+    match key {
+        Some(key) if !key.silent => FIRST.create(&core.counters, create, refused),
+        _ => create(vk::PipelineCreateFlags::empty()),
+    }
+}
+
+/// Makes the process's next compile its first again and holds it, as one that runs, for a test.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) fn forget_the_first_creation() {
+pub(crate) fn hold_the_first_compile(counters: &Counters) -> Alone<'static> {
     FIRST.ended.store(false, SeqCst);
+    FIRST.enter(counters).expect("no other compile runs")
 }
 
 impl Drop for Alone<'_> {
@@ -2014,12 +2057,11 @@ impl Drop for Creation<'_> {
 /// A creation through the part of `core`'s pipeline cache that lists `key`, or through the open one,
 /// which then lists it: one of no key goes through the open part unlisted. Where the reaper has
 /// not made the open part yet, which it does first when it starts, the calling thread waits for it;
-/// where the reaper's look holds [`Caches::creations`], for that look; while the process's first
-/// creation runs, for that ([`First`]); and it reads a full part no creation needed before.
+/// where the reaper's look holds [`Caches::creations`], for that look; and it reads a full part no
+/// creation needed before.
 pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
     let caches = &core.caches;
     caches.creating.fetch_add(1, SeqCst);
-    let first = FIRST.enter(&core.counters);
     let shared = caches.share(&core.counters);
     let mut pipelines = lock(&caches.pipelines);
     while !pipelines.made {
@@ -2052,7 +2094,6 @@ pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
         unanswered,
         compiled: 0,
         _shared: shared,
-        _first: first,
     }
 }
 

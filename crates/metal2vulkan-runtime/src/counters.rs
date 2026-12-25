@@ -224,10 +224,11 @@ pub(crate) const SLOW_PIPELINES: usize = 8;
 /// made ([`Counters::slow_pipelines`]). One row is one `vkCreateComputePipelines` or
 /// `vkCreateGraphicsPipelines` call of the device, made or failed, not one state: a state's
 /// pipeline takes several calls where the device links it from a front and a back library, where
-/// its texture buffers may be held as words, and, for a render state on a device without the
-/// attachment feedback loop, where it is made in both render pass object forms. The time of a
-/// stage helper process ([`Device::fill_stage`](crate::Device::fill_stage)), which compiles on a
-/// device of its own, is in no row. Times are [`host_time`](crate::host_time)'s.
+/// its texture buffers may be held as words, for a render state on a device without the attachment
+/// feedback loop, where it is made in both render pass object forms, and, until the process's first
+/// compile has ended, where no cache holds it: the call that asks the caches alone fails. The time
+/// of a stage helper process ([`Device::fill_stage`](crate::Device::fill_stage)), which compiles on
+/// a device of its own, is in no row. Times are [`host_time`](crate::host_time)'s.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlowPipeline {
@@ -1103,7 +1104,7 @@ impl Counters {
     }
 
     /// A creation through the pipeline cache that waited `nanos` nanoseconds for the reaper's look
-    /// at it or for the process's first creation ([`Metrics::pipeline_cache_lock_waits`]).
+    /// at it or for the process's first compile ([`Metrics::pipeline_cache_lock_waits`]).
     pub(crate) fn pipeline_cache_lock_wait(&self, nanos: u64) {
         self.took(
             Metric::PipelineCacheLockWaits,
@@ -2419,8 +2420,10 @@ counted! {
     render_content_make_max_nanos: u64 = RenderContentMakeMaxNanos,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
-    /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once
-    /// each count their own time, so where they overlap the total passes the time that went by.
+    /// failed among them: the driver's side of a pipeline's make. Until the process's first compile
+    /// has ended, a pipeline no cache holds takes two calls, the first of which fails and counts its
+    /// time alone, no hit and no miss. Calls on several threads at once each count their own time,
+    /// so where they overlap the total passes the time that went by.
     pipeline_creation_nanos: u64 = PipelineCreationNanos,
     /// No Metal counterpart: the longest of those calls, in nanoseconds, a compute or a graphics
     /// pipeline's, a graphics pipeline library's and a link's included, one that failed too: the
@@ -2866,13 +2869,13 @@ counted! {
     /// waits for one, so it looks again once creation is quiet again.
     pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
     /// Creations through the pipeline cache that waited for a look of the reaper's at it, or for
-    /// the process's first creation, which runs alone: a creation that begins during a look waits
+    /// the process's first compile, which runs alone: a creation that begins during a look waits
     /// for that look's reads alone. Their time is in
     /// [`pipeline_cache_lock_wait_nanos`](Self::pipeline_cache_lock_wait_nanos), the longest in
     /// [`pipeline_cache_lock_wait_max_nanos`](Self::pipeline_cache_lock_wait_max_nanos).
     pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
     /// The nanoseconds of [`host_time`](crate::host_time) creations through the pipeline cache
-    /// waited for the reaper's looks at it or for the process's first creation, in total
+    /// waited for the reaper's looks at it or for the process's first compile, in total
     /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits) counts the waits).
     pipeline_cache_lock_wait_nanos: u64 = PipelineCacheLockWaitNanos,
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the

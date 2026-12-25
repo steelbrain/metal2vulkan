@@ -89,6 +89,7 @@ mod feature_enables;
 mod fence;
 mod fetch;
 mod filter_nest;
+mod first_compile;
 mod first_use_sites;
 mod flat_center;
 mod float_depth;

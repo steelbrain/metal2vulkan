@@ -6708,10 +6708,14 @@ creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
-The process's first creation runs alone, on whichever device: one that begins on another thread
-meanwhile waits for it, counted the same way, and every later one runs beside others. Vulkan lets
-threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
-`vkCreateGraphicsPipelines` where a process's first ones ran at once.
+The process's first compile runs alone, on whichever device. Until a creation that compiles a shader
+has ended, each creation first asks the driver to fail where it would compile
+(`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`): what a cache answers is made by that
+call, beside any other, and what would compile is called again, one at a time until the first of them
+has ended, the wait counted the same way. After that every creation is one call and runs beside
+others. Vulkan lets threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has
+faulted inside `vkCreateGraphicsPipelines` where a process's first ones ran at once, and where only
+creations that a cache answered, the driver's own disk cache among them, had ended before.
 The device's drop writes the open part once more where its size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
@@ -10532,7 +10536,7 @@ Presenting runs on the runtime's own device.
 | `synchronization2` | `VkPhysicalDeviceVulkan13Features` | barriers, layout changes and submission |
 | `maintenance4` | `VkPhysicalDeviceVulkan13Features` | nothing of the runtime's own; Vulkan 1.3 requires it, and the translator's description states it enabled, so its modules are valid under it (`spirv-val --allow-localsizeid`) |
 | `dynamicRendering` | `VkPhysicalDeviceVulkan13Features` | render passes |
-| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process (Kernels past the stage bound); Vulkan 1.3 requires it |
+| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process (Kernels past the stage bound), and the caches asked alone until the process's first compile has ended (The cache directory); Vulkan 1.3 requires it |
 
 ### Portability features
 

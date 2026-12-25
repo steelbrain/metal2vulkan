@@ -1108,7 +1108,8 @@ pub(crate) const REQUIRED: &[Feature] = &[
     feature!(vulkan13.dynamic_rendering),
     // A kernel past the stage bound is created only from its helper's cache data, with
     // `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`, so the process never compiles
-    // it (`crate::stage`). Vulkan 1.3 requires it.
+    // it (`crate::stage`), and until the process's first compile has ended each creation asks the
+    // caches so (`crate::cache::First`). Vulkan 1.3 requires it.
     feature!(vulkan13.pipeline_creation_cache_control),
 ];
 

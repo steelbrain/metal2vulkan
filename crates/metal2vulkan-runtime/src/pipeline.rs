@@ -1938,15 +1938,20 @@ pub(crate) type Created = Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Resu
 
 /// The one `VkPipeline` that `create` makes through the cache it is given: the part of the device's
 /// pipeline cache that lists `key`, or the open one (`crate::cache::creation`).
-/// `call` names `create`'s Vulkan call, whose create info chains the creation feedback `create`
-/// is given ([`timed_creation`]). Counted as made of `origin`, and its call's time and feedback
+/// `call` names `create`'s Vulkan call, whose create info takes the flags `create` is given beside
+/// its own (`crate::cache::First`) and chains the creation feedback it is given
+/// ([`timed_creation`]). Counted as made of `origin`, and its call's time and feedback
 /// (`Metrics::pipeline_creation_nanos` and the fields after it).
 pub(crate) fn made_through_cache(
     core: &Core,
     origin: &Origin,
     key: Option<Key>,
     call: &'static str,
-    create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
+    create: impl FnMut(
+        vk::PipelineCache,
+        vk::PipelineCreateFlags,
+        &mut vk::PipelineCreationFeedbackCreateInfo<'_>,
+    ) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let pipeline = created_through_cache(core, origin, key, call, create)?;
     core.counters.count(Metric::PipelinesCreated);
@@ -1961,11 +1966,20 @@ pub(crate) fn created_through_cache(
     origin: &Origin,
     key: Option<Key>,
     call: &'static str,
-    create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
+    mut create: impl FnMut(
+        vk::PipelineCache,
+        vk::PipelineCreateFlags,
+        &mut vk::PipelineCreationFeedbackCreateInfo<'_>,
+    ) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core, key);
     let cache = creation.handle();
-    let (made, compiled, missed) = timed_creation(core, origin, |feedback| create(cache, feedback));
+    let (made, compiled, missed) = cache::first_compile_alone(
+        core,
+        key,
+        |flags| timed_creation(core, origin, |feedback| create(cache, flags, feedback)),
+        |(made, ..)| matches!(made, Err((_, vk::Result::PIPELINE_COMPILE_REQUIRED))),
+    );
     creation.end(compiled, missed);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
@@ -3716,9 +3730,10 @@ impl Kernel {
                     .map_err(Error::vulkan("vkCreateShaderModule"))?;
                 let call = "vkCreateComputePipelines";
                 let key = self.key(&words);
-                let made = made_through_cache(core, &self.origin, key, call, |cache, feedback| {
-                    create(module, cache, vk::PipelineCreateFlags::empty(), feedback)
-                });
+                let made =
+                    made_through_cache(core, &self.origin, key, call, |cache, flags, feedback| {
+                        create(module, cache, flags, feedback)
+                    });
                 // SAFETY: the module is the device's, and the create that used it has returned; a
                 // module may be destroyed while pipelines made of it are in use.
                 unsafe { core.device.destroy_shader_module(module, None) };

@@ -3735,12 +3735,19 @@ impl RenderCompiled {
         });
         let began = host_time();
         // The libraries hold what the driver compiled: a link has nothing of its own to list.
-        let pipeline = made_through_cache(core, &self.origin, None, CREATE, |cache, feedback| {
-            let info = info.push_next(feedback);
-            // SAFETY: the libraries are the content's, live, of one form, its layout and render
-            // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
-            unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
-        })?;
+        let pipeline = made_through_cache(
+            core,
+            &self.origin,
+            None,
+            CREATE,
+            |cache, flags, feedback| {
+                let mut info = info.push_next(feedback);
+                info.flags |= flags;
+                // SAFETY: the libraries are the content's, live, of one form, its layout and render
+                // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
+                unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
+            },
+        )?;
         core.counters.link(host_time().saturating_sub(began));
         core.counters.count(Metric::PipelinesLinked);
         Ok(pipeline)
@@ -4020,19 +4027,27 @@ impl RenderCompiled {
             last_vertex: raster.last,
         });
         if subset.is_empty() {
-            return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {
-                let info = info.push_next(feedback);
-                // SAFETY: the modules, the layout and the cache are the device's; each module
-                // holds its constants fixed; the formats are the attachments' the translator maps
-                // for the device, for the features device creation enabled; the feedback is
-                // Vulkan 1.3's.
-                unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
-            });
+            return made_through_cache(
+                core,
+                &self.origin,
+                key,
+                CREATE,
+                |cache, flags, feedback| {
+                    let mut info = info.push_next(feedback);
+                    info.flags |= flags;
+                    // SAFETY: the modules, the layout and the cache are the device's; each module
+                    // holds its constants fixed; the formats are the attachments' the translator maps
+                    // for the device, for the features device creation enabled; the feedback is
+                    // Vulkan 1.3's.
+                    unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
+                },
+            );
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {
-            let info = info.push_next(feedback);
+        created_through_cache(core, &self.origin, key, CREATE, |cache, flags, feedback| {
+            let mut info = info.push_next(feedback);
+            info.flags |= flags;
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`floor::Capabilities::pipeline_libraries`), whose subset this is.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
