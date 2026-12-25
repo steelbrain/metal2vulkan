@@ -251,6 +251,7 @@ pub mod pass_sequence_actions;
 pub mod pass_start_reads;
 pub mod pass_unattached_between;
 pub mod pass_unattached_colors;
+pub mod patch_frames;
 pub mod pipeline_descriptors;
 pub mod pipeline_facts;
 pub mod pipeline_functions;
@@ -719,6 +720,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(command_frames::all()),
         boxed(fold_frames::all()),
         boxed(mesh_frames::all()),
+        boxed(patch_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
