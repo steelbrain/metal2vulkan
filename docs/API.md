@@ -1139,9 +1139,10 @@ through buffer arguments it reads at any index.
     of the threadgroup copies its share of the elements, a wait is a threadgroup barrier over both
     memories, and every event is null. `prefetch` (`llvm.prefetch`) changes no answer and is
     dropped.
-- **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` of a `texture2d`,
-  `texture2d_array` or `depth2d` compile. Of any other texture type they are refused
-  (`Unsupported` with `UnknownIntrinsic`). An M3 Max (macOS 27.0.1) answers those so:
+- **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` compile, of a `texture2d`,
+  `texture2d_array` or `depth2d` with or without a sampler, and of any other texture type without
+  one. Of those others through a sampler they are refused
+  (`Unsupported` with `Lowering(Texture)`). An M3 Max (macOS 27.0.1) answers them so:
   - `texture1d` and `texture1d_array`: each texel is the read of its coordinate, zero outside the
     texture, or clamped into it through a `clamp_to_edge` sampler.
   - `texture_buffer`: the same without a sampler, but through a `clamp_to_edge` one an index past

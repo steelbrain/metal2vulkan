@@ -1388,7 +1388,8 @@ pub fn select(
         // operation (Memory Model, "Location-Ordered", "Reference").
         TexOp::Fence => return Ok(TextureStrategy::Fence),
         // A block read canonicalization did not make reads (`canon::block_read`): its size is
-        // not a literal one Metal takes.
+        // not a literal one Metal takes, or it reads another texture than a 2D one through a
+        // sampler.
         TexOp::BlockRead => return Err(refuse()),
         TexOp::WriteImageblockSlice
         | TexOp::Read

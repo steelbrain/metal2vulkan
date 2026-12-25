@@ -9,7 +9,7 @@ feature	ModuleRecord	none	LLVM constructs AIR does not emit
 feature	Instruction	none	LLVM instructions AIR does not emit
 feature	Type	none	LLVM types AIR does not emit
 feature	CallingConvention	none	LLVM calling conventions AIR does not use
-feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9), Metal 4.1 block reads of 1D, buffer, cube and depth array textures among it
+feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9)
 feature	AgxUnmodeled	none	AGX intrinsics in Apple's own libraries, which no MSL source can name
 feature	StaticInitializer	rare	a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, `frem`, or a comparison of a subnormal float
 feature	Recursion	rare	recursion through visible functions

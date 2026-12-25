@@ -32,9 +32,10 @@
 //!   operands of the same access to a texture of the default threadgroup coherence: Apple's
 //!   compiler (macOS 27's metal 32023) names a 2D, 3D and texture buffer's read and write so, at
 //!   32-bit and 16-bit coordinates.
-//! - **block_read** (Metal 4.1's `block_read<W, H>` and `sparse_block_read<W, H>` of a 2D, 2D
-//!   array, or 2D depth texture) `void (tex, smp, <2 x i32> coord, [array: i32 layer],
-//!   <2 x i32> offset, i32 lod, i32 access, ptr out, ptr status, <2 x i32> size)`: the `W x H`
+//! - **block_read** (Metal 4.1's `block_read<W, H>` and `sparse_block_read<W, H>`, of every shape
+//!   but 3D and multisampled) `void (tex, smp, coord, [cube: i32 face], [array: i32 layer],
+//!   [2d: <2 x i32> offset], [not buffer: i32 lod], i32 access, ptr out, ptr status,
+//!   <2 x i32> size)`, `coord` an `i32` in one dimension and a `<2 x i32>` in two: the `W x H`
 //!   texels at `coord + offset` written to `out`, and their residency bytes to `status` where it
 //!   is not null. Canonicalization expands each into reads (`canon::block_read`).
 //! - a read's or write's texel is `f32` or `f16`, `s`/`u` `i32` or `i16`, or, for Metal's
@@ -218,8 +219,9 @@ pub enum TexOp {
     /// `write_imageblock_slice_to_texture`: `void (tex, imageblock ptr, i1, <2 x i16>,
     /// <2 x i16>, coord, [array: layer], lod, i1, i32 access)`.
     WriteImageblockSlice,
-    /// `block_read`: `void (tex, smp, coord, [array: layer], offset, lod, i32 access, ptr out,
-    /// ptr status, <2 x i32> size)`, a block of texels written through `out` (module doc).
+    /// `block_read`: `void (tex, smp, coord, [cube: face], [array: layer], [2d: offset],
+    /// [not buffer: lod], i32 access, ptr out, ptr status, <2 x i32> size)`, a block of texels
+    /// written through `out` (module doc).
     BlockRead,
 }
 
@@ -614,9 +616,21 @@ pub(super) const OPS: &[(&str, OpName, &[&str], &[&str])] = {
             &["2d", "2d_array"],
             &[],
         ),
-        // Metal 4.1's. Apple's compiler also declares it for 1D, buffer and cube textures and for
-        // depth array and cube ones, which are not implemented (docs/API.md, Block reads).
-        ("block_read", BlockRead, &["2d", "2d_array"], &["2d"]),
+        // Metal 4.1's.
+        (
+            "block_read",
+            BlockRead,
+            &[
+                "1d",
+                "1d_array",
+                "2d",
+                "2d_array",
+                "cube",
+                "cube_array",
+                "buffer_1d",
+            ],
+            FLAT,
+        ),
     ]
 };
 
@@ -1064,10 +1078,11 @@ impl Texture {
                 let i32v2 = num(Elem::I32, 2);
                 l.push(R::Texture, tex);
                 l.push(R::Sampler, smp);
-                l.push(R::Coord, i32v2);
+                l.push(R::Coord, num(Elem::I32, int_lanes));
+                l.push_if(cube, R::Face, i32s);
                 l.push_if(shape.array, R::Layer, i32s);
-                l.push(R::Offset, i32v2);
-                l.push(R::Lod, i32s);
+                l.push_if(shape.dim == ImageDim::D2, R::Offset, i32v2);
+                l.push_if(shape.dim != ImageDim::Buffer, R::Lod, i32s);
                 l.push_if(self.states_access, R::Access, access);
                 l.push(R::BlockTexels, Operand::Ptr(AddrSpace::Thread));
                 l.push(R::BlockStatus, Operand::Ptr(AddrSpace::Thread));
