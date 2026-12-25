@@ -2258,14 +2258,18 @@ impl Pool {
     /// idle while it is held never reaches the idle age and the device is never quiet, however
     /// late the test's thread runs, so it stays until a take lands in it, the device's events and
     /// the clock moved on pass it, or a call that failed for want of memory has it freed
-    /// ([`free_idle_now`](Self::free_idle_now), [`free_idle_inline`]), which no hold delays.
+    /// ([`free_idle_now`](Self::free_idle_now), [`free_idle_inline`]), which no hold delays. A pass
+    /// begun before the hold read the clock running, and may have found the device quiet: it has
+    /// ended, its free with it, once this returns, so a count read then holds it. A hold from the
+    /// device's making met no such pass, and waits for none.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn hold_idle_clock(&self) -> IdleClockHold<'_> {
         // The quiet time runs from the held time, set under the pool's lock with the hold, so no
         // pass reads the one without the other.
         let state = self.lock();
         let held = self.held_clock.load(Ordering::SeqCst);
-        let at = match self.held_from_making.swap(false, Ordering::SeqCst) {
+        let from_making = self.held_from_making.swap(false, Ordering::SeqCst);
+        let at = match from_making {
             true => held,
             false => {
                 assert_eq!(held, 0, "the idle clock is held already");
@@ -2274,8 +2278,18 @@ impl Pool {
         };
         self.held_clock.store(at, Ordering::SeqCst);
         self.last_event.store(at, Ordering::SeqCst);
+        let begun = state.passes_begun;
         drop(state);
-        IdleClockHold(self)
+        // Made before the wait, so a panic in it lets the clock go on.
+        let hold = IdleClockHold(self);
+        if !from_making {
+            let what = "the end of the block-maker thread's pass begun before the hold";
+            crate::tests::command::on_device::within(what, || {
+                let state = self.lock();
+                state.passes_begun > begun || matches!(state.maker, Maker::Asleep(_) | Maker::Away)
+            });
+        }
+        hold
     }
 
     /// For the device tests: holds the idle clock at the host time now, before the block-maker

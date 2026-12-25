@@ -1596,6 +1596,59 @@ mod on_device {
         }
     }
 
+    /// A hold of the idle clock returns once the pass begun before it has ended. With the clock let
+    /// go on, the device goes quiet after a second and its block-maker thread frees the units it
+    /// made ahead, holding no block; the first one's unmap parks in the consumer's hook. A hold
+    /// taken there, on another thread, reads the idle frees as it returns, and they are the same
+    /// once the parked free and a further pass have ended. A hold that does not wait reads them
+    /// with the free still to be counted, so a test that counts frees under its hold finds one it
+    /// did not cause.
+    #[test]
+    fn every_device_holds_the_idle_clock_once_the_pass_begun_before_has_ended() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            let (core, counters) = (device.core(), &device.counters());
+            let Stocked { clock, ahead } = stocked(core);
+            let (inside, at) = mpsc::channel();
+            let (word, waits) = mpsc::channel();
+            *lock(&hook.park) = Some(Park {
+                inside,
+                word: waits,
+            });
+            drop((ahead, clock));
+            let parked = at.recv_timeout(PATIENCE);
+            parked.unwrap_or_else(|_| panic!("{name}: no unit freed on the quiet device"));
+            thread::scope(|scope| {
+                let (returned, held) = mpsc::channel();
+                scope.spawn(move || {
+                    let clock = core.pool.hold_idle_clock();
+                    returned.send((clock, counters.metrics())).ok();
+                });
+                // Time enough for a hold that does not wait to return with the unmap parked.
+                let early = held.recv_timeout(Duration::from_millis(200)).ok();
+                word.send(()).expect("the parked unmap waits");
+                let (clock, before) = early.unwrap_or_else(|| {
+                    (held.recv_timeout(PATIENCE))
+                        .unwrap_or_else(|_| panic!("{name}: the hold never returned"))
+                });
+                core.pool.await_pass();
+                let after = counters.metrics();
+                assert_eq!(
+                    after.allocations_freed, before.allocations_freed,
+                    "{name}: idle frees under the hold; by cause {:?} as it returned, {:?} after",
+                    before.idle_frees_by_cause, after.idle_frees_by_cause
+                );
+                drop(clock);
+            });
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
+        }
+    }
+
     /// A buffer of 4 KiB in an allocation of its own, given back to the block-maker thread to free
     /// as a parameter ring block is (`Pool::give_back_loose`): one release waiting.
     fn give_back_loose(core: &crate::device::Core) {

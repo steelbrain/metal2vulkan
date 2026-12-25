@@ -61,6 +61,12 @@ mod on_device {
         )
     }
 
+    /// The idle allocations freed by why, from `before` to `after`, for a failed count's message.
+    fn causes(before: &Metrics, after: &Metrics) -> String {
+        let (was, is) = (before.idle_frees_by_cause, after.idle_frees_by_cause);
+        format!("the idle frees by cause: {was:?} before, {is:?} after")
+    }
+
     /// A long length taken again at a slow device's pace keeps its allocation: a Private block of
     /// [`LONG`] bytes given back and taken again every [`FRAME`] of the idle clock, ten times, the
     /// idle age passed each time but one event a frame, makes its long allocation once and frees
@@ -84,7 +90,8 @@ mod on_device {
                     after.take_makes.count - before.take_makes.count
                 ),
                 ((1, 0), 1),
-                "{name}: long makes and frees, and takes that made, over ten slow frames"
+                "{name}: long makes and frees, and takes that made, over ten slow frames; {}",
+                causes(&before, &after)
             );
             drop(clock);
             println!("idle: {name}: a long length taken again each 300 ms frame, made once");
@@ -118,7 +125,8 @@ mod on_device {
             assert_eq!(
                 made_and_freed(&before, &after),
                 (1, 0),
-                "{name}: long makes and frees over three frames of 2 s with work in flight"
+                "{name}: long makes and frees over three frames of 2 s with work in flight; {}",
+                causes(&before, &after)
             );
             drop(clock);
         });
@@ -142,10 +150,12 @@ mod on_device {
                     clock.advance(FRAME);
                 }
             }
+            let after = counters.metrics();
             assert_eq!(
-                made_and_freed(&before, &counters.metrics()),
+                made_and_freed(&before, &after),
                 (8, 0),
-                "{name}: long makes and frees over five rotations of eight lengths"
+                "{name}: long makes and frees over five rotations of eight lengths; {}",
+                causes(&before, &after)
             );
             drop(clock);
         });
