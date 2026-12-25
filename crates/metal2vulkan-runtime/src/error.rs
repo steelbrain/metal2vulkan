@@ -2151,8 +2151,9 @@ pub enum Gap {
     /// ([`RenderCommandEncoder`](crate::RenderCommandEncoder)): what `kind` names.
     ///
     /// Basis: ours (what `DrawKind` lists; `DividedBaseInstance` is the device's, which does not
-    /// report `supportsNonZeroFirstInstance`, and `PrimitiveRestartIndex` that of one without
-    /// `VK_EXT_primitive_restart_index`).
+    /// report `supportsNonZeroFirstInstance`, `PrimitiveRestartIndex` that of one without
+    /// `VK_EXT_primitive_restart_index`, and `PrimitiveRestartInLists` that of one without it or
+    /// without `VK_EXT_primitive_topology_list_restart`).
     Draw {
         /// What the draw asks for.
         kind: DrawKind,
@@ -2589,6 +2590,13 @@ pub enum DrawKind {
     /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart))
     /// on a device without `VK_EXT_primitive_restart_index` or its feature.
     PrimitiveRestartIndex,
+    /// An index that lists restart at too, as in a Metal render pass in OpenGL mode
+    /// ([`PrimitiveRestart::AllOnesInLists`](crate::PrimitiveRestart::AllOnesInLists),
+    /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists),
+    /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart)),
+    /// on a device without `VK_EXT_primitive_topology_list_restart` or its feature
+    /// `primitiveTopologyListRestart`, or without a restart index of the program's own.
+    PrimitiveRestartInLists,
     /// A draw through a viewport Vulkan's is not, which no twin of its state draws
     /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)): one of
     /// a negative width or past the bounds a draw records a viewport within, or one of a depth

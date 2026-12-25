@@ -714,6 +714,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().capabilities.primitive_restart_index {
             expected.extend(floor::RESTART_INDEX_EXTENSIONS);
         }
+        // The list restart's, likewise.
+        if device.core().capabilities.primitive_restart_in_lists {
+            expected.extend(floor::LIST_RESTART_EXTENSIONS);
+        }
         // Unified image layouts', where the device reports its feature.
         if unified {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);

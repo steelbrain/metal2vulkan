@@ -1,4 +1,4 @@
-//! Where an encoder's indexed strips restart
+//! Where an encoder's indexed strips and lists restart
 //! ([`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart)),
 //! and `VK_EXT_primitive_restart_index`, which ash 0.38 does not bind: its feature structure and
 //! its entry point, declared from the specification. The declarations go once ash binds the
@@ -8,7 +8,9 @@
 //! primitive restart enabled do: an encoder that asks for nothing else records what it did before
 //! this. Another index is dynamic state of the command buffer that every bind of an index buffer
 //! takes away (`vkCmdSetPrimitiveRestartIndexEXT`), so the command buffer keeps the two together
-//! (`Building::restart_needed`).
+//! (`Building::restart_needed`). A list restarts under the same enable and the same index, where the
+//! device has `VK_EXT_primitive_topology_list_restart`; Metal's does in a pass of its private OpenGL
+//! mode alone.
 
 use std::ffi::{c_void, CStr};
 
@@ -18,7 +20,7 @@ use metal2vulkan::metal::IndexType;
 /// The extension's name.
 pub(crate) const NAME: &CStr = c"VK_EXT_primitive_restart_index";
 
-/// Where the indexed strips an encoder draws from now on restart
+/// Where the indexed strips and lists an encoder draws from now on restart
 /// ([`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PrimitiveRestart {
@@ -30,9 +32,24 @@ pub enum PrimitiveRestart {
     /// index is a vertex, the all-ones one too. Metal's `setPrimitiveRestartEnabled:index:` with
     /// `YES`, which Apple does not declare in its headers (SPI).
     Index(u32),
-    /// Nowhere: every index is a vertex. It has no Metal counterpart. It is for a layer that gives
-    /// a program another interface through the runtime, such as OpenGL's, whose strips do not
-    /// restart until the program asks for it.
+    /// As [`AllOnes`](Self::AllOnes), and in lists too: at the all-ones index of the draw's index
+    /// type a list of points, lines or triangles leaves out that index and the vertices of the
+    /// primitive it cuts short, and starts its next primitive after it. It is what a Metal encoder
+    /// draws by until it is told another index, and after `setPrimitiveRestartEnabled:` with `YES`,
+    /// in a render pass whose descriptor has `setOpenGLModeEnabled:` with `YES` (SPI, which OpenGL on
+    /// Metal sets); in every other pass Metal's lists do not restart. The runtime's
+    /// [`RenderPassDescriptor`](crate::RenderPassDescriptor) has no such flag: a caller with such a
+    /// pass sets this on each of its encoders
+    /// ([`Device::supports_primitive_restart_in_lists`](crate::Device::supports_primitive_restart_in_lists)).
+    AllOnesInLists,
+    /// As [`Index`](Self::Index), and in lists too, as
+    /// [`AllOnesInLists`](Self::AllOnesInLists) restarts them: Metal's
+    /// `setPrimitiveRestartEnabled:index:` with `YES` in a pass of that mode.
+    IndexInLists(u32),
+    /// Nowhere: every index is a vertex. In a pass of OpenGL mode
+    /// ([`AllOnesInLists`](Self::AllOnesInLists)) it is Metal's `setPrimitiveRestartEnabled:index:`
+    /// with `NO`, whatever its index, and its `setPrimitiveRestartEnabled:` with `NO`. In any other
+    /// pass it has no counterpart.
     Never,
 }
 
@@ -45,14 +62,32 @@ pub(crate) fn all_ones(index_type: IndexType) -> u32 {
 }
 
 impl PrimitiveRestart {
-    /// The index a strip of `index_type` restarts at where Vulkan restarts it at another without
+    /// The index a draw of `index_type` restarts at where Vulkan restarts it at another without
     /// `vkCmdSetPrimitiveRestartIndexEXT`: less than the type's all ones, so a value of the type
     /// (`VUID-vkCmdDrawIndexed-primitiveRestartIndex-12401`).
     pub(crate) fn own(self, index_type: IndexType) -> Option<u32> {
         match self {
-            PrimitiveRestart::Index(at) => Some(at).filter(|&at| at < all_ones(index_type)),
-            PrimitiveRestart::AllOnes | PrimitiveRestart::Never => None,
+            PrimitiveRestart::Index(at) | PrimitiveRestart::IndexInLists(at) => {
+                Some(at).filter(|&at| at < all_ones(index_type))
+            }
+            PrimitiveRestart::AllOnes
+            | PrimitiveRestart::AllOnesInLists
+            | PrimitiveRestart::Never => None,
         }
+    }
+
+    /// Whether an indexed draw of a strip, where `strip`, or of a list restarts at all.
+    pub(crate) fn restarts(self, strip: bool) -> bool {
+        match self {
+            PrimitiveRestart::AllOnes | PrimitiveRestart::Index(_) => strip,
+            PrimitiveRestart::AllOnesInLists | PrimitiveRestart::IndexInLists(_) => true,
+            PrimitiveRestart::Never => false,
+        }
+    }
+
+    /// Whether lists restart too.
+    pub(crate) fn in_lists(self) -> bool {
+        self.restarts(false)
     }
 }
 
@@ -122,16 +157,17 @@ const _: () = {
 
 #[cfg(test)]
 mod tests {
-    use super::PrimitiveRestart::{self, AllOnes, Index, Never};
+    use super::PrimitiveRestart::{self, AllOnes, AllOnesInLists, Index, IndexInLists, Never};
     use metal2vulkan::metal::IndexType::{UInt16, UInt32};
 
-    /// The indices a strip restarts at that are not its type's all ones, which alone take
+    /// The indices a draw restarts at that are not its type's all ones, which alone take
     /// `VK_EXT_primitive_restart_index`: each less than the type's all ones, so a value of the type.
     #[test]
     fn an_index_of_its_own_is_less_than_the_type_s_all_ones() {
         assert_eq!(PrimitiveRestart::default(), AllOnes);
         for (restart, narrow, wide) in [
             (AllOnes, None, None),
+            (AllOnesInLists, None, None),
             (Never, None, None),
             (Index(0), Some(0), Some(0)),
             (Index(3), Some(3), Some(3)),
@@ -143,6 +179,31 @@ mod tests {
         ] {
             assert_eq!(restart.own(UInt16), narrow, "{restart:?}, 16 bits");
             assert_eq!(restart.own(UInt32), wide, "{restart:?}, 32 bits");
+            if let Index(at) = restart {
+                let lists = IndexInLists(at);
+                assert_eq!(lists.own(UInt16), narrow, "{lists:?}, 16 bits");
+                assert_eq!(lists.own(UInt32), wide, "{lists:?}, 32 bits");
+            }
+        }
+    }
+
+    /// Lists restart under [`AllOnesInLists`] and [`IndexInLists`] alone, strips under all but
+    /// [`Never`].
+    #[test]
+    fn a_list_restarts_under_the_values_for_lists_alone() {
+        for (restart, strip, list) in [
+            (AllOnes, true, false),
+            (Index(3), true, false),
+            (AllOnesInLists, true, true),
+            (IndexInLists(3), true, true),
+            (IndexInLists(u32::MAX), true, true),
+            (Never, false, false),
+        ] {
+            assert_eq!(
+                [true, false].map(|of| restart.restarts(of)),
+                [strip, list],
+                "{restart:?}"
+            );
         }
     }
 }

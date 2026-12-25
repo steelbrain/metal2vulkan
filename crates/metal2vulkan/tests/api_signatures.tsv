@@ -336,6 +336,7 @@ const	metal2vulkan-runtime::floor::BUFFER_USAGE	pub const BUFFER_USAGE: vk::Buff
 const	metal2vulkan-runtime::floor::DEVICE_EXTENSIONS	pub const DEVICE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::INDIRECT_COMMANDS	pub const INDIRECT_COMMANDS: &[&CStr]
 const	metal2vulkan-runtime::floor::INSTANCE_EXTENSIONS	pub const INSTANCE_EXTENSIONS: &[&CStr]
+const	metal2vulkan-runtime::floor::LIST_RESTART_EXTENSIONS	pub const LIST_RESTART_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::MAINTENANCE8	pub const MAINTENANCE8: &CStr
 const	metal2vulkan-runtime::floor::MESH_EXTENSIONS	pub const MESH_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	pub const OPTIONAL_EXTENSIONS: &[&CStr]
@@ -410,6 +411,7 @@ const-value	metal2vulkan-runtime::floor::BUFFER_USAGE	vk::BufferUsageFlags::from
 const-value	metal2vulkan-runtime::floor::DEVICE_EXTENSIONS	&[ash::khr::swapchain::NAME, ash::ext::robustness2::NAME, ash::ext::line_rasterization::NAME]
 const-value	metal2vulkan-runtime::floor::INDIRECT_COMMANDS	&[crate::dgc::NAME]
 const-value	metal2vulkan-runtime::floor::INSTANCE_EXTENSIONS	&[ash::khr::surface::NAME]
+const-value	metal2vulkan-runtime::floor::LIST_RESTART_EXTENSIONS	&[ash::ext::primitive_topology_list_restart::NAME]
 const-value	metal2vulkan-runtime::floor::MAINTENANCE8	c"VK_KHR_maintenance8"
 const-value	metal2vulkan-runtime::floor::MESH_EXTENSIONS	&[ash::ext::mesh_shader::NAME]
 const-value	metal2vulkan-runtime::floor::OPTIONAL_EXTENSIONS	&[ash::khr::shader_maximal_reconvergence::NAME, ash::khr::shader_subgroup_uniform_control_flow::NAME, ash::khr::shader_quad_control::NAME, ash::ext::fragment_shader_interlock::NAME, ash::ext::shader_stencil_export::NAME, ash::khr::portability_subset::NAME, ash::khr::vertex_attribute_divisor::NAME, ash::ext::vertex_attribute_divisor::NAME, ash::ext::external_memory_host::NAME, ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME, ash::khr::external_memory_win32::NAME, ash::ext::queue_family_foreign::NAME, ash::ext::image_drm_format_modifier::NAME, ash::nv::linear_color_attachment::NAME, ash::ext::device_fault::NAME, ash::ext::pipeline_robustness::NAME, ash::khr::maintenance5::NAME, MAINTENANCE8, ash::ext::extended_dynamic_state::NAME, ash::ext::sample_locations::NAME]
@@ -1669,6 +1671,7 @@ field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_c
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
 field	metal2vulkan-runtime::floor::Capabilities.pipeline_libraries	pub pipeline_libraries: bool
+field	metal2vulkan-runtime::floor::Capabilities.primitive_restart_in_lists	pub primitive_restart_in_lists: bool
 field	metal2vulkan-runtime::floor::Capabilities.primitive_restart_index	pub primitive_restart_index: bool
 field	metal2vulkan-runtime::floor::Capabilities.provoking_vertex_last	pub provoking_vertex_last: bool
 field	metal2vulkan-runtime::floor::Capabilities.queue_family	pub queue_family: u32
@@ -1695,6 +1698,7 @@ field	metal2vulkan-runtime::floor::Features.graphics_pipeline_library	pub graphi
 field	metal2vulkan-runtime::floor::Features.interlock	pub interlock: vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.line_rasterization	pub line_rasterization: vk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.linear_attachment	pub linear_attachment: vk::PhysicalDeviceLinearColorAttachmentFeaturesNV<'static>
+field	metal2vulkan-runtime::floor::Features.list_restart	pub list_restart: vk::PhysicalDevicePrimitiveTopologyListRestartFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.local_read	pub local_read: vk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.maintenance5	pub maintenance5: vk::PhysicalDeviceMaintenance5FeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.maintenance8	pub maintenance8: Maintenance8Features
@@ -6311,6 +6315,7 @@ method	metal2vulkan-runtime::Device::restore_managed_buffer	pub fn restore_manag
 method	metal2vulkan-runtime::Device::settle_managed_copies	pub fn settle_managed_copies(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::supports_function_pointers	pub fn supports_function_pointers(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_function_pointers_from_render	pub fn supports_function_pointers_from_render(&self) -> bool
+method	metal2vulkan-runtime::Device::supports_primitive_restart_in_lists	pub fn supports_primitive_restart_in_lists(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_primitive_restart_index	pub fn supports_primitive_restart_index(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_provoking_vertex_mode	pub fn supports_provoking_vertex_mode(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn supports_texture_sample_count(&self, count: u32) -> bool
@@ -8881,6 +8886,7 @@ variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
 variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
+variant	metal2vulkan-runtime::DrawKind::PrimitiveRestartInLists	PrimitiveRestartInLists
 variant	metal2vulkan-runtime::DrawKind::PrimitiveRestartIndex	PrimitiveRestartIndex
 variant	metal2vulkan-runtime::DrawKind::ProvokingVertex	ProvokingVertex
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
@@ -9126,7 +9132,9 @@ variant	metal2vulkan-runtime::PrecisionNote::UnorderedFetchWithinDraw	UnorderedF
 variant	metal2vulkan-runtime::PrecisionNote::VertexSimdgroupGrouping	VertexSimdgroupGrouping
 variant	metal2vulkan-runtime::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexelOffset
 variant	metal2vulkan-runtime::PrimitiveRestart::AllOnes	AllOnes
+variant	metal2vulkan-runtime::PrimitiveRestart::AllOnesInLists	AllOnesInLists
 variant	metal2vulkan-runtime::PrimitiveRestart::Index	Index(u32)
+variant	metal2vulkan-runtime::PrimitiveRestart::IndexInLists	IndexInLists(u32)
 variant	metal2vulkan-runtime::PrimitiveRestart::Never	Never
 variant	metal2vulkan-runtime::ProvokingVertexMode::FirstVertex	FirstVertex = 0
 variant	metal2vulkan-runtime::ProvokingVertexMode::LastVertex	LastVertex = 1

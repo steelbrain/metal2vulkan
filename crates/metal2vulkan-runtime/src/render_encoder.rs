@@ -1137,7 +1137,7 @@ pub struct RenderCommandEncoder {
     /// `Clip`, `Fill` and first vertex until set, and whether the pass sets sample positions of its
     /// own, which each draw's `VkPipeline` takes.
     raster: Raster,
-    /// Where the encoder's indexed strips restart, at the all-ones index until set.
+    /// Where the encoder's indexed strips and lists restart, strips at the all-ones index until set.
     restart: PrimitiveRestart,
     /// The depth bias's constant, slope scale and clamp, Metal's `depthBias`, `slopeScale` and
     /// `clamp`.
@@ -3474,9 +3474,10 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// Where the encoder's later draws restart an indexed strip of lines or of triangles, direct or
-    /// indirect. A new encoder's strips restart at the all-ones index of their index type,
-    /// [`PrimitiveRestart::AllOnes`], Metal's documented behaviour.
+    /// Where the encoder's later indexed draws, direct or indirect, restart their strips of lines or
+    /// of triangles, and, under the two values for lists, their lists. A new encoder's strips
+    /// restart at the all-ones index of their index type, [`PrimitiveRestart::AllOnes`], Metal's
+    /// documented behaviour.
     ///
     /// [`PrimitiveRestart::Index`] is `setPrimitiveRestartEnabled:index:` with `YES`, a method of
     /// Metal's render command encoders that Apple does not declare in its headers (SPI): a strip
@@ -3484,21 +3485,39 @@ impl RenderCommandEncoder {
     /// and every other index is a vertex, the all-ones one too. The `BOOL` has two answers on Metal,
     /// so the runtime takes none: an Apple M3 Max takes the index of a call with `NO` as one with
     /// `YES`, and an Intel GPU's encoder restarts at all ones then. `setPrimitiveRestartEnabled:`,
-    /// of either `BOOL`, is [`PrimitiveRestart::AllOnes`] again. [`PrimitiveRestart::Never`] has no
-    /// Metal counterpart.
+    /// of either `BOOL`, is [`PrimitiveRestart::AllOnes`] again, but in the passes below.
     ///
-    /// Lists do not restart. The commands of an indirect command buffer restart at all ones
+    /// A list of points, of lines or of triangles restarts under [`PrimitiveRestart::AllOnesInLists`]
+    /// and [`PrimitiveRestart::IndexInLists`] alone, at the index a strip does. They are for the
+    /// encoder of a Metal render pass in OpenGL mode (`setOpenGLModeEnabled:` of the pass's
+    /// descriptor, SPI), a flag the runtime's pass descriptor does not hold. Such an encoder is given
+    /// [`PrimitiveRestart::AllOnesInLists`] at its start and for `setPrimitiveRestartEnabled:` with
+    /// `YES`, [`PrimitiveRestart::IndexInLists`] for a `YES` and an index, and
+    /// [`PrimitiveRestart::Never`] for a `NO` of either method, whatever its index. Patches never
+    /// restart. The commands of an indirect command buffer restart at all ones, their strips alone,
     /// whatever the encoder has here, [`PrimitiveRestart::Never`] too, as Metal's do.
     ///
-    /// Nothing is recorded for a restart until a strip is drawn under it, and nothing ever for
-    /// [`PrimitiveRestart::AllOnes`].
+    /// Nothing is recorded for a restart until a draw that restarts comes under it, and nothing ever
+    /// for [`PrimitiveRestart::AllOnes`].
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::PrimitiveRestartIndex`] for an index below `0xffff` on a
     /// device without `VK_EXT_primitive_restart_index`
     /// ([`Device::supports_primitive_restart_index`](crate::Device::supports_primitive_restart_index)),
     /// the encoder's restart unchanged. An index from there to `0xfffffffe` is the all-ones one of
-    /// 16-bit strips, so the draw of a strip of 32-bit indices refuses it there.
+    /// 16-bit strips, so the draw of a strip of 32-bit indices refuses it there. [`Gap::Draw`] of
+    /// [`DrawKind::PrimitiveRestartInLists`] for either value for lists, whatever its index, on a
+    /// device that restarts no list
+    /// ([`Device::supports_primitive_restart_in_lists`](crate::Device::supports_primitive_restart_in_lists)),
+    /// the encoder's restart unchanged.
     pub fn set_primitive_restart(&mut self, restart: PrimitiveRestart) -> Result<(), Error> {
+        let lists = restart.in_lists();
+        let core = &self.core;
+        if lists && !(core.restart_index.is_some() && core.capabilities.primitive_restart_in_lists)
+        {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::PrimitiveRestartInLists,
+            }));
+        }
         if restart.own(IndexType::UInt16).is_some() && self.core.restart_index.is_none() {
             return Err(Error::Unsupported(Gap::Draw {
                 kind: DrawKind::PrimitiveRestartIndex,
@@ -4929,7 +4948,7 @@ impl RenderCommandEncoder {
     }
 
     /// An indexed draw of `call`, of indices of `index_type`, of `instances` as
-    /// [`draw`](Self::draw) takes them, whose strips restart where the encoder says.
+    /// [`draw`](Self::draw) takes them, whose strips and lists restart where the encoder says.
     #[inline]
     fn draw_indexed(
         &mut self,
@@ -4959,10 +4978,8 @@ impl RenderCommandEncoder {
         call: Call<'_>,
         instances: Option<[u32; 2]>,
     ) -> Result<(), Error> {
-        let (topology, restarts) = primitives(primitive_type);
-        if restart == PrimitiveRestart::Never {
-            return self.draw::<true>((topology, false), call, instances);
-        }
+        let (topology, strip) = primitives(primitive_type);
+        let restarts = restart.restarts(strip);
         if !restarts || restart.own(index_type).is_none() {
             return self.draw::<true>((topology, restarts), call, instances);
         }
@@ -6281,7 +6298,7 @@ impl RenderCommandEncoder {
             building.vertex_bound();
             building.push_draw(core, command, &self.push);
             if let Some((_, buffer, offset, ty)) = index {
-                // A strip that restarts at an index of its own, set after its buffer's bind, which
+                // A draw that restarts at an index of its own, set after its buffer's bind, which
                 // takes away the one set before.
                 let own = match (PLAIN, indexed) {
                     (false, Some((indices, _))) if restart => self.restart.own(indices.index_type),

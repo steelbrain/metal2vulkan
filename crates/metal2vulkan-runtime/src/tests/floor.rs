@@ -9,13 +9,14 @@ use crate::floor::{
     Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing, Queried,
     ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
     BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
-    GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, MEMORY_FLAG_NAMES,
-    MESH_EXTENSIONS, MESH_STAGES, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
-    PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY,
-    PORTABILITY_STATED, PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS,
-    RASTER_ORDER, RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RESTART_INDEX,
-    RESTART_INDEX_EXTENSIONS, RING_MEMORY, SHARED_MEMORY, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS,
-    TIME_DOMAINS, UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
+    GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, LIST_RESTART,
+    LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS, MESH_STAGES, OPTIONAL,
+    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_LIBRARIES,
+    PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY, PORTABILITY_STATED,
+    PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS, RASTER_ORDER,
+    RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RESTART_INDEX, RESTART_INDEX_EXTENSIONS,
+    RING_MEMORY, SHARED_MEMORY, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS,
+    UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -508,6 +509,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.wide_lines);
     assert!(!capabilities.provoking_vertex_last);
     assert!(!capabilities.primitive_restart_index);
+    assert!(!capabilities.primitive_restart_in_lists);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -1634,6 +1636,10 @@ fn a_group_is_enabled_whole_or_not_at_all() {
             if group.0 == TILE_IMAGE_EXTENSIONS {
                 offer(&mut device, &GROUPS[0]);
             }
+            if group.0 == LIST_RESTART_EXTENSIONS {
+                let index = GROUPS.iter().find(|of| of.0 == RESTART_INDEX_EXTENSIONS);
+                offer(&mut device, index.expect("the restart index's group"));
+            }
             device
         };
         let whole = || {
@@ -1906,6 +1912,50 @@ fn the_last_provoking_vertex_takes_the_extension_the_feature_and_the_property() 
     }
 }
 
+/// Lists that restart take their extension and feature with those of a restart index: a device that
+/// lacks any one of the four enables none of the list restart's two, and the patch lists' feature
+/// beside it is never enabled.
+#[test]
+fn lists_that_restart_take_the_restart_index_too() {
+    let offering = || {
+        let mut device = at_the_floor();
+        for extensions in [RESTART_INDEX_EXTENSIONS, LIST_RESTART_EXTENSIONS] {
+            (device.extensions).extend(extensions.iter().map(|&name| name.to_owned()));
+        }
+        device.features.restart_index.primitive_restart_index = vk::TRUE;
+        let features = &mut device.features.list_restart;
+        features.primitive_topology_list_restart = vk::TRUE;
+        features.primitive_topology_patch_list_restart = vk::TRUE;
+        device
+    };
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let features = &capabilities.features.list_restart;
+        assert_eq!(features.primitive_topology_patch_list_restart, vk::FALSE);
+        [
+            capabilities.primitive_restart_in_lists,
+            (capabilities.extensions).contains(&LIST_RESTART_EXTENSIONS[0]),
+            features.primitive_topology_list_restart == vk::TRUE,
+        ]
+    };
+    assert_eq!(answer(&offering()), [true; 3], "everything offered");
+    for lacking in [RESTART_INDEX_EXTENSIONS[0], LIST_RESTART_EXTENSIONS[0]] {
+        let mut device = offering();
+        (device.extensions).retain(|name| name.as_c_str() != lacking);
+        assert_eq!(answer(&device), [false; 3], "without {lacking:?}");
+    }
+    let mut device = offering();
+    device.features.restart_index.primitive_restart_index = vk::FALSE;
+    assert_eq!(answer(&device), [false; 3], "without primitiveRestartIndex");
+    let mut device = offering();
+    device.features.list_restart.primitive_topology_list_restart = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        [false; 3],
+        "without primitiveTopologyListRestart"
+    );
+}
+
 /// A set layout the created device does not support is named by its set.
 #[test]
 fn a_set_layout_the_device_does_not_support_is_named() {
@@ -2094,6 +2144,12 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, where it is reported with its feature")),
         )
+        .chain(LIST_RESTART_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, with a restart index, where it is reported with its feature",
+            )
+        }))
         .chain(RASTER_ORDER_EXTENSIONS.iter().map(|name| {
             (
                 name,
@@ -2151,7 +2207,7 @@ fn the_readme_states_the_floor() {
         "Extended-dynamic-state feature",
         "Maintenance feature",
     ];
-    let tables: [(&[&str], &[crate::floor::Feature]); 16] = [
+    let tables: [(&[&str], &[crate::floor::Feature]); 17] = [
         (&["Feature"], REQUIRED),
         (&["Optional feature"], OPTIONAL),
         (&["Portability feature"], PORTABILITY),
@@ -2164,6 +2220,7 @@ fn the_readme_states_the_floor() {
         (&["Pipeline-robustness feature"], PIPELINE_ROBUSTNESS),
         (&["Mesh-stage feature"], MESH_STAGES),
         (&["Restart-index feature"], RESTART_INDEX),
+        (&["List-restart feature"], LIST_RESTART),
         (&["Indirect-draw feature"], INDIRECT_DRAWS),
         (&["Unified-layout feature"], UNIFIED_LAYOUTS),
         (&["Pipeline-library feature"], PIPELINE_LIBRARIES),
