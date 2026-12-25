@@ -212,8 +212,11 @@ impl HeldTimes {
 }
 
 /// How many encoders [`EncodersTime`]'s command buffers hold in all, each one fill of
-/// [`RUNNING_BYTES`].
+/// [`ENCODER_BYTES`].
 pub const ENCODERS: usize = 8;
+
+/// The bytes of the Private buffer each of [`EncodersTime`]'s encoders fills whole: 64 MiB.
+pub const ENCODER_BYTES: u64 = 64 << 20;
 
 /// How many times [`EncodersTime`] runs each of its three forms: the shortest of each is read, so
 /// other work of the GPU's in one run does not decide the answer.

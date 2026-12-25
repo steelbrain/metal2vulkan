@@ -69,8 +69,9 @@ use crate::pipeline_limits::{
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
-    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES,
-    FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND,
+    ENCODER_BYTES, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+    RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
@@ -3350,14 +3351,14 @@ impl Side for MetalSide {
     fn encoders_time(&mut self) -> Answer<EncodersTime> {
         objc2::rc::autoreleasepool(|_| {
             let queue = new_queue(&self.device)?;
-            let bytes = self.probe_buffer(RUNNING_BYTES, MTLResourceOptions::StorageModePrivate)?;
+            let bytes = self.probe_buffer(ENCODER_BYTES, MTLResourceOptions::StorageModePrivate)?;
             crate::queue_orders::encoders_time(|encoders, between| {
                 let command_buffer = command_buffer_of(&queue)?;
                 for encoder in 0..encoders {
                     if encoder > 0 && !between.is_zero() {
                         std::thread::sleep(between);
                     }
-                    fill_range(&command_buffer, &bytes, 0..RUNNING_BYTES, 1)?;
+                    fill_range(&command_buffer, &bytes, 0..ENCODER_BYTES, 1)?;
                 }
                 let done = completion_channel(&command_buffer);
                 command_buffer.commit();

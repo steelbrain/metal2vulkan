@@ -23,7 +23,7 @@
 use crate::case::{Abort, Answer, Case, Input, MetalSource, Side};
 use crate::event_orders::HELD_FOR;
 use crate::queue_orders::{
-    BOUND, ENCODERS, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+    BOUND, ENCODERS, ENCODER_BYTES, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
 };
 use crate::transcript::{Node, Observed, Sites};
 
@@ -87,14 +87,13 @@ impl Case for QueueOrders {
             Input::bytes("wait-bound-millis", &millis(BOUND)),
             Input::bytes("held-for-millis", &millis(HELD_FOR)),
         ];
-        let fills = match self.name {
-            HELD_TIMES => RUNNING_FILLS,
-            WAITS_DURING_A_HANDLER => FILLS_AHEAD,
-            ENCODERS_TIME => ENCODERS as u32,
+        let running = match self.name {
+            HELD_TIMES => RUNNING_BYTES * u64::from(RUNNING_FILLS),
+            WAITS_DURING_A_HANDLER => RUNNING_BYTES * u64::from(FILLS_AHEAD),
+            ENCODERS_TIME => ENCODER_BYTES * ENCODERS as u64,
             _ => 0,
         };
-        if fills > 0 {
-            let running = RUNNING_BYTES * u64::from(fills);
+        if running > 0 {
             inputs.push(Input::bytes("running-bytes", &running.to_le_bytes()));
         }
         Ok(inputs)
