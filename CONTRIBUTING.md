@@ -219,9 +219,10 @@ with its category and quote `examples/api_preview.rs` verbatim in its `rust` blo
 `docs/METAL-COVERAGE.md` must be what the coverage table writes.
 
 A refusal that a Metal program can reach also needs a line in `scripts/refusal-surface/held.tsv`:
-`case NAME`, the conformance case whose recorded refusal is its text; a word why no case can hold it
-(`host`, `no-oracle`, `native`, `driver`, `race`, `consumer`, `none`, `metal`, each defined in `held.py`); or
-`owed`. `crates/metal2vulkan-conformance/tests/refusals_held.rs` checks the list and holds the count
+`case NAME`, the conformance case whose recorded refusal is its text; `lacks NAME`, the case that
+needs the device feature it names, which a test device lacks; a word why no case can hold it (`host`,
+`no-oracle`, `native`, `driver`, `race`, `consumer`, `none`, `cost`, `metal`, each defined in
+`held.py`); or `owed`. `crates/metal2vulkan-conformance/tests/refusals_held.rs` checks the list and holds the count
 of the owed, which only goes down: `python3 scripts/refusal-surface/held.py` prints them.
 
 ## Changes

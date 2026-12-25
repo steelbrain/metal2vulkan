@@ -11,6 +11,9 @@ program can reach and Metal itself does not refuse:
 
 - `case NAME`: the conformance case that meets it. The case must have a refused row in
   `known-gaps-rt.tsv` with this refusal's own text, so a name cannot stand here by belief;
+- `lacks NAME`, of a `feature`: the conformance case that needs a device feature which a test device
+  does not have, and which that device answers with this refusal. The suite reports such a case as
+  one its venue cannot run, so no ledger row holds it; the case must have a recording;
 - a word, where no case can: one of WORDS below. `WORD ?` is the same, read once and not yet checked;
 - `owed`: a program can reach it, and nobody has written the case.
 
@@ -38,6 +41,7 @@ sys.path.insert(0, str(HERE))
 import refusal_surface as surface  # noqa: E402
 
 HELD = HERE / "held.tsv"
+RECORDINGS = surface.CRATES / "metal2vulkan-conformance" / "recordings"
 LEDGER = surface.CRATES / "metal2vulkan-conformance" / "known-gaps-rt.tsv"
 
 WORDS = OrderedDict(
@@ -48,7 +52,8 @@ WORDS = OrderedDict(
         ("driver", "a driver's fault"),
         ("race", "timing that no deterministic program gives"),
         ("consumer", "only the program that uses the runtime can cause it, by a call Metal does not have"),
-        ("none", "no program reaches this kind of a refusal whose other kinds one does"),
+        ("none", "no program reaches this kind of a refusal whose other kinds one does, or meets it by this name"),
+        ("cost", "it takes a program of millions of instructions, or seconds of translation at each replay"),
         ("metal", "Metal refuses this kind too, of a refusal whose other kinds it takes"),
     ]
 )
@@ -172,7 +177,7 @@ def read(text):
     return out
 
 
-def faults(wanted, held, rows):
+def faults(wanted, held, rows, recorded):
     """What is wrong with `held`, a line each, and how many refusals are owed."""
     out, owed = [], 0
     for section, name, patterns in wanted:
@@ -184,6 +189,11 @@ def faults(wanted, held, rows):
         elif how.startswith("case "):
             if how[5:] not in meets:
                 out.append(f"{at}: `{how[5:]}` has no refused row with its text" + (f"; {meets[0]} has" if meets else ""))
+        elif how.startswith("lacks ") and section == "feature":
+            if how[6:] not in recorded:
+                out.append(f"{at}: `{how[6:]}` has no recording")
+            if meets:
+                out.append(f"{at}: `{how}`, and {meets[0]} meets it: write `case {meets[0]}`")
         elif how == "owed" or how.removesuffix(" ?") in WORDS:
             owed += how == "owed"
             if meets:
@@ -219,12 +229,12 @@ impl fmt::Display for Gap {
 """
     row = lambda name, reach="-", basis="ours": {"name": name, "reach": reach, "basis": basis}
     tables = {
-        "feature": ("", [row("Bicubic", "rare"), row("Junk", "none"), row("Metals", "app", "metal-measured")]),
+        "feature": ("", [row("Bicubic", "rare"), row("Quads"), row("Junk", "none"), row("Metals", "app", "metal-measured")]),
         "rt:Gap": ("", [row("Pass"), row("Copy")]),
     }
     wanted = units(tables, error)
     names = [n for _, n, _ in wanted]
-    want = ["Bicubic", "Pass:Clear", "Pass:Resolve", "Pass:AttachmentRead/Depth", "Pass:AttachmentRead/Mesh", "Copy"]
+    want = ["Bicubic", "Quads", "Pass:Clear", "Pass:Resolve", "Pass:AttachmentRead/Depth", "Pass:AttachmentRead/Mesh", "Copy"]
     bad = [] if names == want else [f"units read {names}"]
     said = lambda case, text: f"{case}\t*\trefused\tcase/work\tErr({text})\twhy"
     rows = ledger(
@@ -236,10 +246,11 @@ impl fmt::Display for Gap {
             ]
         )
     )
-    line = lambda name, how: (("feature" if name == "Bicubic" else "rt:Gap", name), how)
+    line = lambda name, how: (("feature" if name in ("Bicubic", "Quads") else "rt:Gap", name), how)
     good = OrderedDict(
         [
             line("Bicubic", "host ?"),
+            line("Quads", "lacks a"),
             line("Pass:Clear", "case a"),
             line("Pass:Resolve", "owed"),
             line("Pass:AttachmentRead/Depth", "owed"),
@@ -247,14 +258,16 @@ impl fmt::Display for Gap {
             line("Copy", "case c"),
         ]
     )
-    if faults(wanted, good, rows) != ([], 2):
-        bad.append(f"a good list: {faults(wanted, good, rows)}")
+    if faults(wanted, good, rows, {"a"}) != ([], 2):
+        bad.append(f"a good list: {faults(wanted, good, rows, {"a"})}")
     for name, how, what in [
         ("Copy", None, "no line"),
         ("Copy", "case a", "a case whose rows do not hold the text"),
         ("Copy", "owed", "an owed one that a case meets"),
         ("Copy", "no-oracle", "a word where a case meets it"),
         ("Bicubic", "rare", "a word outside the list"),
+        ("Quads", "lacks b", "a case without a recording"),
+        ("Copy", "lacks a", "a refusal that names no device feature"),
         ("Pass:Store", "owed", "a refusal that is none"),
     ]:
         held = OrderedDict(good)
@@ -263,8 +276,8 @@ impl fmt::Display for Gap {
             del held[key]
         else:
             held[key] = how
-        if len(faults(wanted, held, rows)[0]) != 1:
-            bad.append(f"{what}: {faults(wanted, held, rows)[0]}")
+        if len(faults(wanted, held, rows, {"a"})[0]) != 1:
+            bad.append(f"{what}: {faults(wanted, held, rows, {"a"})[0]}")
     for b in bad:
         print("selftest:", b, file=sys.stderr)
     return 1 if bad else 0
@@ -276,7 +289,7 @@ def main():
     tables, _, _ = surface.build(surface.rt_refusal_enums())
     wanted = units(tables, surface.RT_ERROR_RS.read_text())
     held = read(HELD.read_text())
-    wrong, owed = faults(wanted, held, ledger(LEDGER.read_text()))
+    wrong, owed = faults(wanted, held, ledger(LEDGER.read_text()), {f.stem for f in RECORDINGS.glob("*.json")})
     for w in wrong:
         print(w, file=sys.stderr)
     if sys.argv[1:] == ["--check"]:
