@@ -55,11 +55,11 @@ feature	Tessellation	case shader-patch-control-point-count
 feature	MeshShading	lacks draw-facts-mesh-layers
 feature	TileShading	case drawn-cfit-fragment-tile-memory
 feature	Imageblocks	case drawn-fragment-imageblock-views
-feature	RayTracing	owed
+feature	RayTracing	case ray-functions-through-a-table
 feature	Tensors	case fixture-tensor-operations
 feature	RasterizationRateMap	consumer	A pass descriptor of the runtime has no rate map: only the translator's own inputs name one
 feature	GpuEncodedIndirectCommands	case kernel-commands-beside-their-states
-feature	IdentityDomains	owed
+feature	IdentityDomains	case ray-functions-instance-count
 feature	SubgroupOperations	case discard-quad-sum-placement
 feature	DirectCall	none
 feature	Lowering	case fixture-parked-heap-handles

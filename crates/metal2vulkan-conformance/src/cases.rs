@@ -283,6 +283,7 @@ pub mod rate_map_decoders;
 pub mod rate_map_degenerate_forms;
 pub mod rate_map_sweeps;
 pub mod rate_maps;
+pub mod ray_functions;
 pub mod read_through;
 pub mod read_write_tiers;
 pub mod reconvergence;
@@ -838,6 +839,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([function_constants_half3::FunctionConstantsHalf3]),
         boxed(function_constant_setters::all()),
         boxed(edge_functions::all()),
+        boxed(ray_functions::all()),
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
         boxed(written_buffers::all()),
         boxed(argument_turns::all()),
