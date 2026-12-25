@@ -40,7 +40,33 @@ const LIST: &str = include_str!("../../fixture-kernels.jsonl");
 
 /// The notices a case's pipelines or textures announce beside the device's own arithmetic
 /// ([`crate::replay::NATIVE_NOTES`]), by the cases that provoke them. None loosens an answer.
-const NOTICES: &[(Degradation, &[&str])] = &[];
+const NOTICES: &[(Degradation, &[&str])] = &[
+    (
+        Degradation::PixelSamplerScaling,
+        &[
+            "fixture-fpv-rgbx-textures",
+            "fixture-rgbx-sample-half",
+            "fixture-sampling",
+            "fixture-sampling-completion",
+            "fixture-sampling-tail",
+        ],
+    ),
+    (
+        Degradation::ArgumentPixelSamplerScaling,
+        &["fixture-unbound-handles"],
+    ),
+    (Degradation::RestrictedDepthRange, &["fixture-sampling"]),
+    (Degradation::RestrictedDepthUpload, &["fixture-sampling"]),
+    (
+        Degradation::ReductionOrder,
+        &[
+            "fixture-rows-attend",
+            "fixture-simd-matrix",
+            "fixture-simd-ops",
+        ],
+    ),
+    (Degradation::F16FmaDoubleRounding, &["fixture-simd-matrix"]),
+];
 
 /// The types a list of values has, with the bytes of one.
 const TYPES: [(&str, usize); 10] = [

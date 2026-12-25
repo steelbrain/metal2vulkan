@@ -72,12 +72,12 @@
                       }
                     },
                     {
-                      "name": "linear below, nearest above",
+                      "name": "nearest above, linear below",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "90929c6dbcb679edc401ed7bcc6a73ff3dbf5f4d3cce91df47d6fd75063f199d"
+                          "hex": "2e380f3825c6e709ea3c4ef7c35c2444edf574bd3c2e9747d5d9ae82ba4ed630"
                         }
                       }
                     },
@@ -105,7 +105,7 @@
                   }
                 },
                 {
-                  "name": "linear below, nearest above",
+                  "name": "nearest above, linear below",
                   "observed": {
                     "value": "absent"
                   },
@@ -125,22 +125,22 @@
                       "name": "answer",
                       "observed": {
                         "value": {
-                          "bytes": "AACgQQAA0EIAAAAAAACAPwAAIEIAAMxCAAAAAAAAgD8AAPRCAACIQgAAAAAAAIA/AABgQgAAqEIAAAAAAACAPwAAQEEAAFRDAAAAAAAAgD8="
+                          "bytes": "AACgQQAA0EIAAAAAAACAPwAAQEEAAFRDAAAAAAAAgD8AAGBCAACoQgAAAAAAAIA/AADIQgAAYEMAAAAAAACAPw=="
                         },
                         "shape": {
                           "bytes": {
                             "region": {
                               "buffer": {
                                 "offset": 0,
-                                "length": 80
+                                "length": 64
                               }
                             },
                             "element": "u32",
                             "row_offset": 0,
-                            "row_elements": 20,
-                            "row_pitch": 80,
+                            "row_elements": 16,
+                            "row_pitch": 64,
                             "rows": 1,
-                            "image_pitch": 80,
+                            "image_pitch": 64,
                             "images": 1,
                             "gaps": "ignored"
                           }

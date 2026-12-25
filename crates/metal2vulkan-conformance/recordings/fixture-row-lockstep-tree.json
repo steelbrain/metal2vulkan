@@ -72,26 +72,6 @@
                       }
                     },
                     {
-                      "name": "16 by 2",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "ecc68ee431692c9cb9a7591883dfa6288f36c49b49496a506c94c49fc926ec4f"
-                        }
-                      }
-                    },
-                    {
-                      "name": "12 by 2",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "245a822fd5cf1dfa38dbdc8c715daef1eadec5eacb98b982fec3bec5d7036e38"
-                        }
-                      }
-                    },
-                    {
                       "name": "32 by 1",
                       "observed": {
                         "value": "absent",
@@ -151,96 +131,6 @@
                             "row_pitch": 64,
                             "rows": 1,
                             "image_pitch": 64,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "16 by 2",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "answer",
-                      "observed": {
-                        "value": {
-                          "bytes": "eAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAB4AAAAeAAAAHgAAAA="
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 128
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 32,
-                            "row_pitch": 128,
-                            "rows": 1,
-                            "image_pitch": 128,
-                            "images": 1,
-                            "gaps": "ignored"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                },
-                {
-                  "name": "12 by 2",
-                  "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "answer",
-                      "observed": {
-                        "value": {
-                          "bytes": "QgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAAQgAAAEIAAABCAAAA"
-                        },
-                        "shape": {
-                          "bytes": {
-                            "region": {
-                              "buffer": {
-                                "offset": 0,
-                                "length": 96
-                              }
-                            },
-                            "element": "u32",
-                            "row_offset": 0,
-                            "row_elements": 24,
-                            "row_pitch": 96,
-                            "rows": 1,
-                            "image_pitch": 96,
                             "images": 1,
                             "gaps": "ignored"
                           }

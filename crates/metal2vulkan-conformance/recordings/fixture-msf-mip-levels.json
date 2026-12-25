@@ -167,7 +167,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "bff5f52b19787046a13f2d97a0d54bc50c89b8ea6e811a70f18d7445355e8eea"
+                          "hex": "cfe96e2f4271b6dbb8538886a2dccf478a758e2347570d7922b1e397f9a33bfa"
                         }
                       }
                     },
@@ -485,7 +485,7 @@
                       "name": "answer",
                       "observed": {
                         "value": {
-                          "bytes": "AAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAAAgQQAAIEEAACBBAADQQQAAIEEAANBBAACUQgAAaEIAAJRCAABoQgAAlEIAAJRCAACUQgAAlEIAAEpDAABaQwAASkMAAFpDAACFQwAAhUMAAIVDAACFQw=="
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACgPwAAgD8AAKA/AAAAQAAA4D8AAABAAADgPwAAAEAAAABAAAAAQAAAAEAAAABBAAAgQQAAAEEAACBBAACAQQAAgEEAAIBBAACAQQ=="
                         },
                         "shape": {
                           "bytes": {
