@@ -55,8 +55,11 @@ pub(crate) mod on_device {
         }
     }
 
-    /// A completed handler, which holds every round of the completion side while it runs, reads one
-    /// small texture 200 times: the reads make few recorders past the few they keep in flight. Then
+    /// A completed handler reads one small texture 2,000 times. Beside a handler that runs on, a
+    /// round of the completion side takes what completed, at most the [`UPLOADS_KEPT`] and one that
+    /// the reads keep in flight, and gives their recorders back as it ends; a round's thread that
+    /// the host stops meanwhile holds those while the reads fill as many again. So the reads make at
+    /// most twice that many, however many they are. Then
     /// it makes, writes and drops forty textures of 8 MiB, twice: each written whole, which waits for
     /// staging, then each written in a corner, which waits for nothing. While the handler still runs
     /// and drops small ones, the images left alive fall within those of the uploads not yet submitted
@@ -97,7 +100,7 @@ pub(crate) mod on_device {
                 let core = own.core();
                 let made = core.recorders.made();
                 let mut bytes = [0; 1024];
-                for _ in 0..200 {
+                for _ in 0..2000 {
                     (small.get_bytes(&mut bytes, 64, 0, region([16, 16]), 0, 0)).expect("a read");
                 }
                 let made = core.recorders.made() - made;
@@ -142,10 +145,12 @@ pub(crate) mod on_device {
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);
             let (made, left, read) = said.recv().expect("the handler ran");
-            println!("{name}: 200 reads made {made} recorders; forty textures left {left:?} bytes");
+            println!(
+                "{name}: 2,000 reads made {made} recorders; forty textures left {left:?} bytes"
+            );
             assert!(read, "{name}: the bytes read");
             assert!(
-                made <= UPLOADS_KEPT as u64 + 2,
+                made <= 2 * (UPLOADS_KEPT as u64 + 1),
                 "{name}: {made} recorders made"
             );
             assert!(

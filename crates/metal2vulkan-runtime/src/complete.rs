@@ -19,6 +19,11 @@
 //! ([`Line`]): while one of them runs, whatever else of the queue comes due is put behind it, and
 //! whoever holds the rounds first once it returned goes on with that, the thread it ran on or
 //! another. The device's listeners are one line too.
+//! It is let go too while the round reads from the driver what the completed work left (its
+//! timestamps, the clocks' calibration): such a call may wait, and on one driver does until the
+//! whole device is idle (lavapipe). The thread is away meanwhile ([`Waiting::Reads`]), and a standby
+//! runs what the submit thread hands over; whatever else comes due is behind what is being read
+//! ([`Rounds::reading`]).
 //! So a handler that does not return holds back its own line alone. A line stands only while a
 //! handler runs, and a command buffer without a handler, of a queue without a line, makes none.
 //!
@@ -289,6 +294,9 @@ enum Waiting {
     Host,
     /// On the GPU, for the progress semaphore, so that more work in flight needs no wake.
     Gpu,
+    /// It does not, but it is inside the driver, reading what completed work left ([`due`]), and
+    /// reads the state again after it: more work in flight needs no wake either.
+    Reads,
 }
 
 struct Retiree {
@@ -543,10 +551,11 @@ impl Done {
         matches!(self.lock().waiting, Waiting::Gpu)
     }
 
-    /// Whether the thread that leads waits on the GPU or is inside a handler, so a round is a
-    /// standby's.
+    /// Whether the thread that leads waits on the GPU, reads from the driver or is inside a handler,
+    /// so a round is a standby's.
     fn away(&self) -> bool {
-        matches!(self.lock().waiting, Waiting::Gpu) || self.lead.load(Ordering::SeqCst) & 1 == 1
+        matches!(self.lock().waiting, Waiting::Gpu | Waiting::Reads)
+            || self.lead.load(Ordering::SeqCst) & 1 == 1
     }
 
     /// Waits on the calling thread, up to `limit`, until progress `value` is reached, and confirms
@@ -746,6 +755,7 @@ impl Done {
                 "in no wait of its own: in a round, its step last entered {}",
                 lock(&self.step)
             ),
+            Waiting::Reads => "inside the driver, reading what completed work left".to_owned(),
             Waiting::Host => "on the host, for a change of the completion side's state".to_owned(),
             Waiting::Gpu => format!(
                 "on the GPU, for progress {}; the host thread {}, the step last entered of a \
@@ -773,7 +783,8 @@ impl Done {
 
     /// Has a round run for a change of the state: by the thread that leads where it waits on the host
     /// or waits for nothing, as it reads the state before it next waits, and by a standby where that
-    /// thread waits on the GPU, which nothing but the GPU ends, or is inside a handler. With
+    /// thread waits on the GPU, which nothing but the GPU ends, or is inside the driver or a
+    /// handler. With
     /// `flight_only` (the change is only more work in flight, or what is seen complete no earlier
     /// than the work that thread waits for) a wait on the GPU needs no round, its end brings one,
     /// and a handler is watched ([`watch`](Self::watch)), as nobody waits for that work while
@@ -796,8 +807,8 @@ impl Done {
                 state.waiting = Waiting::Not;
                 self.changed.notify_one();
             }
-            Waiting::Gpu if flight_only => {}
-            Waiting::Gpu => {
+            Waiting::Gpu | Waiting::Reads if flight_only => {}
+            Waiting::Gpu | Waiting::Reads => {
                 state.asked = true;
                 self.asked.notify_one();
             }
@@ -1085,8 +1096,9 @@ impl Done {
 
     /// From a thread that saw progress `value` complete: where more than [`UPLOADS_KEPT`] uploads up
     /// to it are still in flight, gives back what they hold and their recorders, on this thread. A
-    /// round of the completion side does so otherwise, and none begins while a handler or a listener
-    /// runs, whose own calls may be what uploads. The GPU is done with each, and nothing else of the
+    /// round of the completion side does so otherwise, and may take [`STAYS`] to begin while a
+    /// handler or a listener runs, whose own calls may be what uploads. The GPU is done with each,
+    /// and nothing else of the
     /// round's order depends on it: the last retiree up to `value` stays in its place, as an
     /// [`Item::Part`] where it was an upload, so the round sees the same progress. An upload the
     /// submit thread has not handed over yet stays too, for a later call or the round.
@@ -1647,6 +1659,12 @@ pub(crate) struct Rounds {
     /// The lines that stand, and how many things went behind one.
     lines: Vec<Line>,
     lined_up: u64,
+    /// A thread reads from the driver what the work it took from flight left, with the rounds let
+    /// go: until it is back, whatever comes due but what the submit thread told stays in the state,
+    /// so it comes behind that work.
+    reading: bool,
+    /// Another thread left something there meanwhile.
+    passed: bool,
     /// Work was in flight as the state was last read, and [`Done::handed`] then.
     flying: bool,
     heard: u64,
@@ -1681,6 +1699,8 @@ impl Rounds {
             hearing: VecDeque::new(),
             lines: Vec::new(),
             lined_up: 0,
+            reading: false,
+            passed: false,
             flying: false,
             heard: 0,
             recycles: Vec::new(),
@@ -1970,8 +1990,20 @@ enum Turn<'a> {
     /// This thread led as the round began, and another does by now.
     Led,
     /// Nothing was due: the state it read, still locked, so no change comes between it and a wait of
-    /// the caller's, and whether a line stands.
-    Idle(MutexGuard<'a, DoneState>, bool),
+    /// the caller's, and what is left.
+    Idle(MutexGuard<'a, DoneState>, Left),
+}
+
+/// What is not over though nothing is due.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Left {
+    /// Nothing.
+    Nothing,
+    /// A line stands.
+    Line,
+    /// Another thread reads from the driver ([`Rounds::reading`]), so what completed since stays in
+    /// flight: that thread wakes the one that leads as it is back.
+    Read,
 }
 
 /// Leads: rounds until one finds nothing to do, then one wait, on the GPU for the oldest work in
@@ -1980,12 +2012,12 @@ enum Turn<'a> {
 fn lead(core: &Arc<Core>) -> bool {
     let done = &core.done;
     let (watched, fired) = loop {
-        let (mut state, lines) = match round(core, true) {
+        let (mut state, left) = match round(core, true) {
             Turn::Did => continue,
             Turn::Led => return false,
-            Turn::Idle(state, lines) => (state, lines),
+            Turn::Idle(state, left) => (state, left),
         };
-        if state.stop && state.flight.is_empty() && !lines {
+        if state.stop && state.flight.is_empty() && left == Left::Nothing {
             // Under the lock these are taken under, so no event comes behind them (`Done::fire`).
             state.over = true;
             done.asked.notify_all();
@@ -1994,7 +2026,7 @@ fn lead(core: &Arc<Core>) -> bool {
                 std::mem::take(&mut state.fire),
             );
         }
-        let front = match state.lost {
+        let front = match state.lost || left == Left::Read {
             // What is in flight at a loss is a round's, never the GPU's to end.
             true => None,
             false => state.flight.front(),
@@ -2132,17 +2164,18 @@ fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
     let led = leads;
     let mut rounds = lock(&done.rounds);
     // Something is due already where the thread that took it has not come to it: it is inside a
-    // handler.
+    // handler, or it reads from the driver.
     if rounds.done() {
-        if let Some(state) = due(core, &mut rounds) {
-            return Turn::Idle(state, !rounds.lines.is_empty());
-        }
+        rounds = match due(core, rounds, leads) {
+            Ok(rounds) => rounds,
+            Err((state, left)) => return Turn::Idle(state, left),
+        };
     }
     while let Some((of, hand)) = rounds.next(core) {
         let turn = done.take_turn();
         rounds.stand(of, hand.queue(), turn);
         let wary = Wary {
-            more: rounds.flying || !rounds.done(),
+            more: rounds.flying || rounds.reading || !rounds.done(),
             left: rounds.beside(of),
             heard: rounds.heard,
         };
@@ -2186,13 +2219,25 @@ fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
 }
 
 /// Takes what is due: the handlers the submit thread told, what the GPU completed, what a loss
-/// ends, and the listeners due. Answers None where there was any of that, or an event it is done
-/// with, as more may have come since, else the state it read, still locked.
-fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, DoneState>> {
+/// ends, and the listeners due. Ok where there was any of that, or an event it is done with, as more
+/// may have come since, with the rounds, which it let go while it read from the driver
+/// ([`Rounds::reading`]); else the state it read, still locked, and what is left all the same.
+/// `leads` says whether this thread leads.
+fn due<'a>(
+    core: &'a Arc<Core>,
+    mut rounds: MutexGuard<'a, Rounds>,
+    leads: bool,
+) -> Result<MutexGuard<'a, Rounds>, (MutexGuard<'a, DoneState>, Left)> {
     let done = &core.done;
-    let calibration = &mut rounds.calibration;
     let mut state = done.lock();
     rounds.told.extend(state.told.drain(..));
+    if rounds.reading {
+        if rounds.told.is_empty() {
+            rounds.passed = true;
+            return Err((state, Left::Read));
+        }
+        return Ok(rounds);
+    }
     let mut retire = std::mem::take(&mut state.ended);
     // Those from here on retire from what was in flight, but at a loss, where that goes first.
     let ended = retire.len();
@@ -2310,6 +2355,14 @@ fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, Do
     rounds.flying = !state.flight.is_empty();
     rounds.heard = done.handed.load(Ordering::Relaxed);
     if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
+        let reads = retire.iter().any(Retiree::timed);
+        if reads && leads {
+            state.waiting = Waiting::Reads;
+        }
+        if reads && !rounds.told.is_empty() {
+            state.asked = true;
+            done.asked.notify_one();
+        }
         drop(state);
         if let Some(loss) = newly_lost {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2341,6 +2394,21 @@ fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, Do
         // latest end with that host time, so the round's own command buffers are placed by
         // it, the device's first included. The round's steps are timed by clock reads around
         // them (`Round`): two, and a third where it reads a calibration.
+        //
+        // The rounds are let go for it, as such a call may wait in the driver: the submit thread's
+        // handlers go on meanwhile, with a standby.
+        let (last, mut taken) = (rounds.calibration, None);
+        let mut held = Some(rounds);
+        if reads {
+            if let Some(mut rounds) = held.take() {
+                rounds.reading = true;
+            }
+            if !leads && done.standing.load(Ordering::SeqCst) == 0 {
+                crate::device::stand_by(core);
+            }
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Reading));
+        }
         let seen = seen_at.unwrap_or_else(times::host_time);
         let read = times::host_time();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2371,8 +2439,8 @@ fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, Do
         }
         let stamped = times::host_time();
         let mut calibrated = stamped;
-        if stamps.iter().any(Option::is_some) && calibration.is_none_or(|last| last.due(stamped)) {
-            let taken = match core.calibrated {
+        if stamps.iter().any(Option::is_some) && last.is_none_or(|last| last.due(stamped)) {
+            taken = match core.calibrated {
                 Some(_) => {
                     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                     done.enter("reading the GPU clock's calibration".to_owned());
@@ -2385,10 +2453,27 @@ fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, Do
                     Calibration::seen(core, ends, seen, stamped)
                 }
             };
-            *calibration = taken.or(*calibration);
+        }
+        let mut rounds = match held {
+            Some(rounds) => rounds,
+            None => {
+                let mut rounds = lock(&done.rounds);
+                rounds.reading = false;
+                let passed = std::mem::take(&mut rounds.passed);
+                let mut state = done.lock();
+                if leads {
+                    state.waiting = Waiting::Not;
+                } else if passed {
+                    done.wake(&mut state, false);
+                }
+                rounds
+            }
+        };
+        if taken.is_some() {
+            rounds.calibration = taken;
         }
         // One command buffer alone is bounded as it is placed.
-        if let (Some(calibration), true) = (calibration.as_mut(), stamps.len() > 1) {
+        if let (Some(calibration), true) = (rounds.calibration.as_mut(), stamps.len() > 1) {
             let ends = stamps.iter().flatten().map(|&(_, end)| end);
             calibration.bound(&core.ticks, ends, seen);
         }
@@ -2406,14 +2491,18 @@ fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, Do
             first: at == 0,
         }));
         rounds.gone.append(&mut gone);
-        return None;
+        return Ok(rounds);
     }
     if !gone.is_empty() || !rounds.told.is_empty() {
         drop(state);
         drop(gone);
-        return None;
+        return Ok(rounds);
     }
-    Some(state)
+    let left = match rounds.lines.is_empty() {
+        true => Left::Nothing,
+        false => Left::Line,
+    };
+    Err((state, left))
 }
 
 fn nanos(duration: Duration) -> u64 {

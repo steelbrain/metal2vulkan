@@ -5030,7 +5030,8 @@ same colour with the larger mantissas.
   So the handlers of a command buffer that waited on the GPU for another queue's never overtake that
   one's, but where one of those runs on for 10 ms.
 - A handler runs on the thread that has it due, without waking another, but for a scheduled handler
-  while the leading thread waits on the GPU, which wakes the standby. Where the leading thread's own
+  while the leading thread waits on the GPU or is inside the driver, reading what completed work
+  left, which wakes the standby. Where the leading thread's own
   handler runs on for 10 to 20 ms with something else due, in flight or handed in, the standby leads
   from then on, so what another queue completes meanwhile is seen up to that much later. It sleeps
   that time once, asked as the handler begins or as the other work comes, and not at all while
@@ -5556,7 +5557,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   queue: the driver's read of query results waits for the whole device to idle
   (`lvp_GetQueryPoolResults`, with or without `VK_QUERY_RESULT_WAIT_BIT`), and the completion
   thread reads each command buffer's two timestamps before its completed handlers run, and each
-  upload's and copy-in's as it retires. A short
+  upload's and copy-in's as it retires. Scheduled handlers do not wait for that read, on any
+  device: the thread that reads holds nothing they need, and a standby runs them meanwhile. A short
   command buffer committed beside another queue's long one completes once the long one ends.
   Measured with Vulkan alone on Mesa 26.2.6: a read of a completed submission's timestamps
   returned 500.4 ms later, once a later batch that waited on the host could run. It delays and

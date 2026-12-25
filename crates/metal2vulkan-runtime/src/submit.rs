@@ -183,8 +183,10 @@ pub(crate) const ROOM_LIMIT: Duration = Duration::from_secs(15);
 
 /// The uploads that completed and wait for a round of the completion side, past which a read's own
 /// thread, or the reaper as it looks at a released texture, gives them back
-/// (`Done::give_back_uploads`): the round takes them on its own thread where no handler holds it,
-/// so a plain loop of reads resets no command pool.
+/// (`Done::give_back_uploads`): the round takes them on its own thread where no handler holds it
+/// back, so a plain loop of reads resets no command pool. A round takes at most one more than these
+/// at once, as the read past them gives back the rest, so with those in flight a loop of reads
+/// keeps at most twice that many recorders.
 pub(crate) const UPLOADS_KEPT: usize = 8;
 
 /// The calls the uploads not yet submitted record at most: a call past them waits for them to

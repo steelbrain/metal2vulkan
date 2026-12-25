@@ -7,7 +7,8 @@
 //! queue's line ends is not lost; a program with nothing to hold back wakes no thread to watch its
 //! handlers; handlers of two queues begin in the order they came due in, wherever the threads that
 //! run them are held; a wait inside a handler for what the completion side does has a standby lead
-//! at once; and one for the GPU alone needs no round.
+//! at once; one for the GPU alone needs no round; and a scheduled handler runs while the thread that
+//! retires what completed is inside the driver.
 
 use crate::complete::{COMPLETION_THREADS, STAYS};
 use crate::memory::GateAt;
@@ -552,6 +553,56 @@ fn a_wait_inside_a_handler_gives_the_lead_up_at_once() {
         }
         assert_eq!((word(&target), word(&beside)), (20, 20), "{name}");
         assert!(fastest < STAYS, "{name}: {fastest:?}");
+    });
+}
+
+/// The thread that takes a completed command buffer reads its timestamps from the driver, which may
+/// answer late: lavapipe waits for the whole device to be idle first. Held there, before the read,
+/// another queue's scheduled handler runs all the same; what that command buffer's own completion
+/// makes due comes only behind the handlers of the one being read.
+#[test]
+fn a_scheduled_handler_waits_for_no_read_from_the_driver() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, beside) = (arena.buffer(), arena.buffer());
+        let (read, other) = (queue(&device), queue(&device));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let logs = |command_buffer: &CommandBuffer, kind: Kind, word: &'static str| {
+            let log = log.clone();
+            add(command_buffer, kind, move |_| {
+                log.lock().expect("the log").push(word);
+            });
+        };
+        let (arrived, goes) = gate(&device, GateAt::Reading);
+        let first = read.command_buffer().expect("a command buffer");
+        fill(&first, &target, 3);
+        logs(&first, Kind::Completed, "first completed");
+        first.commit().expect("a commit");
+        (arrived.recv_timeout(PATIENCE)).expect("the thread at its read");
+        for at in 0..2 {
+            let later = other.command_buffer().expect("a command buffer");
+            fill(&later, &beside, at + 1);
+            logs(&later, Kind::Scheduled, "scheduled");
+            logs(&later, Kind::Completed, "later completed");
+            later.commit().expect("a commit");
+            within("a scheduled handler beside a read", || {
+                log.lock().expect("the log").len() == at as usize + 1
+            });
+            assert_eq!(later.status(), CommandBufferStatus::Scheduled, "{name}");
+        }
+        within("the later command buffers' work", || word(&beside) == 2);
+        std::thread::sleep(NOT_COMING);
+        assert_eq!(
+            first.status(),
+            CommandBufferStatus::Scheduled,
+            "{name}: held"
+        );
+        goes.send(()).expect("the thread waits there");
+        within("every handler", || log.lock().expect("the log").len() == 5);
+        let told = ["scheduled"; 2].into_iter().chain(["first completed"]);
+        let all: Vec<_> = told.chain(["later completed"; 2]).collect();
+        assert_eq!(*log.lock().expect("the log"), all, "{name}: in their order");
+        finished(name, &first);
     });
 }
 

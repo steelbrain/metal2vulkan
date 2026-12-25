@@ -1296,6 +1296,9 @@ pub(crate) enum GateAt {
     /// The host thread ([`crate::complete::run_host`]) that found the completion thread waiting on
     /// the GPU, before its round reads the completion side's state.
     HostRound,
+    /// A thread of the completion side that let the rounds go to read from the driver what completed
+    /// work left ([`crate::complete`]), before the read.
+    Reading,
     /// A thread of the completion side with a handler taken and the rounds let go
     /// ([`crate::complete`]), a standby woken where one is, before the handler begins.
     Taken,
