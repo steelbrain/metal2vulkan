@@ -33,8 +33,8 @@
 //! The rows are exactly as long as their codes, so no byte lies between them. A surface the work
 //! does not load holds `PAD` in every byte before it; a loaded one holds random codes
 //! (`Surface::bytes`), a 10-bit code's low six bits `100101`. A loaded case that draws part of
-//! the target leaves unchecked the codes of the 32 x 32 tiles its draw touches outside the box its
-//! scissor covers, which Metal rewrites and the runtime keeps (`docs/API.md`'s accepted
+//! the target lets the codes of the 32 x 32 tiles its draw touches outside the box its scissor
+//! covers, which Metal rewrites and the runtime keeps, be the loaded ones (`docs/API.md`'s accepted
 //! difference `LOADED_BOX`); every other code compares exactly.
 //!
 //! **The sweep's colours.** A sweep texture is 64 x 98 groups of 2 x 2 texels, filled in order:
@@ -967,7 +967,8 @@ impl YCbCrConvertedTarget {
     }
 
     /// A loaded pass's declarations of the codes of the tiles its draw touches outside the box
-    /// its scissor covers, one an element of `target-planes`, unchecked ([`LOADED_BOX`]); none
+    /// its scissor covers, one an element of `target-planes`: each may be the code the surface held
+    /// before the pass and no other in place of Metal's ([`LOADED_BOX`]); none
     /// where the pass draws the whole target. The chroma plane's are its pairs in those tiles
     /// outside the box at the plane's size, a halved axis's box rounded out to even. Every other
     /// code compares exactly: the box's, and those of the tiles the draw does not touch.
@@ -998,10 +999,14 @@ impl YCbCrConvertedTarget {
         };
         let code = u64::from(self.code_bytes());
         let [luma_row, chroma_row] = self.rows();
-        let unchecked = |plane: &str, offset: u64| {
+        let surface = self.bytes();
+        let kept = |plane: &str, start: u64, offset: u64| {
+            let first = (start + offset) as usize;
+            let held = &surface[first..first + code as usize];
+            let held = (held.iter().rev()).fold(0, |word, byte| word << 8 | u64::from(*byte));
             Allowance::new(
                 format!("case/target-planes/{plane}/{offset}"),
-                Loosening::Unchecked,
+                Loosening::AnyOf(vec![Value::Uint(held)]),
                 Justification::accepted(LOADED_BOX),
             )
         };
@@ -1009,7 +1014,7 @@ impl YCbCrConvertedTarget {
         for py in tiles[1][0]..tiles[1][1] {
             for px in tiles[0][0]..tiles[0][1] {
                 if outside(drawn, [px, py]) {
-                    allowances.push(unchecked("luma", py * luma_row + px * code));
+                    allowances.push(kept("luma", 0, py * luma_row + px * code));
                 }
             }
         }
@@ -1019,7 +1024,7 @@ impl YCbCrConvertedTarget {
                 if outside(chroma_drawn, [px, py]) {
                     for c in 0..2 {
                         let offset = py * chroma_row + (2 * px + c) * code;
-                        allowances.push(unchecked("chroma", offset));
+                        allowances.push(kept("chroma", self.chroma_at(), offset));
                     }
                 }
             }

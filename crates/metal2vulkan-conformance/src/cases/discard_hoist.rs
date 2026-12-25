@@ -80,6 +80,18 @@ const CLEAR: i32 = -7;
 /// `(0..2, 0..2)` alone.
 const KEPT_QUADS: u32 = 1;
 
+/// Whether the quad of pixel `(x, y)` is kept.
+fn kept(x: u32, y: u32) -> bool {
+    (KEPT_QUADS >> ((y / 2) * 4 + x / 2)) & 1 != 0
+}
+
+/// The texels of the kept quads.
+fn kept_texels() -> impl Iterator<Item = (u32, u32)> {
+    (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .filter(|&(x, y)| kept(x, y))
+}
+
 /// The thirteen fragment functions, in order.
 const SHAPES: [&str; 13] = [
     "hoisted_known",
@@ -179,18 +191,23 @@ impl Case for DiscardHoist {
 
     fn allowances(&self) -> Vec<Allowance> {
         // The two shapes whose placement by Metal's compiler is not known are the ones where the
-        // module keeps the sum ahead of the discard and says so. The allowance loosens the targets
-        // of those two rows and nothing else, and it fails if the notice did not fire, so a row
-        // that stops needing it drops its line.
+        // module keeps the sum ahead of the discard and says so. The allowance lets the first word
+        // of those two rows' kept texels, whether the sum counted a dropped quad, be either answer
+        // and nothing else, and it fails if the notice did not fire, so a row that stops needing it
+        // drops its line.
         SHAPES
             .iter()
             .filter(|shape| NOTED.contains(shape))
-            .map(|shape| {
-                Allowance::new(
-                    format!("case/{shape}/*"),
-                    crate::allowance::Loosening::Unchecked,
-                    crate::allowance::Justification::notice(Degradation::QuadsCountedBeforeDiscard),
-                )
+            .flat_map(|shape| {
+                kept_texels().map(move |(x, y)| {
+                    Allowance::new(
+                        format!("case/{shape}/texels/{}", layout().at(0, y, 4 * x)),
+                        crate::allowance::Loosening::AnyOf(vec![Value::Int(0), Value::Int(1)]),
+                        crate::allowance::Justification::notice(
+                            Degradation::QuadsCountedBeforeDiscard,
+                        ),
+                    )
+                })
             })
             // Two more kinds our side announces, declared so the notices site stays readable: a
             // device may split a fragment quad at a clipped edge where Metal keeps it whole
@@ -372,11 +389,6 @@ mod tests {
         ("counted_atomic", Answer::DroppedQuads),
     ];
 
-    /// Whether the quad of pixel `(x, y)` is kept.
-    fn kept(x: u32, y: u32) -> bool {
-        (KEPT_QUADS >> ((y / 2) * 4 + x / 2)) & 1 != 0
-    }
-
     /// The answer a target's bytes hold: the kept quad's four texels agree on one, and every other
     /// texel holds the clear value. `Err` names a texel outside both.
     fn answer(bytes: &[u8]) -> Result<Answer, String> {
@@ -415,9 +427,7 @@ mod tests {
         let named: BTreeSet<&str> = SHAPES.iter().copied().collect();
         assert_eq!(named.len(), SHAPES.len());
         assert_eq!(layout().extent(), (HEIGHT * ROW_PITCH) as usize);
-        let kept_texels = (0..WIDTH * HEIGHT)
-            .filter(|at| kept(at % WIDTH, at / WIDTH))
-            .count();
+        let kept_texels = kept_texels().count();
         assert_eq!(kept_texels, 4);
         // Every shape the allowance names is a shape the case runs: an allowance over a site no
         // row emits would be an excuse nothing holds to account.

@@ -4050,9 +4050,9 @@ named states the rule in full.
   which can differ from the code it held (an `x420` word's six low bits are 0 after the store),
   and here its own code. The conformance cases `ycbcr-converted-targets-x420-601-partial` and
   `ycbcr-converted-targets-420v-601-partial`, which draw through a 4 x 4 scissor at (40, 40) over a
-  loaded 128 x 128 texture, compare the codes inside the box exactly and leave the rest of its
-  tile unchecked under this entry, as the cases `ycbcr-converted-targets-*-load-draw` do the
-  columns of their second tile past the 33 they draw. A texel outside every tile the draws touch
+  loaded 128 x 128 texture, compare the codes inside the box exactly and hold each code of the rest
+  of its tile to Metal's or to the loaded one under this entry, as the cases
+  `ycbcr-converted-targets-*-load-draw` do the columns of their second tile past the 33 they draw. A texel outside every tile the draws touch
   keeps its code on both, and a loaded pass with no draw stores nothing on both (the conformance
   case `ycbcr-converted-targets-420v-601-load`). The box is the scissors', not the fragments': a
   texel inside it that no fragment wrote holds here the store of its loaded colour, which can

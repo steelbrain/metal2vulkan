@@ -385,7 +385,7 @@ pub const WITHOUT_COMPRESSION: &str =
     "the-runtime-answers-as-a-mac-that-keeps-no-texture-compressed";
 
 /// The declaration a case needs at `site`, a value Metal's lossless texture compression decides,
-/// for the one answer a **venue's Mac** changes there. The Apple silicon Mac every recording was
+/// for the one answer a **venue's Mac** changes there, and `holds`, what such a Mac holds there. The Apple silicon Mac every recording was
 /// taken on keeps textures compressed: a new `Private` texture reads zero or the compressed
 /// texture's fixed pattern, and a GPU blit through a compressed texture writes some formats'
 /// canonical encoding. The runtime presents a Mac keeping none
@@ -397,7 +397,8 @@ pub const WITHOUT_COMPRESSION: &str =
 /// reads, and its answer for a new texture is not one value but whatever its memory held. Metal's
 /// API leaves the contents undefined.
 ///
-/// **It loosens the value, and only on such a venue.** The site is unchecked, justified by
+/// **It loosens the value to that one answer, and only on such a venue.** The site may hold
+/// `holds` in the recording's place and nothing else, justified by
 /// [`Justification::WithoutCompression`], which holds only on a run whose venue presents no
 /// compression: on the M3 Max it justifies nothing, so every byte of the site still compares
 /// exactly there, the pattern included, and a difference there is the site's own row, with none
@@ -405,10 +406,13 @@ pub const WITHOUT_COMPRESSION: &str =
 /// without such a venue counts the claim as one nothing checked
 /// ([`crate::report::Report::unchecked_everywhere`]); a case names it at the sites the compression
 /// decides, never at another, and says in a comment which run it rests on.
-pub fn without_compression(site: &str) -> crate::allowance::Allowance {
+pub fn without_compression(
+    site: &str,
+    holds: crate::transcript::Value,
+) -> crate::allowance::Allowance {
     crate::allowance::Allowance::new(
-        format!("case/{site}/*"),
-        crate::allowance::Loosening::Unchecked,
+        format!("case/{site}"),
+        crate::allowance::Loosening::AnyOf(vec![holds]),
         Justification::without_compression(WITHOUT_COMPRESSION),
     )
 }

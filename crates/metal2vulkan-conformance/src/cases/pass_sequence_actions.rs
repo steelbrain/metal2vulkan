@@ -116,7 +116,9 @@ use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec, ViewportRect,
 };
-use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
+use crate::transcript::{
+    Aspect, ByteLayout, Digest, Element, FloatWidth, Gaps, Node, Observed, Sites, Value,
+};
 use crate::values::{LoadAction, StoreAction};
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOperation};
@@ -395,6 +397,21 @@ impl ColorCell {
             })
             .map(|(x, y)| (y * SIDE + x) * COLOR_TEXEL)
             .collect()
+    }
+
+    /// What pass A makes of the texel at byte `at` of the plane, before its store action: its
+    /// fragment's value where its draw reaches, else its load action's. Its render area is the
+    /// whole attachment, so a `Clear` reaches every texel.
+    fn rendered_by_a(&self, at: u32) -> f32 {
+        let at = at / COLOR_TEXEL;
+        let (x, y) = (u64::from(at % SIDE), u64::from(at / SIDE));
+        let drawn = (A_RECT.x..A_RECT.x + A_RECT.width).contains(&x)
+            && (A_RECT.y..A_RECT.y + A_RECT.height).contains(&y);
+        match (drawn, self.a_load) {
+            (true, _) => a_drawn(at),
+            (false, LoadAction::Load) => host(at),
+            (false, _) => A_CLEAR as f32,
+        }
     }
 }
 
@@ -844,11 +861,11 @@ impl Case for SequenceActions {
 
     fn allowances(&self) -> Vec<Allowance> {
         // One set of values is loosened: in a colour cell whose pass A stores `DontCare`, the
-        // texels that hold what that store left (`ColorCell::dont_care_texels`), unchecked
-        // (`DONT_CARE_TEXELS`). Apple's page for `MTLStoreAction.dontCare` lets the GPU replace the
-        // attachment's contents with arbitrary data: Metal's answer on the M3 Max (the texels it
-        // held before pass A) is one outcome of that, the runtime's (what pass A rendered)
-        // another. Every other texel compares exactly.
+        // texels that hold what that store left (`ColorCell::dont_care_texels`), which may hold
+        // what pass A rendered there and nothing else (`DONT_CARE_TEXELS`). Apple's page for
+        // `MTLStoreAction.dontCare` lets the GPU replace the attachment's contents with arbitrary
+        // data: Metal's answer on the M3 Max (the texels it held before pass A) is one outcome of
+        // that, the runtime's (what pass A rendered) another. Every other texel compares exactly.
         let mut allowances = Vec::new();
         if self.cross == Cross::Color {
             for cell in color_cells() {
@@ -856,7 +873,10 @@ impl Case for SequenceActions {
                 allowances.extend(cell.dont_care_texels().into_iter().map(|at| {
                     Allowance::new(
                         format!("case/planes/{site}/{at}"),
-                        crate::allowance::Loosening::Unchecked,
+                        crate::allowance::Loosening::AnyOf(vec![Value::Float {
+                            bits: u64::from(cell.rendered_by_a(at).to_bits()),
+                            width: FloatWidth::Single,
+                        }]),
                         crate::allowance::Justification::accepted(DONT_CARE_TEXELS),
                     )
                 }));
@@ -1271,13 +1291,8 @@ mod tests {
         /// and what pass B's load and draw then did.
         fn expected(&self, x: u32, y: u32) -> f32 {
             let at = y * SIDE + x;
-            // Pass A: its fragment where its draw reached, else its load action's answer. Its render
-            // area is the whole attachment, so a `Clear` reaches every texel.
-            let after_a = match (inside(A_RECT, x, y), self.a_load) {
-                (true, _) => a_drawn(at),
-                (false, LoadAction::Load) => host(at),
-                (false, _) => A_CLEAR as f32,
-            };
+            // Pass A.
+            let after_a = self.rendered_by_a(at * COLOR_TEXEL);
             // Pass A's store action: `Store` keeps what the pass made of the attachment, and
             // `DontCare` keeps the texels it held **before** the pass -- so the clear and the draw
             // are both gone, which is the one answer this cell is for.
@@ -1387,7 +1402,7 @@ mod tests {
         }
     }
 
-    /// **A `DontCare` store moves only the texels the rt-only declaration leaves unchecked**:
+    /// **A `DontCare` store moves only the texels the rt-only declaration loosens**:
     /// Metal's recorded plane of each cell whose pass A stores `DontCare` equals its `Store`
     /// twin's at every texel outside `ColorCell::dont_care_texels`, so the declaration loosens no
     /// texel pass A's store action does not decide, and some cell's store does move a texel.
@@ -1411,6 +1426,16 @@ mod tests {
             };
             let leaves = cell.dont_care_texels();
             for at in 0..TEXELS {
+                // What the declaration takes there is what the `Store` twin's pass A left.
+                if leaves.contains(&(at * COLOR_TEXEL)) {
+                    let rendered = cell.rendered_by_a(at * COLOR_TEXEL);
+                    assert_eq!(
+                        word(&stored, at).to_bits(),
+                        rendered.to_bits(),
+                        "{}: texel {at} of the Store twin is not what pass A rendered",
+                        cell.site()
+                    );
+                }
                 if word(&left, at).to_bits() != word(&stored, at).to_bits() {
                     assert!(
                         leaves.contains(&(at * COLOR_TEXEL)),

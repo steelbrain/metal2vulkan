@@ -36,9 +36,11 @@
 //! words. The case declares that difference under `fragment-simdgroup-grouping` at the elements
 //! such lanes can move and nowhere else (`grouping_elements`): at each covered pixel, the three
 //! reductions of `qs_arith`, the OR and XOR of `qs_bits` (the quad's AND is 0 already) and the two
-//! counts of `qs_votes`. The vote, the AND, the `dfdx` channel and every texel the draw leaves at
-//! the clear value compare exactly on every device, so a device whose simdgroup leaves the helper
-//! out still differs: its vote reads 2.
+//! counts of `qs_votes`; and it holds each to what more lanes can do to it: a sum, a maximum, an
+//! OR and a count that do not fall below the quad's own, a minimum that does not rise above it, and
+//! an XOR of the words' own bits. The vote, the AND, the `dfdx` channel and every texel the draw
+//! leaves at the clear value compare exactly on every device, so a device whose simdgroup leaves
+//! the helper out still differs: its vote reads 2.
 //!
 //! **What Metal defines.** An active thread is a thread that is executing, the simdgroup and quad
 //! functions act on the active threads, and a helper thread is active until it has computed its
@@ -176,6 +178,17 @@ fn words() -> Vec<u32> {
         .collect()
 }
 
+/// The bits of a word `qs_bits` reduces.
+const BITS: u32 = 2047;
+
+/// The fixture's hash of `(x, y)`.
+fn hash(x: u32, y: u32) -> u32 {
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^ (h >> 12)
+}
+
 /// The data words' bytes.
 fn data_bytes() -> Vec<u8> {
     words().iter().flat_map(|word| word.to_le_bytes()).collect()
@@ -204,6 +217,9 @@ fn covered(pass: &Pass) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The most lanes a subgroup has (`subgroupSize`'s greatest value in Vulkan).
+const WIDEST: u32 = 128;
+
 /// The byte offsets in a pass's texels of the elements a fragment subgroup wider than the drawn
 /// quad plus its helpers can move, where its other lanes are lanes of its own, helpers of a quad
 /// the draw covers no pixel of: at each covered pixel of a simdgroup pass, the sum, minimum and
@@ -212,18 +228,36 @@ fn covered(pass: &Pass) -> Vec<(u32, u32)> {
 /// quad's four words share no bit, so no other lane's word clears one), nor the vote (another
 /// helper leaves "any lane a helper" true and "no lane one" false), nor `dfdx` (the answers are
 /// one value over the quad), nor a texel the draw leaves at the clear value. None for a quad pass.
-fn grouping_elements(pass: &Pass) -> Vec<usize> {
-    let channels: &[u32] = match pass.fragment {
-        "qs_arith" => &[0, 1, 2],
-        "qs_bits" => &[1, 2],
-        "qs_votes" => &[1, 2],
-        _ => &[],
+///
+/// With each, the least and the greatest value such lanes can leave there: those lanes add bytes
+/// to the sum, words of 11 bits to the OR and the XOR, and bits to the counts, and take none away.
+fn grouping_elements(pass: &Pass) -> Vec<(usize, [u32; 2])> {
+    let words = words();
+    let quad = (0..4u32).map(|lane| (2 + (lane & 1), 2 + (lane >> 1)));
+    let quad: Vec<u32> = quad
+        .map(|(x, y)| words[(hash(x, y) & 255) as usize])
+        .collect();
+    let bytes = || quad.iter().map(|word| word & 255);
+    let ones = quad.iter().fold(0, |ones, word| ones | word & BITS);
+    let channels: &[(u32, [u32; 2])] = &match pass.fragment {
+        "qs_arith" => vec![
+            (
+                0,
+                [bytes().sum(), bytes().sum::<u32>() + 255 * (WIDEST - 4)],
+            ),
+            (1, [0, bytes().min().unwrap_or(0)]),
+            (2, [bytes().max().unwrap_or(0), 255]),
+        ],
+        "qs_bits" => vec![(1, [ones, BITS]), (2, [0, BITS])],
+        // The low 32 lanes are counted: the quad's helper and its four lanes among them.
+        "qs_votes" => vec![(1, [1, 32]), (2, [4, 32])],
+        _ => Vec::new(),
     };
     let layout = layout(pass.side);
     let mut elements = Vec::new();
     for (x, y) in covered(pass) {
-        for &channel in channels {
-            elements.push(layout.at(0, y, 4 * x + channel));
+        for &(channel, reach) in channels {
+            elements.push((layout.at(0, y, 4 * x + channel), reach));
         }
     }
     elements
@@ -273,10 +307,10 @@ impl Case for QuadHelpers {
         .into_iter()
         .map(|kind| crate::replay::notice_allowance(kind.code()));
         let grouping = passes().into_iter().flat_map(|pass| {
-            grouping_elements(&pass).into_iter().map(move |at| {
+            (grouping_elements(&pass).into_iter()).map(move |(at, [least, most])| {
                 Allowance::new(
                     format!("case/{}/texels/{at}", pass.site),
-                    Loosening::Unchecked,
+                    Loosening::Between(f64::from(least), f64::from(most)),
                     Justification::notice(Degradation::FragmentSimdgroupGrouping),
                 )
             })
@@ -418,15 +452,7 @@ pub fn all() -> Vec<QuadHelpers> {
 mod tests {
     use super::*;
     use crate::fixture::RUNTIME_TEXT;
-    use std::collections::BTreeSet;
-
-    /// The fixture's hash of `(x, y)`.
-    fn hash(x: u32, y: u32) -> u32 {
-        let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
-        h ^= h >> 15;
-        h = h.wrapping_mul(0x2C1B_3C6D);
-        h ^ (h >> 12)
-    }
+    use std::collections::{BTreeMap, BTreeSet};
 
     /// The value of half `bits`, for the halves these targets hold (no NaN or infinity).
     fn half(bits: u16) -> f32 {
@@ -537,9 +563,9 @@ mod tests {
                 ]
             }
             "qs_bits" => {
-                let bits: Vec<u32> = quad.iter().map(|w| w & 2047).collect();
+                let bits: Vec<u32> = quad.iter().map(|w| w & BITS).collect();
                 [
-                    bits.iter().fold(2047, |a, b| a & b),
+                    bits.iter().fold(BITS, |a, b| a & b),
                     bits.iter().fold(0, |a, b| a | b),
                     bits.iter().fold(0, |a, b| a ^ b),
                 ]
@@ -680,7 +706,8 @@ mod tests {
     /// The grouping's declared difference reaches as far as its cause and no further: over the
     /// drawn quad and the four helper lanes of any other quad of the target in one simdgroup, the
     /// elements whose answer moves from the quad's alone are exactly the ones the case loosens,
-    /// each unchecked under `fragment-simdgroup-grouping`, and no quad pass loosens any.
+    /// each to a reach that holds both answers under `fragment-simdgroup-grouping`, and no quad
+    /// pass loosens any.
     #[test]
     fn the_grouping_loosens_what_a_wider_subgroup_moves_and_nothing_else() {
         let words = words();
@@ -688,19 +715,17 @@ mod tests {
         let grouping = Justification::notice(Degradation::FragmentSimdgroupGrouping);
         for pass in passes() {
             let prefix = format!("case/{}/", pass.site);
-            let mut loosened = BTreeSet::new();
+            let mut loosened = BTreeMap::new();
             for allowance in allowances.iter().filter(|a| a.path.starts_with(&prefix)) {
                 let at = allowance
                     .path
                     .strip_prefix(&format!("{prefix}texels/"))
                     .and_then(|at| at.parse::<usize>().ok());
-                assert!(
-                    at.is_some()
-                        && allowance.loosening == Loosening::Unchecked
-                        && allowance.justified_by == grouping,
-                    "{allowance:?}"
-                );
-                loosened.extend(at);
+                let (Some(at), Loosening::Between(least, most)) = (at, &allowance.loosening) else {
+                    panic!("{allowance:?}");
+                };
+                assert_eq!(allowance.justified_by, grouping, "{allowance:?}");
+                loosened.insert(at, *least..=*most);
             }
             let mut moved = BTreeSet::new();
             if pass.side == CORNER {
@@ -716,11 +741,18 @@ mod tests {
                         let was = simd_model(pass.fragment, &words, &alone, x, y);
                         let now = simd_model(pass.fragment, &words, &wider, x, y);
                         for channel in (0..4u32).filter(|&c| was[c as usize] != now[c as usize]) {
-                            moved.insert(layout.at(0, y, 4 * x + channel));
+                            let at = layout.at(0, y, 4 * x + channel);
+                            for value in [was, now].map(|texel| f64::from(texel[channel as usize]))
+                            {
+                                let holds = loosened.get(&at).is_some_and(|r| r.contains(&value));
+                                assert!(holds, "{} byte {at}: {value}", pass.site);
+                            }
+                            moved.insert(at);
                         }
                     }
                 }
             }
+            let loosened: BTreeSet<usize> = loosened.into_keys().collect();
             assert_eq!(moved, loosened, "{}", pass.site);
         }
     }

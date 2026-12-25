@@ -395,7 +395,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | modules that loosen a measured value | 30 |
 | tolerances in all | 35 |
 | modules declaring a notice (loosening no value) | 90 |
-| loosenings used | `Unchecked`, `AnyOf`, `Absolute`, `Nonzero`, `Ulps` |
+| loosenings used | `AnyOf`, `Unchecked`, `Absolute`, `Nonzero`, `Ulps`, `Between` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 174 |

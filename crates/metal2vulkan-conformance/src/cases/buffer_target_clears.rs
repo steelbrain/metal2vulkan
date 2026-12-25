@@ -157,6 +157,9 @@ const BUFFER_SITE: &str = "buffer-after-the-pass";
 /// them with arbitrary data.
 const DONT_CARE_TEXELS: &str = "the-runtime-s-dontcare-store-writes-what-the-pass-rendered";
 
+/// The texel the clear stores, by its four bytes: what Metal's `Store` rows hold.
+const CLEARED: [u8; 4] = [0x20, 0x60, 0x9f, 0xdf];
+
 /// The buffer's bytes before anything runs: byte `i` holds `1 + 11i mod 251`.
 ///
 /// **Never zero**, deliberately. A `DontCare` store's answer is that the buffer keeps its bytes, and
@@ -243,8 +246,9 @@ impl Row {
             .flat_map(move |row| (0..ROW_BYTES).map(move |byte| OFFSET + row * self.pitch + byte))
     }
 
-    /// A `DontCare` row's declarations of its texels, one a byte of [`BUFFER_SITE`], unchecked
-    /// ([`DONT_CARE_TEXELS`]); none for a `Store` row.
+    /// A `DontCare` row's declarations of its texels, one a byte of [`BUFFER_SITE`], which may hold
+    /// the clear's byte ([`CLEARED`]) in Metal's place and nothing else ([`DONT_CARE_TEXELS`]);
+    /// none for a `Store` row.
     ///
     /// Apple's page for `MTLStoreAction.dontCare` lets the GPU replace the attachment's contents
     /// with arbitrary data, and Metal's own answer on the M3 Max (the texels keep the buffer's
@@ -258,7 +262,9 @@ impl Row {
             .map(|at| {
                 crate::allowance::Allowance::new(
                     format!("case/{BUFFER_SITE}/{at}"),
-                    crate::allowance::Loosening::Unchecked,
+                    crate::allowance::Loosening::AnyOf(vec![Value::Uint(u64::from(
+                        CLEARED[((at - OFFSET) % 4) as usize],
+                    ))]),
                     crate::allowance::Justification::accepted(DONT_CARE_TEXELS),
                 )
             })
@@ -317,7 +323,8 @@ impl Case for BufferTargetClear {
 
     fn allowances(&self) -> Vec<crate::allowance::Allowance> {
         // One set of bytes is loosened: a `DontCare` row's texels, which Apple's page lets the GPU
-        // replace with arbitrary data (`DONT_CARE_TEXELS`, `dont_care_texels`). The padding and the
+        // replace with arbitrary data (`DONT_CARE_TEXELS`, `dont_care_texels`), to the clear, which
+        // is what the runtime stores there. The padding and the
         // bytes before and after the target compare exactly, Metal's against ours.
         self.row.dont_care_texels()
     }
@@ -364,31 +371,31 @@ impl Case for BufferTargetClear {
 mod tests {
     use super::*;
 
-    /// The code an `RGBA8Unorm` store rounds `channel` to, by the rule both sides state.
-    ///
-    /// It is here to check that the **pattern** cannot be mistaken for a cleared texel, and for
-    /// nothing else. No test compares it with a recording: what the clear stored is Metal's answer,
-    /// and a case that stated its own would be exercising our arithmetic on both sides of the
-    /// equals sign.
-    fn code(channel: f64) -> u8 {
-        (channel.clamp(0.0, 1.0) * 255.0).round() as u8
-    }
-
-    /// The cleared texel's four bytes.
-    fn cleared() -> [u8; 4] {
-        [
-            code(CLEAR[0]),
-            code(CLEAR[1]),
-            code(CLEAR[2]),
-            code(CLEAR[3]),
-        ]
-    }
-
-    /// **A `DontCare` row's texels are unchecked, and nothing else is.** Against Metal's kept
-    /// bytes, ours with the clear in every texel is no divergence; a padding byte or a byte before
-    /// the target that moved is a divergence. A `Store` row declares no byte at all.
+    /// [`CLEARED`] is what the `Store` rows' recordings hold in every texel.
     #[test]
-    fn a_dont_care_row_leaves_its_texels_unchecked_and_nothing_else() {
+    fn the_cleared_texel_is_the_recorded_one() {
+        for row in ROWS.iter().filter(|row| row.store == StoreAction::Store) {
+            let recording = crate::recording::read(row.case).unwrap_or_else(|why| panic!("{why}"));
+            let outcomes = recording.answers.iter().flat_map(|answer| &answer.outcomes);
+            for outcome in outcomes {
+                let node = outcome.transcript.root.child(BUFFER_SITE);
+                let Some(Value::Bytes(held)) = node.map(|node| &node.observed.value) else {
+                    panic!("{}: no bytes at {BUFFER_SITE}", row.case);
+                };
+                for at in row.texel_offsets() {
+                    let texel = CLEARED[((at - OFFSET) % 4) as usize];
+                    assert_eq!(held[at as usize], texel, "{} byte {at}", row.case);
+                }
+            }
+        }
+    }
+
+    /// **A `DontCare` row's texels may hold the clear, and nothing else is loosened.** Against
+    /// Metal's kept bytes, ours with the clear in every texel is no divergence; a texel that holds
+    /// neither, a padding byte or a byte before the target that moved is a divergence. A `Store`
+    /// row declares no byte at all.
+    #[test]
+    fn a_dont_care_row_lets_its_texels_hold_the_clear_and_nothing_else() {
         use crate::allowance::Offered;
         use crate::compare::compare;
         use crate::transcript::Transcript;
@@ -405,7 +412,7 @@ mod tests {
             let kept = pattern(LEN as usize);
             let mut stored = kept.clone();
             for at in row.texel_offsets() {
-                stored[at as usize] = cleared()[(at - OFFSET) as usize % 4];
+                stored[at as usize] = CLEARED[(at - OFFSET) as usize % 4];
             }
             let allowances = row.dont_care_texels();
             assert_eq!(allowances.len(), 64, "{}", row.case);
@@ -418,10 +425,7 @@ mod tests {
             );
             assert!(found.divergences.is_empty(), "{}: {found:?}", row.case);
             assert!(found.bad_allowances.is_empty(), "{}: {found:?}", row.case);
-            for at in [0, OFFSET - 1, OFFSET + ROW_BYTES, LEN - 1] {
-                if row.texel_offsets().any(|texel| texel == at) {
-                    continue;
-                }
+            for at in [0, OFFSET - 1, OFFSET, OFFSET + ROW_BYTES, LEN - 1] {
                 let mut moved = stored.clone();
                 moved[at as usize] ^= 0xff;
                 let found = compare(&site(row, kept.clone()), &site(row, moved), &allowances, rt);
@@ -551,7 +555,7 @@ mod tests {
             "the pattern holds a zero byte, so a store that wrote zeros would read as one that \
              wrote nothing"
         );
-        let texel = cleared();
+        let texel = CLEARED;
         assert_eq!(
             std::collections::BTreeSet::from(texel).len(),
             4,

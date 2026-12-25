@@ -1852,6 +1852,21 @@ fn an_accepted_difference_in_the_document_justifies_a_loosened_field() {
     );
 }
 
+/// A `Between` allowance takes both of its ends and what lies between them, whatever Metal's
+/// number is, and nothing past either end; a value that is no number is not between two.
+#[test]
+fn a_reach_holds_its_ends_and_nothing_past_them() {
+    let reach = Allowance::new(
+        "case/count",
+        Loosening::Between(4.0, 32.0),
+        Justification::notice(Degradation::FragmentSimdgroupGrouping),
+    );
+    let within = |value: Value| reach.within(&Value::Uint(4), &value);
+    assert!(within(Value::Uint(4)) && within(Value::Uint(32)) && within(Value::Uint(8)));
+    assert!(!within(Value::Uint(3)) && !within(Value::Uint(33)));
+    assert!(!within(Value::Bool(true)));
+}
+
 /// A `Nonzero` allowance at one element of a byte region (`<site>/<offset>`) takes any nonzero
 /// value for the recorded nonzero one there, and nothing else: a zero there, or a moved element
 /// beside it, still diverges.
@@ -3597,14 +3612,15 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
 /// texture compressed; on the Mac that recorded the case (MoltenVK on the M3 Max) it holds
 /// nowhere, and the site then compares as if the case loosened nothing. A difference there is the
 /// site's own divergence, or its own refusal, and the declaration adds no second row at its own
-/// path (`case/<site>/*`), which no ledger row keyed by the site could hold. On a venue keeping no
-/// compression the same difference is announced.
+/// path, which no ledger row keyed by the site could hold. On a venue keeping no compression the
+/// same difference is announced, and any other answer is a divergence.
 #[test]
 fn a_venues_own_answer_on_a_compressing_venue_leaves_the_site_its_one_row() {
     let leaf = |value: Value| Transcript::new(vec![Node::leaf("blit", Observed::value(value))]);
-    let allowances = vec![crate::replay::without_compression("blit")];
     let metal = leaf(Value::Uint(0x7fc0_0000));
-    let ours = leaf(Value::Uint(0x7fc0_0001));
+    let kept = Value::Uint(0x7fc0_0001);
+    let allowances = vec![crate::replay::without_compression("blit", kept.clone())];
+    let ours = leaf(kept);
     let compressing = Offered::new(&[], &Validated::NotRun);
     let found = crate::compare::compare(&metal, &ours, &allowances, compressing);
     assert!(found.bad_allowances.is_empty(), "{found:?}");
@@ -3637,6 +3653,12 @@ fn a_venues_own_answer_on_a_compressing_venue_leaves_the_site_its_one_row() {
     assert!(found.bad_allowances.is_empty(), "{found:?}");
     assert_eq!(found.announced.len(), 1, "{found:?}");
     assert_eq!(found.announced[0].path, "case/blit");
+
+    // A third answer there is neither Metal's nor the declared one.
+    let other = leaf(Value::Uint(0x7fc0_0002));
+    let found = crate::compare::compare(&metal, &other, &allowances, compressing.on_venue(false));
+    assert_eq!(found.divergences.len(), 1, "{found:?}");
+    assert_eq!(found.divergences[0].path, "case/blit");
 }
 
 /// A refusal nothing documents is still exactly one refusal, and the words say plain Metal

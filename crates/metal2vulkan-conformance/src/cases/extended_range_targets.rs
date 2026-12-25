@@ -1069,6 +1069,41 @@ pub fn routes() -> Vec<ClearRoutes> {
 }
 
 impl ClearRoutes {
+    /// The one shape the recording's Mac compresses.
+    const PLAIN_16: Route = ROUTES[0];
+
+    /// The texel each of [`ROUTE_COLORS`] leaves in a target no Mac compresses: Metal's recorded
+    /// one of the three other shapes, which agree (`the_uncompressed_clears_are_metals`).
+    fn cleared_uncompressed(&self) -> [&'static [u8]; 4] {
+        match self.format.format {
+            PixelFormat::BGRA10XR => [
+                &b"\x00\x60\x00\x40\x00\x80\x80\xbf"[..],
+                &b"\x80\xdf\xc0\x9f\x00\x60\x00\x60"[..],
+                &b"\x40\x63\x80\x1d\x80\x64\x00\x80"[..],
+                &b"\xc0\xff\x00\xf6\x40\x34\x00\x60"[..],
+            ],
+            PixelFormat::BGRA10XRSRGB => [
+                &b"\x00\x60\x80\x1b\x80\xa4\x80\xbf"[..],
+                &b"\x80\xdf\xc0\xbd\x80\x61\x00\x60"[..],
+                &b"\x00\x76\x80\x00\x40\x7a\x00\x80"[..],
+                &b"\xc0\xff\x00\xe9\x00\x11\x00\x60"[..],
+            ],
+            PixelFormat::BGR10XR => [
+                &b"\x80\x01\x04\xe0"[..],
+                &b"\x7e\xff\x09\xd8"[..],
+                &b"\x8d\xd9\x21\xd9"[..],
+                &b"\xff\x63\x1f\xcd"[..],
+            ],
+            PixelFormat::BGR10XRSRGB => [
+                &b"\x80\xb9\x21\xe9"[..],
+                &b"\x7e\xdf\x6b\xd8"[..],
+                &b"\xd8\x09\x90\xde"[..],
+                &b"\xff\x93\x4e\xc4"[..],
+            ],
+            other => unreachable!("no clear routes of {other:?}"),
+        }
+    }
+
     /// The target one shape makes.
     fn target(&self, route: &Route) -> TargetSpec {
         let spec = TargetSpec::read(self.format.format, [route.side, route.side]);
@@ -1105,13 +1140,21 @@ impl Case for ClearRoutes {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // On a venue that presents no texture compression the blit that reads `plain-16` back,
-        // through the texture the recording's Mac compressed, keeps the device's encoding where the
-        // recording holds the compressor's canonical one, and the runtime announces no note for it
+        // On a venue that presents no texture compression the texture the recording's Mac
+        // compressed (`plain-16`) is cleared and read back as the other three are, where the
+        // recording holds the compressor's own route, and the runtime announces no note for it
         // (`compressed_blits`'s declaration says why). Measured on the RTX 5080 Laptop:
         // `case/plain-16/texels/*` alone differ against the recording with the key and matched
-        // before it.
-        vec![crate::replay::without_compression("plain-16")]
+        // before it. So each of those four sites may hold the other routes' texel and no other.
+        let texels = (Self::PLAIN_16.side * Self::PLAIN_16.side) as usize;
+        (self.cleared_uncompressed().iter().enumerate())
+            .map(|(index, texel)| {
+                crate::replay::without_compression(
+                    &format!("{}/texels/{index}", Self::PLAIN_16.name),
+                    Value::Bytes(texel.repeat(texels)),
+                )
+            })
+            .collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -1269,6 +1312,34 @@ mod tests {
 
     /// The SHA-256 of the probe's `half4` outputs (its `rt.src.h`).
     const SOURCE_HALF: &str = "e1e257f0dca558bae1d82053b821eea9a78ad59af1379462600590815d0f366a";
+
+    /// The texels a venue without compression may hold at `plain-16` are the ones Metal recorded
+    /// in each of the three shapes it does not compress, and not the ones it recorded there.
+    #[test]
+    fn the_uncompressed_clears_are_metals() {
+        for case in routes() {
+            let recording =
+                crate::recording::read(case.name()).unwrap_or_else(|why| panic!("{why}"));
+            for outcome in recording.answers.iter().flat_map(|answer| &answer.outcomes) {
+                let root = &outcome.transcript.root;
+                let mut moved = 0;
+                for (index, texel) in case.cleared_uncompressed().iter().enumerate() {
+                    for route in &ROUTES {
+                        let node = root.child(&format!("{}/texels/{index}", route.name));
+                        let Some(Value::Bytes(held)) = node.map(|node| &node.observed.value) else {
+                            panic!("{}: no texels of {}/{index}", case.name, route.name);
+                        };
+                        let alike = held.chunks(texel.len()).all(|held| held == *texel);
+                        match route.name == ClearRoutes::PLAIN_16.name {
+                            true => moved += usize::from(!alike),
+                            false => assert!(alike, "{}: {}/{index}", case.name, route.name),
+                        }
+                    }
+                }
+                assert!(moved > 0, "{}: the route changes no texel", case.name);
+            }
+        }
+    }
 
     /// The rebuilt generator is the probe's: both digests the probe printed. Without this the
     /// cases would be comparing Metal's answer against other bytes the moment the generator

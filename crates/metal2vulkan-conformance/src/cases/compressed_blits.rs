@@ -96,18 +96,6 @@ const FORMATS: [Format; 4] = [
     },
 ];
 
-/// The read sites a blit reaches through the texture Metal keeps compressed (the others, `plain`,
-/// `short` and `cpu-in-cpu-out`, reach none, and Metal keeps their bytes).
-const COMPRESSED_SITES: [&str; 7] = [
-    "tall",
-    "level-3-padded",
-    "cpu-in-blit-out",
-    "blit-in-cpu-out",
-    "out-of-compressed",
-    "into-compressed",
-    "over-a-buffer",
-];
-
 /// The declaration of the note a blit through a texture of the raw `MTLPixelFormat` `format` that
 /// Metal keeps losslessly compressed announces (the device's copy keeps the bytes Metal's
 /// compression rewrites), where that note is not one of the device's native notes the suite
@@ -225,6 +213,36 @@ impl CompressedBlits {
             into_compressed: rng.bytes(whole),
             over_a_buffer: rng.bytes(whole),
         }
+    }
+
+    /// What each read site a blit reaches through the texture Metal keeps compressed (the others,
+    /// `plain`, `short` and `cpu-in-cpu-out`, reach none, and Metal keeps their bytes) holds where
+    /// no texture is compressed: the bytes the
+    /// program fed it, and [`BLANK`] in every byte its copy does not write.
+    fn kept(&self) -> [(&'static str, Vec<u8>); 7] {
+        let per = self.texel();
+        let fed = self.fed();
+        let spread = |texels: &[u8], first: u64, texel_row: u64, row: u64| {
+            let rows = texels.chunks(texel_row as usize);
+            let mut held = vec![BLANK; (first + row * rows.len() as u64) as usize];
+            for (at, bytes) in rows.enumerate() {
+                let start = first as usize + at * row as usize;
+                held[start..start + bytes.len()].copy_from_slice(bytes);
+            }
+            held
+        };
+        let small = (SIDE >> 3) * per;
+        let level_3 = spread(&fed.small, OFFSET, small, small + PAST);
+        let over = spread(&fed.over_a_buffer, 0, SIDE * per, SIDE * per + OVER_PAST);
+        [
+            ("tall", fed.tall),
+            ("level-3-padded", level_3),
+            ("cpu-in-blit-out", fed.cpu_in),
+            ("blit-in-cpu-out", fed.blit_in),
+            ("out-of-compressed", fed.out_of_compressed),
+            ("into-compressed", fed.into_compressed),
+            ("over-a-buffer", over),
+        ]
     }
 
     /// The program the case runs, and what each of its reads is.
@@ -621,14 +639,13 @@ impl Case for CompressedBlits {
         // On a venue that presents no texture compression no texture is compressed: Metal's own
         // uncompressed texture keeps its bytes through every blit, so each site a blit reaches
         // through the texture the recording's Mac compressed holds the bytes the device's copy
-        // kept ([`COMPRESSED_SITES`]), where the recording holds the compressor's canonical
-        // encoding, and the runtime announces no note for it. Every format's: the RTX 5080's run
-        // differs at exactly these seven sites for each.
-        allowances.extend(
-            COMPRESSED_SITES
-                .iter()
-                .map(|site| crate::replay::without_compression(site)),
-        );
+        // kept ([`Self::kept`]), where the recording holds the compressor's
+        // canonical encoding, and the runtime announces no note for it. Every format's: the RTX
+        // 5080's run differs at exactly these seven sites for each.
+        allowances
+            .extend((self.kept().into_iter()).map(|(site, bytes)| {
+                crate::replay::without_compression(site, Value::Bytes(bytes))
+            }));
         allowances
     }
 
@@ -702,9 +719,11 @@ mod tests {
                     matches!(allowance.justified_by, Justification::WithoutCompression(_))
                 })
                 .collect();
-            assert_eq!(venue.len(), COMPRESSED_SITES.len(), "{}", case.name());
-            for (allowance, site) in venue.iter().zip(COMPRESSED_SITES) {
-                assert_eq!(**allowance, crate::replay::without_compression(site));
+            let kept = case.kept();
+            assert_eq!(venue.len(), kept.len(), "{}", case.name());
+            for (allowance, (site, bytes)) in venue.iter().zip(kept) {
+                let kept = crate::replay::without_compression(site, Value::Bytes(bytes));
+                assert_eq!(**allowance, kept, "{}: {site}", case.name());
             }
             let codes: Vec<String> = (allowances.iter())
                 .filter(|allowance| {
@@ -724,6 +743,30 @@ mod tests {
                 })
                 .collect();
             assert_eq!(codes, wanted, "{}", case.name());
+        }
+    }
+
+    /// **Metal's compression rewrites what [`CompressedBlits::kept`] states and nothing else.**
+    /// Each recorded site is as long as the bytes stated for it, holds [`BLANK`] wherever they are
+    /// the gap's, and some texel of it is another word: so the loosened answer is not Metal's own.
+    #[test]
+    fn metal_rewrote_the_bytes_the_sites_were_fed() {
+        for case in all() {
+            let recording =
+                crate::recording::read(case.name()).unwrap_or_else(|why| panic!("{why}"));
+            let mut checked = 0;
+            for outcome in recording.answers.iter().flat_map(|answer| &answer.outcomes) {
+                for (site, kept) in case.kept() {
+                    let node = outcome.transcript.root.child(site);
+                    let Some(Value::Bytes(held)) = node.map(|node| &node.observed.value) else {
+                        panic!("{}: no bytes at {site}", case.name());
+                    };
+                    assert_eq!(held.len(), kept.len(), "{}: {site}", case.name());
+                    assert_ne!(*held, kept, "{}: {site}", case.name());
+                    checked += 1;
+                }
+            }
+            assert!(checked >= case.kept().len(), "{}", case.name());
         }
     }
 

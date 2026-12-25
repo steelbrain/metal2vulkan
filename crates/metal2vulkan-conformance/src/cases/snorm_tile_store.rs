@@ -68,6 +68,14 @@ struct Subject {
     notice: Degradation,
 }
 
+impl Subject {
+    /// The element of the target a device that keeps the host's codes holds.
+    fn kept(&self) -> Value {
+        let size = self.element.size() as usize;
+        (self.element.read(&self.code[..size])).expect("the element of a written code")
+    }
+}
+
 /// The six signed normalized formats Metal's tile store rewrites, each with its channel's minimum
 /// code, and `RGB9E5Float` with the unnormalized word measured (mantissas 1, 2 and 3
 /// under the exponent 20: its largest mantissa below 256).
@@ -279,7 +287,8 @@ impl Case for SnormTileStore {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // The drawn texels are loosened by the one kind that explains a differing texel: the
+        // Each drawn element may be the code the host wrote, kept, and no other in place of
+        // Metal's, by the one kind that explains a differing texel: the
         // notice the fast default announces where the device's store is not Metal's. The notices
         // site is loosened by every kind a pass of this family may announce, because which one
         // fires is the device's and the policy's answer rather than the case's. Nothing else is
@@ -287,7 +296,7 @@ impl Case for SnormTileStore {
         // no draw left are exact.
         let mut allowances = vec![Allowance::new(
             "case/drawn/texels",
-            Loosening::Unchecked,
+            Loosening::AnyOf(vec![self.subject.kept()]),
             Justification::notice(self.subject.notice),
         )];
         for kind in PASS_NOTICES {
@@ -455,7 +464,13 @@ mod tests {
             );
             assert_eq!(case.metal_source(), MetalSource::Run);
             case.shaders().unwrap();
+            let kept = Loosening::AnyOf(vec![case.subject.kept()]);
             for allowance in case.allowances() {
+                assert!(
+                    allowance.path != "case/drawn/texels" || allowance.loosening == kept,
+                    "{}: {allowance:?}",
+                    case.name()
+                );
                 assert!(
                     allowance.path == "case/drawn/texels"
                         || allowance.path == format!("case/{NOTICES_SITE}/*"),
