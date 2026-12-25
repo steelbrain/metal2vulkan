@@ -440,8 +440,8 @@ pub enum PrecisionNote {
     /// the decoded steps. An 8-bit code read within a third of a code of Metal's value where
     /// measured; a filter of `BGR10_XR_sRGB` codes of unlike texels can lie far from it.
     SrgbTexelDecode,
-    /// A vertex or fragment function keeps more private memory than the floor, 16 KiB a thread, up
-    /// to the 192 KiB Metal was measured to hold (`device::function_storage`). Vulkan states no
+    /// A vertex, fragment, object or mesh function keeps more private memory than the floor, 16 KiB
+    /// a thread, up to the 192 KiB Metal was measured to hold (`device::function_storage`). Vulkan states no
     /// amount a driver holds: past it a driver can answer wrongly or hang the GPU with no error.
     FunctionStorageAssumed,
     /// A fragment function runs a non-quad simdgroup operation before a discard, in a shape where

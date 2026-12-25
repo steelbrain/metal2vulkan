@@ -310,9 +310,10 @@ impl DeviceProfile {
     /// keep a thread (its `thread` variables and arrays, its call stacks, and the constants it
     /// holds per thread), which a driver backs with scratch memory and past which it can answer
     /// wrongly or hang with no error. It is the 16 KiB floor on every device: no Vulkan property
-    /// states it, and Metal states none either. A vertex or fragment function may keep more, up to
-    /// the 192 KiB a thread Metal was measured to hold, and records
-    /// `PrecisionNote::FunctionStorageAssumed`; any other stage past the floor is refused.
+    /// states it, and Metal states none either. A vertex, fragment, object or mesh function may
+    /// keep more, up to the 192 KiB a thread Metal was measured to hold, and records
+    /// `PrecisionNote::FunctionStorageAssumed`; a kernel's more lies in the runtime's memory, but
+    /// for a call stack and a tile function's, which are refused.
     pub fn function_storage(&self) -> u64 {
         self.fields.function_storage
     }
@@ -506,7 +507,7 @@ pub struct ProfileFields {
     pub ycbcr_in_place: bool,
     /// The Function storage a thread holds correctly, in bytes (`device::function_storage`): a
     /// stage's private memory, its call stacks included, may take this much a thread
-    /// (`VkLimit::FunctionStorageBytesPerThread`), and a vertex or fragment function's more.
+    /// (`VkLimit::FunctionStorageBytesPerThread`), and a function's of a render pipeline more.
     pub function_storage: u64,
 }
 

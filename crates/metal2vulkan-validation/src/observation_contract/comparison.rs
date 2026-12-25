@@ -312,8 +312,8 @@ impl UlpTable {
 ///   documentation says validation derives no tolerance and no explanation from it, as for
 ///   `DeviceDenormals`, and keeps no difference a mismatch: it neither excuses a word nor holds
 ///   one beside a note with no bound.
-/// - `FunctionStorageAssumed`: [`Allowance::Recorded`]. A vertex or fragment function's private
-///   memory passes the floor of a device not measured, resting on no measurement; a difference is
+/// - `FunctionStorageAssumed`: [`Allowance::Recorded`]. The private memory of a vertex,
+///   fragment, object or mesh function passes the floor of a device not measured, resting on no measurement; a difference is
 ///   a mismatch for review, never accepted or explained by the note.
 /// - `ViewBaseTexelOffset`: [`Allowance::Recorded`]. Only a view whose first level lies above its
 ///   parent's base level reads otherwise than Metal, which no authored case binds: a difference is

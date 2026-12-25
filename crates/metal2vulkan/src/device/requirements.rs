@@ -533,7 +533,7 @@ pub enum VkLimit {
     /// no Vulkan property states it (a driver backs Function storage with scratch memory, and past
     /// what it holds can answer wrongly or hang with no error). The call stack of a recursion
     /// through visible functions is Function storage, and a stack past the limit is refused
-    /// (`Unsupported{Recursion}` needing it). A vertex or fragment function's refusal names 192
+    /// (`Unsupported{Recursion}` needing it). A render pipeline's function's refusal names 192
     /// KiB, the most Metal was measured to hold, which such a function may keep
     /// (`device::function_storage`).
     FunctionStorageBytesPerThread,

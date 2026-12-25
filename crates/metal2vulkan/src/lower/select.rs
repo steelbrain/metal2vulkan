@@ -1074,7 +1074,7 @@ pub fn selector_form(
 /// stacks among them, and each
 /// constant held as a `Private` variable that an access indexes at run time), may take a thread
 /// up to `device::function_storage::ceiling`: the profile's `function_storage`, or Metal's 192 KiB
-/// for a vertex or fragment function. Past it the entry is `Unsupported{PrivateMemory}`, or
+/// for a function of a render pipeline. Past it the entry is `Unsupported{PrivateMemory}`, or
 /// `Unsupported{Recursion}` with a call stack, needing more. Past the profile's own value (the
 /// floor, 16 KiB) an entry within that ceiling records `PrecisionNote::FunctionStorageAssumed`,
 /// which it returns. A private arena past its `u32` offsets is first the translator's own bound, a

@@ -75,7 +75,7 @@ feature	TriangleFillLines	host	Every test device has `fillModeNonSolid`
 feature	TriangleFillPoints	host	Only a portability-subset device without `pointPolygons`, or one without `fillModeNonSolid`, lacks it, which no test device is
 feature	DepthClipClamp	host	The runtime's floor requires `depthClamp`
 feature	ConstantAlphaBlendFactor	host	Only a portability-subset device without `constantAlphaColorBlendFactors` lacks it, which no test device is
-feature	PrivateMemory	case private-memory-of-object-and-mesh-functions
+feature	PrivateMemory	host ?
 feature	Reflection	owed
 feature	IndirectRenderState	host	Metal makes such a pipeline on the Apple10 family alone, and no test machine is one
 feature	GlobalBuiltinInFragment	metal

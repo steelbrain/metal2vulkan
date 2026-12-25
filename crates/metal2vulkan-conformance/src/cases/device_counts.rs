@@ -47,7 +47,8 @@ pub fn all() -> Vec<Scene> {
             .announcing(&[Degradation::PixelSamplerScaling]),
         Scene::new("texels-past-two-to-the-27th", texels),
         Scene::new("varyings-of-120-components", varyings),
-        Scene::new("private-memory-of-object-and-mesh-functions", memory),
+        Scene::new("private-memory-of-object-and-mesh-functions", memory)
+            .announcing(&[Degradation::FunctionStorageAssumed]),
         Scene::new("commands-of-fourteen-buffers", many_buffers),
         Scene::new("sampler-bias-past-fifteen", wide_bias),
         Scene::new("instances-stepped-past-two-to-the-28th", long_steps),

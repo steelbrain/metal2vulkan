@@ -10,8 +10,8 @@
 //! - Every device's Function storage is the floor, 16 KiB, which holds with no note: an array of
 //!   16 KiB, the constant table, a kernel without private memory (`amd-780m-radv`). Past it a
 //!   kernel keeps its private memory in the runtime's device memory
-//!   (`RuntimeFact::PrivateArena`), and a vertex or fragment function runs, recording
-//!   `PrecisionNote::FunctionStorageAssumed`, up to the 192 KiB Metal was measured to hold; 64
+//!   (`RuntimeFact::PrivateArena`), and a vertex, fragment, object or mesh function runs,
+//!   recording `PrecisionNote::FunctionStorageAssumed`, up to the 192 KiB Metal was measured to hold; 64
 //!   bytes more is refused needing that.
 
 use crate::budget::SPIRV_WORDS;
@@ -25,7 +25,8 @@ use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_fixture, link_and_validate, meter, profile,
+    compile, compile_kept, engine_dir, engine_fixture, link_and_validate, llvm_assemble, meter,
+    profile,
 };
 
 /// The functions, `words`, `vwords` and `fwords` with a private array of `n` words.
@@ -244,6 +245,26 @@ fn render_stages_past_the_floor_run_noted_up_to_metal_s() {
         );
     }
     assert_eq!(kept(stem, 4352), 4352 * 4);
+}
+
+/// An object and a mesh function run past the floor as a vertex function does: 20 KiB a thread of
+/// `dc_private_object` and `dc_private_mesh` (`shader_programs/device_counts`), each noted, on
+/// profiles of three vendors.
+#[test]
+fn mesh_stages_past_the_floor_run_noted() {
+    let of = engine_dir().with_file_name("shader_programs");
+    let bitcode = llvm_assemble(&of.join("device_counts.ll"));
+    for stem in ["amd-780m-radv", "intel-arl-anv", "nvidia-rtx50-linux"] {
+        let p = profile(stem).expect("profile");
+        for entry in ["dc_private_object", "dc_private_mesh"] {
+            let what = format!("{stem} {entry}");
+            let a = compile(&bitcode, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(a.interface.private_bytes, 20 * 1024, "{what}");
+            let assumed = PrecisionNote::FunctionStorageAssumed;
+            assert!(a.precision.contains(&assumed), "{what}: {:?}", a.precision);
+        }
+    }
 }
 
 /// A kernel whose private memory passes the floor keeps it in the runtime's device memory, one slot an invocation (`memory::plan::ArenaLayout::device`): the

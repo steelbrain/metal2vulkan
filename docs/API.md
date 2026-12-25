@@ -551,8 +551,9 @@ println!("  Metal properties: {:?}", device.metal_properties());
   the device is valid under. The command line runs exactly these.
 - The profile's facts: `enabled()`, `limits()`, `images()`, `fragment()`, `descriptors()`,
   its `subgroups()` model and `simd_tier(...)`, and the bytes of Function storage a thread holds
-  (`function_storage()`: the 16 KiB floor on every device, past which a vertex or fragment
-  function runs with `FunctionStorageAssumed` up to 192 KiB and any other stage is refused).
+  (`function_storage()`: the 16 KiB floor on every device, past which a vertex,
+  fragment, object or mesh function runs with `FunctionStorageAssumed` up to 192 KiB, and a kernel
+  keeps its private memory in the runtime's).
 
 ### Driver behavior
 
@@ -2803,14 +2804,15 @@ category, and says what makes an operation carry the note and what may differ. E
   a step (`1 / 8190`) from the transfer, and MoltenVK's `Pow` read within `1.83e-7` of it. The
   random codes are the conformance case `extended-swizzles-bgr10xr-srgb`'s.
 - `metal2vulkan-degrade-function-storage-assumed` (precision).
-  `PrecisionNote::FunctionStorageAssumed`: A vertex or fragment function keeps more private memory
-  (its `alloca`s, a call stack among them, and constants held as `Private` variables, which alone
+  `PrecisionNote::FunctionStorageAssumed`: A vertex, fragment, object or mesh function keeps
+  more private memory (its `alloca`s, a call stack among them, and constants held as `Private` variables, which alone
   never pass it) than the floor, 16 KiB a thread, up to the 192 KiB a thread
   Metal was measured to hold (`device::function_storage`). The risk is the driver's: past what it
   holds it can answer wrongly or hang the GPU with no error.
 Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   192 KiB (Xid 109), and the Iris Xe answered wrongly at 48 KiB and the Radeon 780M at 128 KiB. A
-  kernel, an object or a mesh function past the floor is refused instead.
+  kernel's past the floor lies in the runtime's memory instead; its call stack past the floor, and
+  a tile function's memory past it, are refused.
 - `metal2vulkan-degrade-quads-counted-before-discard` (precision).
   `PrecisionNote::QuadsCountedBeforeDiscard`: A fragment function runs a non-quad simdgroup
   operation (a reduction, scan, ballot, broadcast, shuffle, vote, or simdgroup matrix) before a

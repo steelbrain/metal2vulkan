@@ -1016,8 +1016,8 @@ pub enum Feature {
     /// A stage whose private memory (its `thread` variables and arrays, and the constants it
     /// holds per thread) takes more Function storage a thread than the device holds correctly
     /// (`VkLimit::FunctionStorageBytesPerThread`): its measured value, or on a device not measured
-    /// the floor of 16 KiB, and for a vertex or fragment function there the 192 KiB Metal was
-    /// measured to hold. A stage with a call stack is refused as `Recursion` instead.
+    /// the floor of 16 KiB, and for a vertex, fragment, object or mesh function there the 192 KiB
+    /// Metal was measured to hold. A stage with a call stack is refused as `Recursion` instead.
     PrivateMemory,
     /// Reflection of an argument whose answer Metal's has not been measured for (`reflection`):
     /// a type the MSL type grammar does not cover, a binding kind no probe has asked Metal about
