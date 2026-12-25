@@ -246,7 +246,7 @@ rt:Gap	StorageElement	case read-write-tier-round-trip-float
 rt:Gap	BicubicTexels	case bicubic-texel-classes
 rt:Gap	TextureView:PixelFormat	owed
 rt:Gap	TextureView:SurfacePixelFormat	owed
-rt:Gap	TextureView:TextureType	case texture-forms-copied
+rt:Gap	TextureView:TextureType	metal ?	the casts left change the image's dimension or its samples
 rt:Gap	TextureView:CubeOfArray	host	Every test device makes a square array of six slices cube-compatible
 rt:Gap	TextureView:TextureBuffer	metal
 rt:Gap	TextureView:SecondPlane	owed

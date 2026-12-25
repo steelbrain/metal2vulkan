@@ -9112,13 +9112,14 @@ impl Texture {
         // the layer in the subresource range.
         // Vulkan views a cube's or a cube array's image, which is cube-compatible, as a
         // 2D texture, a 2D array of its layers, a cube of six of them or a cube array of a multiple
-        // of six (`imageCubeArray`, in the floor), and any image as a 2D array of one layer, with
-        // no query, so each is one form on every device.
+        // of six (`imageCubeArray`, in the floor), and any 1D, 2D or 2D multisample image as an
+        // array of one layer, with no query, so each is one form on every device.
         match (p.texture_type, texture_type) {
             (from, to) if from == to => {}
             (T::Type1DArray, T::Type1D) | (T::Type2DArray, T::Type2D) => {}
             (T::Type2DMultisampleArray, T::Type2DMultisample) => {}
-            (T::Type2D, T::Type2DArray) => {}
+            (T::Type1D, T::Type1DArray) | (T::Type2D, T::Type2DArray) => {}
+            (T::Type2DMultisample, T::Type2DMultisampleArray) => {}
             (T::Cube | T::CubeArray, T::Type2D | T::Type2DArray | T::Cube | T::CubeArray) => {}
             (T::Type2DArray, T::Cube | T::CubeArray) if inner.imaged().cube => {}
             (T::Type2DArray, T::Cube | T::CubeArray) => return gap(TextureViewKind::CubeOfArray),
