@@ -89,7 +89,6 @@ pub(crate) mod on_device {
             own_fields: crate::pipeline::of_each_dispatch(&fields),
             texture_fields: crate::pipeline::of_textures(&fields),
             fields,
-            stage_in_region: false,
             private_arena: None,
             imageblock: None,
             constants: vec![

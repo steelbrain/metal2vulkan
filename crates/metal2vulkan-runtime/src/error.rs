@@ -1782,13 +1782,6 @@ pub enum Gap {
         /// Why the variant does not run it.
         site: PartialThreadgroupsSite,
     },
-    /// A dispatch of a kernel that reads the stage-in region (`[[grid_origin]]`, `[[grid_size]]`,
-    /// a `[[stage_in]]` attribute of a thread-position step) on an encoder that never set one
-    /// ([`ComputeCommandEncoder::set_stage_in_region`](crate::ComputeCommandEncoder::set_stage_in_region)):
-    /// what such a kernel reads on Metal is not established, and is not invented.
-    ///
-    /// Basis: ours (Metal's answer is not established).
-    NoStageInRegion,
     /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` of a
     /// kernel whose private memory lives in the runtime's arena, past the translator's floor
     /// (`crate::arena`): the GPU reads the counts and the runtime never does, so it can neither
@@ -4565,9 +4558,6 @@ impl fmt::Display for Gap {
             }
             Gap::ImageblockLength => {
                 f.write_str("the state's imageblock length is not measured against Metal's")
-            }
-            Gap::NoStageInRegion => {
-                f.write_str("the kernel reads the stage-in region, which the encoder never set")
             }
             Gap::IndirectPrivateArena => f.write_str(
                 "an indirect dispatch of a kernel whose private memory is in the runtime's arena",

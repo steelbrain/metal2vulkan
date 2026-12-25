@@ -1017,9 +1017,6 @@ pub(crate) struct Interface {
     /// Those of them that ask something of a bound texture beside its ID and its format's word
     /// ([`of_textures`]).
     pub(crate) texture_fields: Vec<Field>,
-    /// Whether the kernel reads the stage-in region ([`FieldValue::StageInRegion`]), which a
-    /// dispatch needs the encoder to have set.
-    pub(crate) stage_in_region: bool,
     /// The bytes of each invocation's slot in the kernel's private arena
     /// (`RuntimeFact::PrivateArena`), where its private memory passes the translator's floor: a
     /// dispatch of it takes the runtime's arena (`crate::arena`, [`FieldValue::PrivateArena`]).
@@ -2390,8 +2387,6 @@ pub(crate) fn interface(
         push_len,
         block_len,
         block_address,
-        stage_in_region: (fields.iter())
-            .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         private_arena,
         imageblock,
         view_words: words_of(&views, &fields),

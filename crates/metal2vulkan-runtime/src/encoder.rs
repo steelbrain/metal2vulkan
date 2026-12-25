@@ -323,8 +323,8 @@ pub struct ComputeCommandEncoder {
     over: bool,
     /// What a dispatch of the pipeline state reaches of the bound resources.
     facts: DispatchFacts,
-    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]).
-    stage_in_region: Option<Region>,
+    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]), all zeros before.
+    stage_in_region: Region,
 }
 
 /// What a dispatch of the encoder's pipeline state reaches of its bound resources and
@@ -655,7 +655,7 @@ impl CommandBuffer {
             wrote: false,
             over: false,
             facts: DispatchFacts::default(),
-            stage_in_region: None,
+            stage_in_region: Region::default(),
         })
     }
 }
@@ -1012,10 +1012,11 @@ impl ComputeCommandEncoder {
     /// over the step rate, clamped to the region's size less 1 (a size of 0 clamps nothing); an
     /// indexed step's is the origin plus the index its index buffer holds at that clamped quotient.
     /// A thread past the region, whose fetch Metal leaves undefined, so reads the region's last
-    /// element. A dispatch of a kernel that reads the region on an encoder that set none is
-    /// [`Gap::NoStageInRegion`].
+    /// element. An encoder that set none has a region of zeros, as Metal's has (an Apple M3 Max, the
+    /// recordings of `stage-in-region-unset` and `stage-in-region-reads`): the thread's own element,
+    /// clamped to nothing, and `[[grid_origin]]` and `[[grid_size]]` of 0.
     pub fn set_stage_in_region(&mut self, region: Region) {
-        self.stage_in_region = Some(region);
+        self.stage_in_region = region;
     }
 
     /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`: a stage-in region the GPU
@@ -1730,10 +1731,6 @@ impl ComputeCommandEncoder {
         if variant.is_some() && self.facts.chroma.two_plane() {
             recording(&mut self.building).count(Metric::TwoPlaneLaunches);
         }
-        // What a kernel reads of a stage-in region the encoder never set is not established.
-        if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {
-            return Err(Error::Unsupported(Gap::NoStageInRegion));
-        }
         if let Grid::Indirect(buffer, _) = &grid {
             recording(&mut self.building).keep(buffer);
             if buffer.used() {
@@ -2059,7 +2056,7 @@ impl ComputeCommandEncoder {
                         std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
                     let region = region(base, threads, ragged)?;
                     let address = arena.map_or(0, |(address, _)| address);
-                    let regions = (&region, self.stage_in_region.as_ref(), address);
+                    let regions = (&region, &self.stage_in_region, address);
                     self.parameters.fill(
                         (interface, self.facts.filled),
                         (table, self.facts.nil, align, self.facts.rows),
@@ -2109,7 +2106,7 @@ impl ComputeCommandEncoder {
             }
             (None, Grid::Indirect(buffer, offset)) => {
                 let region = region([0; 3], [0; 3], false)?;
-                let regions = (&region, self.stage_in_region.as_ref(), 0);
+                let regions = (&region, &self.stage_in_region, 0);
                 let facts = (table, self.facts.nil, align, self.facts.rows);
                 self.parameters
                     .fill((interface, self.facts.filled), facts, past, ids, regions);
@@ -2573,8 +2570,7 @@ pub(crate) fn next_piece(
 impl Parameters {
     /// Fills the push window and the ring block of one launch of `kernel` with `table`, the
     /// encoder's argument table, whose regions are `region`, the `DispatchRegion` push field's
-    /// bytes, and `stage_in`, the `StageInRegion` field's region where the encoder set one (a
-    /// kernel that reads it has one: the dispatch checked first), and whose state gave its
+    /// bytes, and `stage_in`, the `StageInRegion` field's region, and whose state gave its
     /// numbered samplers `sampler_ids`. Only a kernel that reads the stage-in region copies it.
     /// The block's address is written by [`Building::record_dispatch`] once the block is in the
     /// ring. A buffer argument bound to nothing takes `nil`, the nil buffer's address, and bounds
@@ -2594,7 +2590,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], Option<&Region>, u64),
+        regions: (&[u8; 32], &Region, u64),
     ) {
         if filled {
             self.write(
@@ -2676,7 +2672,13 @@ impl Parameters {
             {
                 if has(slot) {
                     // None of these reads the samplers or what the dispatch gives.
-                    self.write(from_ref(field), interface, facts, &[], (&[0; 32], None, 0));
+                    self.write(
+                        from_ref(field),
+                        interface,
+                        facts,
+                        &[],
+                        (&[0; 32], &Region::default(), 0),
+                    );
                 }
             }
         }
@@ -2702,7 +2704,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], Option<&Region>, u64),
+        regions: (&[u8; 32], &Region, u64),
     ) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wrote = WROTE_SLOTS.get();
@@ -2727,7 +2729,7 @@ impl Parameters {
         interface: &Interface,
         (table, (nil, zero), align, rows): (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
-        (region, stage_in, arena): (&[u8; 32], Option<&Region>, u64),
+        (region, stage_in, arena): (&[u8; 32], &Region, u64),
     ) {
         for field in fields {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2806,11 +2808,9 @@ impl Parameters {
                     bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
                 }
                 FieldValue::StageInRegion => {
-                    if let Some(stage_in) = stage_in {
-                        let [[x, y, z], [w, h, d]] = [stage_in.origin, stage_in.size];
-                        let words = [x, y, z, 0, w, h, d, 0].map(u32::to_le_bytes);
-                        bytes[at..at + 32].copy_from_slice(words.as_flattened());
-                    }
+                    let [[x, y, z], [w, h, d]] = [stage_in.origin, stage_in.size];
+                    let words = [x, y, z, 0, w, h, d, 0].map(u32::to_le_bytes);
+                    bytes[at..at + 32].copy_from_slice(words.as_flattened());
                 }
                 FieldValue::StageInStride(slot) => {
                     let stride = attribute_stride(table.stride(slot));

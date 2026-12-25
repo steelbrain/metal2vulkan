@@ -184,7 +184,6 @@ impl Gap {
             Gap::ImageblockLength => RefusalBasis::Ours,
             Gap::PartialSimdgroups { .. } => RefusalBasis::Ours,
             Gap::PartialThreadgroups { .. } => RefusalBasis::Ours,
-            Gap::NoStageInRegion => RefusalBasis::Ours,
             Gap::IndirectPrivateArena => RefusalBasis::Ours,
             Gap::TextureBufferSwizzle { .. } => RefusalBasis::Ours,
             Gap::TextureFormat { .. } => RefusalBasis::Ours,

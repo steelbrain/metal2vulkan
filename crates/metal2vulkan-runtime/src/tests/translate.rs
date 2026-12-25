@@ -3139,7 +3139,6 @@ attributes #1 = { convergent nounwind willreturn }
         formatless: Vec<u32>,
         unbound: [bool; 3],
         has_effects: bool,
-        stage_in_region: bool,
         private_arena: Option<u32>,
         threadgroups: Vec<u32>,
         threads: [u32; 2],
@@ -3182,7 +3181,6 @@ attributes #1 = { convergent nounwind willreturn }
                     interface.unbound_storage,
                 ],
                 has_effects: interface.has_effects,
-                stage_in_region: interface.stage_in_region,
                 private_arena: interface.private_arena,
                 threadgroups: interface.threadgroups,
                 threads: [
@@ -4968,12 +4966,13 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// (`[[grid_origin]]` and `[[grid_size]]` as `ushort2`s, with no `[[stage_in]]`), stores at
     /// each thread `(origin.xy, size.xy)` of the region the encoder set before its dispatch: two
     /// dispatches under two regions store each its own, and nothing past the grid. A dispatch of
-    /// it before any region is set is `Gap::NoStageInRegion`.
+    /// it before any region is set stores zeros.
     #[test]
     fn every_device_pushes_the_stage_in_region_a_kernel_reads() {
         let descriptor = descriptor_of("kernel_stage_in", "stage_in_region_short");
         const THREADS: u32 = 8;
         let regions = [
+            Region::default(),
             Region {
                 origin: [3, 5, 7],
                 size: [11, 13, 1],
@@ -4987,18 +4986,16 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 4096);
             // An element, 8 bytes, a thread, and a spare one past the grid.
-            let outs: Vec<Buffer> = (0..2)
+            let outs: Vec<Buffer> = (0..regions.len())
                 .map(|_| buffers.buffer(8 * u64::from(THREADS + 1)))
                 .collect();
             dispatched(name, &device, &state, |encoder| {
-                encoder.set_buffer(Some(&outs[0]), 0, 0)?;
-                match encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1]) {
-                    Err(Error::Unsupported(Gap::NoStageInRegion)) => {}
-                    other => panic!("{name}: a dispatch before any region: {other:?}"),
-                }
-                for (out, &region) in outs.iter().zip(&regions) {
+                for (at, (out, &region)) in outs.iter().zip(&regions).enumerate() {
                     encoder.set_buffer(Some(out), 0, 0)?;
-                    encoder.set_stage_in_region(region);
+                    // The first dispatch comes before any region is set.
+                    if at > 0 {
+                        encoder.set_stage_in_region(region);
+                    }
                     encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1])?;
                 }
                 Ok(())

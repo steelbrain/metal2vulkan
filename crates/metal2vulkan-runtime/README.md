@@ -5758,9 +5758,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   buffer of dispatches is refused at its making, so none holds such a slot. Test:
   `tests::opencl_arguments`.
 - `set_stage_in_region` (`setStageInRegion:`) sets the region a kernel's `[[grid_origin]]` and
-  `[[grid_size]]` read, pushed at each later dispatch. A dispatch of a kernel that reads it on an
-  encoder that set none is `Gap::NoStageInRegion`: what Metal's kernel reads then is not
-  established. A kernel's `[[stage_in]]` attributes, under its descriptor's
+  `[[grid_size]]` read, pushed at each later dispatch. On an encoder that set none it is all zeros,
+  as Metal's is (the recordings of `stage-in-region-unset` and `stage-in-region-reads`, Apple M3
+  Max): an attribute takes the thread's own element. A kernel's `[[stage_in]]` attributes, under its descriptor's
   `stageInputDescriptor`, are fetched in the shader from the buffer bound at each layout's
   `bufferIndex`, at its pushed address, for every step function a kernel may use (`Constant`,
   `ThreadPositionInGridX` and `Y`, and their `Indexed` forms, whose indices are read from the
