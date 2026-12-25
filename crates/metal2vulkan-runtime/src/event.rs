@@ -194,12 +194,10 @@ impl Event {
         }
         let work = &inner.core.work;
         // What the CPU set of indirect command buffers' commands goes in an upload ahead of them
-        // too. A scheduled handler takes no upload.
+        // too.
         if let Some(indirect) = &inner.core.indirect {
-            if crate::command::not_in_scheduled_handler().is_ok() {
-                // Where it fails, what was set waits for the next commit, whose call answers it.
-                let _ = indirect.encoded.upload(&inner.core);
-            }
+            // Where it fails, what was set waits for the next commit, whose call answers it.
+            let _ = indirect.encoded.upload(&inner.core);
         }
         work.host_raises();
         let reached = {
@@ -237,8 +235,8 @@ impl SharedEvent {
     ///
     /// Those segments see what the host wrote before the call, their command buffer's commit
     /// before the write or after it: a `replaceRegion:`, a new texture, and the commands of an
-    /// indirect command buffer, encoded or reset. Where the call is made in a scheduled handler,
-    /// or the memory for them fails, those commands wait for the next commit instead.
+    /// indirect command buffer, encoded or reset. Where the memory for them fails, those commands
+    /// wait for the next commit instead.
     pub fn set_signaled_value(&self, value: u64) {
         self.event.restore_signaled_value(value);
     }
@@ -247,18 +245,14 @@ impl SharedEvent {
     /// reaches `value`, false when `timeout` passes first.
     ///
     /// Also false once the device is lost while the signals the wait needs are pending. A wait
-    /// that no submitted signal can meet is met only by the host. Once the signal that meets it is
-    /// submitted, it waits for no completed handler or listener of the device that runs meanwhile;
-    /// a signal its queue holds for room is submitted once those have returned.
+    /// that no submitted signal can meet is met only by the host. It waits for no handler or
+    /// listener of the device that runs meanwhile, and may be made in one, for a signal of that
+    /// handler's own queue too, as on Metal.
     ///
-    /// Err: [`Refusal::InScheduledHandler`](crate::Refusal::InScheduledHandler) in a scheduled
-    /// handler; [`Refusal::WaitOnOwnThread`](crate::Refusal::WaitOnOwnThread) in a completed
-    /// handler or a listener of its device for a value not yet reached, whatever `timeout`: no
-    /// false there, since that thread observes the value.
+    /// Never `Err`: a wait whose value cannot be reached any more answers false.
     pub fn wait_until_signaled_value(&self, value: u64, timeout: Duration) -> Result<bool, Error> {
-        crate::command::not_in_scheduled_handler()?;
         let inner = &self.event.inner;
-        let own = crate::device::on_completion_thread(&inner.core);
+        let mut waits = false;
         let deadline = Instant::now().checked_add(timeout);
         let mut state = lock(&inner.state);
         loop {
@@ -280,11 +274,14 @@ impl SharedEvent {
             if state.lost {
                 return Ok(false);
             }
-            if own {
-                return Err(Error::Refused(crate::Refusal::WaitOnOwnThread));
-            }
             if deadline.is_some_and(|deadline| deadline <= Instant::now()) {
                 return Ok(false);
+            }
+            if !std::mem::replace(&mut waits, true) {
+                drop(state);
+                complete::waits_inside();
+                state = lock(&inner.state);
+                continue;
             }
             // With its signal submitted, the wait is the driver's, not a round's of the completion
             // side, which runs handlers that may themselves wait for this thread.

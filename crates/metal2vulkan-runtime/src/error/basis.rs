@@ -27,7 +27,6 @@ impl Refusal {
             Refusal::SurfaceModifiers { .. } => RefusalBasis::Ours,
             Refusal::ModifiedRange { .. } => RefusalBasis::Ours,
             Refusal::Committed => RefusalBasis::MetalDocumented,
-            Refusal::InScheduledHandler => RefusalBasis::Ours,
             Refusal::WaitOnOwnThread => RefusalBasis::Ours,
             Refusal::OtherDevice => RefusalBasis::Ours,
             Refusal::ReplayIdentity { .. } => RefusalBasis::Ours,

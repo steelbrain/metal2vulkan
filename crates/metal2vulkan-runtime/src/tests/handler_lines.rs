@@ -4,16 +4,21 @@
 //! completion side has threads but one may stay at once, and past that nothing completes until one
 //! returns; the device's last handle dropped while a handler stays waits for it; handlers of several
 //! queues that block at random run each queue's in order, one at a time; one handed over as its
-//! queue's line ends is not lost; and a program with nothing
-//! to hold back wakes no thread to watch its handlers.
+//! queue's line ends is not lost; a program with nothing to hold back wakes no thread to watch its
+//! handlers; a wait inside a handler for what the completion side does has a standby lead at once;
+//! and one for the GPU alone needs no round.
 
-use crate::complete::COMPLETION_THREADS;
+use crate::complete::{COMPLETION_THREADS, STAYS};
 use crate::memory::GateAt;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, word, Arena, PATIENCE,
 };
 use crate::tests::completion_threads::done;
-use crate::{CommandBuffer, CommandBufferStatus, CommandQueue, Device, Gauges};
+use crate::tests::surface::on_device::exports;
+use crate::{
+    CommandBuffer, CommandBufferStatus, CommandQueue, Device, ExportHandle, Gauges, HostBytes,
+    IndexClass, PixelFormat, Region, TextureDescriptor, TextureType,
+};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -410,5 +415,95 @@ fn a_handler_with_nothing_behind_it_is_not_watched() {
             within("the handler's end", || !device.core().done.inside_one());
         }
         assert_eq!(device.core().done.watches(), 0, "{name}");
+    });
+}
+
+/// A completed handler that commits a command buffer of another queue and waits for it is back
+/// before a standby would have led for it staying inside ([`STAYS`]), in the fastest of 20 rounds: it
+/// gives the lead up as its wait begins. One of its own queue it commits signals an event whose wait
+/// inside the handler ends too, though that command buffer completes only once the handler returned.
+#[test]
+fn a_wait_inside_a_handler_gives_the_lead_up_at_once() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, beside) = (arena.buffer(), arena.buffer());
+        let (work, other) = (queue(&device), queue(&device));
+        let mut fastest = Duration::MAX;
+        for at in 1..=20 {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, at);
+            let next = work.command_buffer().expect("a command buffer");
+            let event = shared_event(&device);
+            (next.encode_signal_event(event.as_event(), 1)).expect("a signal");
+            let waited = other.command_buffer().expect("a command buffer");
+            fill(&waited, &beside, at);
+            let (says, said) = mpsc::channel();
+            let inside = next.clone();
+            add(&command_buffer, Kind::Completed, move |_| {
+                let began = Instant::now();
+                waited.commit().expect("a commit in a handler");
+                (waited.wait_until_completed()).expect("a wait for another queue's");
+                let took = began.elapsed();
+                inside.commit().expect("a commit in a handler");
+                let signalled = event.wait_until_signaled_value(1, PATIENCE);
+                let _ = says.send((took, signalled, inside.status()));
+            });
+            command_buffer.commit().expect("a commit");
+            let (took, signalled, status) =
+                (said.recv_timeout(PATIENCE)).expect("the handler's waits end");
+            assert_eq!(signalled.ok(), Some(true), "{name}: its own queue's signal");
+            assert_eq!(status, CommandBufferStatus::Committed, "{name}: behind it");
+            fastest = fastest.min(took);
+            finished(name, &next);
+        }
+        assert_eq!((word(&target), word(&beside)), (20, 20), "{name}");
+        assert!(fastest < STAYS, "{name}: {fastest:?}");
+    });
+}
+
+/// A handler that makes an exported block and waits until it is the other API's to write, and makes a
+/// texture, writes its bytes and reads them back, needs nothing of the completion side: each call
+/// returns while the handler itself holds every round back.
+#[test]
+fn a_handler_s_wait_for_the_gpu_needs_no_round() {
+    each_device(|name, _, device| {
+        let handle = ExportHandle::ALL
+            .into_iter()
+            .find(|&handle| exports(&device, handle));
+        let _grant = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("an index");
+        let work = queue(&device);
+        let command_buffer = work.command_buffer().expect("a command buffer");
+        let (says, said) = mpsc::channel();
+        let inside = device.clone();
+        add(&command_buffer, Kind::Completed, move |_| {
+            let rounds = inside.core().done.hold_rounds();
+            if let Some(handle) = handle {
+                let (block, _export) =
+                    (inside.new_exported_block(handle, 1 << 16)).expect("a block");
+                block.wait_until_ready().expect("its making's end");
+            }
+            let texture =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            let texture = inside.new_texture(&texture, Some(1)).expect("a texture");
+            let whole = Region {
+                origin: [0; 3],
+                size: [4, 4, 1],
+            };
+            let (wrote, mut read) = ([0x5a_u8; 64], [0_u8; 64]);
+            (texture.replace_region(whole, 0, 0, HostBytes::from(&wrote[..]), 16, 64))
+                .expect("a write");
+            (texture.get_bytes(&mut read, 16, 64, whole, 0, 0)).expect("a read");
+            drop(rounds);
+            let _ = says.send(read == wrote);
+        });
+        command_buffer.commit().expect("a commit");
+        let read = said.recv_timeout(PATIENCE);
+        assert_eq!(
+            read,
+            Ok(true),
+            "{name}: the handler's calls return, the bytes read"
+        );
+        println!("{name}: exported as {handle:?}");
+        finished(name, &command_buffer);
     });
 }

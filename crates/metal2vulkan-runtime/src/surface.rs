@@ -1717,13 +1717,12 @@ impl Surface {
     /// [`Metrics::surface_waits`](crate::Metrics::surface_waits), with its time and the
     /// submissions it waited for.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`];
+    /// Err: [`Error::Quiesced`];
     /// [`Error::Vulkan`] where the device is lost first or the progress semaphore cannot be read.
     pub fn wait_until_ready(&self) -> Result<(), Error> {
         let Some(ready) = &self.ready else {
             return Ok(());
         };
-        crate::command::not_in_scheduled_handler()?;
         let core = self.device.core();
         if core.closed() {
             return Err(Error::Quiesced);

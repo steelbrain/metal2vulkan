@@ -1523,14 +1523,12 @@ impl Device {
     /// took whose command buffer ended without running waits for the next command buffer submitted,
     /// or for [`settle_managed_copies`](Device::settle_managed_copies), and not for this.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler, and
-    /// [`Refusal::WaitOnOwnThread`] in a completed handler or a listener while a command buffer
-    /// is in flight, whose retirement that thread would make; [`Error::Vulkan`] with the loss's
-    /// call and result where the device was lost ([`Device::loss`]), after which nothing runs;
-    /// [`Error::Quiesced`] after [`Device::quiesce`], which stopped the threads this waits on and
-    /// whose answer says whether the GPU went idle.
+    /// Err: [`Refusal::WaitOnOwnThread`] in a handler or a listener while a command buffer is in
+    /// flight, a scheduled handler's own among them, whose completion may wait for its return;
+    /// [`Error::Vulkan`] with the loss's call and result where the device was lost
+    /// ([`Device::loss`]), after which nothing runs; [`Error::Quiesced`] after [`Device::quiesce`],
+    /// which stopped the threads this waits on and whose answer says whether the GPU went idle.
     pub fn wait_idle(&self, timeout: Duration) -> Result<bool, Error> {
-        crate::command::not_in_scheduled_handler()?;
         let core = &self.shared.core;
         if core.closed() {
             return Err(Error::Quiesced);
@@ -1962,7 +1960,7 @@ fn halt(
     idle &= finish(blocks, core, deadline, &mut left.blocks);
     // A scheduled or a submitted handler's quiesce answers false at once: what runs on the GPU may
     // wait for what the program does once that handler returned.
-    let ahead = role(core).completes() && crate::command::not_in_scheduled_handler().is_err();
+    let ahead = role(core).completes() && crate::command::in_scheduled_handler();
     if quiesce && !ahead {
         idle &= core.wait_progress(core.work.progress(), deadline);
     }

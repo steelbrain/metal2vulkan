@@ -851,7 +851,7 @@ impl Texture {
     /// code above it, which is the same -1, and an `RGB9E5Float` word as the one of the same colour
     /// with the larger mantissas. A shader reads the same values of either.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; as [`Texture::contents_info`];
+    /// Err: as [`Texture::contents_info`];
     /// [`Refusal::ContentsInFlight`]; [`Refusal::TextureContentsPiece`] for a piece the
     /// contents do not have, or one longer than `into`; [`Limit::MemoryAllocations`] and
     /// [`Error::Vulkan`] where the memory, an image or a pipeline of the runtime's own cannot be
@@ -1002,7 +1002,7 @@ impl Texture {
     /// texels no write defined, and a later import of them would write over the buffer.
     ///
     /// Err: as [`Texture::import_contents`]'s of the texture and of the moment:
-    /// [`Refusal::InScheduledHandler`], [`Refusal::NoTextureContents`] (but of a Memoryless
+    /// [`Refusal::NoTextureContents`] (but of a Memoryless
     /// texture, which holds nothing), [`Refusal::ContentsInFlight`].
     pub fn import_nothing(&self) -> Result<(), Error> {
         self.contents_call()?;
@@ -1022,7 +1022,6 @@ impl Texture {
 
     /// The checks an export and an import share, before what the piece is.
     fn contents_call(&self) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         self.savable()?;
         match self.inner.core.pool.in_flight() {
             0 => Ok(()),

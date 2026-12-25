@@ -286,9 +286,8 @@ impl Block {
     /// before its next use.
     ///
     /// Err: [`Refusal::NotExported`] for a block that is not exported;
-    /// [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`].
+    /// [`Error::Quiesced`].
     pub fn external_writes_done(&self) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let (core, block) = self.held()?;
         if !matches!(block.memory.own, Some(Own::Export { .. })) {
             return Err(Error::Refused(Refusal::NotExported { block: self.id }));
@@ -320,10 +319,9 @@ impl Block {
     /// submissions it waited for.
     ///
     /// Err: [`Refusal::NotExported`] for a block that is not exported;
-    /// [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`];
-    /// [`Error::Vulkan`] where the device is lost first or the progress semaphore cannot be read.
+    /// [`Error::Quiesced`]; [`Error::Vulkan`] where the device is lost first or the progress
+    /// semaphore cannot be read.
     pub fn wait_until_ready(&self) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let (core, _) = self.held()?;
         let Some(ready) = self.ready() else {
             return Err(Error::Refused(Refusal::NotExported { block: self.id }));

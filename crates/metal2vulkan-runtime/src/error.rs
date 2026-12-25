@@ -316,49 +316,25 @@ pub enum Refusal {
     /// buffer", "Completed handler provided after commit call" and "Scheduled handler provided
     /// after commit call").
     Committed,
-    /// A call a scheduled or submitted handler may not make
-    /// ([`CommandBuffer::add_scheduled_handler`](crate::CommandBuffer::add_scheduled_handler),
-    /// [`CommandBuffer::add_submitted_handler`](crate::CommandBuffer::add_submitted_handler)):
-    /// [`CommandBuffer::commit`](crate::CommandBuffer::commit), the waits
-    /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled),
-    /// [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed),
-    /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value),
-    /// [`Device::wait_idle`](crate::Device::wait_idle)), the uploads and readbacks ([`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes),
-    /// [`Device::zero_block_range`](crate::Device::zero_block_range)), and the objects that take
-    /// an upload ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer),
-    /// [`Device::new_buffer`](crate::Device::new_buffer) zeroing a buffer in a Private block, and
-    /// [`Buffer::new_texture`](crate::Buffer::new_texture),
-    /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
-    /// twins of a texture in place over host memory's import, whose make waits for the submission
-    /// that carries its restore).
-    /// Refused on every device: each call may wait for the submit thread or for the completion side,
-    /// one of whose threads the handler runs on. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
-    /// `cross_queue_handler_waits`, 10 runs a case), a scheduled handler that waits for another
-    /// queue's completed handler holds neither queue back, and one queue's handlers run one at a
-    /// time, on one thread.
-    ///
-    /// Basis: ours (a refusal of the runtime's, not Metal's. A guest's scheduled handler runs in the
-    /// guest).
-    InScheduledHandler,
-    /// A wait, in a handler or a listener, for what the runtime thread that runs it would have to
-    /// do first, so it would never end: on the completion thread (a completed handler or a
-    /// listener), [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed)
-    /// for a command buffer not yet completed,
+    /// A wait, in a handler, for what its own queue does only once the handler returned, so it
+    /// would never end:
+    /// [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed) for a
+    /// command buffer of the queue not yet completed,
     /// [`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) for one
-    /// not yet scheduled, and
-    /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value)
-    /// for a value not yet reached, and [`Device::wait_idle`](crate::Device::wait_idle) while a
-    /// command buffer is in flight; in any handler or listener,
-    /// [`CommandQueue::command_buffer`](crate::CommandQueue::command_buffer) on a queue whose
-    /// maximum count of command buffers are made and not yet completed. A wait already met
-    /// answers at once there. The condition is the program's own state: what it committed, and
-    /// what has completed. On Metal (the same probe, 10 runs a case), a handler's wait for another
-    /// queue's completed handler ended, 7.6 to 9.3 ms after it began, and a scheduled handler's wait
-    /// for a completed handler of its own queue never did (its 5 s bound in every run, both handlers
-    /// on one thread): one queue's handlers run one at a time.
+    /// whose scheduled handlers have not run, and
+    /// [`CommandQueue::command_buffer`](crate::CommandQueue::command_buffer) where the queue's
+    /// maximum count are made and not yet completed. In any handler or listener, also
+    /// [`Device::wait_idle`](crate::Device::wait_idle) and
+    /// [`Device::settle_managed_copies`](crate::Device::settle_managed_copies), which wait for
+    /// every queue. A wait already met answers at once there, and one for what another queue does
+    /// waits as elsewhere. The condition is the program's own state: what it committed, and what
+    /// has completed. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
+    /// `cross_queue_handler_waits`, 10 runs a case), a handler's wait for another queue's completed
+    /// handler ended, 7.6 to 9.3 ms after it began, and a scheduled handler's wait for a completed
+    /// handler of its own queue never did (its 5 s bound in every run, both handlers on one
+    /// thread): one queue's handlers run one at a time.
     ///
-    /// Basis: ours (no wait of the runtime's hangs by construction).
+    /// Basis: ours (Metal's call never returns).
     WaitOnOwnThread,
     /// An event, a buffer, a texture or a pipeline state of another device in an encode call
     /// ([`CommandBuffer::encode_wait_for_event`](crate::CommandBuffer::encode_wait_for_event),
@@ -3989,11 +3965,8 @@ impl fmt::Display for Refusal {
                  {buffer_length} bytes"
             ),
             Refusal::Committed => f.write_str("the command buffer is already committed"),
-            Refusal::InScheduledHandler => f.write_str(
-                "this call may wait for the runtime's own threads, one of which runs this handler",
-            ),
             Refusal::WaitOnOwnThread => f.write_str(
-                "this wait, in a handler or a listener, waits for what its own thread does next",
+                "this wait, in a handler, is for what comes only once that handler returned",
             ),
             Refusal::OtherDevice => f.write_str("the object is another device's"),
             Refusal::ReplayIdentity { differs } => write!(

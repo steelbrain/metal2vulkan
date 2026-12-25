@@ -8,7 +8,7 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture::{self, ByAddress};
 use crate::coherence::{self, Ranges};
 use crate::command_states::Uncommitted;
-use crate::complete::Completion;
+use crate::complete::{self, Completion};
 use crate::counters::{home_moves, Counters, Metric, Stage, Tally};
 use crate::declared::{Apart, Declared};
 use crate::device::{lock, Core, Device};
@@ -1334,14 +1334,13 @@ impl CommandBuffer {
     /// time, in the order their command buffers are scheduled and complete, and one that does not
     /// return holds back its own queue's alone.
     ///
-    /// A scheduled handler may read the command buffer's status and times, enqueue command
-    /// buffers, make objects that take no upload, and do the consumer's own work. Each call that
-    /// may wait for the runtime's threads is [`Refusal::InScheduledHandler`] in it, on every device:
-    /// [`commit`](Self::commit), the waits, the uploads and readbacks, and the objects that take
-    /// an upload. [`Device::quiesce`](crate::Device::quiesce) answers false in it, and a device
-    /// whose last handle drops in it ends once the handler returns, as in a completed handler.
-    /// A handler that waits outside the runtime, on a lock or a semaphore, for a later handler of its
-    /// own queue, or for the completion of a command buffer of it, never returns, as on Metal.
+    /// A handler, of any kind, may make every call a program makes elsewhere, a commit and an
+    /// upload among them, as on Metal. It may wait for what another queue does. What it cannot wait
+    /// for is what its own queue does only once it returned, a completion of its queue's or a later
+    /// handler: Metal's wait never returns, the runtime's own is [`Refusal::WaitOnOwnThread`], and
+    /// one outside the runtime, on a lock or a semaphore, never returns either.
+    /// [`Device::quiesce`](crate::Device::quiesce) answers false in it, and a device whose last
+    /// handle drops in it ends once the handler returns, as in a completed handler.
     ///
     /// It may be added while an encoder of the command buffer is open, as every handler and
     /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1) takes a scheduled and a
@@ -1360,7 +1359,7 @@ impl CommandBuffer {
     }
 
     /// Runs after the last segment has passed `vkQueueSubmit2`.
-    /// A consumer can then commit a read on another queue from its own thread. All queues
+    /// A consumer can then commit a read on another queue, in the handler or elsewhere. All queues
     /// submit to the device's one Vulkan queue and each segment ends with a global barrier.
     /// A scheduled buffer can still be held for room. This hook has no Metal counterpart.
     ///
@@ -1370,8 +1369,8 @@ impl CommandBuffer {
     /// them uncalled before the completed handlers run. Submission does not imply completion
     /// or success.
     ///
-    /// The restrictions on calls from [`add_scheduled_handler`](Self::add_scheduled_handler)
-    /// apply here too ([`Refusal::InScheduledHandler`]).
+    /// What a handler may wait for is as for
+    /// [`add_scheduled_handler`](Self::add_scheduled_handler).
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_submitted_handler(
@@ -1509,10 +1508,9 @@ impl CommandBuffer {
     /// ([`IndirectRenderCommand`](crate::IndirectRenderCommand)) returns) leaves it refusing encoder calls
     /// as a committed command buffer does, and a commit again submits it as it is.
     ///
-    /// Err: [`Refusal::Committed`]; [`Refusal::InScheduledHandler`] in a scheduled handler;
-    /// [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last segment's commands fails.
+    /// Err: [`Refusal::Committed`]; [`Error::Quiesced`]; [`Error::Vulkan`] where ending the last
+    /// segment's commands fails.
     pub fn commit(&self) -> Result<(), Error> {
-        not_in_scheduled_handler()?;
         // Out of its state until it is committed or sealed: an encoder call or a second commit
         // meanwhile is refused as one after the commit is.
         let (mut building, sealed) = {
@@ -1666,27 +1664,29 @@ impl CommandBuffer {
     /// scheduled handlers, before this returns. It sends nothing: a command buffer held in a group
     /// or for room is scheduled already, and one that presents a drawable
     /// ([`present_drawable`](Self::present_drawable)) is scheduled once its submission has passed
-    /// `vkQueueSubmit2`. In a completed handler or a listener of its device it waits for the
-    /// scheduled handlers of a command buffer of another queue where they run.
+    /// `vkQueueSubmit2`. In a handler of another queue, or a listener, it waits as elsewhere.
     ///
-    /// A call from inside its own scheduled handler keeps the answer every scheduled handler
-    /// gets, [`Refusal::InScheduledHandler`].
-    ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`]
-    /// in a completed handler or a listener of its device for one not yet scheduled.
+    /// Err: [`Refusal::WaitOnOwnThread`] in a handler of its own queue where its scheduled handlers
+    /// have not run, its own among them: they run once that handler returned, and Metal's call
+    /// never returns.
     pub fn wait_until_scheduled(&self) -> Result<(), Error> {
-        not_in_scheduled_handler()?;
-        let own = self.on_completion_thread();
+        let ran = |state: &CbState| {
+            let status = state.status;
+            state.scheduled_ran
+                || matches!(
+                    status,
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                )
+        };
+        if ran(&self.state()) {
+            return Ok(());
+        }
+        if complete::inside_one_of(&self.inner.queue) {
+            return Err(Error::Refused(Refusal::WaitOnOwnThread));
+        }
+        complete::waits_inside();
         let mut state = self.state();
-        while !(state.scheduled_ran
-            || matches!(
-                state.status,
-                CommandBufferStatus::Completed | CommandBufferStatus::Error
-            ))
-        {
-            if own && state.status != CommandBufferStatus::Scheduled {
-                return Err(Error::Refused(Refusal::WaitOnOwnThread));
-            }
+        while !ran(&state) {
             state.schedule_waiters += 1;
             state = self
                 .inner
@@ -1700,28 +1700,31 @@ impl CommandBuffer {
 
     /// `waitUntilCompleted`: returns once the command buffer has completed or ended and its
     /// handlers have run. A command buffer held in a group goes at once, as
-    /// [`CommandQueue::send_now`](crate::CommandQueue::send_now) sends it. In a completed handler
-    /// or a listener of its device, on the completion thread, which runs the handlers: at once
-    /// for one completed or ended, its own handler's command buffer among them, where Metal's
-    /// call never returns (Metal's wait is for the command buffer's completion handlers too, the
-    /// one it is called from among them). Elsewhere it waits for the command buffer's completed
-    /// handlers to return, as Metal's does: on an Apple M3 Max (macOS 27.0.1), a thread that held a
-    /// lock across the commit and `waitUntilCompleted`, with the command buffer's completed handler
-    /// taking that lock, did not return within 10 s, and the same program without the handler's
-    /// lock ended in 15 to 69 ms. A handler of its queue that runs before them and waits for a lock
-    /// this call's thread holds never lets the call return.
+    /// [`CommandQueue::send_now`](crate::CommandQueue::send_now) sends it. In a handler of its own
+    /// queue: at once for one completed or ended, its own handler's command buffer among them,
+    /// where Metal's call never returns (Metal's wait is for the command buffer's completion
+    /// handlers too, the one it is called from among them). Elsewhere, a handler of another queue
+    /// and a listener included, it waits for the command buffer's completed handlers to return, as
+    /// Metal's does: on an Apple M3 Max (macOS 27.0.1), a thread that held a lock across the commit
+    /// and `waitUntilCompleted`, with the command buffer's completed handler taking that lock, did
+    /// not return within 10 s, and the same program without the handler's lock ended in 15 to 69
+    /// ms. A handler of its queue that runs before them and waits for a lock this call's thread
+    /// holds never lets the call return.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`]
-    /// in a completed handler or a listener of its device for one not yet completed or ended.
+    /// Err: [`Refusal::WaitOnOwnThread`] in a handler of its own queue for one not yet completed or
+    /// ended, which it is once that handler returned.
     pub fn wait_until_completed(&self) -> Result<(), Error> {
-        not_in_scheduled_handler()?;
-        if self.on_completion_thread() {
+        if complete::inside_one_of(&self.inner.queue) {
             return match self.status() {
                 CommandBufferStatus::Completed | CommandBufferStatus::Error => Ok(()),
                 _ => Err(Error::Refused(Refusal::WaitOnOwnThread)),
             };
         }
         self.send();
+        if self.state().finished {
+            return Ok(());
+        }
+        complete::waits_inside();
         let mut state = self.state();
         while !state.finished {
             state.completion_waiters += 1;
@@ -1733,11 +1736,6 @@ impl CommandBuffer {
             state.completion_waiters -= 1;
         }
         Ok(())
-    }
-
-    /// Whether this thread is of the completion side of the command buffer's device.
-    fn on_completion_thread(&self) -> bool {
-        (self.inner.queue.core()).is_some_and(|core| crate::device::on_completion_thread(&core))
     }
 
     /// Before a host wait for it: where the command buffer is committed and not yet submitted,
@@ -4448,13 +4446,9 @@ thread_local! {
     static IN_SCHEDULED_HANDLER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// [`Refusal::InScheduledHandler`] in a scheduled or submitted handler: a commit, the waits and the
-/// calls that take an upload refuse there on every device.
-pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
-    match IN_SCHEDULED_HANDLER.get() {
-        true => Err(Error::Refused(Refusal::InScheduledHandler)),
-        false => Ok(()),
-    }
+/// Whether this thread is inside a scheduled or submitted handler.
+pub(crate) fn in_scheduled_handler() -> bool {
+    IN_SCHEDULED_HANDLER.get()
 }
 
 /// On the completion side, in the command buffer's place in its queue's line
@@ -4470,8 +4464,7 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
     }
 }
 
-/// Runs scheduled or submitted handlers, as [`run_scheduled`]: the calls [`not_in_scheduled_handler`]
-/// refuses are refused in both.
+/// Runs scheduled or submitted handlers, as [`run_scheduled`].
 pub(crate) fn run_submit_handlers(
     inner: Arc<CbInner>,
     handlers: impl IntoIterator<Item = Handler>,

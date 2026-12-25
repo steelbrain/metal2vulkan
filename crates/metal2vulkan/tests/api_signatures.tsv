@@ -9227,7 +9227,6 @@ variant	metal2vulkan-runtime::Refusal::HeapBufferPlace	HeapBufferPlace { offset:
 variant	metal2vulkan-runtime::Refusal::HeapTexturePlace	HeapTexturePlace { offset: u64, size: u64, align: u64, heap_len: u64 }
 variant	metal2vulkan-runtime::Refusal::ImageblockSize	ImageblockSize { width: u32, height: u32 }
 variant	metal2vulkan-runtime::Refusal::ImportLength	ImportLength { handle: ImportHandle, length: u64, len: u64, granule: u64 }
-variant	metal2vulkan-runtime::Refusal::InScheduledHandler	InScheduledHandler
 variant	metal2vulkan-runtime::Refusal::IndexBufferOffset	IndexBufferOffset { offset: u64, length: u64 }
 variant	metal2vulkan-runtime::Refusal::IndexedPatchDrawWithoutIndexType	IndexedPatchDrawWithoutIndexType
 variant	metal2vulkan-runtime::Refusal::IndicesGranted	IndicesGranted { class: IndexClass, index: u32 }

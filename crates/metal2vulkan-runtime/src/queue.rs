@@ -152,6 +152,7 @@ impl CommandQueue {
     /// A command buffer, `timed` or without its GPU timestamps.
     fn make(&self, timed: bool) -> Result<CommandBuffer, Error> {
         let core = self.device.core();
+        let mut waits = false;
         let mut live = lock(&self.inner.live);
         loop {
             if core.closed() {
@@ -160,8 +161,14 @@ impl CommandQueue {
             if live.count < self.inner.max {
                 break;
             }
-            if crate::device::on_completion_thread(core) {
+            if crate::complete::inside_one_of(&self.inner) {
                 return Err(Error::Refused(Refusal::WaitOnOwnThread));
+            }
+            if !std::mem::replace(&mut waits, true) {
+                drop(live);
+                crate::complete::waits_inside();
+                live = lock(&self.inner.live);
+                continue;
             }
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             {

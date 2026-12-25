@@ -3663,8 +3663,7 @@ impl Device {
         // upload in it uses memory another API shares), a group's, and the make waits for that
         // batch alone (`crate::submit`): Metal's make touches no bytes, and a CPU write to
         // them once the make returns is the program's, which no later submission, from any queue,
-        // may revert. The submit thread makes that submission, so the make is refused in a
-        // scheduled handler, which runs there.
+        // may revert.
         let shared = match &texture.inner.imaged().imported {
             Some(Imported {
                 keep: Keep::Restore { shared, .. },
@@ -3673,9 +3672,6 @@ impl Device {
             _ => None,
         };
         let restored = shared.is_some();
-        if restored {
-            crate::command::not_in_scheduled_handler()?;
-        }
         // The caller's fence, on a restored make alone ([`RestoreFence`]): once the GPU work
         // already submitted completed, its `before`, ahead of the move home, since a commit from
         // another thread may carry the upload out as soon as the move is in it; its `after` as
@@ -9430,8 +9426,7 @@ impl Texture {
     /// after the call takes the whole buffer again, as after [`Texture::did_modify_data`]. Into a 32-bit float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler;
-    /// [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
+    /// Err: [`Refusal::TextureBytesPrivate`]; [`Refusal::TextureRegion`] for a level, slice or
     /// region outside the texture or off its format's block grid;
     /// [`Refusal::TextureBytesLayout`]; [`Gap::TextureBytes`]; [`Limit::MemoryAllocations`] where
     /// a staging region's memory would take the device past its count; [`Error::Vulkan`] where
@@ -9450,7 +9445,6 @@ impl Texture {
         bytes_per_row: u64,
         bytes_per_image: u64,
     ) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let inner = &self.inner;
         let len = bytes.len() as u64;
         let Some(copy) = inner.copy(region, level, slice, len, bytes_per_row, bytes_per_image)?
@@ -9542,10 +9536,8 @@ impl Texture {
     /// ([`Buffer::new_ycbcr_texture`]) of each plane's rows' span; of any other texture it does
     /// nothing.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; over a Managed buffer, what
-    /// [`Buffer::did_modify_range_only`] returns.
+    /// Err: over a Managed buffer, what [`Buffer::did_modify_range_only`] returns.
     pub fn did_modify_data(&self) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         for plane in self.surface_planes() {
             plane.modified()?;
         }
@@ -9600,7 +9592,6 @@ impl Texture {
         level: u32,
         slice: u32,
     ) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let inner = &self.inner;
         let len = bytes.len() as u64;
         let Some(copy) = inner.copy(region, level, slice, len, bytes_per_row, bytes_per_image)?
@@ -11489,7 +11480,7 @@ impl TextureObject for Arc<TextureInner> {
 /// writers there loses no write to those bytes; a caller with no such writer gives no fence. A make
 /// that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a
 /// texture buffer) calls neither, and so does a refusal ahead of the restore
-/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make is
+/// (the descriptor's, [`Refusal::TextureNotInPlace`]). The make is
 /// the same with a fence or without one.
 pub trait RestoreFence {
     /// Opens the span: the runtime records the save only after this returns `Ok`. `Err(reason)`
@@ -11613,10 +11604,9 @@ impl Buffer {
     /// number of texels, or texels past the buffer; [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, or of a format of other than one color texel
     /// an element, or whose first texel in the bytes shaders reach is not a whole number of
-    /// texels in; [`Refusal::InScheduledHandler`] in a scheduled handler for a texture in place
-    /// over host memory's import, whose make waits for a submission of the submit thread, and
-    /// [`Error::Vulkan`] where the device is lost before that submission completes. Of a texture
-    /// buffer: what Metal refuses of its descriptor
+    /// texels in; for a texture in place over host memory's import, whose make waits for a
+    /// submission of the submit thread, [`Error::Vulkan`] where the device is lost before that
+    /// submission completes. Of a texture buffer: what Metal refuses of its descriptor
     /// ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`] for a height or depth
     /// other than 1, [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
     /// [`Refusal::TextureLevelCount`], [`Refusal::TextureSwizzleWithWrites`]);
@@ -11626,9 +11616,9 @@ impl Buffer {
     /// [`Device::new_texture`]; [`Limit::TextureSize`] for a width past the device's
     /// `maxTexelBufferElements`; [`Gap::TextureFormat`] as
     /// [`Device::minimum_texture_buffer_alignment`]; [`Gap::TextureBufferSwizzle`] for a swizzle
-    /// that changes its format's read; [`Gap::TextureOverBuffer`] where its first texel in the bytes shaders reach is off the
-    /// alignment, the buffer's own place there being off it; [`Error::Vulkan`] where the view
-    /// cannot be made.
+    /// that changes its format's read; [`Gap::TextureOverBuffer`] where its first texel in the
+    /// bytes shaders reach is off the alignment, the buffer's own place there being off it;
+    /// [`Error::Vulkan`] where the view cannot be made.
     pub fn new_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -11679,7 +11669,7 @@ impl Buffer {
     /// dma-buf's on a device without the foreign queue family, host memory's on a discrete or
     /// virtual device, an import over several dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
     /// place over host memory's import, the make runs and waits for its restore as
-    /// `new_texture`'s does, refused in a scheduled handler as there.
+    /// `new_texture`'s does.
     pub fn new_texture_in_place(
         &self,
         descriptor: &TextureDescriptor,

@@ -1799,7 +1799,7 @@ impl Device {
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
     /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
     /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or, on a device that runs
-    /// generated commands, past its `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
+    /// generated commands, past its `maxIndirectSequenceCount`;
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
     /// upload's command buffer cannot be made.
     pub fn new_indirect_command_buffer(
@@ -1897,7 +1897,7 @@ impl Device {
     /// zeros already (its first indirect command buffer's, or an earlier call's), and of
     /// [`ZerosRefused::Capture`] for the capture of another block;
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device with
-    /// neither form of them; [`Refusal::InScheduledHandler`]; what [`Device::take_block_replayed`]
+    /// neither form of them; what [`Device::take_block_replayed`]
     /// returns; [`Error::Vulkan`] where the upload's command buffer cannot be made.
     pub fn replay_indirect_command_zeros(
         &self,
@@ -1908,7 +1908,6 @@ impl Device {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        crate::command::not_in_scheduled_handler()?;
         crate::replay::check(core, &capture, false, identity)?;
         let indirect = indirect(core)?;
         let refuse = |cause| Err(Error::Refused(Refusal::IndirectCommandZeros { cause }));
@@ -1991,7 +1990,6 @@ fn indirect_command_buffer(
     if core.closed() {
         return Err(Error::Quiesced);
     }
-    crate::command::not_in_scheduled_handler()?;
     let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
     let length = commands.layout.bytes(max_command_count);
     let records = match place {

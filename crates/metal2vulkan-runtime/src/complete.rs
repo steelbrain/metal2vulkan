@@ -25,7 +25,9 @@
 //! thread to wake; while it is inside one it neither waits on the GPU nor takes what is due. Where
 //! something may be held back so (more is due or in flight as the handler begins, or comes during
 //! it), a standby is woken for one timed wait of [`STAYS`], and where the same handler still runs
-//! as that ends, the standby leads from then on ([`Done::lead`]). The thread the handler was on
+//! as that ends, the standby leads from then on ([`Done::lead`]). Where the handler waits in a call
+//! of the runtime's for what another thread does, a standby leads at once ([`waits_inside`]). The
+//! thread the handler was on
 //! ends that queue's line as it returns, and stands by. A thread that goes into a handler with no
 //! standby left starts one, so there is always one while handlers run, up to
 //! [`COMPLETION_THREADS`]; past that a handler that stays holds back what is behind it (the
@@ -75,6 +77,7 @@ use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Unsignalled, Upload, UPLOADS_KEPT};
 use crate::times::{self, Calibration, Pair, Spans};
 use ash::vk;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -200,6 +203,9 @@ struct DoneState {
     asked: bool,
     /// A standby sleeps the timed wait `Done::watch` asked for.
     watching: bool,
+    /// The thread that led waits inside a handler and gave the lead up: whoever stands by next
+    /// leads ([`waits_inside`]).
+    vacant: bool,
     /// The thread that led has ended, and every standby ends too: nothing takes `fire` any more.
     over: bool,
     /// The ids of the completion side's threads that found no slot of `Gauges::threads` free
@@ -361,6 +367,9 @@ impl Done {
     /// A lost device may answer the wait with success, so the counter is read once behind it: one
     /// that reads as a lost device's ([`Done::read`]) ends the wait as the loss.
     ///
+    /// It needs the submit thread and the GPU alone, no round of the completion side: inside a
+    /// handler it ends with the lead kept ([`waits_inside`] is for the waits that need one).
+    ///
     /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first;
     /// [`Error::Quiesced`] where it stopped first, not lost, and the batch was never submitted.
     ///
@@ -435,6 +444,7 @@ impl Done {
                 waiting: Waiting::Not,
                 asked: false,
                 watching: false,
+                vacant: false,
                 over: false,
                 slotless: Vec::new(),
                 behind: None,
@@ -756,7 +766,14 @@ impl Done {
     /// Runs `run`, the program's code, with no lock held; `leads` says whether this thread leads,
     /// and is answered again as `run` returned: a standby may lead in its place by then. Where
     /// something may be held back meanwhile (`wary`), a standby watches.
-    fn inside(&self, core: &Arc<Core>, leads: bool, wary: Wary, run: impl FnOnce()) -> bool {
+    fn inside(
+        &self,
+        core: &Arc<Core>,
+        of: Of,
+        leads: bool,
+        wary: Wary,
+        run: impl FnOnce(),
+    ) -> bool {
         let mut at = 0;
         if leads {
             at = self.lead.load(Ordering::Relaxed) + 1;
@@ -776,11 +793,25 @@ impl Done {
             self.asked.notify_one();
             drop(state);
         }
+        let core = Arc::as_ptr(core);
+        INSIDE.set(Some(Inside { core, of, at }));
         run();
+        INSIDE.set(None);
         leads
             && (self.lead)
                 .compare_exchange(at, at + 1, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
+    }
+
+    /// Gives the lead up, where the thread inside the handler that made [`lead`](Self::lead) `at`
+    /// still leads, to whoever stands by.
+    fn give_lead(&self, at: u64) {
+        let mut state = self.lock();
+        let gave = (self.lead).compare_exchange(at, at + 1, Ordering::SeqCst, Ordering::SeqCst);
+        if gave.is_ok() {
+            state.vacant = true;
+            self.asked.notify_one();
+        }
     }
 
     /// Counts one more thread of the completion side; false where there are [`COMPLETION_THREADS`].
@@ -1375,6 +1406,41 @@ enum Of {
     Listeners,
 }
 
+/// The handler or the listener this thread is inside.
+#[derive(Clone, Copy)]
+struct Inside {
+    /// The device whose completion side this thread is of, live until the handler returned.
+    core: *const Core,
+    of: Of,
+    /// [`Done::lead`] as the handler began, odd, where this thread leads; else 0.
+    at: u64,
+}
+
+thread_local! {
+    static INSIDE: Cell<Option<Inside>> = const { Cell::new(None) };
+}
+
+/// Whether this thread is inside a handler of `queue`'s. No other handler of the queue runs, and
+/// none of its command buffers completes for the program, before that one returned.
+pub(crate) fn inside_one_of(queue: &Arc<QueueInner>) -> bool {
+    INSIDE
+        .get()
+        .is_some_and(|inside| inside.of == Of::Queue(Arc::as_ptr(queue) as usize))
+}
+
+/// Before a wait of the program's for what another thread does. Inside a handler of the thread that
+/// leads, whoever stands by leads from now, not [`STAYS`] later: what the wait is for may be the
+/// completion side's to do. Called with no lock of the runtime's held.
+pub(crate) fn waits_inside() {
+    let Some(inside) = INSIDE.get().filter(|inside| inside.at != 0) else {
+        return;
+    };
+    INSIDE.set(Some(Inside { at: 0, ..inside }));
+    // SAFETY: `Done::inside`, further up this thread's stack, borrows the core until the handler
+    // returned, and clears `INSIDE` then.
+    unsafe { &*inside.core }.done.give_lead(inside.at);
+}
+
 /// A queue one of whose handlers runs, or the listeners as one of them does, and what came due of
 /// it meanwhile, in its order.
 struct Line {
@@ -1777,9 +1843,9 @@ fn lead(core: &Arc<Core>) -> bool {
 }
 
 /// Stands by: sleeps until a round is asked for, which it runs, or a handler is to be watched
-/// ([`Done::watch`]). True once this thread leads in the place of one that stays inside a handler;
-/// false once the completion side is stopped, or once this thread has slept beside another for
-/// [`SPARE`], whichever of them was there first.
+/// ([`Done::watch`]). True once this thread leads in the place of one that stays inside a handler,
+/// or that waits inside one ([`waits_inside`]); false once the completion side is stopped, or once
+/// this thread has slept beside another for [`SPARE`], whichever of them was there first.
 fn stand_by(core: &Arc<Core>) -> bool {
     let done = &core.done;
     let standing = |by: u32| done.standing.store(by, Ordering::SeqCst);
@@ -1788,6 +1854,9 @@ fn stand_by(core: &Arc<Core>) -> bool {
     let leads = loop {
         if state.over {
             break false;
+        }
+        if std::mem::take(&mut state.vacant) {
+            break true;
         }
         if std::mem::take(&mut state.asked) {
             standing(done.standing.load(Ordering::SeqCst) - 1);
@@ -1818,7 +1887,9 @@ fn stand_by(core: &Arc<Core>) -> bool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.watches.fetch_add(1, Ordering::SeqCst);
             let (after, slept) = (done.asked)
-                .wait_timeout_while(state, STAYS, |state| !state.over && !state.asked)
+                .wait_timeout_while(state, STAYS, |state| {
+                    !state.over && !state.asked && !state.vacant
+                })
                 .unwrap_or_else(PoisonError::into_inner);
             state = after;
             state.watching = false;
@@ -1839,7 +1910,8 @@ fn stand_by(core: &Arc<Core>) -> bool {
             true => {
                 let slept = done.asked.wait_timeout(state, SPARE);
                 let (state, slept) = slept.unwrap_or_else(PoisonError::into_inner);
-                if slept.timed_out() && done.standing.load(Ordering::SeqCst) > 1 {
+                let spare = slept.timed_out() && !state.asked && !state.vacant;
+                if spare && done.standing.load(Ordering::SeqCst) > 1 {
                     let _state = state;
                     standing(done.standing.load(Ordering::SeqCst) - 1);
                     return false;
@@ -1889,7 +1961,7 @@ fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
             };
             drop(rounds);
             let mut recycle = Recycle::default();
-            leads = done.inside(core, leads, wary, || recycle = hand.run(core));
+            leads = done.inside(core, of, leads, wary, || recycle = hand.run(core));
             rounds = lock(&done.rounds);
             rounds.recycles.push(recycle);
             match rounds.next_in(of, core) {

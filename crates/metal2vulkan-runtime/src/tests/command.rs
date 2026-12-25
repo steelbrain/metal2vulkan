@@ -2925,7 +2925,7 @@ pub(crate) mod on_device {
                     cb.add_submitted_handler(move |cb| {
                         let refused = matches!(
                             cb.wait_until_completed(),
-                            Err(Error::Refused(Refusal::InScheduledHandler))
+                            Err(Error::Refused(Refusal::WaitOnOwnThread))
                         );
                         log.push(format!("{label} {:?} {refused}", cb.status()));
                     })
@@ -5923,12 +5923,12 @@ pub(crate) mod on_device {
         }
     }
 
-    /// In a scheduled handler: the command buffer reads Scheduled with its
-    /// kernel times set; each call that may wait for the submit thread is refused, on every device and
-    /// whatever the runtime holds, and answers as before once the handler has returned; what the
-    /// handler may do, enqueueing and making objects that take no upload, it does.
+    /// In a scheduled handler: the command buffer reads Scheduled with its kernel times set, and each
+    /// call answers as it does elsewhere: a commit, an upload, a readback, the objects that take an
+    /// upload, a wait for another queue's command buffer. A wait for what its own queue does only once
+    /// the handler returned is `WaitOnOwnThread`.
     #[test]
-    fn every_device_refuses_each_call_that_waits_for_the_submit_thread_in_a_scheduled_handler() {
+    fn every_device_runs_each_call_in_a_scheduled_handler() {
         use crate::{PixelFormat, Region, TextureDescriptor, TextureType, TextureUsage};
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
@@ -5950,15 +5950,21 @@ pub(crate) mod on_device {
             fill(&other, &b, 4);
             let later = queue.command_buffer().expect("a command buffer");
             let (answered, answers) = mpsc::channel();
-            let (in_device, in_other, in_later, in_event, in_texture) = (
+            let beside = self::queue(&device)
+                .command_buffer()
+                .expect("a command buffer");
+            fill(&beside, &b, 9);
+            let (in_device, in_other, in_later, in_event, in_texture, in_beside) = (
                 device.clone(),
                 other.clone(),
                 later.clone(),
                 event.clone(),
                 texture.clone(),
+                beside.clone(),
             );
             let private_id = private.id;
             let shared_id = shared.id;
+            let copy = (!device.has_unified_memory()).then_some((private_id, 2048));
             command_buffer
                 .add_scheduled_handler(move |own| {
                     let refused = |result: Result<(), Error>| -> String { format!("{result:?}") };
@@ -5976,6 +5982,15 @@ pub(crate) mod on_device {
                                 own.kernel_start_time() > 0
                                     && own.kernel_end_time() >= own.kernel_start_time()
                             ),
+                        ),
+                        ("commit beside", refused(in_beside.commit())),
+                        (
+                            "wait_until_scheduled beside",
+                            refused(in_beside.wait_until_scheduled()),
+                        ),
+                        (
+                            "wait_until_completed beside",
+                            refused(in_beside.wait_until_completed()),
                         ),
                         ("commit", refused(in_other.commit())),
                         ("wait_until_scheduled", refused(own.wait_until_scheduled())),
@@ -6010,7 +6025,7 @@ pub(crate) mod on_device {
                         (
                             "new_managed_buffer",
                             refused(
-                                (in_device.new_managed_buffer((shared_id, 1024), None, 64, 0))
+                                (in_device.new_managed_buffer((shared_id, 1024), copy, 64, 0))
                                     .map(drop),
                             ),
                         ),
@@ -6041,29 +6056,25 @@ pub(crate) mod on_device {
                 .expect("the handler's answers");
             let refusal = format!(
                 "{:?}",
-                Err::<(), Error>(Error::Refused(Refusal::InScheduledHandler))
+                Err::<(), Error>(Error::Refused(Refusal::WaitOnOwnThread))
             );
             for (call, answer) in &lines {
                 let want = match *call {
                     "status" => format!("{:?}", CommandBufferStatus::Scheduled),
                     "kernel times" => "true".to_string(),
-                    "new_buffer in a Private block, not zeroed"
-                    | "new_buffer zeroed in a Shared block"
-                    | "enqueue"
-                    | "new_texture_for_views" => "Ok(())".to_string(),
-                    _ => refusal.clone(),
+                    "wait_until_scheduled" | "wait_until_completed" => refusal.clone(),
+                    _ => "Ok(())".to_string(),
                 };
                 assert_eq!(*answer, want, "{name}: {call}");
             }
-            assert_eq!(lines.len(), 15, "{name}: {lines:?}");
+            assert_eq!(lines.len(), 18, "{name}: {lines:?}");
             finished(name, &command_buffer);
             assert_eq!(later.status(), CommandBufferStatus::Enqueued, "{name}");
-            // Outside a handler the same calls answer as before. The one the handler enqueued
-            // goes first: the other is enqueued behind it as it commits.
-            later.commit().expect("a commit outside a handler");
-            other.commit().expect("a commit outside a handler");
-            finished(name, &later);
             finished(name, &other);
+            later
+                .commit()
+                .expect("a commit of the one the handler enqueued");
+            finished(name, &later);
             assert_eq!((word(&a), word(&b)), (3, 4), "{name}");
             assert!(event
                 .wait_until_signaled_value(0, Duration::ZERO)
@@ -6071,13 +6082,13 @@ pub(crate) mod on_device {
         });
     }
 
-    /// On the completion thread, in a completed handler and in a listener, a wait for what that
-    /// thread has not yet done is refused with `WaitOnOwnThread`, a timed one too, never false at
-    /// its timeout, and one already met answers at once: the handler's own command buffer has
-    /// completed. A command buffer asked of a full queue is refused there and in a scheduled
-    /// handler, on the submit thread.
+    /// In a completed handler, a wait for what its queue does only once it returned is refused with
+    /// `WaitOnOwnThread`, and one already met answers at once: the handler's own command buffer has
+    /// completed. A command buffer asked of the handler's full queue is refused there and in a
+    /// scheduled handler. A wait for an event's value ends at its timeout, and in a listener one for
+    /// what a queue does ends once it did.
     #[test]
-    fn every_device_refuses_in_a_handler_each_wait_its_own_thread_would_have_to_end() {
+    fn every_device_refuses_in_a_handler_each_wait_its_own_queue_would_have_to_end() {
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let a = arena.buffer();
@@ -6087,6 +6098,7 @@ pub(crate) mod on_device {
             fill(&command_buffer, &a, 5);
             let held = queue.command_buffer().expect("a command buffer");
             let answer = |result: Result<(), Error>| format!("{result:?}");
+            let shortly = Duration::from_millis(20);
             let (answered, answers) = mpsc::channel();
             let (in_answered, in_queue) = (answered.clone(), queue.clone());
             command_buffer
@@ -6099,7 +6111,7 @@ pub(crate) mod on_device {
                 (answered.clone(), queue.clone(), held.clone(), event.clone());
             command_buffer
                 .add_completed_handler(move |own| {
-                    let waited = |value| in_event.wait_until_signaled_value(value, PATIENCE);
+                    let waited = |value| in_event.wait_until_signaled_value(value, shortly);
                     let made = in_queue.command_buffer();
                     let lines = vec![
                         (
@@ -6147,32 +6159,37 @@ pub(crate) mod on_device {
                     .expect("the completed answers"),
             );
             finished(name, &command_buffer);
-            let (in_queue, in_held, in_done, in_event) = (
+            let beside = self::queue(&device)
+                .command_buffer()
+                .expect("a command buffer");
+            fill(&beside, &a, 6);
+            let (in_queue, in_beside, in_done, in_event) = (
                 queue.clone(),
-                held.clone(),
+                beside.clone(),
                 command_buffer.clone(),
                 event.clone(),
             );
             event
                 .notify_listener(1, move |_| {
-                    let waited = |value| in_event.wait_until_signaled_value(value, PATIENCE);
+                    let waited = |value| in_event.wait_until_signaled_value(value, shortly);
                     let made = in_queue.command_buffer();
                     let lines = vec![
                         ("listener: value 1", format!("{:?}", waited(1))),
                         ("listener: value 2", format!("{:?}", waited(2))),
+                        ("listener: beside committed", answer(in_beside.commit())),
                         (
-                            "listener: held completed",
-                            answer(in_held.wait_until_completed()),
+                            "listener: beside scheduled",
+                            answer(in_beside.wait_until_scheduled()),
+                        ),
+                        (
+                            "listener: beside completed",
+                            answer(in_beside.wait_until_completed()),
                         ),
                         (
                             "listener: done completed",
                             answer(in_done.wait_until_completed()),
                         ),
                         ("listener: room", format!("{:?}", made.as_ref().map(drop))),
-                        (
-                            "listener: a full queue",
-                            answer(in_queue.command_buffer().map(drop)),
-                        ),
                     ];
                     drop(made);
                     let _ = answered.send(lines);
@@ -6190,22 +6207,28 @@ pub(crate) mod on_device {
                     "completed: own completed"
                     | "completed: own scheduled"
                     | "completed: room"
+                    | "listener: beside committed"
+                    | "listener: beside scheduled"
+                    | "listener: beside completed"
                     | "listener: done completed"
                     | "listener: room" => "Ok(())".to_string(),
                     "completed: value 0" | "listener: value 1" => "Ok(true)".to_string(),
+                    "completed: value 1" | "completed: value 1 at once" | "listener: value 2" => {
+                        "Ok(false)".to_string()
+                    }
                     _ => refusal.clone(),
                 };
                 assert_eq!(*got, want, "{name}: {call}");
             }
-            assert_eq!(lines.len(), 16, "{name}: {lines:?}");
+            assert_eq!(lines.len(), 17, "{name}: {lines:?}");
             // Outside a handler the same waits answer as before.
-            assert_eq!(word(&a), 5, "{name}");
+            assert_eq!(word(&a), 6, "{name}");
             assert_eq!(held.status(), CommandBufferStatus::NotEnqueued, "{name}");
             let more = queue.command_buffer().expect("room outside a handler");
             assert!(event
                 .wait_until_signaled_value(1, Duration::ZERO)
                 .expect("a wait outside a handler"));
-            drop((more, held, command_buffer, queue, event));
+            drop((more, held, beside, command_buffer, queue, event));
         });
     }
 

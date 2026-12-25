@@ -323,10 +323,9 @@ impl Device {
     /// Err: [`Refusal::EmptyBuffer`] for a length of 0, [`Refusal::BufferTooLong`] for a length
     /// past [`MAX_BUFFER_LENGTH`] and [`Refusal::BufferPastBlock`] for a range that leaves the
     /// block, where Metal answers nil; [`Error::NoSuchBlock`] for a block the
-    /// consumer does not hold; for a buffer zeroed by a GPU fill, [`Refusal::InScheduledHandler`]
-    /// in a scheduled handler, [`Error::Quiesced`], and [`Error::Vulkan`] where the upload's
-    /// command buffer cannot be made, or what making the zero source returns where a fill copies
-    /// from it and the block-maker thread made none.
+    /// consumer does not hold; for a buffer zeroed by a GPU fill, [`Error::Quiesced`], and
+    /// [`Error::Vulkan`] where the upload's command buffer cannot be made, or what making the zero
+    /// source returns where a fill copies from it and the block-maker thread made none.
     pub fn new_buffer(
         &self,
         block: BlockId,
@@ -378,10 +377,6 @@ impl Device {
     ) -> Result<Buffer, Error> {
         check_length(length)?;
         let block = self.core().placed(block, offset, length)?;
-        // A block the host does not map (Private, or an imported dma-buf) is zeroed by a GPU fill.
-        if block.memory.mapping.is_none() && zero_from.is_some_and(|from| from < length) {
-            crate::command::not_in_scheduled_handler()?;
-        }
         let end = offset + length;
         let contents = contents_at(&block, offset);
         if let Some(from) = zero_from.filter(|&from| from < length) {
@@ -447,10 +442,9 @@ impl Device {
     /// counted in [`Gauges::managed_spilled_bytes`](crate::Gauges::managed_spilled_bytes) while the
     /// buffer lives.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler, on every device; as
-    /// [`Device::new_buffer`], for either range; [`Refusal::ManagedBlockPrivate`] for bytes in a
-    /// Private block; [`Refusal::ManagedCopyMissing`] for no `copy` where
-    /// the device keeps one, [`Refusal::ManagedCopyOnUnified`] for a `copy` where it keeps none
+    /// Err: as [`Device::new_buffer`], for either range; [`Refusal::ManagedBlockPrivate`] for bytes
+    /// in a Private block; [`Refusal::ManagedCopyMissing`] for no `copy` where the device keeps
+    /// one, [`Refusal::ManagedCopyOnUnified`] for a `copy` where it keeps none
     /// [`Refusal::ManagedCopyNotPrivate`] for a `copy` in a Shared block and
     /// [`Refusal::ManagedCopyExported`] for one in an exported block; for a device copy,
     /// [`Error::Quiesced`], and [`Error::Vulkan`] where the upload's command buffer cannot be made,
@@ -530,13 +524,11 @@ impl Device {
     /// owes one, and on a device that keeps no device copy, it submits nothing. A range named or a
     /// commit made during the call is the consumer's race.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`] in
-    /// a completed handler or a listener; [`Refusal::ContentsInFlight`] while a command buffer is
-    /// in flight, whose writes may owe more; [`Error::Vulkan`] where the commit's command buffer
-    /// cannot be made, where its submission fails for want of memory, and with the loss's call and
-    /// result where the device is lost; [`Error::Quiesced`].
+    /// Err: [`Refusal::WaitOnOwnThread`] in a handler or a listener; [`Refusal::ContentsInFlight`]
+    /// while a command buffer is in flight, whose writes may owe more; [`Error::Vulkan`] where the
+    /// commit's command buffer cannot be made, where its submission fails for want of memory, and
+    /// with the loss's call and result where the device is lost; [`Error::Quiesced`].
     pub fn settle_managed_copies(&self) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let core = self.core();
         if crate::device::on_completion_thread(core) {
             return Err(Error::Refused(Refusal::WaitOnOwnThread));
@@ -580,7 +572,6 @@ impl Device {
         copy: Option<(BlockId, u64)>,
         length: u64,
     ) -> Result<Buffer, Error> {
-        crate::command::not_in_scheduled_handler()?;
         check_length(length)?;
         let (block, offset) = bytes;
         let block = self.core().placed(block, offset, length)?;
@@ -643,7 +634,7 @@ impl Device {
     /// [`Metrics::block_zero_fill_bytes`](crate::Metrics::block_zero_fill_bytes) count the fills
     /// and their bytes. A length of 0 zeroes nothing.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::NoSuchBlock`] for a
+    /// Err: [`Error::NoSuchBlock`] for a
     /// block the consumer does not hold; [`Refusal::ZeroRangePastBlock`] for a range that leaves
     /// the block;
     /// [`Refusal::ZeroRangeShared`] for a Shared block, whose bytes the consumer writes through
@@ -651,7 +642,6 @@ impl Device {
     /// cannot be made, or what making the zero source returns where the fill copies from it and
     /// the block-maker thread made none.
     pub fn zero_block_range(&self, block: BlockId, offset: u64, length: u64) -> Result<(), Error> {
-        crate::command::not_in_scheduled_handler()?;
         let block = self.block(block)?;
         let block_len = block.memory.len;
         let end = offset

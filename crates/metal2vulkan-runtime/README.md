@@ -892,7 +892,7 @@ enables it (Chosen by a query, "Capture and replay"):
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
   timeout passed first, a command buffer still held (on an event's value, or for room in its
   queue), running, or behind a completed handler or listener that has not returned. It is refused in
-  a scheduled handler, and in a completed handler or a listener while work is in flight; it answers
+  a handler or a listener while work is in flight, a scheduled handler's own among it; it answers
   the loss on a lost device, and `Error::Quiesced` after a quiesce.
 
 ### The consumer's mappings
@@ -1433,8 +1433,7 @@ wrote, are what the image holds after it (the save runs on the GPU after the sub
 7.9), and a host write once the make returns is the program's, which no later submission from any
 queue touches. Metal's make touches no bytes, and a CPU write to a Shared buffer that no pending GPU
 command uses is defined; a save and write-back at a later submission would let one thread's commit
-revert another thread's write. The make waits for the GPU work already submitted, so it is refused
-in a scheduled handler (`Refusal::InScheduledHandler`). Its wait
+revert another thread's write. The make waits for the GPU work already submitted. Its wait
 for the batch returns only once the batch completed or the device is lost: a `vkWaitSemaphores` that
 fails for want of memory or with `VK_ERROR_UNKNOWN` leaves the batch pending, so the call is made
 again, and no write-back runs after the make returns, with an error or without. The two
@@ -1478,7 +1477,7 @@ and non-device access to the payload", section 11.2.6). `before` may refuse the 
 and `after` is not called. Once `before` returned, `after` is called on every exit of the make: the
 texture made, the make failed (`Error::Quiesced`, or `Error::Vulkan` where the device is lost), or a
 panic unwinding through it. No other make calls either, a refusal ahead of the restore
-(`Refusal::InScheduledHandler`, `Refusal::TextureNotInPlace`, the descriptor's) included, and the
+(`Refusal::TextureNotInPlace`, the descriptor's) included, and the
 make is the same with a fence or without one: an unused seam costs one branch. Metal's make touches
 no bytes, so Metal has no such span.
 
@@ -4989,8 +4988,7 @@ same colour with the larger mantissas.
   writer can still be held for room. A submitted writer may still be running, so host reads
   still need completion.
   Submitted handlers run after the scheduled handlers and before the completed handlers, in the
-  same line (below). The same calls are refused as in a scheduled handler. Hand off
-  work to the consumer's own thread. A buffer without GPU work runs these handlers at
+  same line (below), and may make the same calls. A buffer without GPU work runs these handlers at
   scheduling. One that ends before its final segment is submitted drops them uncalled.
 - What a program may count on of a command buffer's scheduled handlers: they run once it is
   scheduled, in the queue's commit order, one at a time, before its completed handlers; its status
@@ -4999,13 +4997,7 @@ same colour with the larger mantissas.
   command buffer scheduled and its scheduled handlers invoked). They do not hold its submission
   back, so its work may already run on the GPU as they do, as on Metal. One that presents a drawable
   is scheduled once its submission has passed `vkQueueSubmit2`; one that ends without a submission
-  runs them as it retires. A scheduled handler may read the command buffer's status and times,
-  enqueue command buffers, make objects that take no upload, and do the consumer's own work. Each
-  call that may wait for the submit thread is `Refusal::InScheduledHandler` in it, on every device:
-  `commit`, the waits (`wait_until_scheduled`, `wait_until_completed`, `wait_until_signaled_value`),
-  the uploads and readbacks (`replace_region`, `get_bytes`, `zero_block_range`), and the objects
-  that take an upload (`new_managed_buffer`, and `new_buffer` zeroing a buffer in a Private block).
-  Metal runs those calls there.
+  runs them as it retires.
 - The completion side retires command buffers as the progress semaphore reaches them, a submission's
   in commit order: each one's status, the blocks it kept and its place in the queue, then its
   completed handlers, then what it used goes back: its timestamp queries are reset, and its
@@ -5044,14 +5036,20 @@ same colour with the larger mantissas.
   (`complete::COMPLETION_THREADS`), so with 64 handlers inside at once that do not return nothing of
   the device completes until one does: a known gap. In this section "the completion thread" is
   whichever thread runs the round.
-- A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
-  already met answers at once: `wait_until_completed` for a command buffer not yet completed (its
-  own handler's command buffer has), `wait_until_scheduled` for one not yet scheduled,
-  `wait_until_signaled_value` for a value not yet reached (a timed wait too: it is refused, never
-  false at its timeout, since the thread that would observe the value is the one waiting), and
-  `CommandQueue::command_buffer` on a queue whose maximum count are made and not yet completed,
-  which a scheduled handler answers the same way. No wait of the runtime's hangs by construction.
-  A command buffer of a group is seen complete with the group's last: up to the GPU time of the
+- A handler of any kind, and a listener, may make every call a program makes elsewhere, as on Metal
+  (the conformance cases `calls-inside-a-scheduled-handler`, `calls-inside-a-completed-handler` and
+  `calls-inside-a-listener-block`): a commit on any queue, an upload, a readback, and a wait for what
+  another queue does or for a shared event's value, a signal of its own queue's later command buffer
+  included. As such a wait begins, a standby leads at once, not 10 to 20 ms later.
+- What a handler's own queue does only once it returned, no wait inside it ends for: a completion of
+  that queue, its later command buffers' scheduled handlers, and a place in it where its maximum
+  count are made and not yet completed. Metal's wait never returns there; the runtime's is
+  `Refusal::WaitOnOwnThread` at once, and one already met answers at once (`wait_until_completed` for
+  the handler's own command buffer in its completed handler, which on Metal never returns).
+  `Device::wait_idle`, while a command buffer is in flight, and `Device::settle_managed_copies`, which
+  have no Metal counterpart, are refused the same way in any handler or listener. Two handlers of two queues that each wait for
+  the other's command buffer never return, as on Metal.
+- A command buffer of a group is seen complete with the group's last: up to the GPU time of the
   fifteen after it late. Only a queue without room holds a group; one with room sends its next
   command buffer with those already committed and ready behind it, at most four while none of
   its command buffers retires. Without a wait or a hint, the lateness grows only while the queue
@@ -5460,9 +5458,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the same two shapes, with about 100 ms of spins after the signal, the waiter ended 0.01 to 0.08
   ms after the signalling command buffer started, and 0.13 to 0.15 ms after the host's set
   (`crates/metal2vulkan-conformance/probes/cross_queue_event_stall.m`).
-- A `set_signaled_value` made inside a command buffer's scheduled handler, or one that cannot
-  allocate the memory for them, does not send the commands the CPU set of indirect command buffers
-  since the last commit: a command buffer committed before they were set, which the value lets go,
+- A `set_signaled_value` that cannot allocate the memory for them does not send the commands the CPU
+  set of indirect command buffers since the last commit: a command buffer committed before they were set, which the value lets go,
   runs the commands as they stood at its commit. They go with the next commit.
 - On NVIDIA each submission pays the driver's latency per submission. The runtime submits each
   command buffer as soon as it can, with those of its queue already committed and ready behind
