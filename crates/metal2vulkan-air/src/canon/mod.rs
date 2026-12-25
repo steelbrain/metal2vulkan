@@ -97,9 +97,9 @@
 //!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
 //!    the entry block where nothing on any path before it may write device memory and no other
 //!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
-//!    (`const_hoist`). **Program-scope buffer bindings**: each load of the pointer a bound buffer's
-//!    global holds becomes a read of the entry's parameter of that buffer, its own or one appended
-//!    (`global_binding`). **Global built-in
+//!    (`const_hoist`). **Program-scope bindings**: each load of the pointer or handle the
+//!    global of a bound buffer, texture, sampler or threadgroup memory holds becomes a read of the
+//!    entry's parameter of that argument, its own or one appended (`global_binding`). **Global built-in
 //!    variables**: each `air.get_*` read of a program-scope built-in becomes a read of a built-in
 //!    parameter appended to the entry (`global_builtin`); in OpenCL mode, first, the entry takes
 //!    the three hidden buffers, each OpenCL C work-item read becomes a read of its built-in or of
@@ -817,8 +817,8 @@ pub fn specialize_dynamic(
     } else {
         (body, None)
     };
-    // Program-scope buffer bindings: each load of a bound buffer's pointer becomes a read of the
-    // entry's own parameter of that buffer, or of one added to it.
+    // Program-scope bindings: each load of a bound argument's pointer or handle becomes a read of
+    // the entry's own parameter of that argument, or of one added to it.
     let (body, bound) = global_binding::expand(body, &mut parts, ep, &abi.global_bindings, m)?;
     // Global built-in variables: each read becomes a read of a built-in parameter added to the
     // entry, but one Metal refuses in the entry's stage.
@@ -851,7 +851,7 @@ pub fn specialize_dynamic(
     if let Some(first) = hidden {
         ep = opencl::entry(ep, first)?;
     }
-    // The buffer parameters the program-scope bindings' reads became, each at a slot no other
+    // The parameters the program-scope bindings' reads became, each at a slot no other
     // parameter binds.
     global_binding::shared_slot(&ep.name, &ep.params, &bound)?;
     ep.params.extend(bound);
@@ -884,7 +884,7 @@ pub fn specialize_dynamic(
     interface::unobserved_code(&mut parts, func, &ep, m)?;
     let pruned = prune::prune(parts, func, m)?;
     // A program-scope binding whose global the entry still reaches was read other than as a
-    // buffer parameter.
+    // parameter.
     global_binding::left(&ep.name, &abi.global_bindings, |g| {
         pruned.gmap.get(g.index()).copied().flatten().is_some()
     })?;

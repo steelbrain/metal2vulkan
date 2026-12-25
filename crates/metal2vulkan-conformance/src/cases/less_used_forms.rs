@@ -24,6 +24,7 @@ use super::frame_steps::{at_depth, CORNERS};
 use super::surface_composites::{FIXTURE, FORMAT, SIZE};
 use crate::case::{Abort, ArgumentSlot, Handle, SamplerSpec};
 use crate::compute_pass::{ComputeStep, PassResource, USAGE_READ};
+use crate::degradation::Degradation;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, TargetSpec,
@@ -40,7 +41,12 @@ use metal2vulkan::metal::{
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
-        Scene::new("resources-bound-at-program-scope", at_program_scope),
+        // A sampler the program binds, in a slot or in an argument buffer, may take pixel
+        // coordinates for all the shader knows.
+        Scene::new("resources-bound-at-program-scope", at_program_scope).announcing(&[
+            Degradation::PixelSamplerScaling,
+            Degradation::ArgumentPixelSamplerScaling,
+        ]),
         Scene::new("depth-resolved-into-textures-no-pass-renders", resolved),
         Scene::new("ragged-grid-over-full-threadgroup-memory", ragged),
         Scene::new(

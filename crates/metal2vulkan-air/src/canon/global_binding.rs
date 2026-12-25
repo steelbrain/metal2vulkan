@@ -1,80 +1,222 @@
-//! Program-scope buffer bindings as buffer parameters.
+//! Program-scope bindings as parameters of the entry.
 //!
-//! MSL 3.2 lets a program bind a buffer at program scope (`constant T * constant p
-//! [[buffer(n)]];`), which every function may read. `xcrun metal` 32023.922 makes it a
-//! constant-space global, externally initialized and `undef`, makes each read of it (`&p`
-//! included) a load of the pointer it holds, and lists it in `!air.global_bindings`
+//! MSL 3.2 lets a program bind a buffer, an argument buffer, a texture, a sampler, an array of
+//! textures or samplers, or threadgroup memory at program scope (`constant T * constant p
+//! [[buffer(n)]];`, `constant texture2d<float> t [[texture(n)]];`, `threadgroup T * constant p
+//! [[threadgroup(n)]];`), which every function may read. `xcrun metal` makes each a constant-space
+//! global, externally initialized and `undef`, that holds the pointer or handle, or the handles of
+//! an array; makes each read of it (`&p` included) a load; and lists it in `!air.global_bindings`
 //! ([`GlobalBinding`]). Metal fills it from the executing stage's own argument table: measured on
 //! an Apple M3 Max under macOS 27.0.1, a kernel's global reads and writes the buffer bound at its
 //! index, a vertex and a fragment function that read one global each read their own stage's buffer
 //! there, and two globals of one type at one index, or a global and a parameter of one type, read
-//! the one buffer bound there. So `expand` makes each load of a bound buffer's pointer a read of a
-//! parameter of the entry: its own parameter of the binding's role and type where it takes one,
-//! else one `expand` adds, shared by the bindings of one role and type. Lowering then binds an
-//! added parameter where a `[[buffer(n)]]` parameter binds.
+//! the one buffer bound there. So [`expand`] makes each such load a read of a parameter of the
+//! entry: its own parameter of the binding's role and type where it takes one, else one `expand`
+//! adds, shared by the bindings of one role and type. Lowering then binds an added parameter where
+//! a parameter of its role binds.
 //!
-//! Three shapes stay refused, each where it is found: an added parameter whose slot another
-//! parameter of the entry binds ([`shared_slot`]), and, through what pruning keeps, any read of a
-//! binding that did not become a parameter ([`left`]): a texture's, a sampler's or threadgroup
-//! memory's, or another read of a buffer's.
+//! A pointer or a handle is the parameter itself. An array of handles is a parameter that points
+//! to them in thread memory, as Apple's compiler passes one: the address each load reads is built
+//! again from that parameter, with the same indices.
+//!
+//! What stays refused, each where it is found: an added parameter whose slot another parameter of
+//! the entry binds ([`shared_slot`]), and, through what pruning keeps, any read of a binding that
+//! did not become a parameter ([`left`]): an array whose address goes elsewhere than to a load, a
+//! read of a pointer's bits, or a binding of another role.
 
 use crate::abi::{AbiInt, EntryPoint, GlobalBinding, ParamBinding, ParamRole, Slot};
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, Location, Unsupported};
-use crate::ir::{AddrSpace, ArgIdx, Body, Const, GlobalId, InstKind, ModuleParts, TypeId, Value};
+use crate::ir::{AddrSpace, ArgIdx, Body, CastOp, Const, ConstExpr, ConstId, GlobalId};
+use crate::ir::{Inst, InstKind, ModuleParts, Type, TypeId, Value};
 
 use super::interface;
-use super::rewrite::{append_params, apply, scoped, BodyEdit};
+use super::rewrite::{append_params, entry_params, expand as rebuild, invariant, Becomes, Renamed};
 
-/// The space of the pointer a load of binding `b`'s global reads, where `expand` makes such a load
-/// a parameter: `b` binds one buffer of the device or constant space at a stated slot.
-fn buffer_space(b: &GlobalBinding) -> Option<AddrSpace> {
-    match &b.role {
-        ParamRole::Buffer(arg)
-            if matches!(arg.space, AddrSpace::Device | AddrSpace::Constant)
-                && matches!(
-                    arg.location,
-                    Slot {
-                        index: AbiInt::Const(_),
-                        count: AbiInt::Const(1)
-                    }
-                ) =>
-        {
-            Some(arg.space)
-        }
-        _ => None,
-    }
+/// What the global of a binding that `expand` makes a parameter holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// A pointer into this space: a buffer's, threadgroup memory's, or a texture or sampler handle.
+    Pointer(AddrSpace),
+    /// Several texture or sampler handles, each a pointer of this space.
+    Handles(AddrSpace),
 }
 
-/// The binding of `bindings` whose global the load `kind` of a value of type `ty` reads, when
-/// `expand` makes the load a parameter.
-fn bound<'b>(
-    parts: &ModuleParts,
-    bindings: &'b [GlobalBinding],
-    kind: &InstKind,
-    ty: TypeId,
-) -> Option<&'b GlobalBinding> {
-    let InstKind::Load {
-        ptr: Value::Const(c),
-        volatile: false,
-        atomic: None,
-        ..
-    } = kind
+/// What binding `b`'s global holds, where its role and its stated slot are ones `expand` takes.
+fn holds(b: &GlobalBinding) -> Option<Holds> {
+    let (space, location, handle) = match &b.role {
+        ParamRole::Buffer(arg) | ParamRole::ArgumentBuffer(arg)
+            if matches!(arg.space, AddrSpace::Device | AddrSpace::Constant) =>
+        {
+            (arg.space, arg.location, false)
+        }
+        ParamRole::Threadgroup(arg) => (AddrSpace::Threadgroup, arg.location, false),
+        ParamRole::Texture(arg) => (AddrSpace::Device, arg.location, true),
+        ParamRole::Sampler { location } => (AddrSpace::Constant, *location, true),
+        _ => return None,
+    };
+    let Slot {
+        index: AbiInt::Const(_),
+        count: AbiInt::Const(count),
+    } = location
     else {
         return None;
     };
-    let Some(Const::GlobalAddr(g)) = parts.consts.get(*c).map(|k| &k.value) else {
-        return None;
-    };
-    let b = bindings.iter().find(|b| b.global == *g)?;
-    (parts.types.ptr_space(ty) == Some(buffer_space(b)?)).then_some(b)
+    match (count, handle) {
+        (1, _) => Some(Holds::Pointer(space)),
+        (_, true) => Some(Holds::Handles(space)),
+        (_, false) => None,
+    }
 }
 
-/// Make each load of a bound buffer's pointer in the entry `ep`'s `body` a read of a parameter
-/// (see the module), returning the new body and the parameters added for them (none, and `body`
-/// unchanged, when it loads none).
+/// The address steps [`root`] follows.
+const STEPS: usize = 64;
+
+/// The global address `v` is computed from through `getelementptr`s and bitcasts, instructions or
+/// constant expressions, and whether it is the global's own address.
+fn root(body: &Body, parts: &ModuleParts, v: Value) -> Option<(GlobalId, bool)> {
+    let (mut v, mut whole) = (v, true);
+    for _ in 0..STEPS {
+        v = match v {
+            Value::Inst(i) => match &body.insts.get(i)?.kind {
+                InstKind::Gep { base, .. } => *base,
+                InstKind::Cast {
+                    op: CastOp::Bitcast,
+                    v,
+                } => *v,
+                _ => return None,
+            },
+            Value::Const(c) => match &parts.consts.get(c)?.value {
+                Const::GlobalAddr(g) => return Some((*g, whole)),
+                Const::Expr(ConstExpr::Gep { ops, .. }) => Value::Const(*ops.first()?),
+                Const::Expr(ConstExpr::Cast {
+                    op: CastOp::Bitcast,
+                    ops: [c],
+                }) => Value::Const(*c),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        whole = false;
+    }
+    None
+}
+
+/// The binding of `bindings` whose global the load `inst` reads, when `expand` makes the load a
+/// parameter's: a pointer or handle loaded from the global's own address, or a handle loaded from
+/// an address in the global of an array.
+fn bound<'b>(
+    body: &Body,
+    parts: &ModuleParts,
+    bindings: &'b [GlobalBinding],
+    inst: &Inst,
+) -> Option<&'b GlobalBinding> {
+    let InstKind::Load {
+        ptr,
+        volatile: false,
+        atomic: None,
+        ..
+    } = inst.kind
+    else {
+        return None;
+    };
+    let (global, whole) = root(body, parts, ptr)?;
+    let b = bindings.iter().find(|b| b.global == global)?;
+    let space = parts.types.ptr_space(inst.ty)?;
+    match holds(b)? {
+        Holds::Pointer(held) => whole && held == space,
+        Holds::Handles(held) => held == space,
+    }
+    .then_some(b)
+}
+
+/// Whether every use the body makes of an address in `b`'s global is a step to another or a load
+/// [`bound`] takes, so that no instruction keeps an address `expand` gives another type.
+fn followed(
+    body: &Body,
+    parts: &ModuleParts,
+    bindings: &[GlobalBinding],
+    b: &GlobalBinding,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    for (_, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let step = matches!(
+            inst.kind,
+            InstKind::Gep { .. }
+                | InstKind::Cast {
+                    op: CastOp::Bitcast,
+                    ..
+                }
+        );
+        if step || bound(body, parts, bindings, inst).is_some() {
+            continue;
+        }
+        let mut other = false;
+        inst.kind.for_each_value(|v| {
+            other |= root(body, parts, v).is_some_and(|(g, _)| g == b.global);
+        });
+        if other {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The address `v`, in the global of an array of handles, as one in thread memory from the
+/// parameter `param` that points to them. An instruction's is the one its own step became; a
+/// constant's is built here.
+fn address(
+    parts: &mut ModuleParts,
+    out: &mut Body,
+    renamed: &Renamed,
+    v: Value,
+    (thread, param): (TypeId, Value),
+    m: &mut Meter,
+) -> Result<Value, Error> {
+    let mut steps: Vec<ConstId> = Vec::new();
+    let mut v = v;
+    loop {
+        m.tick(1)?;
+        let Value::Const(c) = v else {
+            return Ok(renamed.value(v));
+        };
+        match parts.consts.get(c).map(|c| &c.value) {
+            Some(Const::GlobalAddr(_)) => break,
+            Some(Const::Expr(ConstExpr::Gep { ops, .. })) => {
+                steps.push(c);
+                v = Value::Const(*ops.first().ok_or_else(|| invariant("a constant address"))?);
+            }
+            Some(Const::Expr(ConstExpr::Cast { ops: [c], .. })) => v = Value::Const(*c),
+            _ => return Err(invariant("an address in no global")),
+        }
+    }
+    let mut at = param;
+    for c in steps.into_iter().rev() {
+        let Some(Const::Expr(ConstExpr::Gep {
+            src_ty,
+            inbounds,
+            ops,
+        })) = parts.consts.get(c).map(|c| &c.value)
+        else {
+            return Err(invariant("a constant address"));
+        };
+        let kind = InstKind::Gep {
+            src_ty: *src_ty,
+            base: at,
+            indices: ops.iter().skip(1).map(|&c| Value::Const(c)).collect(),
+            inbounds: *inbounds,
+        };
+        at = Value::Inst(out.push_inst(Inst { ty: thread, kind }, m)?);
+    }
+    Ok(at)
+}
+
+/// Make each load of a binding's global in the entry `ep`'s `body` a read of a parameter (see the
+/// module), returning the new body and the parameters added for them (none, and `body` unchanged,
+/// when it loads none).
 pub(super) fn expand(
-    mut body: Body,
+    body: Body,
     parts: &mut ModuleParts,
     ep: &EntryPoint,
     bindings: &[GlobalBinding],
@@ -83,18 +225,33 @@ pub(super) fn expand(
     if bindings.is_empty() {
         return Ok((body, Vec::new()));
     }
+    // An array is read through its parameter only where nothing else holds an address in it.
+    let mut read: Vec<GlobalBinding> = Vec::new();
+    for b in bindings {
+        let whole = matches!(holds(b), Some(Holds::Pointer(_)));
+        if whole || followed(&body, parts, bindings, b, m)? {
+            m.reserve(&mut read, 1)?;
+            read.push(b.clone());
+        }
+    }
+    let space = AddrSpace::Thread;
+    let thread = parts.types.intern(Type::Ptr { space }, m)?;
     // The parameters to add, in the order the body first loads them: one per role and type.
     let mut added: Vec<(&GlobalBinding, TypeId)> = Vec::new();
     let mut loads = false;
     for (_, inst) in body.insts.iter() {
         m.tick(1)?;
-        let Some(b) = bound(parts, bindings, &inst.kind, inst.ty) else {
+        let Some(b) = bound(&body, parts, &read, inst) else {
             continue;
         };
         loads = true;
-        if own(ep, b).is_none() && !added.iter().any(|(a, _)| alike(a, b)) {
+        let ty = match holds(b) {
+            Some(Holds::Handles(_)) => thread,
+            _ => inst.ty,
+        };
+        if own(parts, ep, b, ty)?.is_none() && !added.iter().any(|(a, _)| alike(a, b)) {
             m.reserve(&mut added, 1)?;
-            added.push((b, inst.ty));
+            added.push((b, ty));
         }
     }
     if !loads {
@@ -106,22 +263,55 @@ pub(super) fn expand(
         let tys: Vec<TypeId> = added.iter().map(|&(_, ty)| ty).collect();
         append_params(parts, ep.func, &tys, m)?
     };
-    let param = |b: &GlobalBinding| -> Option<u32> {
-        own(ep, b).or_else(|| {
-            let at = added.iter().position(|(a, _)| alike(a, b))?;
-            first.checked_add(u32::try_from(at).ok()?)
-        })
+    let param = |parts: &ModuleParts, b: &GlobalBinding, ty: TypeId| -> Result<Value, Error> {
+        let at = match added.iter().position(|(a, _)| alike(a, b)) {
+            Some(at) => u32::try_from(at).ok().and_then(|at| first.checked_add(at)),
+            None => own(parts, ep, b, ty)?,
+        };
+        at.map(|p| Value::Arg(ArgIdx::new(p)))
+            .ok_or_else(|| invariant("a binding without its parameter"))
     };
-    scoped(m, |m, held| {
-        let mut edit = BodyEdit::keep_all(&body, m, held)?;
-        for (i, inst) in body.insts.iter() {
-            m.tick(1)?;
-            if let Some(p) = bound(parts, bindings, &inst.kind, inst.ty).and_then(param) {
-                edit.replace(i, Value::Arg(ArgIdx::new(p)));
+    let body = rebuild(
+        &body,
+        parts,
+        |parts, out, (i, inst), renamed, m| {
+            if let Some(b) = bound(&body, parts, &read, inst) {
+                if matches!(holds(b), Some(Holds::Pointer(_))) {
+                    return param(parts, b, inst.ty).map(Becomes::Value);
+                }
             }
-        }
-        apply(&mut body, &edit, &|c| c, m)
-    })?;
+            let from = match &inst.kind {
+                InstKind::Load { ptr, .. } => *ptr,
+                InstKind::Gep { .. } | InstKind::Cast { .. } => Value::Inst(i),
+                _ => return Ok(Becomes::Itself),
+            };
+            let table = root(&body, parts, from)
+                .and_then(|(g, _)| read.iter().find(|b| b.global == g))
+                .filter(|b| matches!(holds(b), Some(Holds::Handles(_))));
+            let Some(b) = table else {
+                return Ok(Becomes::Itself);
+            };
+            let to = (thread, param(parts, b, thread)?);
+            let mut kind = renamed.kind(&inst.kind);
+            let ty = match (&inst.kind, &mut kind) {
+                (InstKind::Load { ptr: old, .. }, InstKind::Load { ptr, .. }) => {
+                    *ptr = address(parts, out, renamed, *old, to, m)?;
+                    inst.ty
+                }
+                (InstKind::Gep { base: old, .. }, InstKind::Gep { base, .. }) => {
+                    *base = address(parts, out, renamed, *old, to, m)?;
+                    thread
+                }
+                (InstKind::Cast { v, .. }, _) => {
+                    return address(parts, out, renamed, *v, to, m).map(Becomes::Value);
+                }
+                _ => return Err(invariant("a step of an address")),
+            };
+            let new = out.push_inst(Inst { ty, kind }, m)?;
+            Ok(Becomes::Value(Value::Inst(new)))
+        },
+        m,
+    )?;
     let params = added
         .iter()
         .zip(first..)
@@ -142,17 +332,27 @@ fn alike(a: &GlobalBinding, b: &GlobalBinding) -> bool {
     a.role == b.role && a.ty == b.ty
 }
 
-/// The parameter of `ep` that binding `b`'s reads read: one of its role and type that no predicate
-/// gates and that the entry uses.
-fn own(ep: &EntryPoint, b: &GlobalBinding) -> Option<u32> {
-    ep.params
+/// The parameter of `ep`, of type `ty`, that binding `b`'s reads read: one of its role and type that
+/// no predicate gates and that the entry uses.
+fn own(
+    parts: &ModuleParts,
+    ep: &EntryPoint,
+    b: &GlobalBinding,
+    ty: TypeId,
+) -> Result<Option<u32>, Error> {
+    let types = entry_params(parts, ep.func)?;
+    Ok(ep
+        .params
         .iter()
-        .find(|p| p.role == b.role && p.ty == b.ty && p.predicate.is_none() && !p.unused)
-        .map(|p| p.param)
+        .find(|p| {
+            let same = p.role == b.role && p.ty == b.ty && p.predicate.is_none() && !p.unused;
+            same && types.get(p.param as usize) == Some(&ty)
+        })
+        .map(|p| p.param))
 }
 
-/// Refuse the first of the `added` parameters whose buffer slot a present parameter of the entry
-/// `params`, or an earlier added one, also binds: Metal reads the one buffer bound there through
+/// Refuse the first of the `added` parameters whose slot a present parameter of the entry
+/// `params`, or an earlier added one, also binds: Metal reads the one argument bound there through
 /// both, which two parameters do not model.
 pub(super) fn shared_slot(
     name: &DiagName,
@@ -182,13 +382,8 @@ pub(super) fn left(
     let Some(b) = bindings.iter().find(|b| kept(b.global)) else {
         return Ok(());
     };
-    let feature = match buffer_space(b) {
-        Some(_) => Feature::ProgramScopeRead,
-        None => Feature::ProgramScopeResource,
-    };
-    Err(refused(feature, name, b.name.clone()))
+    Err(refused(Feature::ProgramScopeRead, name, b.name.clone()))
 }
-
 /// `feature`, refused in entry `name` at the binding named `binding`.
 fn refused(feature: Feature, name: &DiagName, binding: Option<DiagName>) -> Error {
     let refusal = Unsupported::not_implemented(feature).at(Location::metadata(

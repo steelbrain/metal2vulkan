@@ -1,6 +1,6 @@
-//! Program-scope buffer bindings become buffer parameters: each load of the pointer a bound
-//! buffer's global holds is a read of the entry's own parameter of that buffer, or of one
-//! appended to it, one per role and type; what stays a read of a bound global is refused.
+//! Program-scope bindings become parameters: each load of the pointer or handle a bound argument's
+//! global holds is a read of the entry's own parameter of that argument, or of one appended to it,
+//! one per role and type; what stays a read of a bound global is refused.
 
 use super::*;
 use crate::abi::GlobalBinding;
@@ -11,11 +11,16 @@ use crate::ir::Type;
 /// space holding a pointer, externally initialized and `undef`.
 fn bound_global(m: &mut ModuleBuilder, name: &str) -> GlobalId {
     let ptr = m.ptr(AddrSpace::Constant);
-    let undef = m.constant(ptr, Const::Undef);
+    bound_global_of(m, name, ptr)
+}
+
+/// [`bound_global`] of a value of type `value_ty`.
+fn bound_global_of(m: &mut ModuleBuilder, name: &str, value_ty: TypeId) -> GlobalId {
+    let undef = m.constant(value_ty, Const::Undef);
     let name = m.sym(name);
     m.global(Global {
         name,
-        value_ty: ptr,
+        value_ty,
         space: AddrSpace::Constant,
         constant: true,
         init: Some(undef),
@@ -179,7 +184,7 @@ fn a_bound_buffer_at_another_argument_s_slot_is_refused() {
 }
 
 /// A read of a bound buffer's global other than a load of its pointer (here its bits as an
-/// `i64`) is refused, as is any read of threadgroup memory bound at program scope.
+/// `i64`) is refused, as is a load of a pointer into another space than its role's.
 #[test]
 fn a_bound_global_read_otherwise_is_refused() {
     let bits = |f: &mut FunctionBuilder<'_>, [c, _, _]: [Value; 3]| {
@@ -203,6 +208,155 @@ fn a_bound_global_read_otherwise_is_refused() {
     };
     assert_eq!(
         refusal(entry_with(|_, _| {}, threadgroup)),
-        Feature::ProgramScopeResource
+        Feature::ProgramScopeRead
     );
+}
+
+/// `kernel k(device i32* out [[buffer(0)]])` over a bound texture `t`, two bound samplers `s` and
+/// bound threadgroup memory `g`. It stores to `out` whether a handle is null, of `t`, of `s[0]`,
+/// `s[1]` and `s[*out]`, then `*g`, then what `extra` adds over the samplers' address.
+fn handles(extra: impl FnOnce(&mut FunctionBuilder<'_>, Value)) -> Result<Entry, Error> {
+    let mut m = ModuleBuilder::new();
+    let (void, i1t, i32t, i64t) = (m.void(), m.int(1), m.int(32), m.int(64));
+    let device = m.ptr(AddrSpace::Device);
+    let constant = m.ptr(AddrSpace::Constant);
+    let threadgroup = m.ptr(AddrSpace::Threadgroup);
+    let two = m.array(constant, 2);
+    let t = bound_global_of(&mut m, "t", device);
+    let s = bound_global_of(&mut m, "s", two);
+    let g = bound_global_of(&mut m, "g", threadgroup);
+    let [at_t, at_s, at_g] = [t, s, g].map(|g| m.global_addr(g));
+    let Value::Const(base) = at_s else {
+        unreachable!()
+    };
+    let [zero, one] = [0, 1].map(|v| m.constant(i64t, Const::Int(v)));
+    let second = Const::Expr(ConstExpr::Gep {
+        src_ty: two,
+        inbounds: true,
+        ops: Box::new([base, zero, one]),
+    });
+    let second = Value::Const(m.constant(constant, second));
+    let [no_texture, no_sampler] =
+        [device, constant].map(|ty| Value::Const(m.constant(ty, Const::Null)));
+    let fty = m.fn_ty(void, &[device]);
+    let mut f = m.define("k", fty);
+    let index = load(&mut f, i32t, arg(0));
+    let index = f.push(i64t, InstKind::cast(CastOp::ZExt, index));
+    let kind = InstKind::Gep {
+        src_ty: two,
+        base: at_s,
+        indices: Box::new([Value::Const(zero), index]),
+        inbounds: true,
+    };
+    let chosen = f.push(constant, kind);
+    for (ty, at, null) in [
+        (device, at_t, no_texture),
+        (constant, at_s, no_sampler),
+        (constant, second, no_sampler),
+        (constant, chosen, no_sampler),
+    ] {
+        let handle = load(&mut f, ty, at);
+        let kind = InstKind::ICmp {
+            pred: IntPredicate::Eq,
+            a: handle,
+            b: null,
+        };
+        let is_null = f.push(i1t, kind);
+        let word = f.push(i32t, InstKind::cast(CastOp::ZExt, is_null));
+        store(&mut f, word, arg(0));
+    }
+    let memory = load(&mut f, threadgroup, at_g);
+    let word = load(&mut f, i32t, memory);
+    store(&mut f, word, arg(0));
+    extra(&mut f, at_s);
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let mut abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
+    let texture = TextureArg {
+        location: slot(4),
+        access: Access::Sample,
+        raster_order_group: None,
+    };
+    let samplers = Slot {
+        index: AbiInt::Const(2),
+        count: AbiInt::Const(2),
+    };
+    let ParamRole::Buffer(memory) = buffer_role(0, AddrSpace::Threadgroup, Access::ReadWrite)
+    else {
+        unreachable!()
+    };
+    abi.global_bindings = vec![
+        binding(t, ParamRole::Texture(texture), "t"),
+        binding(s, ParamRole::Sampler { location: samplers }, "s"),
+        binding(g, ParamRole::Threadgroup(memory), "g"),
+    ];
+    specialize(module, &abi, &request(&[]), &mut meter())
+}
+
+/// A bound texture's handle and bound threadgroup memory's pointer are parameters of their own
+/// types, and an array of bound samplers one thread pointer to its handles, which its three loads
+/// read at the element each names; no global is left.
+#[test]
+fn bound_handles_and_threadgroup_memory_become_parameters() {
+    let e = handles(|_, _| {}).unwrap();
+    let f = e.module.func(e.func).unwrap();
+    let types = e.module.types();
+    let Some(Type::Function { params, .. }) = types.get(f.ty) else {
+        panic!("the entry's type is not a function");
+    };
+    let spaces: Vec<_> = params.iter().map(|&p| types.ptr_space(p)).collect();
+    let want = [
+        AddrSpace::Device,
+        AddrSpace::Device,
+        AddrSpace::Thread,
+        AddrSpace::Threadgroup,
+    ];
+    assert_eq!(spaces, want.map(Some));
+    let roles: Vec<_> = e.ep.params.iter().map(|p| &p.role).collect();
+    assert!(
+        matches!(
+            roles[..],
+            [
+                ParamRole::Buffer(_),
+                ParamRole::Texture(_),
+                ParamRole::Sampler { .. },
+                ParamRole::Threadgroup(_)
+            ]
+        ),
+        "{roles:?}"
+    );
+    let text = body_text(&e);
+    assert_eq!(e.module.parts().globals.len(), 0, "{text}");
+    let steps = text.lines().filter(|l| l.contains("getelementptr"));
+    assert_eq!(steps.filter(|l| l.contains("%a2")).count(), 2, "{text}");
+}
+
+/// An array of bound samplers whose address is compared, not only loaded through, is refused.
+#[test]
+fn a_bound_array_whose_address_is_kept_is_refused() {
+    let compared = |f: &mut FunctionBuilder<'_>, s: Value| {
+        let (i1t, i32t, constant) = {
+            let m = f.module();
+            (m.int(1), m.int(32), m.ptr(AddrSpace::Constant))
+        };
+        let null = Value::Const(f.module().constant(constant, Const::Null));
+        let index = load(f, i32t, arg(0));
+        let kind = InstKind::Gep {
+            src_ty: constant,
+            base: s,
+            indices: Box::new([index]),
+            inbounds: true,
+        };
+        let at = f.push(constant, kind);
+        let kind = InstKind::ICmp {
+            pred: IntPredicate::Eq,
+            a: at,
+            b: null,
+        };
+        let is_null = f.push(i1t, kind);
+        let word = f.push(i32t, InstKind::cast(CastOp::ZExt, is_null));
+        store(f, word, arg(0));
+    };
+    assert_eq!(refusal(handles(compared)), Feature::ProgramScopeRead);
 }

@@ -7957,7 +7957,6 @@ variant	metal2vulkan-air::error::Feature::PrivateMemory	PrivateMemory
 variant	metal2vulkan-air::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
 variant	metal2vulkan-air::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan-air::error::Feature::ProgramScopeRead	ProgramScopeRead
-variant	metal2vulkan-air::error::Feature::ProgramScopeResource	ProgramScopeResource
 variant	metal2vulkan-air::error::Feature::ProgramScopeSharedSlot	ProgramScopeSharedSlot
 variant	metal2vulkan-air::error::Feature::PullModelInterpolation	PullModelInterpolation
 variant	metal2vulkan-air::error::Feature::PushWindow	PushWindow
@@ -10108,7 +10107,6 @@ variant	metal2vulkan::error::Feature::PrivateMemory	PrivateMemory
 variant	metal2vulkan::error::Feature::PrivateRenderState	PrivateRenderState(PrivateRenderField)
 variant	metal2vulkan::error::Feature::ProgramScopeLinked	ProgramScopeLinked
 variant	metal2vulkan::error::Feature::ProgramScopeRead	ProgramScopeRead
-variant	metal2vulkan::error::Feature::ProgramScopeResource	ProgramScopeResource
 variant	metal2vulkan::error::Feature::ProgramScopeSharedSlot	ProgramScopeSharedSlot
 variant	metal2vulkan::error::Feature::PullModelInterpolation	PullModelInterpolation
 variant	metal2vulkan::error::Feature::PushWindow	PushWindow

@@ -1071,14 +1071,8 @@ pub enum Feature {
     /// Metal's) set to a value whose effect the translation has not built: the property it names
     /// ([`PrivateRenderField`]). Metal's answer for each was measured; building it is open work.
     PrivateRenderState(PrivateRenderField),
-    /// A texture, a sampler or threadgroup memory bound at program scope (MSL 3.2's
-    /// `!air.global_bindings`), one or an array, that the entry reads: only a bound buffer becomes
-    /// a parameter. Metal takes each: an Apple M3 Max under macOS 27.0.1 runs kernels that read a
-    /// bound texture and sampler, a bound sampler array and bound threadgroup memory.
-    /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
-    ProgramScopeResource,
-    /// A buffer bound at program scope at a slot that a parameter of the entry, or another binding
-    /// it reads, binds with another role or type. Metal takes it: on an Apple M3 Max under macOS
+    /// An argument bound at program scope (MSL 3.2's `!air.global_bindings`) at a slot that a
+    /// parameter of the entry, or another binding it reads, binds with another role or type. Metal takes it: on an Apple M3 Max under macOS
     /// 27.0.1, a `device float *` and a `constant uint *` bound at one index read the one buffer
     /// bound there.
     /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
@@ -1089,9 +1083,10 @@ pub enum Feature {
     /// stage binds at the global's index.
     /// Basis: metal-takes (an Apple M3 Max under macOS 27.0.1)
     ProgramScopeLinked,
-    /// A read of a buffer bound at program scope other than a load of the pointer its global
-    /// holds. `xcrun metal` 32023.922 writes every read so, `&p` included, so only other AIR reaches
-    /// it.
+    /// A read of an argument bound at program scope other than a load of the pointer or handle its
+    /// global holds (`xcrun metal` 32023.928 writes every read as one, `&p` and a copied array of
+    /// textures included), a read of an acceleration structure or a function table bound there, and
+    /// one of an argument whose index a function constant sets.
     ProgramScopeRead,
     /// A generic pointer (MSL 4.1's `addrspace(8)`) that canonicalization cannot make a pointer of
     /// one address space, by how it comes to hold a space only the run knows

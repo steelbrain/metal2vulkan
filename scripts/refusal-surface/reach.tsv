@@ -130,8 +130,7 @@ ratemap	SampleCount	rare	a rate map axis of more distinct samples than measured 
 budget	Time	none	a translation past its deadline: a defect of ours to fix on any supported input (AGENTS.md: 20 seconds)
 feature	PrivateRenderState	none	Apple-private pipeline fields of OpenGL on Metal (no public header)
 feature	CommandPredication	none	Apple-private command predication on a device without buffer device addresses
-feature	ProgramScopeResource	app	MSL 3.2 textures, samplers and threadgroup memory bound at program scope (macOS 15 and later)
-feature	ProgramScopeSharedSlot	rare	MSL 3.2 program-scope buffers aliasing another argument of another type at one index
+feature	ProgramScopeSharedSlot	rare	MSL 3.2 program-scope arguments aliasing another argument of another type at one index
 feature	ProgramScopeLinked	rare	MSL 3.2 program-scope bindings in a linked visible function or a dynamic library
-feature	ProgramScopeRead	none	a read of a program-scope buffer's global that Apple's compiler is not seen to write
+feature	ProgramScopeRead	none	a read of a program-scope argument's global that Apple's compiler is not seen to write
 feature	GenericPointer	system	MSL 4.1 generic pointers held in memory or of two spaces (macOS 27 and later)

@@ -83,7 +83,6 @@ feature	PrivateMemory	host ?
 feature	Reflection	owed
 feature	IndirectRenderState	owed
 feature	GlobalBuiltinInFragment	metal
-feature	ProgramScopeResource	case resources-bound-at-program-scope
 feature	ProgramScopeSharedSlot	owed
 feature	ProgramScopeLinked	owed
 feature	GenericPointer	owed
