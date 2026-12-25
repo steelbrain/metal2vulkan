@@ -96,7 +96,8 @@ fn an_identity_names_the_part_that_differs() {
 /// a capture, and what a replay makes from them that the fields do not say. A change of any of it
 /// is another version: add a line, and never edit one a build was released with.
 #[cfg(unix)]
-const MEANT: [(u32, &str); 1] = [(
+const MEANT: [(u32, &str); 2] = [
+    (
     1,
     "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
      opaque_buffer_address: 5, opaque_memory_address: 6, imported: true }; unit 0x1000000, granule \
@@ -104,7 +105,18 @@ const MEANT: [(u32, &str); 1] = [(
      types 0 and 2, 1 and 3; commands [3, 1, 1, 50, a, 0, b, 0] 0x20, command [c, 0, c, 0, a, 0, 0, \
      1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], draws at 0x2c, 0x40, zeros 0x10000 less 0x80000000; \
      table [1, 3], entries from 0x8 by 0x4, null 0",
-)];
+    ),
+    // A patch command holds its factor scale.
+    (
+    2,
+    "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
+     opaque_buffer_address: 5, opaque_memory_address: 6, imported: true }; unit 0x1000000, granule \
+     0x10000; pool buffer 0x201ff flags 0x10, memory flags 0x6; import buffer 0x201ff flags 0x11; \
+     types 0 and 2, 1 and 3; commands [3, 1, 1, 50, a, 0, b, 0] 0x20, command [c, 0, c, 0, a, 0, 0, \
+     1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], draws at 0x2c, 0x40, patches at 0x10, 0x18, 0x20 scaled \
+     at 0x28, zeros 0x10000 less 0x80000000; table [1, 3], entries from 0x8 by 0x4, null 0",
+    ),
+];
 
 /// [`CAPTURE_VERSION`] moves with what a capture means and with nothing else: the last line of
 /// [`MEANT`] is this build's, under its version, and no two versions mean the same. A build that
@@ -146,13 +158,17 @@ fn a_capture_s_version_moves_with_what_it_means() {
     let commands = IndirectDrawLayout::new(1, 1).expect("a layout");
     let entry = function_table_entry_offset;
     let written = format!(
-        "commands {} {:#x}, command {}, draws at {:#x}, {:#x}, zeros {:#x} less {:#x}; table {:x?}, \
-         entries from {:#x} by {:#x}, null {:x}",
+        "commands {} {:#x}, command {}, draws at {:#x}, {:#x}, patches at {:#x}, {:#x}, {:#x} scaled \
+         at {:#x}, zeros {:#x} less {:#x}; table {:x?}, entries from {:#x} by {:#x}, null {:x}",
         words(&commands.header(3, 0xa, 0xb)),
         commands.command(0),
         words(&commands.reset_command(0xc, 0xa)),
         commands.draw(),
         commands.plain_draw(),
+        commands.factors(),
+        commands.patch_indices(),
+        commands.control_point_indices(),
+        commands.factor_scale(),
         crate::indirect::ZEROS,
         0u64.wrapping_sub(crate::pipeline::address_word(0)),
         function_table_header(3),

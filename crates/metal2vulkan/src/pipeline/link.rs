@@ -337,12 +337,15 @@ pub fn link(
     let plan = match (inputs, ifaces.first().and_then(|i| i.tessellation)) {
         (LinkInputs::Render(r), Some(stage)) => {
             tessellation::check_fragment(ifaces.get(1).copied())?;
-            let records = (ifaces.first()).is_some_and(|i| {
-                (i.push.fields.iter()).any(|f| f.field == PushField::IndirectRecords)
-            });
+            let reads = |field| {
+                (ifaces.first()).is_some_and(|i| i.push.fields.iter().any(|f| f.field == field))
+            };
+            // Only a vertex function made for indirect command buffers reads an execution range.
+            let commands = reads(PushField::IndirectRange);
+            let records = reads(PushField::IndirectRecords);
             Some(tessellation::control_plan(
                 r.tessellation.as_ref(),
-                (stage, records),
+                (stage, commands, records),
                 r.max_vertex_amplification_count,
                 p,
             )?)

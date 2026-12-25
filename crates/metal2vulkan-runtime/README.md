@@ -7942,6 +7942,8 @@ cache is answered compile-required on both.
   factors of the patch's instance, the draw's base instance counted, as Metal does (measured on an
   Apple M3 Max). Under an enabled factor scale it pushes the encoder's scale rounded to `half`
   (`metal2vulkan::bind::tessellation_factor_scale`), which multiplies each factor before the clamp.
+  A state made for indirect command buffers multiplies them by its command's own scale, and by 1
+  for a direct draw (`kernel-commands-patch-factor-scales`).
   A layout whose stride is set per bind is fetched at the low 32 bits of the stride its bind set,
   which a patch draw pushes.
 
@@ -7990,7 +7992,8 @@ cache is answered compile-required on both.
   power of two from 1 to 64 (`SampleCount`: Vulkan's rasterization takes one of its sample
   count bits), vertex amplification, a post-tessellation vertex function's per-instance factor
   step function or enabled factor scale in a state made for indirect command buffers
-  (`Tessellation`: no command carries an instance stride or a scale; a descriptor's tessellation
+  (`Tessellation`: no command carries an instance stride, and Metal makes no such state with the
+  scale; a descriptor's tessellation
   state with any other vertex function is ignored, as Metal ignores it),
   stages the translator synthesizes beside the functions' and a tessellation's, a specialization
   other than the sample and
@@ -9285,9 +9288,9 @@ cache is answered compile-required on both.
   of the last leaving the second instance's two drawn patches missing and the first instance's
   positions 5 and 6 drawn in their place. The second and the third pass on RADV on the RX 7900 XTX
   and the Radeon 780M and on lavapipe, the last on RADV on the same two, and the first on lavapipe.
-  The conformance case `tessellation-factor-steps-indirect` makes such draws too: on the Mac host its
-  two sites of two instances match Metal in most replays and differ in some, so the ledger, whose
-  rows hold one answer each, has no row for them.
+  The conformance cases `tessellation-factor-steps-indirect` and `shader-patch-draw-bases` make such
+  draws too: on the Mac host their three sites of two instances match Metal in most replays and
+  differ in some, so the ledger, whose rows hold one answer each, has no row for them.
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device without
   `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
   `set_triangle_fill_mode`), no viewport or scissor rectangle, or more than 16 (`Viewports`,
@@ -9823,7 +9826,8 @@ of its command buffer reads: a render pass's end orders its writes before every 
   a 32-byte header (the capacity, the vertex and fragment slots a command holds, the stride, the
   index address a reset command and a plain draw bind, and the nil buffer's address), then one
   command a stride: an 8-byte word a slot, the index buffer token's 16 bytes, 8 bytes for an
-  indexed patch draw's control-point indices' address, 4 bytes for the sequence index, the indexed
+  indexed patch draw's control-point indices' address, 4 bytes for a patch draw's tessellation
+  factor scale, whose place the sequence index token names too, the indexed
   draw's 20 bytes and a plain draw's 16 (176 bytes for 7 vertex and 7 fragment slots, 560 at
   most). Every field an execution reads as a token lies before the
   draw, as a command layout's token order asks
@@ -9837,7 +9841,10 @@ of its command buffer reads: a render pass's end orders its writes before every 
   start and the base instance) where an indexed draw's go, a vertex count of 0 at the plain
   draw's place, and in the index token's 16 bytes the tessellation factors' address and the
   patch indices' (0 for none); an indexed patch draw writes the control-point indices' address
-  too. `gpu_resource_id` is the header's
+  too. Either writes the factor scale it states, rounded to `half`, or no instances under one
+  Metal draws no patch by (0, one that rounds to it, a negative one or a NaN); the CPU's
+  `draw_patches` and `draw_indexed_patches`, whose Metal calls state none, write 1.
+  `gpu_resource_id` is the header's
   device address, which the consumer writes into an argument buffer's `command_buffer` member; a
   function's `set_vertex_buffer`, `set_fragment_buffer`, `draw_primitives`,
   `draw_indexed_primitives`, `draw_patches`, `draw_indexed_patches`, `reset` and `copy_command` of
@@ -9936,7 +9943,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   through the plain draws' layout and then the indexed draws', two executions a command, in
   command order (known gaps, below). Each execution takes a push constant token for each slot word the state's
   functions read of a buffer the commands bind themselves, and, for patch draws, for the factors' and the patch indices' addresses (and an
-  indexed patch draw's control-point indices'), which the state's control stage reads, then,
+  indexed patch draw's control-point indices') and factor scale, which the state's control stage reads, then,
   for indexed draws of anything but strips, whose index buffer is bound, the index buffer token, then a
   sequence index token and the draw token of the executed kind (a layout of draws that are not
   indexed holds no index buffer token, `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`). An
@@ -10035,13 +10042,14 @@ and the count kernel are the same in both forms.
   command states in its record (the translator's `VariantKey::indirect_records`): the vertex function
   finds its command by `DrawIndex` past the part's first command and loads its own slots' addresses
   from the record, the fragment function loads its own from the command the vertex function passes
-  it, and a tessellation's control stage loads the factors' and the indices' addresses. An indexed
+  it, and a tessellation's control stage loads the factors' and the indices' addresses and the
+  factor scale. An indexed
   command draws as many vertices as it has indices, with no index buffer, and the vertex function
   loads each index from the buffer the record names and adds the base vertex. Commands of indexed
   strips, whose index buffer the execution binds in either form, are `vkCmdDrawIndexedIndirect` or
   `vkCmdDrawIndexedIndirectCount` over the same arguments, as no other draw restarts.
 - A direct draw of such a state runs the same functions, over a record of zeros, or for patches one
-  the draw writes that holds its own addresses.
+  the draw writes that holds its own addresses and a factor scale of 1.
 - The two forms differ in what they take. This one takes no token, so
   `maxIndirectCommandsTokenCount` refuses no execution (`Tokens`), and a command's slot may lie in
   a parameter block (`DrawInput`), since its function reads the record in its place; its
@@ -10292,11 +10300,6 @@ and the count kernel are the same in both forms.
   runtime makes the state (`command-pipelines-direct-arguments` and
   `command-pipelines-linked-arguments`, which record Metal's answer on an M3 Max). No program that
   ran on Metal can hold such a state.
-- A patch draw a function encodes with a tessellation factor scale other than 1 draws at its
-  factors as they are. Metal scales them, in a state without `tessellationFactorScaleEnabled` too,
-  and draws no patch where the scale is 0, negative or NaN (`kernel-commands-patch-factor-scales`,
-  on an M3 Max). A command holds no scale, and the control stage's push bytes have no room for one
-  beside an indexed patch draw's three addresses.
 - A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
   translator's refusal, as is its `set_render_pipeline_state`.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and

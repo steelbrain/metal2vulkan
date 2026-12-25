@@ -510,7 +510,11 @@ pub enum PushField {
     /// The tessellation factor buffer's `instanceStride` (`u32`), a field of a tessellation
     /// pipeline's synthesized control stage.
     TessellationFactorInstanceStride,
-    /// The encoder's tessellation factor scale rounded to `half` (`float`), a control-stage field.
+    /// The tessellation factor scale as the control stage multiplies by it (`float`,
+    /// `bind::tessellation_factor_scale`), a control-stage field: the encoder's under
+    /// `tessellationFactorScaleEnabled`, and in a pipeline made for indirect command buffers the
+    /// command's ([`IndirectDrawLayout::factor_scale`](crate::pipeline::IndirectDrawLayout::factor_scale)),
+    /// 1 for a direct draw.
     TessellationFactorScale,
     /// The mipmap level count (`u32`) of the storage texture bound to the slot, 0 where the slot's
     /// resource ID is nil.

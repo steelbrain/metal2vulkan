@@ -34,6 +34,7 @@ use crate::lower::select::Plan;
 use crate::metal::{
     PixelFormat, TessellationControlPointIndexType, VertexFormat, VertexStepFunction,
 };
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
     TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
@@ -188,6 +189,81 @@ fn a_state_for_indirect_command_buffers_pushes_its_execution_range() {
     }
 }
 
+/// The descriptor of the state of `engine/icb_merged_ipatches.ll`'s functions (`bc`), made for
+/// indirect command buffers, its control-point indices 16 bits each.
+fn indexed_patch_state(bc: &[u8]) -> RenderPipelineDescriptor {
+    let library = Library::from_air(bc).expect("the library");
+    let function = |name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("the function"),
+        ))
+    };
+    let mut d = RenderPipelineDescriptor::new(function("icb_merged_ipatch_vertex"));
+    d.fragment = Some(function("icb_merged_ipatch_fragment"));
+    d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+    d.support_indirect_command_buffers = true;
+    let mut v = VertexDescriptor::new();
+    v.attributes.insert(
+        0,
+        VertexAttributeDescriptor::new(VertexFormat::Float2, 0, 2),
+    );
+    let mut corners = VertexBufferLayoutDescriptor::new(Some(8));
+    corners.step_function = VertexStepFunction::PerPatchControlPoint;
+    v.layouts.insert(2, corners);
+    d.vertex_descriptor = Some(v);
+    d.tessellation = Some(TessellationDescriptor {
+        control_point_index_type: TessellationControlPointIndexType::UInt16,
+        ..TessellationDescriptor::default()
+    });
+    d
+}
+
+/// A patch state made for indirect command buffers pushes its command's factor scale past the
+/// control stage's three addresses, below the vertex function's own fields, and says so in a note;
+/// the same state made without pushes none. Both validate.
+#[test]
+fn a_patch_state_for_indirect_command_buffers_pushes_a_scale() {
+    let mut d = indexed_patch_state(&engine_fixture("icb_merged_ipatches"));
+    let desc = description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
+    let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
+    for commands in [true, false] {
+        d.support_indirect_command_buffers = commands;
+        let p = (device.compile_render_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{commands}: {e:?}"));
+        let fields = (p.interface.push.iter()).flat_map(|push| &push.fields);
+        let places: Vec<(PushField, u32)> = fields
+            .filter_map(|f| match f.loc {
+                PushLoc::Push { offset } => Some((f.field, offset)),
+                _ => None,
+            })
+            .collect();
+        let at = |field| places.iter().find(|(f, _)| *f == field).map(|&(_, at)| at);
+        let scale = at(PushField::TessellationFactorScale);
+        assert_eq!(scale, commands.then_some(24), "{commands}: the scale");
+        let first = (places.iter())
+            .filter(|(f, _)| {
+                !matches!(
+                    f,
+                    PushField::TessellationFactorAddress
+                        | PushField::ControlPointIndexAddress
+                        | PushField::PatchIndexAddress
+                        | PushField::TessellationFactorScale
+                )
+            })
+            .map(|&(_, at)| at)
+            .min();
+        let want = if commands { 32 } else { 24 };
+        assert_eq!(first, Some(want), "{commands}: the functions' own fields");
+        let noted = (p.stages.iter())
+            .any(|s| (s.precision_notes).contains(&PrecisionNote::TessellationFactorScale));
+        assert_eq!(noted, commands, "{commands}: the scale's note");
+        for stage in &p.stages {
+            check_words_valid(&stage.spirv, &p.requirements, device.profile())
+                .unwrap_or_else(|e| panic!("{commands}: {:?}: {e}", stage.stage));
+        }
+    }
+}
+
 /// The states of [`a_state_for_indirect_command_buffers_pushes_its_execution_range`]'s functions
 /// and of an indexed patch draw's (`engine/icb_merged_ipatches.ll`), their functions reading their
 /// command's record: every stage validates, the vertex function pushes the records' address, their
@@ -217,23 +293,7 @@ fn a_state_whose_functions_read_their_commands_record_validates() {
         d
     };
     let triangles = state(&indexed, ("icb_indexed_vertex", "icb_indexed_fragment"));
-    let mut patch = state(
-        &patches,
-        ("icb_merged_ipatch_vertex", "icb_merged_ipatch_fragment"),
-    );
-    let mut v = VertexDescriptor::new();
-    v.attributes.insert(
-        0,
-        VertexAttributeDescriptor::new(VertexFormat::Float2, 0, 2),
-    );
-    let mut corners = VertexBufferLayoutDescriptor::new(Some(8));
-    corners.step_function = VertexStepFunction::PerPatchControlPoint;
-    v.layouts.insert(2, corners);
-    patch.vertex_descriptor = Some(v);
-    patch.tessellation = Some(TessellationDescriptor {
-        control_point_index_type: TessellationControlPointIndexType::UInt16,
-        ..TessellationDescriptor::default()
-    });
+    let patch = indexed_patch_state(&patches);
     for stem in ["lavapipe", "intel-irisxe-rplp-anv"] {
         let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
         let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
@@ -478,6 +538,99 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
         ];
         let want = [slot_word(NIL), slot_word(guest(4)), NIL, 0, NIL];
         assert_eq!(written, want, "{stem}: the nil buffers' addresses");
+    }
+}
+
+/// A kernel's patch draw writes the factor scale its command draws with, run on the CPU
+/// interpreter: `bind::tessellation_factor_scale` of the encoding's, and one instance; under a
+/// scale that draws no patch, a scale of 1 and no instance. A constant scale of 1
+/// (`icb_merged_ipatches`) writes 1 over whatever the command held.
+#[test]
+fn a_kernels_patch_draw_writes_its_factor_scale() {
+    let layout = Records::new(0, 0).expect("a layout");
+    let recorded = |layout: Records| {
+        let mut records = vec![0xAAu8; layout.bytes(1) as usize];
+        let header = layout.header(1, ZERO, NIL);
+        records[..header.len()].copy_from_slice(&header);
+        records
+    };
+    let word = |bytes: &[u8], at: u64| {
+        let at = at as usize;
+        u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
+    };
+    let scales = [
+        1.0,
+        0.5,
+        2.0,
+        1.0004,
+        2.0009,
+        1.0 + 1.0 / 2048.0,
+        1.0 + 3.0 / 2048.0,
+        1.0 / 32_768.0,
+        1.0 / 1_073_741_824.0,
+        1.0 / 33_554_432.0,
+        65_504.0,
+        65_520.0,
+        f32::MAX,
+        f32::INFINITY,
+        0.0,
+        -0.0,
+        -1.0,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        -f32::NAN,
+        f32::from_bits(1),
+    ];
+    let bytes = |words: &[u32]| Some(words.iter().flat_map(|w| w.to_le_bytes()).collect());
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        let written = |entry: &str, layout: Records, slots: &[Option<Vec<u8>>]| {
+            let (plan, m) = typed_module(&engine_fixture(entry), entry, &p)
+                .unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+            let records = recorded(layout);
+            let out = run(
+                &m,
+                &Config::default(),
+                thread_resources(&plan, slots, &records),
+            )
+            .unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            // The records follow the buffers that are not nil.
+            let after = &out.buffers[slots.iter().flatten().count()];
+            let at = |field: u32| word(after, layout.command(0) + u64::from(field));
+            // The patches, the instances and the scale.
+            [
+                at(layout.draw()),
+                at(layout.draw() + 4),
+                at(layout.factor_scale()),
+            ]
+        };
+        for scale in scales {
+            let slots = [
+                Some(RECORDS.to_le_bytes().to_vec()),
+                Some(vec![0; 8]),
+                bytes(&[scale.to_bits()]),
+            ];
+            let want = match crate::bind::tessellation_factor_scale(scale) {
+                Some(scale) => [1, 1, scale.to_bits()],
+                None => [1, 0, 1f32.to_bits()],
+            };
+            let got = written("icb_render_patch_scale", layout, &slots);
+            assert_eq!(got, want, "{stem}: {scale} ({:#x})", scale.to_bits());
+        }
+        // The encoder, one draw (start 0, a patch, an instance, base 0), a mark, the frame, the
+        // corners, the control-point indices and the factors.
+        let slots = [
+            Some(RECORDS.to_le_bytes().to_vec()),
+            bytes(&[0, 1, 1, 0]),
+            Some(vec![0; 4]),
+            Some(vec![0; 16]),
+            Some(vec![0; 32]),
+            Some(vec![0; 8]),
+            Some(vec![0; 8]),
+        ];
+        let layout = Records::new(3, 0).expect("a layout");
+        let got = written("icb_merged_ipatches", layout, &slots);
+        assert_eq!(got, [1, 1, 1f32.to_bits()], "{stem}: a constant scale of 1");
     }
 }
 

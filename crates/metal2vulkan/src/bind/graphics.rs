@@ -82,6 +82,9 @@ pub fn alpha_test_code(reference: f32) -> u32 {
     (clamped * 255.0).round_ties_even() as u32
 }
 
+/// What [`tessellation_factor_scale`] answers an infinite scale: 2^32.
+pub(crate) const LARGEST_FACTOR_SCALE: f32 = 4_294_967_296.0;
+
 /// The value of `PushField::TessellationFactorScale` for the render encoder's scale `scale`
 /// (`setTessellationFactorScale:`), or `None` for a scale under which Metal draws no patch of a
 /// pipeline with `tessellationFactorScaleEnabled`: the scale rounded to `half`, to nearest and to
@@ -96,7 +99,7 @@ pub fn tessellation_factor_scale(scale: f32) -> Option<f32> {
     }
     match f16_bits_to_f32(f32_to_f16_bits(scale)) {
         0.0 => None,
-        f32::INFINITY => Some(4_294_967_296.0),
+        f32::INFINITY => Some(LARGEST_FACTOR_SCALE),
         half => Some(half),
     }
 }

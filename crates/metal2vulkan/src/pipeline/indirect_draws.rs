@@ -12,8 +12,8 @@
 //! the offset its [`IndirectDrawLayout`] names: each slot's word (the `SlotGuestBase` form of the
 //! buffer's address, the address less 2^31), the index buffer token's data
 //! (`VkBindIndexBufferIndirectCommandEXT`: the indices' address, their bytes and their
-//! `VkIndexType`), an indexed patch draw's control-point indices' address (a `u64`), four bytes the
-//! sequence index token takes its place in, the indexed draw's `VkDrawIndexedIndirectCommand`, and
+//! `VkIndexType`), an indexed patch draw's control-point indices' address (a `u64`), a patch draw's
+//! factor scale (an `f32`), whose place the sequence index token shares, the indexed draw's `VkDrawIndexedIndirectCommand`, and
 //! a plain draw's `VkDrawIndirectCommand` past it, at a place of its own, so that a buffer of plain
 //! and indexed draws executes each kind through a layout of its own over the same commands: each
 //! draw's encoding writes its own arguments and a count of 0 at the other kind's place, which that
@@ -25,14 +25,15 @@
 //! tessellation factors' address and its patch indices' address (a `u64` each, the second 0 for a
 //! draw without them), which an execution pushes where the pipeline's control stage reads them; a
 //! buffer of indexed patch draws holds the same and its control-point indices' address too, which
-//! an execution pushes as well. Every field an execution reads as a token lies before the draw,
+//! an execution pushes as well. A patch draw's factor scale is the value the control stage
+//! multiplies its factors by (`bind::tessellation_factor_scale` of the encoding's, 1 where it states
+//! none); an encoding whose scale draws no patch writes 1 and no instances. Every field an execution reads as a token lies before the draw,
 //! which a command layout's token order asks (each token's offset at or past the one before it,
 //! `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11103`, the draw token last,
 //! `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`). A buffer's `gpuResourceID` is the
 //! address of its header.
 
-/// The index token's data, the control-point indices' address, the sequence index's place, the
-/// indexed (or patch) draw's arguments and the plain draw's.
+/// The index token's data, the control-point indices' address, the factor scale, the indexed (or patch) draw's arguments and the plain draw's.
 const TAIL_BYTES: u32 = 16 + 8 + 4 + 20 + 16;
 
 // A slot count and a record's slot words fit their bits of the pushed word.
@@ -83,6 +84,8 @@ impl IndirectDrawLayout {
 
     /// The bytes of a command past its slots' words.
     pub(crate) const TAIL_BYTES: u32 = TAIL_BYTES;
+    /// The offset past a command's slot words of its factor scale.
+    pub(crate) const FACTOR_SCALE_PAST_SLOTS: u32 = 24;
     /// The offset past a command's slot words of its indexed draw's first instance.
     pub(crate) const FIRST_INSTANCE_PAST_SLOTS: u32 = 28 + 16;
     /// The bits of each count of [`Self::push_word`].
@@ -149,9 +152,16 @@ impl IndirectDrawLayout {
         self.index() + 16
     }
 
-    /// The offset in a command of the sequence index token's place, which holds nothing.
+    /// The offset in a command of a patch or indexed patch draw's tessellation factor scale (an
+    /// `f32`, `bind::tessellation_factor_scale`'s value), past the control-point indices' place.
+    pub fn factor_scale(self) -> u32 {
+        self.index() + Self::FACTOR_SCALE_PAST_SLOTS
+    }
+
+    /// The offset in a command of the sequence index token's place, which an execution does not
+    /// read: the factor scale's.
     pub fn sequence(self) -> u32 {
-        self.index() + 24
+        self.factor_scale()
     }
 
     /// The offset in a command of the indexed draw's `VkDrawIndexedIndirectCommand`, or of a
@@ -267,9 +277,10 @@ mod tests {
             (
                 layout.factors(),
                 layout.patch_indices(),
-                layout.control_point_indices()
+                layout.control_point_indices(),
+                layout.factor_scale()
             ),
-            (112, 120, 128)
+            (112, 120, 128, 136)
         );
         assert_eq!(layout.command(0), 32);
         assert_eq!(layout.command(3), 32 + 3 * 176);

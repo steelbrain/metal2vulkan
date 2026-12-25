@@ -308,23 +308,27 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
     assert_eq!(patches.pushes, [(0, 0), (factors, 16), (indices, 24)]);
     assert_eq!(patches.count(), 5);
     // An indexed patch draw's control-point indices' address too, past the index token's place
-    // and before the sequence index's, so every token's offset is at or past the one before it.
+    // and before the sequence index's, so every token's offset is at or past the one before it, and
+    // a patch draw's factor scale, a token of its own, at the sequence index's place.
     let fields = ranged(vec![
         (DrawPlace::Push(0), VERTEX, slot(0)),
         (DrawPlace::Push(16), VERTEX, FieldValue::TessellationFactors),
         (DrawPlace::Push(24), VERTEX, FieldValue::PatchIndices),
         (DrawPlace::Push(32), VERTEX, FieldValue::ControlPointIndices),
+        (DrawPlace::Push(40), VERTEX, FieldValue::CommandFactorScale),
     ]);
     let indexed =
         tokens(&draws(fields), bind(layout), CommandDraw::IndexedPatches).expect("tokens");
     let points = layout.control_point_indices();
     assert_eq!(points, layout.index() + 16);
-    assert!(points + 8 <= layout.sequence() && layout.sequence() < layout.draw());
+    assert_eq!(layout.factor_scale(), points + 8);
+    assert!(layout.factor_scale() <= layout.sequence() && layout.sequence() < layout.draw());
+    assert_eq!((patches.scale, indexed.scale), (None, Some(40)));
     assert_eq!(
         indexed.pushes,
         [(0, 0), (factors, 16), (indices, 24), (points, 32)]
     );
-    assert_eq!(indexed.count(), 6);
+    assert_eq!(indexed.count(), 7);
     let spilled = ranged(vec![(
         DrawPlace::Block(VERTEX, 0),
         VERTEX,
@@ -4461,6 +4465,7 @@ pub(crate) mod on_device {
                     .take(words as usize)
                     .zip((0..).map(|w| 8 * w))
                     .collect(),
+                scale: None,
                 sequence: 8 * room,
                 base: 8 * room + 4,
             };

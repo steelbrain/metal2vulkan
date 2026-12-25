@@ -122,12 +122,12 @@ pub fn vertex_input_state(
 }
 
 /// The control stage of a pipeline whose descriptor's tessellation state is `desc` (`None`: Metal's
-/// defaults), whose evaluation stage is `stage`, reading its command's record or not (`records`),
-/// and whose `maxVertexAmplificationCount` is `amplification`, checked on profile `p` (see the
+/// defaults), whose evaluation stage is `stage`, made for indirect command buffers or not
+/// (`commands`) and reading its command's record or not (`records`), and whose `maxVertexAmplificationCount` is `amplification`, checked on profile `p` (see the
 /// module docs), its push range not placed yet.
 pub fn control_plan(
     desc: Option<&TessellationDescriptor>,
-    (stage, records): (TessellationStage, bool),
+    (stage, commands, records): (TessellationStage, bool, bool),
     amplification: u32,
     p: &DeviceProfile,
 ) -> Result<Control, Error> {
@@ -166,6 +166,7 @@ pub fn control_plan(
         max_factor: max,
         step: desc.factor_step_function,
         scale_enabled: desc.factor_scale_enabled,
+        commands,
         push_offset: 0,
         control_points: stage.control_points,
         index_type: desc.control_point_index_type,

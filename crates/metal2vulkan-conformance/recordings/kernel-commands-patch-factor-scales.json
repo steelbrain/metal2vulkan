@@ -4,6 +4,16 @@
   "suite_version": 1,
   "shaders": [
     {
+      "fixture": "icb_render_ipatch_encode.ll",
+      "entry": "icb_render_ipatch_encode",
+      "source_sha256": "f1e429fefec02e8447f4047f7eaeda91e9e19f295f2d780d8e3c4ea39ad81203"
+    },
+    {
+      "fixture": "icb_render_ipatch_encode.air.ll",
+      "entry": "icb_render_ipatch_encode",
+      "source_sha256": "1578fa8d4fd9f6449a4c6d030ab825740a63ecd84729b778e51531fc4e548482"
+    },
+    {
       "fixture": "icb_render_patch_scale.ll",
       "entry": "icb_render_patch_scale",
       "source_sha256": "2fbd93e07d04ea2a4be77c3a67577a201dac5595c47429d67057b32f3ff8401d"
@@ -82,6 +92,46 @@
                       }
                     },
                     {
+                      "name": "scales/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f334a616ea0a4a740f807cea30f2c5dd896d10444da331ccb3e75d33352790d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5378acf90bb522412ab7b09bf0466313a8afc31366608ab426fdf541c48a4f1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/3:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "205a1df1fa49f3466f62d3c5ea80e88af4d40aeed55aa37e4cdb2b7d8ed72679"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/4:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
                       "name": "air:icb_render_patch_template",
                       "observed": {
                         "value": "absent",
@@ -102,62 +152,22 @@
                       }
                     },
                     {
-                      "name": "scales/1:render-pipeline",
+                      "name": "scales/5:render-pipeline",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8fe653df8f4a1078911832406157f38063a8b1103b0e8914d12a0b3eefb91069"
+                          "hex": "016a150276fbb9b4940b19a895f0dc46721a8dab056cafcf28ff75275b630796"
                         }
                       }
                     },
                     {
-                      "name": "scales/2:buffer",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "5f334a616ea0a4a740f807cea30f2c5dd896d10444da331ccb3e75d33352790d"
-                        }
-                      }
-                    },
-                    {
-                      "name": "scales/3:buffer",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "5378acf90bb522412ab7b09bf0466313a8afc31366608ab426fdf541c48a4f1c"
-                        }
-                      }
-                    },
-                    {
-                      "name": "scales/4:zeroed",
+                      "name": "scales/6:zeroed",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
                           "hex": "8285d24b1ca2820ef8beda7b35738ebb281870d192a06328d284dc3177f4fe31"
-                        }
-                      }
-                    },
-                    {
-                      "name": "scales/5:indirect-commands",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "205a1df1fa49f3466f62d3c5ea80e88af4d40aeed55aa37e4cdb2b7d8ed72679"
-                        }
-                      }
-                    },
-                    {
-                      "name": "scales/6:argument-buffer",
-                      "observed": {
-                        "value": "absent",
-                        "digest": {
-                          "kind": "sha256",
-                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
                         }
                       }
                     },
@@ -168,6 +178,746 @@
                         "digest": {
                           "kind": "sha256",
                           "hex": "4dc22178eb5a478322017fa1e233b0f45968203742f8e0e38d9951c7ec5628af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "626cc8012291dea658ee311d1cbd02db283157da241ac39f8463d5aeda7c9831"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f334a616ea0a4a740f807cea30f2c5dd896d10444da331ccb3e75d33352790d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5378acf90bb522412ab7b09bf0466313a8afc31366608ab426fdf541c48a4f1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/3:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "205a1df1fa49f3466f62d3c5ea80e88af4d40aeed55aa37e4cdb2b7d8ed72679"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/4:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/5:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "016a150276fbb9b4940b19a895f0dc46721a8dab056cafcf28ff75275b630796"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8285d24b1ca2820ef8beda7b35738ebb281870d192a06328d284dc3177f4fe31"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7415b6b138d3a6d65a9ef8e400fcdb90b3dafb5e60fade21197ed31e1905b15"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-over-held-ranges/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d312c51eec04aec4c171a821f781e76f49a1c539f3ce52dfad7ba034dfd2726a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "626cc8012291dea658ee311d1cbd02db283157da241ac39f8463d5aeda7c9831"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "deedf0014cc4c691390c525d65c2d22d4cdb4cd65f6b50b9727499975a21c848"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6362180002da0df6db617a4904bbdae52c1cf1c1a643d42678124f636bc3a1d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/3:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "480083db903f31acb531f740c3430b756d159b4fbed0aec4e04f06953a6d3e7c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/4:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/5:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "016a150276fbb9b4940b19a895f0dc46721a8dab056cafcf28ff75275b630796"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ec3f6adada79f18cbc8869ac3bcf3592c0e8ab95655e4ed3f95092eace88742"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-rounded/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6309d08e5914f9521f1366a1f844e4a5c1371654055c8e9e5b9e380cc14d4778"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:icb_render_ipatch_encode",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f1e429fefec02e8447f4047f7eaeda91e9e19f295f2d780d8e3c4ea39ad81203"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:icb_render_ipatch_encode",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1578fa8d4fd9f6449a4c6d030ab825740a63ecd84729b778e51531fc4e548482"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66a038e09efe6651bbf06490c71bdf6742b764cb1399bf29c7fb4771ff120b9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f334a616ea0a4a740f807cea30f2c5dd896d10444da331ccb3e75d33352790d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a33eff24b0ea7164b8925e452aa5155e61ca15dcfe66ac86db29ad1d22354b51"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/5:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/6:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/7:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/9:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6afccce6e1fcb614d8f0e13767fe726c0249a3d14d6ea8496c69b3083d7fe8d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/12:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/13:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/14:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/16:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e6c0caad8ed87e089c6e46b3f0298af1c843714baec57bd77ae89dbc913e6155"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/19:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/20:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/21:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/22:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/23:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/24:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6b5b380ac85630f998f5c6125c27d56e0e171950f919995f53f17e4dd05c8a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/25:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/26:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/27:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/28:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/29:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/30:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/31:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aec756a9b1c6564d4e7bad197bc6903855b07b261906655aaa46db068d5c1209"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/32:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/33:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/34:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/35:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/36:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/37:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/38:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4ea4725cf8b96254a0276404a40f238771d826362acfd7e653640f79dbcfd062"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/39:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/40:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5044fde84acde906a9e6f4c9ca1968cec271fbcbb9e040b04c2e7841391d3c30"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/41:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/42:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/43:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f3706f9a8485ec9047b24c23e3a94c63b36978bc0f8ece714df8d773bc9bb54c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-indexed-patches/44:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62067de69c7e52ed5718447288c8aaca33ed0cb02a7a1cbf655daf904101a120"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "66a038e09efe6651bbf06490c71bdf6742b764cb1399bf29c7fb4771ff120b9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8b3594162301d73566f1e22d8d4a2a9a0281df406635479632599a1634f85b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5dff777efe56a42303dfc2f202dd8723f60b9fd35613b92c1d8653cacc749f7e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0a0278e4372459cca6159cd5e71cfee638302a7b9ca9b05c34181ac0a65ac5d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/5:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2b7d244aa4a153dea742d25298ea6fba1e6c965c631ec81fd1171903f347266"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/6:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/7:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0008cfb1c1f7aecb74544bdd700a5fdde3487fc52322ff0a7e7a79fa38be7226"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "799a66b5b46c45776134dacc2bdb46720f1f8ca961d5ed6c5b0ef29e8b43ae7c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales-of-one-execution/9:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "663f50e0d2f74d6228d3eddf934dc714cb4e1f54a8c3116e99aa58e8723d8c6d"
                         }
                       }
                     }
@@ -199,6 +949,142 @@
                             "row_pitch": 128,
                             "rows": 6,
                             "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "scales-over-held-ranges",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 6,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "scales-rounded",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 640
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 5,
+                            "image_pitch": 640,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "scales-of-indexed-patches",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAAAAAABAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2304
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 18,
+                            "image_pitch": 2304,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "scales-of-one-execution",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAABAAEAAQABAAEAAQAAAAAAAAAAAAEAAQABAAEAAAAAAAAAAAAAAAAAAQABAAAAAAAAAAAAAAAAAAAAAAACAAEAAAAAAAAAAAAAAAAAAgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAQAAAAAAAAAAAAAAAAAAAAAAAwABAAAAAAADAAEAAAAAAAMAAQAAAAAAAwABAAAAAAAAAAAAAAAAAAMAAQAAAAAAAwABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAEAAAAAAAAAAAAAAAAAAAAAAAQAAQAEAAEABAABAAQAAQAEAAEABAABAAQAAQAEAAEABAABAAAAAAAEAAEABAABAAQAAQAAAAAAAAAAAAQAAQAEAAEAAAAAAAAAAAAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAFAAEAAAAAAAAAAAAAAAAABQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAAQAAAAAAAAAAAAAAAAAAAAAABgABAAAAAAAGAAEAAAAAAAYAAQAAAAAABgABAAAAAAAAAAAAAAAAAAYAAQAAAAAABgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAEAAAAAAAAAAAAAAAAAAAAAAAcAAQAHAAEABwABAAcAAQAHAAEABwABAAcAAQAHAAEABwABAAAAAAAHAAEABwABAAcAAQAAAAAAAAAAAAcAAQAHAAEAAAAAAAAAAAAAAAAABwABAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAAAAAAAAAQEBAAAAAAABAQEAAAAAAAEBAQAAAAAAAQEBAAAAAAAAAAAAAAAAAAEBAQAAAAAAAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEAAAAAAAAAAAAAAAAAAAAAAAIBAQACAQEAAgEBAAIBAQACAQEAAgEBAAIBAQACAQEAAgEBAAAAAAACAQEAAgEBAAIBAQAAAAAAAAAAAAIBAQACAQEAAAAAAAAAAAAAAAAAAgEBAAAAAAAAAAAAAAAAAAAAAAADAQEAAAAAAAAAAAAAAAAAAwEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMBAQAAAAAAAAAAAAAAAAAAAAAABAEBAAAAAAAEAQEAAAAAAAQBAQAAAAAABAEBAAAAAAAAAAAAAAAAAAQBAQAAAAAABAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAQEAAAAAAAAAAAAAAAAAAAAAAAUBAQAFAQEABQEBAAUBAQAFAQEABQEBAAUBAQAFAQEABQEBAAAAAAAFAQEABQEBAAUBAQAAAAAAAAAAAAUBAQAFAQEAAAAAAAAAAAAAAAAABQEBAAAAAAAAAAAAAAAAAAAAAAAGAQEAAAAAAAAAAAAAAAAABgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYBAQAAAAAAAAAAAAAAAAAAAAAABwEBAAAAAAAHAQEAAAAAAAcBAQAAAAAABwEBAAAAAAAAAAAAAAAAAAcBAQAAAAAABwEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAQEAAAAAAAAAAAAAAAAAAAAAAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAAAAAAAAgEAAAIBAAACAQAAAAAAAAAAAAACAQAAAgEAAAAAAAAAAAAAAAAAAAIBAAAAAAAAAAAAAAAAAAAAAAABAgEAAAAAAAAAAAAAAAAAAQIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECAQAAAAAAAAAAAAAAAAAAAAAAAgIBAAAAAAACAgEAAAAAAAICAQAAAAAAAgIBAAAAAAAAAAAAAAAAAAICAQAAAAAAAgIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgEAAAAAAAAAAAAAAAAAAAAAAAMCAQADAgEAAwIBAAMCAQADAgEAAwIBAAMCAQADAgEAAwIBAAAAAAADAgEAAwIBAAMCAQAAAAAAAAAAAAMCAQADAgEAAAAAAAAAAAAAAAAAAwIBAAAAAAAAAAAAAAAAAAAAAAAEAgEAAAAAAAAAAAAAAAAABAIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCAQAAAAAAAAAAAAAAAAAAAAAABQIBAAAAAAAFAgEAAAAAAAUCAQAAAAAABQIBAAAAAAAAAAAAAAAAAAUCAQAAAAAABQIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAgEAAAAAAAAAAAAAAAAAAAAAAAYCAQAGAgEABgIBAAYCAQAGAgEABgIBAAYCAQAGAgEABgIBAAAAAAAGAgEABgIBAAYCAQAAAAAAAAAAAAYCAQAGAgEAAAAAAAAAAAAAAAAABgIBAAAAAAAAAAAAAAAAAAAAAAAHAgEAAAAAAAAAAAAAAAAABwIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcCAQAAAAAAAAAAAAAAAAAAAAAAAAMBAAAAAAAAAwEAAAAAAAADAQAAAAAAAAMBAAAAAAAAAAAAAAAAAAADAQAAAAAAAAMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwEAAAAAAAAAAAAAAAAAAAAAAAEDAQABAwEAAQMBAAEDAQABAwEAAQMBAAEDAQABAwEAAQMBAAAAAAABAwEAAQMBAAEDAQAAAAAAAAAAAAEDAQABAwEAAAAAAAAAAAAAAAAAAQMBAAAAAAAAAAAAAAAAAAAAAAACAwEAAAAAAAAAAAAAAAAAAgMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDAQAAAAAAAAAAAAAAAAAAAAAAAwMBAAAAAAADAwEAAAAAAAMDAQAAAAAAAwMBAAAAAAAAAAAAAAAAAAMDAQAAAAAAAwMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAwEAAAAAAAAAAAAAAAAAAAAAAAQDAQAEAwEABAMBAAQDAQAEAwEABAMBAAQDAQAEAwEABAMBAAAAAAAEAwEABAMBAAQDAQAAAAAAAAAAAAQDAQAEAwEAAAAAAAAAAAAAAAAABAMBAAAAAAAAAAAAAAAAAAAAAAAFAwEAAAAAAAAAAAAAAAAABQMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUDAQAAAAAAAAAAAAAAAAAAAAAABgMBAAAAAAAGAwEAAAAAAAYDAQAAAAAABgMBAAAAAAAAAAAAAAAAAAYDAQAAAAAABgMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAwEAAAAAAAAAAAAAAAAAAAAAAAcDAQAHAwEABwMBAAcDAQAHAwEABwMBAAcDAQAHAwEABwMBAAAAAAAHAwEABwMBAAcDAQAAAAAAAAAAAAcDAQAHAwEAAAAAAAAAAAAAAAAABwMBAAAAAAAAAAAAAAAAAAAAAAAABAEAAAQBAAAEAQAABAEAAAQBAAAEAQAABAEAAAQBAAAEAQAAAAAAAAQBAAAEAQAABAEAAAAAAAAAAAAABAEAAAQBAAAAAAAAAAAAAAAAAAAEAQAAAAAAAAAAAAAAAAAAAAAAAQQBAAAAAAAAAAAAAAAAAAEEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAEAAAAAAAAAAAAAAAAAAAAAAAIEAQAAAAAAAgQBAAAAAAACBAEAAAAAAAIEAQAAAAAAAAAAAAAAAAACBAEAAAAAAAIEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgQBAAAAAAAAAAAAAAAAAAAAAAADBAEAAwQBAAMEAQADBAEAAwQBAAMEAQADBAEAAwQBAAMEAQAAAAAAAwQBAAMEAQADBAEAAAAAAAAAAAADBAEAAwQBAAAAAAAAAAAAAAAAAAMEAQAAAAAAAAAAAAAAAAAAAAAABAQBAAAAAAAAAAAAAAAAAAQEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAEAAAAAAAAAAAAAAAAAAAAAAAUEAQAAAAAABQQBAAAAAAAFBAEAAAAAAAUEAQAAAAAAAAAAAAAAAAAFBAEAAAAAAAUEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQQBAAAAAAAAAAAAAAAAAAAAAAAGBAEABgQBAAYEAQAGBAEABgQBAAYEAQAGBAEABgQBAAYEAQAAAAAABgQBAAYEAQAGBAEAAAAAAAAAAAAGBAEABgQBAAAAAAAAAAAAAAAAAAYEAQAAAAAAAAAAAAAAAAAAAAAABwQBAAAAAAAAAAAAAAAAAAcEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHBAEAAAAAAAAAAAAAAAAAAAAAAAAFAQAAAAAAAAUBAAAAAAAABQEAAAAAAAAFAQAAAAAAAAAAAAAAAAAABQEAAAAAAAAFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUBAAAAAAAAAAAAAAAAAAAAAAABBQEAAQUBAAEFAQABBQEAAQUBAAEFAQABBQEAAQUBAAEFAQAAAAAAAQUBAAEFAQABBQEAAAAAAAAAAAABBQEAAQUBAAAAAAAAAAAAAAAAAAEFAQAAAAAAAAAAAAAAAAAAAAAAAgUBAAAAAAAAAAAAAAAAAAIFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBQEAAAAAAAAAAAAAAAAAAAAAAAMFAQAAAAAAAwUBAAAAAAADBQEAAAAAAAMFAQAAAAAAAAAAAAAAAAADBQEAAAAAAAMFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwUBAAAAAAAAAAAAAAAAAAAAAAAEBQEABAUBAAQFAQAEBQEABAUBAAQFAQAEBQEABAUBAAQFAQAAAAAABAUBAAQFAQAEBQEAAAAAAAAAAAAEBQEABAUBAAAAAAAAAAAAAAAAAAQFAQAAAAAAAAAAAAAAAAAAAAAABQUBAAAAAAAAAAAAAAAAAAUFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFBQEAAAAAAAAAAAAAAAAAAAAAAAYFAQAAAAAABgUBAAAAAAAGBQEAAAAAAAYFAQAAAAAAAAAAAAAAAAAGBQEAAAAAAAYFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgUBAAAAAAAAAAAAAAAAAAAAAAAHBQEABwUBAAcFAQAHBQEABwUBAAcFAQAHBQEABwUBAAcFAQAAAAAABwUBAAcFAQAHBQEAAAAAAAAAAAAHBQEABwUBAAAAAAAAAAAAAAAAAAcFAQAAAAAAAAAAAAAAAAAAAAAAAAYBAAAAAAAAAAAAAAAAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgEAAAAAAAAAAAAAAAAAAAAAAAEGAQAAAAAAAQYBAAAAAAABBgEAAAAAAAEGAQAAAAAAAAAAAAAAAAABBgEAAAAAAAEGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQYBAAAAAAAAAAAAAAAAAAAAAAACBgEAAgYBAAIGAQACBgEAAgYBAAIGAQACBgEAAgYBAAIGAQAAAAAAAgYBAAIGAQACBgEAAAAAAAAAAAACBgEAAgYBAAAAAAAAAAAAAAAAAAIGAQAAAAAAAAAAAAAAAAAAAAAAAwYBAAAAAAAAAAAAAAAAAAMGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADBgEAAAAAAAAAAAAAAAAAAAAAAAQGAQAAAAAABAYBAAAAAAAEBgEAAAAAAAQGAQAAAAAAAAAAAAAAAAAEBgEAAAAAAAQGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAYBAAAAAAAAAAAAAAAAAAAAAAAFBgEABQYBAAUGAQAFBgEABQYBAAUGAQAFBgEABQYBAAUGAQAAAAAABQYBAAUGAQAFBgEAAAAAAAAAAAAFBgEABQYBAAAAAAAAAAAAAAAAAAUGAQAAAAAAAAAAAAAAAAAAAAAABgYBAAAAAAAAAAAAAAAAAAYGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGBgEAAAAAAAAAAAAAAAAAAAAAAAcGAQAAAAAABwYBAAAAAAAHBgEAAAAAAAcGAQAAAAAAAAAAAAAAAAAHBgEAAAAAAAcGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwYBAAAAAAAAAAAAAAAAAAAAAAAABwEAAAcBAAAHAQAABwEAAAcBAAAHAQAABwEAAAcBAAAHAQAAAAAAAAcBAAAHAQAABwEAAAAAAAAAAAAABwEAAAcBAAAAAAAAAAAAAAAAAAAHAQAAAAAAAAAAAAAAAAAAAAAAAQcBAAAAAAAAAAAAAAAAAAEHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBwEAAAAAAAAAAAAAAAAAAAAAAAIHAQAAAAAAAgcBAAAAAAACBwEAAAAAAAIHAQAAAAAAAAAAAAAAAAACBwEAAAAAAAIHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgcBAAAAAAAAAAAAAAAAAAAAAAADBwEAAwcBAAMHAQADBwEAAwcBAAMHAQADBwEAAwcBAAMHAQAAAAAAAwcBAAMHAQADBwEAAAAAAAAAAAADBwEAAwcBAAAAAAAAAAAAAAAAAAMHAQAAAAAAAAAAAAAAAAAAAAAABAcBAAAAAAAAAAAAAAAAAAQHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBwEAAAAAAAAAAAAAAAAAAAAAAAUHAQAAAAAABQcBAAAAAAAFBwEAAAAAAAUHAQAAAAAAAAAAAAAAAAAFBwEAAAAAAAUHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQcBAAAAAAAAAAAAAAAAAAAAAAAGBwEABgcBAAYHAQAGBwEABgcBAAYHAQAGBwEABgcBAAYHAQAAAAAABgcBAAYHAQAGBwEAAAAAAAAAAAAGBwEABgcBAAAAAAAAAAAAAAAAAAYHAQAAAAAAAAAAAAAAAAAAAAAABwcBAAAAAAAAAAAAAAAAAAcHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHBwEAAAAAAAAAAAAAAAAAAAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 6400
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 25,
+                            "row_pitch": 100,
+                            "rows": 64,
+                            "image_pitch": 6400,
                             "images": 1,
                             "gaps": "ignored"
                           }

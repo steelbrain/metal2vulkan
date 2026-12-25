@@ -41,8 +41,14 @@ fn descriptor(max: u32, partition: Partition) -> TessellationDescriptor {
 #[test]
 fn the_factor_maximum_follows_metals_rules() {
     let p = profile("moltenvk-m3").expect("profile");
-    let valid =
-        |max, partition| control_plan(Some(&descriptor(max, partition)), (stage(), false), 1, &p);
+    let valid = |max, partition| {
+        control_plan(
+            Some(&descriptor(max, partition)),
+            (stage(), false, false),
+            1,
+            &p,
+        )
+    };
     for (max, partition, ok) in [
         (16, Partition::Pow2, true),
         (64, Partition::Pow2, true),
@@ -71,8 +77,8 @@ fn the_factor_maximum_follows_metals_rules() {
     // `None` is Metal's defaults.
     let defaults = TessellationDescriptor::default();
     assert_eq!(
-        control_plan(None, (stage(), false), 1, &p).expect("defaults"),
-        control_plan(Some(&defaults), (stage(), false), 1, &p).expect("the defaults stated")
+        control_plan(None, (stage(), false, false), 1, &p).expect("defaults"),
+        control_plan(Some(&defaults), (stage(), false, false), 1, &p).expect("the defaults stated")
     );
 }
 
@@ -88,7 +94,7 @@ fn a_control_point_index_type_reaches_the_control_stage_and_its_state() {
         TessellationControlPointIndexType::UInt32,
     ] {
         d.control_point_index_type = ty;
-        let c = control_plan(Some(&d), (stage(), false), 1, &p).expect("indexed");
+        let c = control_plan(Some(&d), (stage(), false, false), 1, &p).expect("indexed");
         assert_eq!((c.control_points, c.index_type), (3, ty));
         assert_eq!(c.state().control_point_index_type, ty);
     }
@@ -115,11 +121,11 @@ fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_addr
                 factor_scale_enabled: scale,
                 ..TessellationDescriptor::default()
             };
-            control_plan(Some(&d), (stage(), false), 1, p)
+            control_plan(Some(&d), (stage(), false, false), 1, p)
                 .unwrap_or_else(|e| panic!("{stem}: {step:?}, scale {scale}: {e}"));
             d.control_point_index_type = TessellationControlPointIndexType::UInt32;
             assert_eq!(
-                control_plan(Some(&d), (stage(), false), 1, p).err(),
+                control_plan(Some(&d), (stage(), false, false), 1, p).err(),
                 Some(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into()),
                 "{stem}: {step:?}, scale {scale}"
             );
@@ -134,7 +140,7 @@ fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_addr
 fn the_generation_level_is_refused_typed() {
     let low = profile_with_level("moltenvk-m3", 32);
     let d = descriptor(64, Partition::Pow2);
-    match control_plan(Some(&d), (stage(), false), 1, &low) {
+    match control_plan(Some(&d), (stage(), false, false), 1, &low) {
         Err(Error::Unsupported(u)) => assert_eq!(
             u.needs,
             Needs::AnyOf(vec![vec![Capability::Limit {
@@ -147,7 +153,7 @@ fn the_generation_level_is_refused_typed() {
     }
     control_plan(
         Some(&descriptor(32, Partition::Pow2)),
-        (stage(), false),
+        (stage(), false, false),
         1,
         &low,
     )
@@ -159,7 +165,7 @@ fn the_generation_level_is_refused_typed() {
 #[test]
 fn multiview_tessellation_needs_its_feature() {
     let m3 = profile("moltenvk-m3").expect("profile");
-    match control_plan(None, (stage(), false), 2, &m3) {
+    match control_plan(None, (stage(), false, false), 2, &m3) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::VertexAmplification);
             assert_eq!(
@@ -171,10 +177,10 @@ fn multiview_tessellation_needs_its_feature() {
         }
         other => panic!("{other:?}"),
     }
-    control_plan(None, (stage(), false), 1, &m3).expect("one view");
+    control_plan(None, (stage(), false, false), 1, &m3).expect("one view");
     control_plan(
         None,
-        (stage(), false),
+        (stage(), false, false),
         2,
         &profile("amd-780m-radv").expect("profile"),
     )

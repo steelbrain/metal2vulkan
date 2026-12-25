@@ -43,8 +43,12 @@
 //!   execution pushes where the pipeline's control stage reads them, each patch one control point
 //!   of a patch list as a direct patch draw's. The control-point count is not read: the function's
 //!   own `[[patch(_, N)]]` count is what Metal draws. Neither is the factors' instance stride, read
-//!   only under a per-instance factor step function, nor the factor scale, read only under
-//!   `tessellationFactorScaleEnabled`, each of which the runtime refuses at the pipeline state.
+//!   only under a per-instance factor step function, which the runtime refuses at the pipeline
+//!   state. The factor scale, which Metal multiplies the factors by whatever the pipeline state's
+//!   `tessellationFactorScaleEnabled`, is written as the control stage takes it
+//!   (`bind::tessellation_factor_scale`): folded where it is a constant, else rounded to `half` by
+//!   integer operations. Under a scale Metal draws no patch by (0, one that rounds to it, a negative
+//!   one or a NaN) the command holds no instances and a scale of 1.
 //! - `draw_indexed_patches` writes what `draw_patches` writes and the control-point indices'
 //!   Metal address past the index token's place, which an execution pushes too.
 //! - `reset` writes the index token at the header's reset index address with no bytes and draws
@@ -69,8 +73,11 @@ use std::borrow::Cow;
 
 use crate::air::intrinsics::{AirIntrinsic, CommandStage, IndirectCommand};
 use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
+use crate::bind::graphics::{tessellation_factor_scale, LARGEST_FACTOR_SCALE};
 use crate::budget::Meter;
 use crate::error::{AccessCause, Capability, DiagName, Error, Feature, Unsupported};
+use crate::lower::arith::legal::{FloatFmt, Form, Held};
+use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -131,11 +138,21 @@ pub enum Write {
         instances: ValueId,
         base_instance: ValueId,
         factors: Addr,
+        scale: FactorScale,
     },
     /// A reset.
     Reset,
     /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
     Copy { records: ValueId, index: ValueId },
+}
+
+/// A patch draw's tessellation factor scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactorScale {
+    /// A constant: the bits of what the control stage multiplies by; `None` draws no patch.
+    Constant(Option<u32>),
+    /// A value of the function's (`float`).
+    Value(ValueId),
 }
 
 /// The commands a command buffer holds (`command_buffer::size`).
@@ -156,6 +173,9 @@ impl Count {
 /// SPIR-V words of an operation: the header's guarded loads, the checks, its stores and the
 /// constructs.
 const WORDS: u32 = 400;
+
+/// SPIR-V words of a run-time factor scale's rounding, past [`WORDS`].
+const SCALE_WORDS: u32 = 300;
 
 /// The offset of an indexed or patch draw's arguments past the index token's place
 /// ([`Records::draw`] less [`Records::index`]).
@@ -199,7 +219,13 @@ impl Command {
 
     /// An upper estimate of the SPIR-V words one use emits.
     pub fn words(&self) -> u32 {
-        WORDS
+        match self.write {
+            Write::Patches {
+                scale: FactorScale::Value(_),
+                ..
+            } => WORDS + SCALE_WORDS,
+            _ => WORDS,
+        }
     }
 }
 
@@ -220,6 +246,17 @@ fn value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     cx.values
         .id(v)
         .ok_or_else(|| cx.invariant("an encoder operand out of the value range"))
+}
+
+/// The factor scale operand `v`.
+fn factor_scale(cx: &SelectCx<'_>, v: Value) -> Result<FactorScale, Error> {
+    let constant = constant_bits(cx, v).and_then(|bits| u32::try_from(bits).ok());
+    Ok(match constant {
+        Some(bits) => {
+            FactorScale::Constant(tessellation_factor_scale(f32::from_bits(bits)).map(f32::to_bits))
+        }
+        None => FactorScale::Value(value(cx, v)?),
+    })
 }
 
 /// The refusal of every operation on a device that cannot write the records: a vertex or fragment
@@ -336,8 +373,8 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 base_instance: value(cx, arg(6)?)?,
             }
         }
-        // The control points (operand 2), the factors' instance stride (9) and the factor scale
-        // (10) are not read (the module's doc).
+        // The control points (operand 2) and the factors' instance stride (9) are not read (the
+        // module's doc).
         IndirectCommand::DrawPatches { .. } => {
             needs(cx)?;
             Write::Patches {
@@ -348,6 +385,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 instances: value(cx, arg(6)?)?,
                 base_instance: value(cx, arg(7)?)?,
                 factors: metal_address(cx, arg(8)?, m)?,
+                scale: factor_scale(cx, arg(10)?)?,
             }
         }
         // The same, the control-point indices at operand 6 and every later operand one on.
@@ -361,6 +399,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 instances: value(cx, arg(7)?)?,
                 base_instance: value(cx, arg(8)?)?,
                 factors: metal_address(cx, arg(9)?, m)?,
+                scale: factor_scale(cx, arg(11)?)?,
             }
         }
         IndirectCommand::ResetRenderCommand => {
@@ -485,6 +524,34 @@ fn or_nil(fb: &mut FunctionBuilder<'_>, address: SValue, nil: SValue) -> BResult
     let zero = fb.u64_value(0)?;
     let null = fb.binary(BinOp::IEqual, address, zero)?;
     fb.select(null, nil, address)
+}
+
+/// The bits a command holds of factor scale `scale` (a `float`), a `u32`, and `instances`, 0 under
+/// a scale that draws no patch: `bind::tessellation_factor_scale` of a run-time value, in integer
+/// operations.
+fn scaled_instances(
+    fb: &mut FunctionBuilder<'_>,
+    scale: SValue,
+    instances: SValue,
+) -> BResult<(SValue, SValue)> {
+    let form = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 1,
+    };
+    let half = texel_round::f32_to_half(fb, form, scale, HalfRounding::NearestEven)?;
+    let u32_ = fb.uint_ty(32)?;
+    let bits = fb.convert(ConvOp::Bitcast, half, u32_)?;
+    // Positive, and no NaN: the bits from 1 to infinity's.
+    let (one, infinity) = (fb.u32_value(1)?, fb.u32_value(f32::INFINITY.to_bits())?);
+    let from = fb.binary(BinOp::ISub, bits, one)?;
+    let draws = fb.binary(BinOp::ULessThan, from, infinity)?;
+    let infinite = fb.binary(BinOp::IEqual, bits, infinity)?;
+    let largest = fb.u32_value(LARGEST_FACTOR_SCALE.to_bits())?;
+    let bits = fb.select(infinite, largest, bits)?;
+    let unscaled = fb.u32_value(1f32.to_bits())?;
+    let bits = fb.select(draws, bits, unscaled)?;
+    let zero = fb.u32_value(0)?;
+    Ok((bits, fb.select(draws, instances, zero)?))
 }
 
 /// The first byte of command `index` of the records at `records` (a `u64`) whose commands are
@@ -715,6 +782,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             instances,
             base_instance,
             factors,
+            scale,
         } => {
             let nil = nil(cx)?;
             let factors = emit_address(cx, fb, factors)?;
@@ -727,9 +795,28 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 let control_points = or_nil(fb, control_points, nil)?;
                 put(fb, &mut stores, CONTROL_POINTS_AT, (control_points, 8))?;
             }
-            let draw = [*count, *instances, *start, *base_instance];
+            let instances = cx.operand(fb, *instances)?;
+            let (scale, instances) = match *scale {
+                FactorScale::Constant(Some(scale)) => (fb.u32_value(scale)?, instances),
+                FactorScale::Constant(None) => (fb.u32_value(1f32.to_bits())?, fb.u32_value(0)?),
+                FactorScale::Value(scale) => {
+                    let scale = cx.operand(fb, scale)?;
+                    scaled_instances(fb, scale, instances)?
+                }
+            };
+            put(
+                fb,
+                &mut stores,
+                Records::FACTOR_SCALE_PAST_SLOTS,
+                (scale, 4),
+            )?;
+            let draw = [
+                cx.operand(fb, *count)?,
+                instances,
+                cx.operand(fb, *start)?,
+                cx.operand(fb, *base_instance)?,
+            ];
             for (word, x) in draw.into_iter().enumerate() {
-                let x = cx.operand(fb, x)?;
                 put(fb, &mut stores, DRAW_AT + 4 * word as u32, (x, 4))?;
             }
             // The plain draw's vertex count: 0.

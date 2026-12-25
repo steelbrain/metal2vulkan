@@ -91,9 +91,10 @@ pub enum RecordedDraw {
         base_instance: u32,
     },
     /// `drawPatches:...` or `drawIndexedPatches:...`. A record holds neither the control points per
-    /// patch nor the factors' instance stride. Of a buffer that holds both kinds of patch draw it
-    /// does not hold which this is either: `control_point_indices` is then what an indexed patch
-    /// draw last wrote there.
+    /// patch nor the factors' instance stride. The factor scale a function encoded is not reported;
+    /// a draw whose scale draws no patch holds no instances. Of a buffer that holds both kinds of
+    /// patch draw it does not hold which this is either: `control_point_indices` is then what an
+    /// indexed patch draw last wrote there.
     Patches {
         /// `patchStart`.
         patch_start: u32,

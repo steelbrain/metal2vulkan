@@ -183,12 +183,16 @@ fn model(c: &Control, halves: &[u16], scale: f32) -> (Vec<f32>, Vec<f32>) {
     let levels: Vec<f32> = values
         .iter()
         .map(|&v| {
-            let v = if c.scale_enabled { v * scale } else { v };
+            let v = if c.scale_enabled || c.commands {
+                v * scale
+            } else {
+                v
+            };
             let v = if v >= lo { v } else { lo };
             let v = if v <= hi { v } else { hi };
             match c.partition {
                 Partition::Pow2 => (v.ceil() as u32).next_power_of_two() as f32,
-                Partition::Integer if c.scale_enabled => v.ceil(),
+                Partition::Integer if c.scale_enabled || c.commands => v.ceil(),
                 _ => v,
             }
         })
@@ -209,6 +213,7 @@ fn control(domain: PatchDomain, partition: Partition, max_factor: u32) -> Contro
         max_factor,
         step: Step::PerPatch,
         scale_enabled: false,
+        commands: false,
         push_offset: 0,
         control_points: 0,
         index_type: IndexType::None,
@@ -453,7 +458,8 @@ fn each_partition_clamps_and_rounds_as_metal_states() {
 }
 
 /// With the scale enabled every factor is multiplied before the clamp, and a culled patch stays
-/// culled whatever the scale; without it the pushed scale is not read.
+/// culled whatever the scale; without it the pushed scale is not read. A command's scale, pushed at
+/// the same place without an index type, does what the encoder's does.
 #[test]
 fn the_scale_multiplies_before_the_clamp() {
     let patches = vec![
@@ -461,9 +467,15 @@ fn the_scale_multiplies_before_the_clamp() {
         vec![h(0.0), h(3.0), h(4.0), h(1.5)],
         vec![h(40.0), h(0.25), h(4.0), h(0.5)],
     ];
-    for (enabled, scale) in [(true, 0.5), (true, 3.0), (false, 3.0)] {
+    for (enabled, commands, scale) in [
+        (true, false, 0.5),
+        (true, false, 3.0),
+        (false, false, 3.0),
+        (false, true, 0.5),
+        (false, true, 3.0),
+    ] {
         let mut c = control(PatchDomain::Triangle, Partition::FractionalEven, 64);
-        c.scale_enabled = enabled;
+        (c.scale_enabled, c.commands) = (enabled, commands);
         let got = run_levels(
             &c,
             &pack(PatchDomain::Triangle, 0, &patches),
@@ -475,9 +487,74 @@ fn the_scale_multiplies_before_the_clamp() {
             assert_eq!(
                 row,
                 &expect(&c, p, scale),
-                "scale {enabled} {scale}: {p:x?}"
+                "scale {enabled} {commands} {scale}: {p:x?}"
             );
         }
+    }
+}
+
+/// A stage that reads its command's record multiplies by the scale the record holds past its slot
+/// words, and pushes none: here a command of two vertex slots and one fragment slot, its factors'
+/// address and its scale at their places and every other byte set.
+#[test]
+fn a_stage_that_reads_its_record_scales_by_the_records() {
+    const RECORD: u64 = 0x0000_0045_6780_0000;
+    let patch = vec![h(2.0), h(3.0), h(4.0), h(1.5)];
+    let layout = IndirectDrawLayout::new(2, 1).expect("a layout");
+    let c = Control {
+        commands: true,
+        records: true,
+        ..control(PatchDomain::Triangle, Partition::Integer, 16)
+    };
+    assert!(!(c.fields().iter()).any(|(f, _)| *f == PushField::TessellationFactorScale));
+    for scale in [0.5f32, 1.0, 3.0] {
+        let m = kernel(move |mb| {
+            let src = declare_sources(mb, &c)?;
+            let out = out_buffer(mb)?;
+            Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
+                let word = fb.u32_value(layout.push_word(false, false))?;
+                let src = Sources {
+                    record: Some((fb.u64_value(RECORD)?, word)),
+                    ..src
+                };
+                let zero = fb.u32_value(0)?;
+                let (outer, inner) = levels(fb, &c, &src, zero, zero)?;
+                for (k, v) in outer.into_iter().chain(inner).enumerate() {
+                    let at = fb.u32_value(k as u32)?;
+                    store(fb, out, at, v)?;
+                }
+                Ok(())
+            }))
+        });
+        let mut record = vec![0xff; layout.stride() as usize];
+        let at = layout.factors() as usize;
+        record[at..at + 8].copy_from_slice(&FACTORS.to_le_bytes());
+        let at = layout.factor_scale() as usize;
+        record[at..at + 4].copy_from_slice(&scale.to_le_bytes());
+        let held = |address, bytes| Buffer {
+            slot: None,
+            address: Some(address),
+            bytes,
+        };
+        let factors = pack(PatchDomain::Triangle, 0, std::slice::from_ref(&patch));
+        let res = Resources {
+            buffers: vec![
+                held(FACTORS, le_bytes(&factors)),
+                held(RECORD, record),
+                Buffer {
+                    slot: Some(out_slot()),
+                    address: None,
+                    bytes: vec![0; 16],
+                },
+            ],
+            push: vec![0xff; PUSH_BYTES as usize],
+            ..Resources::default()
+        };
+        let o = run(&m, &Config::default(), res).expect("run");
+        let got: Vec<f32> = (le_words(&o.buffers[2]).into_iter())
+            .map(f32::from_bits)
+            .collect();
+        assert_eq!(got, expect(&c, &patch, scale), "{scale}");
     }
 }
 
@@ -612,8 +689,9 @@ fn factors_at_an_even_byte_are_read_from_it() {
 /// The address form's push fields: the factors' address at the stage's offset, a `u64`; the
 /// stride and the scale where the stage reads them, or the control-point indices' address under
 /// a control-point index type; and the patch indices' address. Its push range is
-/// [`PUSH_BYTES`], and a control-point index type goes with neither a per-instance step nor a
-/// scale there.
+/// [`PUSH_BYTES`], and a control-point index type goes with neither a per-instance step nor the
+/// encoder's scale there. A command's scale lies at the encoder's place, or past the three
+/// addresses under an index type, up to [`COMMAND_PUSH_BYTES`].
 #[test]
 fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     use crate::pipeline::sym::PushField as F;
@@ -666,11 +744,35 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
         assert_eq!(c.fields(), fields, "{what}");
         assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{what}");
     }
+    let scale = |at| (F::TessellationFactorScale, at);
+    let points = (F::ControlPointIndexAddress, 8);
+    for (index_type, fields, bytes) in [
+        (
+            IndexType::None,
+            vec![factors, scale(12), patches],
+            PUSH_BYTES,
+        ),
+        (
+            IndexType::UInt16,
+            vec![factors, points, patches, scale(24)],
+            COMMAND_PUSH_BYTES,
+        ),
+    ] {
+        let c = Control {
+            commands: true,
+            ..of(Step::PerPatch, false, index_type, false)
+        };
+        assert_eq!(c.fields(), fields, "a command's: {index_type:?}");
+        assert_eq!(c.push_bytes(), (bytes, 8), "a command's: {index_type:?}");
+    }
     // Reading its command's record, the stage pushes where the records lie and the multi-draw's
     // first command in the addresses' place, whatever its index type.
     let records = [(F::IndirectRecords, 0), (F::IndirectLayout, 8)];
     for index_type in [IndexType::None, IndexType::UInt16, IndexType::UInt32] {
-        let c = of(Step::PerPatch, false, index_type, true);
+        let c = Control {
+            commands: true,
+            ..of(Step::PerPatch, false, index_type, true)
+        };
         let fields = [records[0], records[1], (F::IndirectBase, 20)];
         assert_eq!(c.fields(), fields, "{index_type:?}");
         assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{index_type:?}");
@@ -1030,19 +1132,27 @@ fn the_synthesized_stages_pass_l3() {
                         max_factor: 16,
                         step,
                         scale_enabled,
+                        commands: false,
                         push_offset: 64,
                         control_points,
                         index_type,
                         base_instance: p.fields().draw_parameters,
                         records: false,
                     };
-                    crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
-                        .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
+                    for commands in [false, true] {
+                        let c = Control { commands, ..c };
+                        crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
+                            .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
+                    }
                     if !p.fields().draw_parameters {
                         continue;
                     }
                     // Reading its command's record, which the vertex stage names by the draw.
-                    let c = Control { records: true, ..c };
+                    let c = Control {
+                        commands: true,
+                        records: true,
+                        ..c
+                    };
                     for module in [vertex_module(&c), control_module(&c)] {
                         crate::spirv::testing::check_valid(module.expect("a stage"), p)
                             .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));

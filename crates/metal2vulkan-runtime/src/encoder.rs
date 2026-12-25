@@ -2829,6 +2829,7 @@ impl Parameters {
                 | FieldValue::TessellationFactors
                 | FieldValue::TessellationFactorStride
                 | FieldValue::TessellationFactorScale
+                | FieldValue::CommandFactorScale
                 | FieldValue::PatchIndices
                 | FieldValue::ControlPointIndices
                 | FieldValue::AlphaTestReference

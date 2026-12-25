@@ -1268,6 +1268,9 @@ pub(crate) enum FieldValue {
     /// the control stage of a state with `tessellationFactorScaleEnabled` reads it
     /// (`metal2vulkan::bind::tessellation_factor_scale`).
     TessellationFactorScale,
+    /// An `f32`: a patch command's own factor scale, as the control stage of a state made for
+    /// indirect command buffers reads it: a direct draw's is 1.
+    CommandFactorScale,
     /// A `u64`: the address of a patch draw's patch index buffer plus its offset
     /// (`patchIndexBuffer`, `patchIndexBufferOffset`), 0 for a draw without one, from which a
     /// post-tessellation vertex function's control stage reads each patch's `[[patch_id]]` at

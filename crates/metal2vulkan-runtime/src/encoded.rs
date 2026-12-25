@@ -693,6 +693,8 @@ impl IndirectRenderCommand {
         let layout = self.buffer.layout();
         let factors_at = factors_at.to_le_bytes();
         let patch_indices = patch_indices.to_le_bytes();
+        // Metal's call states no factor scale.
+        let unscaled = 1f32.to_le_bytes();
         let draw = words([
             patches.patch_count,
             patches.instance_count,
@@ -702,6 +704,7 @@ impl IndirectRenderCommand {
         let mut fields: Vec<(u32, &[u8])> = vec![
             (layout.factors(), &factors_at),
             (layout.patch_indices(), &patch_indices),
+            (layout.factor_scale(), &unscaled),
             (layout.draw(), &draw),
             (layout.plain_draw(), &[0; 4]),
         ];

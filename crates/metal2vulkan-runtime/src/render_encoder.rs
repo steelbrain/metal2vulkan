@@ -9022,6 +9022,9 @@ fn fill_push(
             FieldValue::TessellationFactorScale => {
                 bytes[at..at + 4].copy_from_slice(&scale.to_le_bytes());
             }
+            FieldValue::CommandFactorScale => {
+                bytes[at..at + 4].copy_from_slice(&1f32.to_le_bytes());
+            }
             FieldValue::PatchIndices => bytes[at..at + 8].copy_from_slice(&patches.to_le_bytes()),
             FieldValue::ControlPointIndices => {
                 bytes[at..at + 8].copy_from_slice(&control_points.to_le_bytes());

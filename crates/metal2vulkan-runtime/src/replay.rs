@@ -30,7 +30,7 @@ use crate::memory::BlockCaptureInfo;
 /// (`metal2vulkan::bind::function_table_header`). Bump it with any of them, and with nothing else:
 /// a test pins them beside it (`crate::tests::capture_replay`). No other version of the runtime's
 /// is in the identity.
-pub(crate) const CAPTURE_VERSION: u32 = 1;
+pub(crate) const CAPTURE_VERSION: u32 = 2;
 
 /// The flags of the pool's `VkBuffer`s on a device with capture and replay.
 pub(crate) const POOL_BUFFER: vk::BufferCreateFlags =

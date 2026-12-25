@@ -22,8 +22,8 @@
 //!
 //! # Why this family is safe
 //!
-//! Every buffer holds at most eight commands, each of at most twelve vertices, two patches or 256
-//! threads. Each count a kernel reads is one this file writes, inside its buffer, and a range the
+//! Every buffer holds at most eight commands, or 96 of one patch, each of at most twelve vertices,
+//! two patches or 256 threads. Each count a kernel reads is one this file writes, inside its buffer, and a range the
 //! GPU writes counts at most the buffer's commands. No fixture loops.
 
 use crate::case::{Abort, ArgumentSlot, Case, Handle, STAGE_FRAGMENT, STAGE_VERTEX};
@@ -89,10 +89,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ]
 }
 
-/// The notices a pipeline that tessellates announces.
-const TESSELLATED: [Degradation; 3] = [
+/// The notices a pipeline that tessellates for commands announces, each of which states a scale.
+const TESSELLATED: [Degradation; 4] = [
     Degradation::TessellationWinding,
     Degradation::TessellationFactorEdgeCases,
+    Degradation::TessellationFactorScale,
     Degradation::TessellationTriangleOrder,
 ];
 
@@ -837,57 +838,214 @@ fn attributes(b: &mut Bench<'_>) {
 
 // ---- Patches -------------------------------------------------------------------------------------
 
-fn patch_scales(b: &mut Bench<'_>) {
-    const FIXTURE: &str = "icb_render_patch_scale";
+/// A command's marks of `icb_render_patch_template`, a patch and an instance of the first: a grid
+/// of 5 by 5, in 32 words.
+const GRID: u32 = 32;
+/// The words of a grid, which the template's patches and instances lie apart.
+const CELLS: u32 = 25;
+
+/// How [`patch_scales`]' rows execute their commands.
+#[derive(Clone, Copy, PartialEq)]
+enum Over {
+    /// Each by a range the encoder states.
+    Ranges,
+    /// Each by a range a buffer holds.
+    HeldRanges,
+    /// All of them at once, over the same marks: each command draws a patch and an instance of its
+    /// own, of the template's first 8 of each.
+    Whole,
+}
+
+/// The marks of `count` commands of one patch, `encode`d in the same command buffer, over a
+/// pipeline of control-point indices of `index_type`: a grid a command, or of the 8 instances of 8
+/// patches where the commands run at once.
+fn patch_marks(
+    b: &mut Bench<'_>,
+    index_type: TessellationControlPointIndexType,
+    (commands, count): (Handle, u32),
+    (encode, read): (RenderWork, &[Handle]),
+    over: Over,
+) -> Result<Vec<u8>, Abort> {
+    const TEMPLATE: &str = "icb_render_patch_template";
     // Metal makes no pipeline for commands whose factors an encoder scales
-    // (`tessellationFactorScaleEnabled`), so the scale here is each command's own argument alone.
+    // (`tessellationFactorScaleEnabled`), so the scale is each command's own argument alone.
+    let spec = RenderPipelineSpec::tessellating(
+        StageFunction::named(TEMPLATE),
+        VertexLayout::new(&[], &[]),
+        TessellationState::new().indexed_by(index_type),
+    )
+    .for_indirect_commands();
+    let pipeline = b.pipeline(TEMPLATE, &spec)?;
+    let size = match over {
+        Over::Whole => (4 * CELLS * 64) as usize,
+        _ => (4 * GRID * count) as usize,
+    };
+    let marks = b.zeroed(size)?;
+    let ranges: Vec<u32> = (0..count).flat_map(|at| [at, 1]).collect();
+    let ranges = match over {
+        Over::Ranges | Over::Whole => None,
+        Over::HeldRanges => Some(b.words(&ranges)?),
+    };
+    let mut steps = vec![RenderStep::Pipeline(pipeline)];
+    steps.extend(using(read));
+    steps.push(RenderStep::UseBuffer {
+        buffer: marks,
+        write: true,
+        stages: STAGE_VERTEX,
+    });
+    let (executions, each) = match over {
+        Over::Whole => (1, count),
+        _ => (count, 1),
+    };
+    for i in 0..executions {
+        steps.push(RenderStep::VertexBuffer {
+            buffer: marks,
+            offset: u64::from(4 * GRID * i),
+            index: 0,
+        });
+        steps.push(match ranges {
+            None => executing(commands, i, each),
+            Some(range) => RenderStep::ExecuteCommandsOfRange {
+                commands,
+                range,
+                offset: u64::from(8 * i),
+            },
+        });
+    }
+    b.render(&[
+        encode,
+        RenderWork::Pass(RenderPass::sized([1, 1]).drawing(steps)),
+    ])?;
+    b.read(marks, size)
+}
+
+/// Factors of `factor`, a half, for one patch.
+fn patch_factors(b: &mut Bench<'_>, factor: u16) -> Result<Handle, Abort> {
+    let bytes: Vec<u8> = [factor; 4].into_iter().flat_map(u16::to_le_bytes).collect();
+    b.buffer(&bytes)
+}
+
+fn patch_scales(b: &mut Bench<'_>) {
+    const HALF_ONE: u16 = 0x3c00;
+    const HALF_TWO: u16 = 0x4000;
     // Factors of 2: a scale of 1/2 leaves the patch's corners, 2 divides each edge in four, and a
     // scale that is no positive number draws no patch.
     const SCALES: [f32; 6] = [1.0, 0.5, 2.0, 0.0, -1.0, f32::NAN];
-    /// A command's marks: a grid of 5 by 5, in 32 words.
-    const GRID: u32 = 32;
-    b.row("scales", |b| {
-        let encode = b.kernel(FIXTURE, FIXTURE)?;
-        let template = b.library("icb_render_patch_template")?;
-        let spec = RenderPipelineSpec::tessellating(
-            StageFunction::of(template, "icb_render_patch_template"),
-            VertexLayout::new(&[], &[]),
-            TessellationState::new(),
-        )
-        .for_indirect_commands();
-        let pipeline = b.pipeline(FIXTURE, &spec)?;
-        const HALF_TWO: u16 = 0x4000;
-        let factors: Vec<u8> = [HALF_TWO; 4]
-            .into_iter()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        let factors = b.buffer(&factors)?;
-        let scales = b.floats(&SCALES)?;
-        let count = SCALES.len() as u32;
-        let marks = b.zeroed((4 * GRID * count) as usize)?;
-        let commands = b.commands(&inherited(IndirectCommandType::DRAW_PATCHES), &blank(count))?;
-        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
-        let mut steps = vec![RenderStep::Pipeline(pipeline)];
-        steps.extend(using(&[factors]));
-        steps.push(RenderStep::UseBuffer {
-            buffer: marks,
-            write: true,
-            stages: STAGE_VERTEX,
+    // Factors of 1, whose level goes up to the next power of two: scales a rounding to `half`
+    // takes to 1, to 2 and to nothing, the least it keeps of these, and one past every level.
+    const ROUNDED: [f32; 5] = [
+        1.0004,
+        2.0009,
+        1.0 / 1_073_741_824.0,
+        1.0 / 32_768.0,
+        f32::INFINITY,
+    ];
+    for (name, factor, scales, over) in [
+        ("scales", HALF_TWO, SCALES.as_slice(), Over::Ranges),
+        (
+            "scales-over-held-ranges",
+            HALF_TWO,
+            &SCALES,
+            Over::HeldRanges,
+        ),
+        ("scales-rounded", HALF_ONE, &ROUNDED, Over::Ranges),
+    ] {
+        b.row(name, |b| {
+            const FIXTURE: &str = "icb_render_patch_scale";
+            let encode = b.kernel(FIXTURE, FIXTURE)?;
+            let factors = patch_factors(b, factor)?;
+            let scales_held = b.floats(scales)?;
+            let count = scales.len() as u32;
+            let commands =
+                b.commands(&inherited(IndirectCommandType::DRAW_PATCHES), &blank(count))?;
+            let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+            let buffers = vec![(table, 0), (factors, 0), (scales_held, 0)];
+            let held = patch_marks(
+                b,
+                TessellationControlPointIndexType::None,
+                (commands, count),
+                (encoding(encode, buffers, count), &[factors]),
+                over,
+            )?;
+            b.shows("marks", held, Element::U32, GRID);
+            Ok(())
         });
-        for i in 0..count {
-            steps.push(RenderStep::VertexBuffer {
-                buffer: marks,
-                offset: u64::from(4 * GRID * i),
-                index: 0,
-            });
-            steps.push(executing(commands, i, 1));
+    }
+    // Three commands a scale, of indices in device memory, in constant memory, and of none of the
+    // patches.
+    b.row("scales-of-indexed-patches", |b| {
+        const FIXTURE: &str = "icb_render_ipatch_encode";
+        const COUNT: u32 = 3;
+        let encode = b.kernel(FIXTURE, FIXTURE)?;
+        let factors = patch_factors(b, HALF_TWO)?;
+        // Patch 0 and control point 0, wherever a command's indices lie.
+        let indices = b.words(&[0; 4])?;
+        let mut all = Vec::new();
+        for scale in SCALES {
+            // A `Draw` of one patch of one control point of one instance.
+            let draw = [1, 0, 1, 1, 0, 0, 0, 0, scale.to_bits()];
+            let draws = b.words(&[draw; COUNT as usize].concat())?;
+            let unread = b.zeroed(4)?;
+            let commands = b.commands(
+                &inherited(IndirectCommandType::DRAW_INDEXED_PATCHES),
+                &blank(COUNT),
+            )?;
+            let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+            let buffers = [
+                table, indices, indices, factors, draws, indices, indices, factors, unread,
+            ];
+            let buffers = buffers.map(|buffer| (buffer, 0)).to_vec();
+            all.extend(patch_marks(
+                b,
+                TessellationControlPointIndexType::UInt16,
+                (commands, COUNT),
+                (encoding(encode, buffers, COUNT), &[indices, factors]),
+                Over::Ranges,
+            )?);
         }
-        b.render(&[
-            encoding(encode, vec![(table, 0), (factors, 0), (scales, 0)], count),
-            RenderWork::Pass(RenderPass::sized([1, 1]).drawing(steps)),
-        ])?;
-        let held = b.read(marks, (4 * GRID * count) as usize)?;
-        b.shows("marks", held, Element::U32, GRID);
+        b.shows("marks", all, Element::U32, GRID);
+        Ok(())
+    });
+    // More commands in one execution than some drivers generate at once, whose scales repeat every
+    // three commands: a command that took the scale of one 32 or 64 before it marks other cells.
+    // The first 32 draw nothing, and the last 32 draw in their places.
+    b.row("scales-of-one-execution", |b| {
+        const FIXTURE: &str = "icb_render_ipatch_encode";
+        const COUNT: u32 = 96;
+        let encode = b.kernel(FIXTURE, FIXTURE)?;
+        // A patch's factors lie at its index.
+        let bytes = [HALF_TWO; 4 * 8].map(u16::to_le_bytes).concat();
+        let factors = b.buffer(&bytes)?;
+        let indices = b.words(&[0; 4])?;
+        let draws: Vec<u32> = (0..COUNT)
+            .flat_map(|i| {
+                let scale = match i {
+                    0..32 => -1.0,
+                    _ => [0.5f32, 1.0, 2.0][i as usize % 3],
+                };
+                // A `Draw` of one control point, of patch `i % 8` and of one instance.
+                [1, i % 8, 1, 1, i / 8 % 8, 0, 0, 0, scale.to_bits()]
+            })
+            .collect();
+        let draws = b.words(&draws)?;
+        let unread = b.zeroed(4)?;
+        let commands = b.commands(
+            &inherited(IndirectCommandType::DRAW_INDEXED_PATCHES),
+            &blank(COUNT),
+        )?;
+        let table = b.arguments(&[ArgumentSlot::Commands(commands)])?;
+        let buffers = [
+            table, indices, indices, factors, draws, indices, indices, factors, unread,
+        ];
+        let buffers = buffers.map(|buffer| (buffer, 0)).to_vec();
+        let held = patch_marks(
+            b,
+            TessellationControlPointIndexType::UInt16,
+            (commands, COUNT),
+            (encoding(encode, buffers, COUNT), &[indices, factors]),
+            Over::Whole,
+        )?;
+        b.shows("marks", held, Element::U32, CELLS);
         Ok(())
     });
 }

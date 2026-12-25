@@ -9,7 +9,8 @@
 //! vertex function's push end, so only the fields the pair places take space (a four-byte field
 //! the fragment function places before its eight-byte ones takes the four bytes the vertex
 //! function's end may leave). A vertex function starts at 0, and a post-tessellation one at
-//! [`TESSELLATION_BASE`], past the push range link places for the pipeline's control stage at 0,
+//! [`TESSELLATION_BASE`] ([`COMMAND_TESSELLATION_BASE`] where it is made for indirect command
+//! buffers), past the push range link places for the pipeline's control stage at 0,
 //! so the pair's fields never take its bytes: where they pass the range they spill, as any
 //! function's do, and the pipeline is made on every device.
 //! The vertex function's window there ends at `W - 8`, 8 bytes short of the range's end
@@ -89,20 +90,33 @@ pub const LEAST_BYTES: u32 = 128;
 /// the vertex and fragment functions' whatever their fields.
 pub const TESSELLATION_BASE: u32 = crate::pipeline::link::tessellation::control::PUSH_BYTES;
 
+/// [`TESSELLATION_BASE`] of a function made for indirect command buffers that reads no record
+/// (`LoweringInputs::indirect_range` without `LoweringInputs::indirect_records`): its control stage
+/// pushes its command's factor scale too (`control::COMMAND_PUSH_BYTES`), and the fields start at
+/// the next multiple of 8.
+pub const COMMAND_TESSELLATION_BASE: u32 =
+    crate::pipeline::link::tessellation::control::COMMAND_PUSH_BYTES.next_multiple_of(8);
+
 /// Where the fields of `cx`'s function start in its window ([`window`]): a post-tessellation
-/// vertex function's at [`TESSELLATION_BASE`], any other function's at its
+/// vertex function's at [`TESSELLATION_BASE`] or [`COMMAND_TESSELLATION_BASE`], any other function's at its
 /// `LoweringInputs::push_base`, a fragment function's place behind its vertex function and 0 for
 /// the rest.
 pub fn base(cx: &SelectCx<'_>) -> u32 {
     match cx.entry.ep.stage {
-        AirStage::Vertex { patch: Some(_) } => TESSELLATION_BASE,
+        AirStage::Vertex { patch: Some(_) } => {
+            match cx.inputs.indirect_range && !cx.inputs.indirect_records {
+                true => COMMAND_TESSELLATION_BASE,
+                false => TESSELLATION_BASE,
+            }
+        }
         _ => cx.inputs.push_base,
     }
 }
 
 /// Where a fragment function's fields start on the floor behind vertex function placement
 /// `vertex`, of a post-tessellation function or not (`tessellated`): the vertex function's push
-/// end, or where it pushes nothing, its window's start ([`base`]).
+/// end, or where it pushes nothing, its window's start ([`base`]; a function made for indirect
+/// command buffers pushes its execution range).
 pub fn fragment_base(vertex: &PushPlacement, tessellated: bool) -> u32 {
     let start = match tessellated {
         true => TESSELLATION_BASE,
@@ -783,10 +797,12 @@ mod tests {
     /// The control stage's push range, at most `PUSH_BYTES` whatever it reads, fits below a
     /// post-tessellation vertex function's window, so link places it at 0 beside any pair of
     /// functions; a fragment function behind such a vertex function that pushes nothing starts past
-    /// it too, and behind any other at 0.
+    /// it too, and behind any other at 0. The window of a function made for indirect command buffers
+    /// starts past the bytes its control stage pushes with a command's scale.
     #[test]
     fn the_control_stage_fits_below_a_post_tessellation_window() {
         assert_eq!(TESSELLATION_BASE % 8, 0);
+        assert_eq!(COMMAND_TESSELLATION_BASE, 32);
         let empty = place(
             Stage::Vertex,
             TESSELLATION_BASE,

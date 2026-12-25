@@ -173,8 +173,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   pipeline's two functions share one range `[0, W)`: the vertex function's window is
   `[0, W - 8)`, `[0, 248)` at 256 bytes and `[0, 120)` at 128, and the fragment function's runs
   from the vertex function's end to `W`. A post-tessellation
-  vertex function's window is `[24, W - 8)`, and its fragment function's starts at 24 or past: the
-  pipeline's control stage pushes its fields (8 to 24 bytes) at 0, so the pair's fields, which
+  vertex function's window is `[24, W - 8)`, or `[32, W - 8)` in a state made for indirect command
+  buffers that reads no command's record, and its fragment function's starts there or past: the
+  pipeline's control stage pushes its fields (8 to 28 bytes) at 0, so the pair's fields, which
   spill where they pass their windows, never take its bytes. A
   vertex function is lowered without knowing its fragment function, so it leaves the last 8
   bytes, where a fragment function whose fields spill always pushes its block's address; that
@@ -400,8 +401,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure. A
   command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_primitives` and
   `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go),
-  its `draw_patches` (a plain draw's arguments of patches, and the factors' and the patch
-  indices' addresses in the index token's place), its `draw_indexed_patches` (the same, and the
+  its `draw_patches` (a plain draw's arguments of patches, the factors' and the patch
+  indices' addresses in the index token's place, and the factor scale rounded to `half`), its `draw_indexed_patches` (the same, and the
   control-point indices' address past that place), its `reset` and its `copy_command` (another
   command's record, where both buffers' commands hold the same slots) write them, each only where
   the command's index is below the buffer's capacity (a copy's source too); a function that copies
@@ -2429,6 +2430,7 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-tessellation-factor-scale` (precision).
   `PrecisionNote::TessellationFactorScale`: A tessellation pipeline with
   `tessellationFactorScaleEnabled` multiplies each factor by the encoder's scale rounded to `half`,
+  and one made with `support_indirect_command_buffers` by its command's (1 for a direct draw),
   exactly in `float`, after the cull. Metal rounds the scale so and does not round the product to
   nearest (factor `0x47F3` by `0x3007`, 1.000445, drew two `integer` segments, and a product below
   `half`'s least subnormal does not cull). Whether the fractional partitions' levels take the

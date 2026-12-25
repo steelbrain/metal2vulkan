@@ -691,7 +691,8 @@ impl Case for GpuRange {
         // is below Metal's, whatever primitive it draws; that notice is declared. The indexed
         // draws' vertex function writes none. The patch draws' tessellating pipeline announces the
         // tessellation notices every row that draws a patch declares
-        // (`tessellation_sweeps::tessellation_notices`), as do the indexed patch draws': none
+        // (`tessellation_sweeps::tessellation_notices`), as do the indexed patch draws', and their
+        // state, made for indirect command buffers, the scale each command holds: none
         // moves a texel of a quad patch of level 1, whose two triangles cover its rectangle in
         // any order and winding.
         match self.draws {
@@ -700,7 +701,11 @@ impl Case for GpuRange {
                 Degradation::DevicePointSize.code(),
             )],
             Draws::Patches | Draws::IndexedPatches => {
-                super::tessellation_sweeps::tessellation_notices()
+                let mut notices = super::tessellation_sweeps::tessellation_notices();
+                notices.push(crate::replay::notice_allowance(
+                    Degradation::TessellationFactorScale.code(),
+                ));
+                notices
             }
         }
     }

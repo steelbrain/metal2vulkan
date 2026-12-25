@@ -631,10 +631,11 @@ pub(crate) struct Indirect {
 
 /// The tokens of an execution of a content's commands of one record layout and kind of draw: each
 /// slot word the content pushes, and for patch draws the factors' and patch indices' addresses
-/// (and an indexed patch draw's control-point indices'), a token of its own (its offset in a command and its push
-/// offset), then, for indexed draws but those of strips, the index buffer, then the sequence index at its push offset,
-/// and the draw at the layout's offsets; and the push offset of the part's first command, which an
-/// execution pushes before each part.
+/// (and an indexed patch draw's control-point indices'), a token of its own (its offset in a command
+/// and its push offset), then a patch draw's factor scale at its push offset, where the content
+/// pushes it, then, for indexed draws but those of strips, the index buffer, then the sequence index
+/// at its push offset, and the draw at the layout's offsets; and the push offset of the part's first
+/// command, which an execution pushes before each part.
 ///
 /// A token of one 8-byte word each, never one token for a run of words: on NVIDIA's driver
 /// (620.70.06, an RTX 2080) a 24-byte push constant token of an execution of more than 64
@@ -645,6 +646,7 @@ pub(crate) struct Tokens {
     pub(crate) layout: IndirectDrawLayout,
     pub(crate) draw: CommandDraw,
     pub(crate) pushes: Vec<(u32, u32)>,
+    pub(crate) scale: Option<u32>,
     pub(crate) sequence: u32,
     pub(crate) base: u32,
 }
@@ -656,7 +658,7 @@ impl Tokens {
             CommandDraw::Indexed => 1,
             _ => 0,
         };
-        self.pushes.len() as u32 + index + 2
+        self.pushes.len() as u32 + u32::from(self.scale.is_some()) + index + 2
     }
 }
 
@@ -1064,6 +1066,7 @@ impl Indirect {
         let pushes: Vec<dgc::PushConstantToken> = (tokens.pushes.iter())
             .map(|&(_, push)| range(push, IndirectDrawLayout::SLOT_BYTES))
             .collect();
+        let scale = tokens.scale.map(|push| range(push, 4));
         let sequence = range(tokens.sequence, 4);
         let index = dgc::IndexBufferToken {
             mode: dgc::INPUT_MODE_VULKAN,
@@ -1078,6 +1081,13 @@ impl Indirect {
                 )
             })
             .collect();
+        if let Some(scale) = &scale {
+            list.push(dgc::LayoutToken::new(
+                dgc::TOKEN_PUSH_CONSTANT,
+                std::ptr::from_ref(scale).cast(),
+                records.factor_scale(),
+            ));
+        }
         // A layout whose draw is not indexed holds no index buffer token
         // (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`), and one of strips none, as
         // theirs is bound.
@@ -1360,9 +1370,10 @@ fn check_inputs(draws: &Draws) -> Result<(), IndirectCommandsKind> {
 /// The tokens of an execution of `draws`' content's commands of `commands` drawing `draw`
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
 /// command binds itself, and for each of a patch draw's addresses the content pushes (its factors',
-/// its patch indices' and an indexed patch draw's control-point indices'), then, for indexed
-/// draws but those of strips, the index buffer, then the sequence index at the content's `IndirectSequence` field and
-/// the draw; the part's first command goes at its `IndirectBase` field.
+/// its patch indices' and an indexed patch draw's control-point indices') and its factor scale,
+/// then, for indexed draws but those of strips, the index buffer, then the sequence index at the
+/// content's `IndirectSequence` field and the draw; the part's first command goes at its
+/// `IndirectBase` field.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
 /// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
@@ -1375,7 +1386,7 @@ pub(crate) fn tokens(
 ) -> Result<Tokens, IndirectCommandsKind> {
     let layout = commands.layout;
     let mut words = Vec::new();
-    let (mut sequence, mut base) = (None, None);
+    let (mut sequence, mut base, mut scale) = (None, None, None);
     for &(place, table, value) in &draws.fields {
         match value {
             FieldValue::BufferAddress { slot, .. } if slot < commands.own_slots(table) => {
@@ -1391,6 +1402,7 @@ pub(crate) fn tokens(
             FieldValue::ControlPointIndices => {
                 words.push((layout.control_point_indices(), pushed(place)?));
             }
+            FieldValue::CommandFactorScale => scale = Some(pushed(place)?),
             FieldValue::IndirectSequence => sequence = Some(pushed(place)?),
             FieldValue::IndirectBase => base = Some(pushed(place)?),
             // A bind's stride among them: the encoder's buffers keep theirs, and a run's commands
@@ -1407,6 +1419,7 @@ pub(crate) fn tokens(
         layout,
         draw,
         pushes: words,
+        scale,
         sequence,
         base,
     })
@@ -1472,7 +1485,7 @@ pub(crate) const DIRECT_RECORD: u64 = 64;
 
 /// The record a direct draw of patches reads in place of a command's
 /// (`IndirectDrawLayout::new(0, 0)`): its factors', patch indices' and control-point indices'
-/// addresses, and zeros.
+/// addresses, a factor scale of 1, and zeros.
 pub(crate) fn direct_record([factors, patches, points]: [u64; 3]) -> [u8; 64] {
     let layout = IndirectDrawLayout::new(0, 0).expect("no slots are within the most");
     let mut record = [0; 64];
@@ -1483,6 +1496,7 @@ pub(crate) fn direct_record([factors, patches, points]: [u64; 3]) -> [u8; 64] {
     ] {
         record[at as usize..][..8].copy_from_slice(&address.to_le_bytes());
     }
+    record[layout.factor_scale() as usize..][..4].copy_from_slice(&1f32.to_le_bytes());
     record
 }
 

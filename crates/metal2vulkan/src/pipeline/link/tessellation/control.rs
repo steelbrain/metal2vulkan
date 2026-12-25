@@ -73,7 +73,8 @@
 //!
 //! 1. an edge factor that is negative, zero, or NaN culls the patch: every outer level is written
 //!    0, and Vulkan discards a patch with an outer level at or below zero;
-//! 2. with `tessellationFactorScaleEnabled`, every factor is multiplied by the encoder's scale,
+//! 2. with `tessellationFactorScaleEnabled`, every factor is multiplied by the encoder's scale, and
+//!    in a state made for indirect command buffers by the command's own (a direct draw's is 1),
 //!    which Metal converts to `half` first (the consumer pushes it so rounded, an infinite one as
 //!    2^32, which takes every positive factor past the maximum level as infinity does, and draws
 //!    nothing under one that is not a positive `half`, as Metal does:
@@ -113,6 +114,8 @@
 //! either the control-point indices' address (a control-point index type) or, where read, the
 //! instance stride and the scale, within [`PUSH_BYTES`]; a control-point index type with a
 //! per-instance step or a scale is not implemented ([`address_fits`], [`super::control_plan`]).
+//! A state made for indirect command buffers pushes its command's scale beside the control-point
+//! indices' address too, past the rest, within [`COMMAND_PUSH_BYTES`].
 //! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
 //! stage binds nothing.
 //!
@@ -121,9 +124,10 @@
 //! control stage `DrawIndex`, the control stage hands the command (that index past the multi-draw's
 //! first, `PushField::IndirectBase`) on at `TessellationStage::COMMAND_LOCATION`
 //! and reads the factors' and both indices' addresses from the command's record in place of its
-//! push fields: it is pushed the records' address and their layout (`PushField::IndirectRecords`,
-//! `PushField::IndirectLayout`), and the instance stride and the scale as without records. A
-//! direct draw's record holds its own addresses.
+//! push fields, and the command's scale: it is pushed the records' address and their layout
+//! (`PushField::IndirectRecords`, `PushField::IndirectLayout`), and the instance stride and the
+//! encoder's scale as without records. A direct draw's record holds its own addresses and a scale
+//! of 1.
 //!
 //! Noted on the pipeline's evaluation stage ([`Control::notes`]): the output winding's vertex
 //! order, measured on four drivers (above) and not on the rest; and, read from Metal's
@@ -147,6 +151,7 @@ use crate::pipeline::interface::{
     PatchDomain, PlacedField, PushLoc, PushPlacement, TessellationStage,
 };
 use crate::pipeline::sym::{PushField, Stage};
+use crate::pipeline::IndirectDrawLayout;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -158,15 +163,20 @@ use crate::spirv::ir::{
 /// Bytes of the control stage's push range.
 pub const PUSH_BYTES: u32 = 24;
 
+/// The most bytes of the push range of a control stage whose state is made for indirect command
+/// buffers and which reads no record: its command's scale past the three addresses.
+pub const COMMAND_PUSH_BYTES: u32 = 28;
+
 /// The stage's push fields (the module docs), for step function `step`, a scale enabled
 /// or not and control-point index type `index_type`: each with its byte offset from the stage's
 /// push offset. The factors' address (`u64`) at 0; then, without an index type, where the stage
 /// reads them, the instance stride (`u32`, a per-instance step) at 8 and the scale (`float`) at
-/// 12, and with one the control-point indices' address (`u64`) at 8; and the patch indices'
-/// address (`u64`) at 16. Of a stage that reads its command's record (`records`), the records'
+/// 12, and with one the control-point indices' address (`u64`) at 8 and the scale, a command's,
+/// at 24; and the patch indices' address (`u64`) at 16. Of a stage that reads its command's record (`records`), the records'
 /// address (`u64`) at 0, their layout (`u32`) at 8, the stride at 12, the scale at 16 and the
 /// multi-draw's first command (`u32`) at 20. Within
-/// [`PUSH_BYTES`] wherever [`address_fits`].
+/// [`PUSH_BYTES`] wherever [`address_fits`], and within [`COMMAND_PUSH_BYTES`] with a command's
+/// scale.
 pub fn address_fields(
     step: Step,
     scale_enabled: bool,
@@ -199,10 +209,13 @@ pub fn address_fields(
         }
     }
     fields.push((PushField::PatchIndexAddress, 16));
+    if scale_enabled && index_type != IndexType::None {
+        fields.push((PushField::TessellationFactorScale, 24));
+    }
     fields
 }
 
-/// Whether the stage's fields fit their [`PUSH_BYTES`]: the control-point indices'
+/// Whether the stage's fields fit their [`PUSH_BYTES`], `scale_enabled` the encoder's: the control-point indices'
 /// address takes the place of the instance stride and the scale, so a control-point index type
 /// goes with neither a per-instance step nor a scale there.
 pub fn address_fits(step: Step, scale_enabled: bool, index_type: IndexType) -> bool {
@@ -228,7 +241,11 @@ pub struct Control {
     /// `maxTessellationFactor`.
     pub max_factor: u32,
     pub step: Step,
+    /// `tessellationFactorScaleEnabled`: the encoder's scale.
     pub scale_enabled: bool,
+    /// Whether the state is made for indirect command buffers, whose patch draws each state a
+    /// scale of their own.
+    pub commands: bool,
     /// The byte offset of the first push field: 0 until link places the range
     /// ([`super::push_offset`]).
     pub push_offset: u32,
@@ -255,9 +272,11 @@ impl Control {
         }
     }
 
-    /// The stage's push fields ([`address_fields`]).
+    /// The stage's push fields ([`address_fields`]): a command's scale among them unless the
+    /// command's record holds it.
     pub fn fields(&self) -> Vec<(PushField, u32)> {
-        address_fields(self.step, self.scale_enabled, self.index_type, self.records)
+        let scale = self.scale_enabled || (self.commands && !self.records);
+        address_fields(self.step, scale, self.index_type, self.records)
     }
 
     /// Bytes and alignment of the stage's push range: its [`fields`](Self::fields), 8-aligned for
@@ -309,7 +328,7 @@ impl Control {
 
     /// The readings this control stage takes without a Metal observation on every driver, as
     /// precision notes (the module docs): the winding (measured on four drivers) and the edge
-    /// cases always, the scale when it is enabled, the instance addressing under a per-instance
+    /// cases always, the scale when it is enabled or a command's, the instance addressing under a per-instance
     /// step function, and a fractional partition's vertex places, the device tessellator's. Link
     /// notes them on the pipeline's evaluation stage ([`super::note_evaluation_stage`]).
     pub fn notes(&self) -> Vec<PrecisionNote> {
@@ -317,7 +336,7 @@ impl Control {
             PrecisionNote::TessellationWinding,
             PrecisionNote::TessellationFactorEdgeCases,
         ];
-        if self.scale_enabled {
+        if self.scale_enabled || self.commands {
             notes.push(PrecisionNote::TessellationFactorScale);
         }
         if per_instance(self.step) {
@@ -605,10 +624,14 @@ pub fn levels(
             Some(c) => fb.binary(BinOp::LogicalOr, c, not_above)?,
         });
     }
-    let scale = if c.scale_enabled {
-        Some(push_word(fb, src.push, src.members[2])?)
-    } else {
-        None
+    let scale = match src.record {
+        Some((record, layout)) if c.commands => {
+            let ty = float(fb)?;
+            let at = IndirectDrawLayout::FACTOR_SCALE_PAST_SLOTS;
+            Some(record::load_past_slots(fb, record, layout, at, ty)?)
+        }
+        _ if c.scale_enabled || c.commands => Some(push_word(fb, src.push, src.members[2])?),
+        _ => None,
     };
     let (lo, hi) = c.range();
     let low = fb.f32_value(c.level(lo))?;

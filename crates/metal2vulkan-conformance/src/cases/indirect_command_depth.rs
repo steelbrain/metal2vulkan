@@ -592,13 +592,15 @@ impl Case for PatchDraws {
 ///
 /// Taken from [`super::tessellation_sweeps`], whose own documentation says why each is named:
 /// `tessellation-winding` and `tessellation-factor-edge-cases` are announced unconditionally by
-/// the control stage, and `tessellation-triangle-order` by the venues whose tessellator is not
+/// the control stage, `tessellation-factor-scale` by one of a state made for indirect command
+/// buffers, whose commands each hold a scale, and `tessellation-triangle-order` by the venues whose tessellator is not
 /// Apple's. None can move a mark, because a mark is a set member and not a position in a triangle
 /// stream; they are named because a notice our run announces that no case names is a divergence.
 fn tessellation_notices() -> Vec<Allowance> {
     [
         crate::degradation::Degradation::TessellationWinding,
         crate::degradation::Degradation::TessellationFactorEdgeCases,
+        crate::degradation::Degradation::TessellationFactorScale,
         crate::degradation::Degradation::TessellationTriangleOrder,
     ]
     .into_iter()

@@ -38,7 +38,9 @@
 //! the strides of the descriptor's layouts ([`FieldValue::Word`]), the factor buffer's instance
 //! stride ([`FieldValue::TessellationFactorStride`]) and the encoder's factor scale
 //! ([`FieldValue::TessellationFactorScale`]). A state made for indirect command buffers with either
-//! of the last two is refused ([`RenderPipelineKind::Tessellation`]), as no command carries them.
+//! of the last two is refused ([`RenderPipelineKind::Tessellation`]), as Metal makes none with the
+//! scale and no command carries the stride; its control stage reads each command's own scale
+//! ([`FieldValue::CommandFactorScale`]).
 //!
 //! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`) is a content of its own,
 //! compiled at each creation (`Device::compile_mesh_pipeline`), as the translator gives no key of a
@@ -2214,7 +2216,12 @@ fn draws(
                 }
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
-                PushField::TessellationFactorScale => FieldValue::TessellationFactorScale,
+                PushField::TessellationFactorScale => {
+                    match pushes(pipeline, PushField::IndirectRange) {
+                        true => FieldValue::CommandFactorScale,
+                        false => FieldValue::TessellationFactorScale,
+                    }
+                }
                 PushField::PatchIndexAddress => FieldValue::PatchIndices,
                 PushField::ControlPointIndexAddress => FieldValue::ControlPointIndices,
                 // The encoder's reference, which a fragment function under the private alpha test
@@ -2403,7 +2410,8 @@ fn draws(
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),
         factor_stride: pushes(pipeline, PushField::TessellationFactorInstanceStride),
-        factor_scale: pushes(pipeline, PushField::TessellationFactorScale),
+        factor_scale: pushes(pipeline, PushField::TessellationFactorScale)
+            && !pushes(pipeline, PushField::IndirectRange),
         control_point_index_type: (pipeline.graphics.tessellation.as_ref())
             .map_or(TessellationControlPointIndexType::None, |t| {
                 t.control_point_index_type
@@ -2480,21 +2488,23 @@ fn pushes(pipeline: &RenderPipeline, field: PushField) -> bool {
 /// What the translator's pipeline states that the runtime does not build, where it states one;
 /// `enabled` is what device creation enabled, `mesh` whether it is a mesh render pipeline, whose
 /// stages are a task stage (the object function's or its launcher), the mesh stage and the
-/// fragment stage, and `indirect` whether the state is made for indirect command buffers
-/// (`supportIndirectCommandBuffers`).
+/// fragment stage, `indirect` whether the state is made for indirect command buffers
+/// (`supportIndirectCommandBuffers`), and `scaled` whether its descriptor enables the encoder's
+/// factor scale (`tessellationFactorScaleEnabled`).
 fn unbuilt(
     pipeline: &RenderPipeline,
     enabled: &EnabledCaps,
-    (mesh, indirect): (bool, bool),
+    (mesh, indirect, scaled): (bool, bool, bool),
 ) -> Option<RenderPipelineKind> {
     use metal2vulkan::vk::ShaderStage;
     let g = &pipeline.graphics;
     let requirements = &pipeline.requirements;
-    // What the control stage reads beside the factors' address, which no command of an indirect
-    // command buffer carries: the instance stride of a per-instance step function, or the scale.
+    // What the control stage reads of the encoder's beside the factors' address, with which no
+    // command of an indirect command buffer draws: the instance stride of a per-instance step
+    // function, or the scale.
     let tessellated = indirect
         && (pushes(pipeline, PushField::TessellationFactorInstanceStride)
-            || pushes(pipeline, PushField::TessellationFactorScale));
+            || (scaled && g.tessellation.is_some()));
     // A post-tessellation function's pipeline: its synthesized vertex and control stages, and the
     // function's evaluation stage.
     let stages: &[ShaderStage] = match (g.tessellation, mesh) {
@@ -2861,6 +2871,8 @@ struct Content {
     class: PrimitiveTopologyClass,
     /// Its `supportIndirectCommandBuffers`.
     indirect: bool,
+    /// Its `tessellationFactorScaleEnabled`; false for a mesh descriptor, which has none.
+    scaled: bool,
     /// What the content is made for beside its descriptor ([`RenderCompiled::content`]): the map of
     /// extended-range textures alone for a mesh descriptor's.
     made_for: MadeFor,
@@ -2941,6 +2953,7 @@ impl RenderCompiled {
             colors,
             class,
             indirect: lowered.support_indirect_command_buffers,
+            scaled: (lowered.tessellation).is_some_and(|t| t.factor_scale_enabled),
             made_for: content,
             // Lowered, the fragment function is compiled (`lower_stages`, `recorded`).
             reads_position_depth: match &lowered.fragment {
@@ -2969,6 +2982,7 @@ impl RenderCompiled {
             colors: (d.color_attachments).map(|color| color.map(|c| c.pixel_format)),
             class: PrimitiveTopologyClass::Unspecified,
             indirect: d.support_indirect_command_buffers,
+            scaled: false,
             made_for: MadeFor::of(Chroma::EXTENDED),
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
@@ -3002,7 +3016,7 @@ impl RenderCompiled {
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
         let mesh = content.mesh;
-        let made = (mesh.is_some(), content.indirect);
+        let made = (mesh.is_some(), content.indirect, content.scaled);
         if let Some(kind) = unbuilt(pipeline, translator.profile().enabled(), made) {
             return Err(Error::Unsupported(Gap::RenderPipeline { kind }));
         }
