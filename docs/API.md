@@ -197,7 +197,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   dispatch is not split, and for an indirect one) and declares `MultiRegion`, default 0: at 0
   Metal's threadgroup size is the pipeline's workgroup size; at 1 it is the region's, for a region
   whose workgroup size is not Metal's (an edge region). A kernel whose workgroup is its
-  threadgroup (one outside the flattened SIMD-group tiers, without compute derivatives) also
+  threadgroup (one outside the flattened SIMD-group tiers) also
   declares `SpecKey::DeepThreadgroup`, default false: at true its workgroup is one row of the
   threadgroup's threads, `(sx·sy·sz, 1, 1)`, each thread's position its `LocalInvocationIndex`
   unflattened in Metal's order, so a threadgroup deeper than a device's
@@ -767,8 +767,7 @@ subgroup at the size the device gives, with full subgroups, `ALLOW_VARYING_SUBGR
 local size that is a multiple of `maxSubgroupSize`. A quad is four lanes of one subgroup at every
 such size (Vulkan 9.27.9), so its answers do not change, and the widest mode is not weighed for it.
 The pin to 32 stays where 32 is the device's narrowest size (NVIDIA's 32, RDNA's 32 to 64); a device
-whose compute stage takes no size runs the API's `subgroupSize`. A kernel with compute derivatives
-keeps the tier its class takes.
+whose compute stage takes no size runs the API's `subgroupSize`.
 
 
 On the emulated tier, a simdgroup operation or barrier in a block whose control flow differs
@@ -1859,8 +1858,7 @@ whose threadgroup size is not such a multiple runs the kernel's `EmulatedSimdgro
 partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) runs a grid that is not
 whole threadgroups as the threadgroups its threads fill at the dispatch's threadgroup size, the
 last along an axis Metal's partial threadgroup, so every remainder takes the same `VkPipeline`; a
-kernel the variant cannot run exactly (a tile function, compute derivatives, emulated
-simdgroups) is refused it, `Unsupported{PartialThreadgroups,
+kernel the variant cannot run exactly (a tile function, emulated simdgroups) is refused it, `Unsupported{PartialThreadgroups,
 NotImplemented}`. On the identity domains the variant of a kernel that does not observe its
 threadgroup partition (`KernelFacts::partition_oblivious`) runs its grid in tiles instead
 (`RuntimeFact::GridTiles`): a direct dispatch's threads run in `pipeline::grid_tile`'s tiles, one

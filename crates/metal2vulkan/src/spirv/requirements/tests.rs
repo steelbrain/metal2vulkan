@@ -247,7 +247,6 @@ fn extension_only_features_name_their_extension() {
     let mut r = Requirements::default();
     r.features.extend([
         VkFeature::FragmentShaderPixelInterlock,
-        VkFeature::ComputeDerivativeGroupLinear,
         VkFeature::Maintenance8,
         VkFeature::ShaderSubgroupUniformControlFlow,
         VkFeature::ShaderMaximalReconvergence,
@@ -258,7 +257,6 @@ fn extension_only_features_name_their_extension() {
         r.extensions,
         BTreeSet::from([
             VkExtension::ExtFragmentShaderInterlock,
-            VkExtension::KhrComputeShaderDerivatives,
             VkExtension::KhrMaintenance8,
             VkExtension::KhrShaderSubgroupUniformControlFlow,
             VkExtension::KhrShaderMaximalReconvergence,

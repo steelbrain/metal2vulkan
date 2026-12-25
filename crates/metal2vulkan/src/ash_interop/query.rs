@@ -183,8 +183,6 @@ chain! {
         x.ext(&["VK_KHR_shader_quad_control"]);
     uniform_control_flow: avk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static> =>
         x.ext(&["VK_KHR_shader_subgroup_uniform_control_flow"]);
-    derivatives: avk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static> =>
-        x.ext(&["VK_KHR_compute_shader_derivatives", "VK_NV_compute_shader_derivatives"]);
     barycentric: avk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static> =>
         x.ext(&["VK_KHR_fragment_shader_barycentric"]);
     interlock: avk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static> =>
@@ -347,7 +345,6 @@ feature_sources! { c, x;
     ShaderQuadControl => on(c.quad_control.shader_quad_control);
     ShaderSubgroupUniformControlFlow =>
         on(c.uniform_control_flow.shader_subgroup_uniform_control_flow);
-    ComputeDerivativeGroupLinear => on(c.derivatives.compute_derivative_group_linear);
     Maintenance4 => v13_or!(c.maintenance4, maintenance4.maintenance4);
     Synchronization2 => v13_or!(c.synchronization2, sync2.synchronization2);
     // Core in 1.3 without a feature bit; the extension's own bit below 1.3.

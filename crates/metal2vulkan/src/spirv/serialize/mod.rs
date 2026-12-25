@@ -1023,7 +1023,6 @@ impl Ser<'_> {
             ExecMode::StencilRefReplacing => plain(w, M::StencilRefReplacingEXT, &[]),
             ExecMode::PixelInterlockOrdered => plain(w, M::PixelInterlockOrderedEXT, &[]),
             ExecMode::LocalSize { x, y, z } => plain(w, M::LocalSize, &[x, y, z]),
-            ExecMode::DerivativeGroupLinear => plain(w, M::DerivativeGroupLinearKHR, &[]),
             ExecMode::SignedZeroInfNanPreserve { width } => {
                 plain(w, M::SignedZeroInfNanPreserve, &[u32::from(width)])
             }

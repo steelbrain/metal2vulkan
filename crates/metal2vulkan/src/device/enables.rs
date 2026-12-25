@@ -187,7 +187,6 @@ const ATOMIC_FLOAT: &[VkExtension] = &[E::ExtShaderAtomicFloat];
 const ATOMIC_FLOAT2: &[VkExtension] = &[E::ExtShaderAtomicFloat2];
 const INTERLOCK: &[VkExtension] = &[E::ExtFragmentShaderInterlock];
 const RASTER_ORDER: &[VkExtension] = &[E::ExtRasterizationOrderAttachmentAccess];
-const DERIVATIVES: &[VkExtension] = &[E::KhrComputeShaderDerivatives];
 const SUBGROUP_SIZE: &[VkExtension] = &[E::ExtSubgroupSizeControl];
 const DIVISOR: &[VkExtension] = &[E::KhrVertexAttributeDivisor, E::ExtVertexAttributeDivisor];
 const BORDER_SWIZZLE: &[VkExtension] = &[E::ExtBorderColorSwizzle];
@@ -270,7 +269,6 @@ exposures! {
     Extension(&[E::ExtAttachmentFeedbackLoopLayout]) => [AttachmentFeedbackLoopLayout];
     Extension(&[E::ExtShaderTileImage]) => [ShaderTileImageColorReadAccess];
     Extension(&[E::KhrShaderSubgroupUniformControlFlow]) => [ShaderSubgroupUniformControlFlow];
-    Extension(DERIVATIVES) => [ComputeDerivativeGroupLinear];
     Extension(&[E::KhrMaintenance8]) => [Maintenance8];
     Extension(BORDER_SWIZZLE) => [BorderColorSwizzle, BorderColorSwizzleFromImage];
     Extension(&[E::ExtLineRasterization]) => [BresenhamLines];
@@ -317,7 +315,6 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         | E::KhrShaderMaximalReconvergence
         | E::KhrShaderSubgroupUniformControlFlow
         | E::KhrFragmentShaderBarycentric
-        | E::KhrComputeShaderDerivatives
         | E::KhrMaintenance8
         | E::ExtLineRasterization
         | E::ExtAttachmentFeedbackLoopLayout

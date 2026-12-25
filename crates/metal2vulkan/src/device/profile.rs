@@ -572,7 +572,6 @@ pub struct ImageCaps {
     pub robust_image_access2: bool,
     pub sampler_anisotropy: bool,
     pub sampler_mirror_clamp_to_edge: bool,
-    pub compute_derivative_linear: bool,
 }
 
 impl ImageCaps {

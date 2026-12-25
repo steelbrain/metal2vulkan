@@ -305,7 +305,7 @@ pub struct LoweringInputs {
     /// a cell no thread of Metal's stored holds zero, as the threadgroup's memory starts, which is
     /// what the M3 Max recorded for Metal's partial threadgroup (probe
     /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the region whatever
-    /// builtins it reads. A tile function, compute derivatives and an object function are
+    /// builtins it reads. A tile function and an object function are
     /// `Unsupported{PartialThreadgroups, NotImplemented}`, and a body whose uniform barriers' vote
     /// word its workgroup memory cannot hold is `Unsupported{PartialThreadgroups}` needing the
     /// `Limit` of `maxComputeSharedMemorySize` the word passes, each naming its cause

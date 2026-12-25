@@ -268,7 +268,7 @@ fn sampling_in_fragment() {
     f.sample(si, c3, Some(x), true, &none).expect("dref proj");
     f.dref_gather(si, c2, x, &none).expect("dref gather");
     // Derivatives.
-    for op in [DerivOp::DPdx, DerivOp::DPdy, DerivOp::Fwidth] {
+    for op in [DerivOp::DPdx, DerivOp::DPdy, DerivOp::FwidthFine] {
         f.derivative(op, c4)
             .unwrap_or_else(|e| panic!("{op:?}: {e}"));
         f.derivative(op, x)

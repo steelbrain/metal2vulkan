@@ -28,7 +28,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 106 | 106 | 6 | 19 | 61 | 20 | 0 |
+| Translator and front-end refusals | 105 | 105 | 6 | 19 | 61 | 19 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 2 | 40 | 64 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 2 | 39 | 64 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 14 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
@@ -71,8 +71,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `SimdWidth` | Simdgroup width 32 is not achievable for this usage, stage, and device | devices without a capability the site computes (`subgroup::width_needs(cx.stage, model.stage(cx.stage))`); devices without a capability the site computes (`width_needs(stage, st)`) | `device` | 2: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`, `crates/metal2vulkan/src/lower/simd/mod.rs (finish)` | `app`: simdgroup functions on a device whose subgroups cannot run 32 wide for the use |
 | `PartialThreadgroups` | A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the lowering cannot make, its cause named... | devices without a capability the site computes (`limit`); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)`, `crates/metal2vulkan/src/lower/simd/divergent.rs (barriers)` | `app`: a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made |
 | `IrreducibleConvergent` | An irreducible region containing a convergent instruction | every device (no Vulkan mechanism) | `device` | 1: `crates/metal2vulkan/src/structurize/irreducible.rs (refuse_tangled)` | `rare`: irreducible loops around barriers or simd operations |
-| `ComputeDerivativesWithSimd` | Compute derivatives in a flattened simd tier | every device (no Vulkan mechanism) | `device` | 1: `crates/metal2vulkan/src/lower/dispatch.rs (plan_kernel)` | `none`: derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1) |
-| `ComputeDerivatives` | Derivatives outside fragment without compute-derivative support | devices without VkFeature::ComputeDerivativeGroupLinear; every device (no Vulkan mechanism); every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 3 sites)` | `none`: derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1) |
+| `ComputeDerivatives` | A derivative outside a fragment function | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 2 sites)` | `none`: derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1) |
 | `QuadOperations` | Quad operations in a stage without quad support | devices without VkLimit::MinSubgroupSize | `device` | 1: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)` | `app`: quad shuffles in kernels on devices without quad operations there |
 | `SimdgroupMatrix` | Simdgroup matrix operations | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/matrix.rs (not_implemented)` | `rare`: simdgroup matrix kernels |
 | `SimdgroupMatrix16x16x16` | A 16x16x16 simdgroup matrix product (`air.simdgroup_matrix_16x16x16_[widening_]multiply_accumulate`), in any stage | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/matrix.rs (select)` | `rare`: 16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later) |
@@ -424,8 +423,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::SimdWidth`: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`; `crates/metal2vulkan/src/lower/simd/mod.rs (finish)`
 - `feature::PartialThreadgroups`: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)`; `crates/metal2vulkan/src/lower/simd/divergent.rs (barriers)`
 - `feature::IrreducibleConvergent`: `crates/metal2vulkan/src/structurize/irreducible.rs (refuse_tangled)`
-- `feature::ComputeDerivativesWithSimd`: `crates/metal2vulkan/src/lower/dispatch.rs (plan_kernel)`
-- `feature::ComputeDerivatives`: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 3 sites)`
+- `feature::ComputeDerivatives`: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 2 sites)`
 - `feature::QuadOperations`: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`
 - `feature::SimdgroupMatrix`: `crates/metal2vulkan/src/lower/simd/matrix.rs (not_implemented)`
 - `feature::SimdgroupMatrix16x16x16`: `crates/metal2vulkan/src/lower/simd/matrix.rs (select)`

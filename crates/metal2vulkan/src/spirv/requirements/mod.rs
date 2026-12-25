@@ -864,11 +864,6 @@ impl Deriver<'_> {
                         .extensions
                         .insert(VkExtension::ExtShaderStencilExport);
                 }
-                ExecMode::DerivativeGroupLinear => {
-                    self.cap(Cap::ComputeDerivativeGroupLinearKHR);
-                    self.ext(SpirvExtension::KhrComputeShaderDerivatives);
-                    self.feat(VkFeature::ComputeDerivativeGroupLinear);
-                }
                 ExecMode::SubgroupUniformControlFlow => {
                     self.ext(SpirvExtension::KhrSubgroupUniformControlFlow);
                     self.feat(VkFeature::ShaderSubgroupUniformControlFlow);
@@ -1057,7 +1052,7 @@ impl Deriver<'_> {
             }
             Inst::ImageQuery { .. } | Inst::ImageQueryLod { .. } => self.cap(Cap::ImageQuery),
             Inst::Derivative { op, .. } => {
-                if !matches!(op, DerivOp::DPdx | DerivOp::DPdy | DerivOp::Fwidth) {
+                if !matches!(op, DerivOp::DPdx | DerivOp::DPdy) {
                     self.cap(Cap::DerivativeControl);
                 }
             }
@@ -1385,7 +1380,6 @@ pub const ALL_SPIRV_EXTENSIONS: &[SpirvExtension] = &[
     SpirvExtension::ExtShaderAtomicFloatMinMax,
     SpirvExtension::ExtShaderImageInt64,
     SpirvExtension::KhrWorkgroupMemoryExplicitLayout,
-    SpirvExtension::KhrComputeShaderDerivatives,
     SpirvExtension::KhrSubgroupUniformControlFlow,
     SpirvExtension::KhrMaximalReconvergence,
     SpirvExtension::KhrFloatControls,
@@ -1419,7 +1413,6 @@ pub fn spirv_extension_name(e: SpirvExtension) -> &'static str {
         SpirvExtension::KhrWorkgroupMemoryExplicitLayout => {
             "SPV_KHR_workgroup_memory_explicit_layout"
         }
-        SpirvExtension::KhrComputeShaderDerivatives => "SPV_KHR_compute_shader_derivatives",
         SpirvExtension::KhrSubgroupUniformControlFlow => "SPV_KHR_subgroup_uniform_control_flow",
         SpirvExtension::KhrMaximalReconvergence => "SPV_KHR_maximal_reconvergence",
         SpirvExtension::KhrFloatControls => "SPV_KHR_float_controls",

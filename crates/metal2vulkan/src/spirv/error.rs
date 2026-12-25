@@ -234,7 +234,7 @@ pub enum EntryRule {
     Signature,
     /// An execution mode that the execution model does not allow.
     ModeForModel,
-    /// Two modes of one exclusive group (depth, interlock, derivative group, local size), or the
+    /// Two modes of one exclusive group (depth, interlock, local size), or the
     /// same mode twice.
     ConflictingModes,
     /// A compute entry without a local size.

@@ -1208,47 +1208,6 @@ fn only_a_fragment_function_records_quads_split_by_clipping() {
     assert!(unnoted > 0, "no profile compiled a kernel");
 }
 
-/// A kernel with compute derivatives and a simdgroup operation is refused as
-/// `ComputeDerivativesWithSimd` wherever the operation flattens it (flattening destroys the 2D quad
-/// shape the derivatives need). Emulated simdgroups keep the local size, so there the kernel
-/// compiles and passes L3.
-#[test]
-fn compute_derivatives_with_a_simd_operation_are_refused() {
-    let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).expect("read");
-    let calls = "  %d = tail call float @air.dfdx.f32(float 1.000000e+00)\n  \
-                 %s = tail call i32 @air.simd_shuffle.u.i32(i32 1, i16 0)\n  ret void\n}";
-    let text = text.replacen("  ret void\n}", calls, 1);
-    let decls = "\ndeclare float @air.dfdx.f32(float)\n\
-                 declare i32 @air.simd_shuffle.u.i32(i32, i16)\n\nattributes #0";
-    let text = text.replacen("\nattributes #0", decls, 1);
-    let bc = llvm_assemble_text(&text);
-    let mut refused = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let tier = subgroup::tier(
-            &SimdClass::CrossLane(OpBits::SHUFFLE),
-            Stage::Kernel,
-            &p.fields().subgroup,
-        );
-        if !p.fields().images.compute_derivative_linear || tier.is_err() {
-            continue;
-        }
-        match (compile(&bc, "store_const", &p), tier) {
-            (Ok(a), Ok(Tier::Emulated)) => {
-                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-            }
-            (Err(Error::Unsupported(u)), _) => {
-                assert_eq!(u.feature, Feature::ComputeDerivativesWithSimd, "{stem}");
-                refused += 1;
-            }
-            (other, t) => panic!("{stem} {t:?}: {other:?}"),
-        }
-    }
-    assert!(
-        refused > 0,
-        "no profile has both compute derivatives and a tier"
-    );
-}
-
 /// Metal has no simdgroup or quad function of 64-bit integers but the ballot (its `metal_simdgroup`
 /// and `metal_quadgroup` headers enable them for 8- to 32-bit integers, `half`, `float`, and
 /// `double` only), so a call of one is invalid input on every committed profile, never a subgroup

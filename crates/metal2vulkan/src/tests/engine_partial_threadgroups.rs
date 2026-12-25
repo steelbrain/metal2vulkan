@@ -94,48 +94,35 @@ fn cause(u: &Unsupported) -> Option<String> {
     Some(cause.to_owned())
 }
 
-/// Each kernel structure the variant does not take is refused naming it, on every committed
-/// profile that lowers the plain kernel: compute derivatives (`engine_dispatch`'s `store_const`
-/// with a `dfdx`, `ComputeDerivatives`) and a tile function (`store_const` compiled under a tile
-/// attachment, `TileFunction`).
+/// A tile function (`store_const` compiled under a tile attachment), which the variant does not
+/// take, is refused naming that cause (`TileFunction`), on every committed profile that lowers the
+/// plain kernel.
 #[test]
-fn each_structure_the_variant_does_not_take_names_its_cause() {
-    use super::engine_dispatch::{store_const_with, DFDX, DFDX_DECL};
+fn a_tile_function_the_variant_does_not_take_names_its_cause() {
+    use super::engine_dispatch::store_const_with;
     use crate::metal::PixelFormat;
     use crate::spirv::testing::committed_profiles;
     use std::collections::BTreeMap;
-    let derivatives = store_const_with(&[DFDX], &[DFDX_DECL]);
     let tile = store_const_with(&[], &[]);
     let mut tile_inputs = LoweringInputs::new();
     tile_inputs.tile_attachments = Some(BTreeMap::from([(0, PixelFormat::RGBA8Unorm)]));
-    let kernels = [
-        (
-            derivatives,
-            "store_const",
-            LoweringInputs::new(),
-            "ComputeDerivatives",
-        ),
-        (tile, "store_const", tile_inputs, "TileFunction"),
-    ];
-    for (bc, entry, plain, want) in &kernels {
-        let mut checked = 0;
-        for (stem, p) in committed_profiles().expect("profiles") {
-            if typed_module_with(bc, entry, &p, plain).is_err() {
-                continue;
-            }
-            let mut inputs = plain.clone();
-            inputs.partial_threadgroups = true;
-            match typed_module_with(bc, entry, &p, &inputs) {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::PartialThreadgroups, "{want} on {stem}");
-                    assert_eq!(cause(&u).as_deref(), Some(*want), "{want} on {stem}: {u}");
-                }
-                other => panic!("{want} on {stem}: {:?}", other.map(|_| ())),
-            }
-            checked += 1;
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if typed_module_with(&tile, "store_const", &p, &tile_inputs).is_err() {
+            continue;
         }
-        assert!(checked > 0, "{want}: no profile lowers the plain kernel");
+        let mut inputs = tile_inputs.clone();
+        inputs.partial_threadgroups = true;
+        match typed_module_with(&tile, "store_const", &p, &inputs) {
+            Err(Error::Unsupported(u)) => {
+                assert_eq!(u.feature, Feature::PartialThreadgroups, "{stem}");
+                assert_eq!(cause(&u).as_deref(), Some("TileFunction"), "{stem}: {u}");
+            }
+            other => panic!("{stem}: {:?}", other.map(|_| ())),
+        }
+        checked += 1;
     }
+    assert!(checked > 0, "no profile lowers the plain kernel");
 }
 
 /// The variant takes an imageblock slice write every invocation shares (`engine_imageblock`'s

@@ -1094,9 +1094,6 @@ pub enum FormatCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PartialThreadgroupsCause {
-    /// Compute derivatives: the quads of a threadgroup whose invocations past the grid return
-    /// would be left partial.
-    ComputeDerivatives,
     /// An object function: its draws run its grid in pieces of its own form, not a kernel's direct
     /// `dispatchThreads`, whose invocations past the grid the variant walks.
     OtherForm,

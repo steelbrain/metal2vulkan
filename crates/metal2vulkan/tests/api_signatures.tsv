@@ -1867,7 +1867,6 @@ field	metal2vulkan::device::FragmentCaps.stencil_export	pub stencil_export: bool
 field	metal2vulkan::device::FragmentCaps.terminate_invocation	pub terminate_invocation: bool
 field	metal2vulkan::device::FragmentCaps.tessellation_shader	pub tessellation_shader: bool
 field	metal2vulkan::device::FragmentCaps.vertex_attribute_divisor	pub vertex_attribute_divisor: bool
-field	metal2vulkan::device::ImageCaps.compute_derivative_linear	pub compute_derivative_linear: bool
 field	metal2vulkan::device::ImageCaps.cube_array	pub cube_array: bool
 field	metal2vulkan::device::ImageCaps.dynamic_sample_offset	pub dynamic_sample_offset: bool
 field	metal2vulkan::device::ImageCaps.gather_extended	pub gather_extended: bool
@@ -7907,7 +7906,6 @@ variant	metal2vulkan-air::error::Feature::CallingConvention	CallingConvention(u3
 variant	metal2vulkan-air::error::Feature::ClipDistance	ClipDistance
 variant	metal2vulkan-air::error::Feature::CoherentMemory	CoherentMemory
 variant	metal2vulkan-air::error::Feature::ComputeDerivatives	ComputeDerivatives
-variant	metal2vulkan-air::error::Feature::ComputeDerivativesWithSimd	ComputeDerivativesWithSimd
 variant	metal2vulkan-air::error::Feature::Constant	Constant { record: ConstantRecord }
 variant	metal2vulkan-air::error::Feature::ConstantAlphaBlendFactor	ConstantAlphaBlendFactor
 variant	metal2vulkan-air::error::Feature::ConstantGlobalEscaping	ConstantGlobalEscaping
@@ -9067,7 +9065,6 @@ variant	metal2vulkan-runtime::OverCause::PlaneLayout	PlaneLayout(PlaneLayoutCaus
 variant	metal2vulkan-runtime::OverCause::RenderReach	RenderReach
 variant	metal2vulkan-runtime::OverCause::Spilled	Spilled
 variant	metal2vulkan-runtime::OverCause::ViewStorage	ViewStorage
-variant	metal2vulkan-runtime::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::OtherForm	OtherForm
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::TileFunction	TileFunction
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::VoteWord	VoteWord
@@ -9587,7 +9584,6 @@ variant	metal2vulkan::device::SpirvExtension::ExtShaderImageInt64	ExtShaderImage
 variant	metal2vulkan::device::SpirvExtension::ExtShaderStencilExport	ExtShaderStencilExport
 variant	metal2vulkan::device::SpirvExtension::ExtShaderTileImage	ExtShaderTileImage
 variant	metal2vulkan::device::SpirvExtension::ExtShaderViewportIndexLayer	ExtShaderViewportIndexLayer
-variant	metal2vulkan::device::SpirvExtension::KhrComputeShaderDerivatives	KhrComputeShaderDerivatives
 variant	metal2vulkan::device::SpirvExtension::KhrFloatControls	KhrFloatControls
 variant	metal2vulkan::device::SpirvExtension::KhrFma	KhrFma
 variant	metal2vulkan::device::SpirvExtension::KhrFragmentShaderBarycentric	KhrFragmentShaderBarycentric
@@ -9649,7 +9645,6 @@ variant	metal2vulkan::device::VkExtension::ExtTextureCompressionAstcHdr	ExtTextu
 variant	metal2vulkan::device::VkExtension::ExtVertexAttributeDivisor	ExtVertexAttributeDivisor
 variant	metal2vulkan::device::VkExtension::ImgFormatPvrtc	ImgFormatPvrtc
 variant	metal2vulkan::device::VkExtension::KhrAccelerationStructure	KhrAccelerationStructure
-variant	metal2vulkan::device::VkExtension::KhrComputeShaderDerivatives	KhrComputeShaderDerivatives
 variant	metal2vulkan::device::VkExtension::KhrCooperativeMatrix	KhrCooperativeMatrix
 variant	metal2vulkan::device::VkExtension::KhrDeferredHostOperations	KhrDeferredHostOperations
 variant	metal2vulkan::device::VkExtension::KhrDynamicRendering	KhrDynamicRendering
@@ -9679,7 +9674,6 @@ variant	metal2vulkan::device::VkFeature::BorderColorSwizzle	BorderColorSwizzle
 variant	metal2vulkan::device::VkFeature::BorderColorSwizzleFromImage	BorderColorSwizzleFromImage
 variant	metal2vulkan::device::VkFeature::BresenhamLines	BresenhamLines
 variant	metal2vulkan::device::VkFeature::BufferDeviceAddress	BufferDeviceAddress
-variant	metal2vulkan::device::VkFeature::ComputeDerivativeGroupLinear	ComputeDerivativeGroupLinear
 variant	metal2vulkan::device::VkFeature::ComputeFullSubgroups	ComputeFullSubgroups
 variant	metal2vulkan::device::VkFeature::ConstantAlphaColorBlendFactors	ConstantAlphaColorBlendFactors
 variant	metal2vulkan::device::VkFeature::DepthBiasClamp	DepthBiasClamp
@@ -10057,7 +10051,6 @@ variant	metal2vulkan::error::Feature::CallingConvention	CallingConvention(u32)
 variant	metal2vulkan::error::Feature::ClipDistance	ClipDistance
 variant	metal2vulkan::error::Feature::CoherentMemory	CoherentMemory
 variant	metal2vulkan::error::Feature::ComputeDerivatives	ComputeDerivatives
-variant	metal2vulkan::error::Feature::ComputeDerivativesWithSimd	ComputeDerivativesWithSimd
 variant	metal2vulkan::error::Feature::Constant	Constant { record: ConstantRecord }
 variant	metal2vulkan::error::Feature::ConstantAlphaBlendFactor	ConstantAlphaBlendFactor
 variant	metal2vulkan::error::Feature::ConstantGlobalEscaping	ConstantGlobalEscaping
@@ -10247,7 +10240,6 @@ variant	metal2vulkan::error::MetalAnswer::NilWithError	NilWithError
 variant	metal2vulkan::error::Needs::AnyOf	AnyOf(Vec<Vec<Capability>>)
 variant	metal2vulkan::error::Needs::NotImplemented	NotImplemented
 variant	metal2vulkan::error::Needs::NotRepresentable	NotRepresentable
-variant	metal2vulkan::error::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
 variant	metal2vulkan::error::PartialThreadgroupsCause::OtherForm	OtherForm
 variant	metal2vulkan::error::PartialThreadgroupsCause::TileFunction	TileFunction
 variant	metal2vulkan::error::PartialThreadgroupsCause::VoteWord	VoteWord

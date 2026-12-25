@@ -28,10 +28,10 @@ use crate::spirv::ir::{
 };
 
 use super::eval::{self, Flow};
+use super::group;
 use super::layout;
 use super::memory::{MemoryKind, Region, Shared};
 use super::value::{Ptr, Root, Tys, Val};
-use super::{deriv, group};
 use super::{
     malformed, BarrierRule, Config, IResult, InterpError, InvocationStats, Order, Outcome,
     Resources, Site, TrapKind, Unmodelled,
@@ -1001,27 +1001,6 @@ impl Workgroup<'_, '_> {
                     .ok_or_else(|| malformed("empty tangle"))?;
                 let size = self.cfg.subgroup.lanes();
                 let out = group::exec(self.p, op, size, &lanes)
-                    .map_err(|e| e.locate(lead_gid, lead_site))?;
-                for (i, v) in tangle.iter().zip(out) {
-                    let l = self.lanes.get_mut(*i).ok_or_else(|| malformed("lane"))?;
-                    l.set(self.p, res, v)?;
-                    l.top_mut()?.inst += 1;
-                }
-                Ok(())
-            }
-            Inst::Derivative { op, a } => {
-                let res = node
-                    .result
-                    .ok_or_else(|| malformed("a derivative without a result"))?;
-                let mut lanes = Vec::with_capacity(tangle.len());
-                for i in tangle {
-                    lanes.push(self.lanes.get(*i).ok_or_else(|| malformed("lane"))?);
-                }
-                let (lead_gid, lead_site) = lanes
-                    .first()
-                    .map(|l| (l.global, l.site()))
-                    .ok_or_else(|| malformed("empty tangle"))?;
-                let out = deriv::exec(self.p, *op, *a, &lanes)
                     .map_err(|e| e.locate(lead_gid, lead_site))?;
                 for (i, v) in tangle.iter().zip(out) {
                     let l = self.lanes.get_mut(*i).ok_or_else(|| malformed("lane"))?;

@@ -13,9 +13,9 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BuildError, GlobalRule, TypeRule};
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    natural_layout, BinOp, ConstBits, Constant, DerivOp, ExecMode, ExecModel, GlslOp,
-    ImageOperands, ImageUsage, Interpolation, IoDecor, IoDir, LayoutRule, MemAccess, Sampling,
-    StorageClass, TexelMemory, Type, TypedModule,
+    natural_layout, BinOp, ConstBits, Constant, ExecMode, ExecModel, GlslOp, ImageOperands,
+    ImageUsage, Interpolation, IoDecor, IoDir, LayoutRule, MemAccess, Sampling, StorageClass,
+    TexelMemory, Type, TypedModule,
 };
 use crate::spv::BuiltIn;
 
@@ -674,35 +674,6 @@ fn compute_modes() {
         },
     );
     assert_spirv_valid(m);
-}
-
-#[test]
-fn derivative_group_compute() {
-    let mut b = ModuleBuilder::new();
-    let t = tys(&mut b);
-    let smp = sampler(&mut b, 0);
-    let tex_ty = image_ty(&mut b, t.f32_, SAMPLED_2D);
-    let tex = texture(&mut b, 0, tex_ty);
-    let main = compute(&mut b, |f| {
-        let x = cval(f, t.f32_, 0);
-        let c = f.composite_construct(t.vec2, &[x, x]).expect("coord");
-        f.derivative(DerivOp::DPdx, c).expect("dpdx");
-        let img = load_global(f, tex);
-        let s = load_global(f, smp);
-        let si = f.sampled_image(img, s).expect("si");
-        f.sample(si, c, None, false, &ImageOperands::default())
-            .expect("implicit sample");
-    });
-    b.entry(
-        ExecModel::GLCompute,
-        main,
-        vec![
-            ExecMode::DerivativeGroupLinear,
-            ExecMode::LocalSize { x: 8, y: 8, z: 1 },
-        ],
-    )
-    .expect("entry");
-    assert_spirv_valid(b.finalize().expect("finalize"));
 }
 
 #[test]

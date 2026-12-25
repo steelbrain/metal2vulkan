@@ -1785,7 +1785,7 @@ fn implicit_sample(f: &mut FunctionBuilder<'_>, t: Tys) {
 }
 
 #[test]
-fn implicit_derivatives_need_fragment_or_a_derivative_group() {
+fn implicit_derivatives_need_fragment() {
     let local = vec![ExecMode::LocalSize { x: 2, y: 2, z: 1 }];
     let deriv = |f: &mut FunctionBuilder<'_>, t: Tys| {
         let x = f.undef(t.f32_).expect("undef");
@@ -1800,9 +1800,6 @@ fn implicit_derivatives_need_fragment_or_a_derivative_group() {
         Err(BuildError::Entry(EntryRule::InstructionForModel(Op::DPdx)))
     );
     entry_with(ExecModel::Fragment, vec![], deriv).expect("fragment derivative");
-    let mut linear = local.clone();
-    linear.push(ExecMode::DerivativeGroupLinear);
-    entry_with(ExecModel::GLCompute, linear, deriv).expect("compute derivative group");
     let interlock = |f: &mut FunctionBuilder<'_>, _: Tys| {
         f.begin_interlock().expect("begin");
         f.end_interlock().expect("end");
@@ -1850,7 +1847,7 @@ fn tangled_and_model_needs_are_classified() {
                 .expect("instruction")
         };
         assert!(find(d).is_tangled());
-        assert_eq!(find(d).model_need(), Some(ModelNeed::ImplicitDerivatives));
+        assert_eq!(find(d).model_need(), Some(ModelNeed::Fragment));
         assert!(find(e).is_tangled());
         assert_eq!(find(e).model_need(), None);
         assert!(!find(a).is_tangled());

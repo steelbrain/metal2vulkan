@@ -85,7 +85,6 @@ pub(super) enum Structure {
     /// `VkPhysicalDeviceShaderQuadControlFeaturesKHR`.
     QuadControl,
     UniformControlFlow,
-    Derivatives,
     Barycentric,
     Interlock,
     RasterOrder,
@@ -120,7 +119,7 @@ pub(super) enum Structure {
 
 impl Structure {
     /// Every extension structure, in chain order.
-    const EXTENSIONS: [Structure; 35] = [
+    const EXTENSIONS: [Structure; 34] = [
         Structure::SubgroupSizeControl,
         Structure::Demote,
         Structure::Terminate,
@@ -135,7 +134,6 @@ impl Structure {
         Structure::MaximalReconvergence,
         Structure::QuadControl,
         Structure::UniformControlFlow,
-        Structure::Derivatives,
         Structure::Barycentric,
         Structure::Interlock,
         Structure::RasterOrder,
@@ -181,10 +179,6 @@ impl Structure {
             Structure::MaximalReconvergence => &[c"VK_KHR_shader_maximal_reconvergence"],
             Structure::QuadControl => &[c"VK_KHR_shader_quad_control"],
             Structure::UniformControlFlow => &[c"VK_KHR_shader_subgroup_uniform_control_flow"],
-            Structure::Derivatives => &[
-                c"VK_KHR_compute_shader_derivatives",
-                c"VK_NV_compute_shader_derivatives",
-            ],
             Structure::Barycentric => &[c"VK_KHR_fragment_shader_barycentric"],
             Structure::Interlock => &[c"VK_EXT_fragment_shader_interlock"],
             Structure::RasterOrder => &[
@@ -392,8 +386,6 @@ pub(super) struct FeatureChain {
     pub(super) quad_control: vk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>,
     pub(super) uniform_control_flow:
         vk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>,
-    // The `KHR` structure type is the `NV` one (a vk.xml alias).
-    pub(super) derivatives: vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static>,
     pub(super) barycentric: vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static>,
     pub(super) interlock: vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT<'static>,
     pub(super) raster_order:
@@ -439,7 +431,6 @@ macro_rules! link_extensions {
             MaximalReconvergence => maximal_reconvergence,
             QuadControl => quad_control,
             UniformControlFlow => uniform_control_flow,
-            Derivatives => derivatives,
             Barycentric => barycentric,
             Interlock => interlock,
             RasterOrder => raster_order,
@@ -496,7 +487,6 @@ impl FeatureChain {
             maximal_reconvergence,
             quad_control,
             uniform_control_flow,
-            derivatives,
             barycentric,
             interlock,
             raster_order,
@@ -840,8 +830,6 @@ members! {
     QuadControl.quad_control.shader_quad_control => Some(F::ShaderQuadControl);
     UniformControlFlow.uniform_control_flow.shader_subgroup_uniform_control_flow =>
         Some(F::ShaderSubgroupUniformControlFlow);
-    Derivatives.derivatives.compute_derivative_group_linear =>
-        Some(F::ComputeDerivativeGroupLinear);
     Barycentric.barycentric.fragment_shader_barycentric => Some(F::FragmentShaderBarycentric);
     Interlock.interlock.fragment_shader_pixel_interlock => Some(F::FragmentShaderPixelInterlock);
     RasterOrder.raster_order.rasterization_order_color_attachment_access =>
@@ -967,14 +955,6 @@ const EXTENSIONS: &[ExtensionName] = {
         e(
             c"VK_KHR_shader_subgroup_uniform_control_flow",
             Some(X::KhrShaderSubgroupUniformControlFlow),
-        ),
-        e(
-            c"VK_KHR_compute_shader_derivatives",
-            Some(X::KhrComputeShaderDerivatives),
-        ),
-        e(
-            c"VK_NV_compute_shader_derivatives",
-            Some(X::KhrComputeShaderDerivatives),
         ),
         e(
             c"VK_KHR_fragment_shader_barycentric",

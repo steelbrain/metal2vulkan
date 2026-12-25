@@ -109,7 +109,6 @@ pub enum VkFeature {
     ShaderSubgroupExtendedTypes,
     ShaderMaximalReconvergence,
     ShaderSubgroupUniformControlFlow,
-    ComputeDerivativeGroupLinear,
     // Pipeline construction.
     Maintenance4,
     Synchronization2,
@@ -314,7 +313,6 @@ pub enum VkExtension {
     KhrShaderMaximalReconvergence,
     KhrShaderSubgroupUniformControlFlow,
     KhrFragmentShaderBarycentric,
-    KhrComputeShaderDerivatives,
     KhrZeroInitializeWorkgroupMemory,
     KhrDynamicRenderingLocalRead,
     KhrVertexAttributeDivisor,
@@ -676,7 +674,6 @@ pub enum SpirvExtension {
     ExtShaderAtomicFloatMinMax,
     ExtShaderImageInt64,
     KhrWorkgroupMemoryExplicitLayout,
-    KhrComputeShaderDerivatives,
     KhrSubgroupUniformControlFlow,
     KhrMaximalReconvergence,
     KhrFloatControls,

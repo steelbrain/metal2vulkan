@@ -7473,12 +7473,6 @@ cache is answered compile-required on both.
   `float` or of `int8_t` ones into `int`, at the shapes and simdgroup counts Metal's layout was
   measured at (32 x 32 x 32 on one simdgroup for the 8-bit floats); any other product, and a
   kernel's `tensor` argument, is refused.
-- A derivative in a kernel (`dfdx`, `dfdy`, `fwidth` and their `fast_` spellings) is refused on
-  every device: a state over a function that calls one is `Error::Translation` of
-  `Unsupported{ComputeDerivatives}`, needing `computeDerivativeGroupLinear`. The translator lowers
-  it on a device that enables that feature (`VK_KHR_compute_shader_derivatives`, whose linear
-  quads are Metal's four consecutive threads), and device creation does not enable it (Not
-  enabled, below), so the lowering does not run under rt.
 - Every `VkPipeline` is made through the device's `VkPipelineCache` (The cache directory, above),
   which is empty on a host's first run. Cold, the driver's time for a recorded session's render
   pipelines made through it, against the same pipelines made past any cache (states-only plays):
@@ -7662,8 +7656,7 @@ cache is answered compile-required on both.
   emulated SIMD groups (site `SimdGroups`), and for a kernel that observes its threadgroup
   partition and whose partial-threadgroups variant the translator refuses, the site naming why:
   the vote word below (`VoteWord`), a structure of the kernel's the variant does not take
-  (`Structure`, its `PartialThreadgroupsCause`: compute derivatives or a tile function), or another
-  refusal of the variant's (`Translator`).
+  (`Structure`, its `PartialThreadgroupsCause`: a tile function), or another refusal of the variant's (`Translator`).
   The cache directory keeps the site with the refusal. It refuses the variant of a kernel whose
   barriers in a
   loop need a vote word that does not fit beside its threadgroup memory in
@@ -11591,24 +11584,6 @@ state answers at most 128 for each stage where Metal answers up to 1,024, and a 
 threadgroup is `Limit::MeshThreadgroupThreads`; on the AMD cards the mesh stage's cap is 256. An
 object grid past the task count or total is drawn in pieces (Known gaps of render pipeline states).
 
-### Not enabled
-
-The translator's profile reads each feature below where a device enables it, and device creation
-never enables it, so the translator takes the form without it on every device: one form, or a
-typed refusal. Every other feature the profile reads is enabled where the device reports it, and
-the translator's description of the device states every feature and extension device creation
-enables that the translator names.
-
-| Feature | Structure | Without it |
-|---|---|---|
-| `computeDerivativeGroupLinear` | `VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR` | a derivative in a kernel is refused (`ComputeDerivatives`) |
-
-The test `tests::feature_enables` holds this to the code: on every committed device profile, and
-under `--cfg m2v_cpu_icd` on the machine's CPU device, it derives the translator's profile with and
-without each feature the device reports that creation does not enable, and fails on one that
-changes the profile and is in neither this table nor `Enabled, not stated`, and on a row whose
-feature creation enables.
-
 ### Enabled, not stated
 
 Device creation enables each item below where its own rule says, and the translator's description
@@ -11622,7 +11597,11 @@ creation enables that the translator names, the description states.
 
 `tests::feature_enables` holds this table to the code: an item creation enables that the
 translator names reaches the description unless a row here names it, and a row names an item
-creation enables, that the translator names, and that the description does not state.
+creation enables, that the translator names, and that the description does not state. Every other
+feature the translator's profile reads is enabled where the device reports it: on every committed
+device profile, and under `--cfg m2v_cpu_icd` on the machine's CPU device, the test derives the
+profile with and without each feature the device reports that creation does not enable, and fails
+on one that changes the profile and has no row here.
 
 The test `tests::floor` holds these tables equal to the code, checks that each missing item is
 named, and, under `--cfg m2v_gpu` or `--cfg m2v_cpu_icd`, checks every device the machine's

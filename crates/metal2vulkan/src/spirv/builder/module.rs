@@ -1406,7 +1406,6 @@ pub(crate) fn mesh_array(b: crate::spv::BuiltIn) -> Option<MeshArray> {
 /// allow it. Two modes with the same (group, width) conflict.
 fn mode_contract(m: ExecMode) -> (u8, Option<u8>, &'static [ExecModel]) {
     const FRAG: &[ExecModel] = &[ExecModel::Fragment];
-    const COMP: &[ExecModel] = &[ExecModel::GLCompute];
     // The models that run in workgroups of a local size.
     const WORKGROUPS: &[ExecModel] =
         &[ExecModel::GLCompute, ExecModel::TaskEXT, ExecModel::MeshEXT];
@@ -1436,7 +1435,6 @@ fn mode_contract(m: ExecMode) -> (u8, Option<u8>, &'static [ExecModel]) {
         ExecMode::StencilRefReplacing => (4, None, FRAG),
         ExecMode::PixelInterlockOrdered => (5, None, FRAG),
         ExecMode::LocalSize { .. } => (6, None, WORKGROUPS),
-        ExecMode::DerivativeGroupLinear => (7, None, COMP),
         ExecMode::SignedZeroInfNanPreserve { width } => (9, Some(width), ALL),
         ExecMode::DenormPreserve { width } => (8, Some(width), ALL),
         ExecMode::RoundingModeRte { width } => (10, Some(width), ALL),

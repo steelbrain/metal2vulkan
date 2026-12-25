@@ -36,11 +36,6 @@
 //! innocuous for `+ - * /` and `sqrt`); `f16` values are rounded explicitly. Transcendental
 //! built-ins and fragment operations are [`Unmodelled`].
 //!
-//! **Compute derivatives** (`deriv`) run under `DerivativeGroupLinearKHR` over groups of four
-//! consecutive local indices, which must all be in the tangle. Fine derivatives are exact;
-//! coarse and unqualified ones, whose row or column Vulkan lets the implementation choose, are
-//! exact when every choice agrees and a [`TrapKind::ImplementationChoice`] otherwise.
-//!
 //! **Images** (`image`, [`run_with_images`]): bound images hold their texels as the components of
 //! their sampled type; fetches, reads, writes, and size/level/sample queries are exact and an
 //! access outside the image traps. Sampling and gathers are [`Unmodelled`].
@@ -60,7 +55,6 @@
 //! within a step and workgroup order follow it too), so running both orders and comparing outputs
 //! detects races.
 
-mod deriv;
 mod eval;
 mod float;
 mod glsl;
@@ -208,7 +202,7 @@ pub enum TrapKind {
     BitFieldOutOfRange,
     /// A float-to-integer conversion of NaN or of a value outside the result type.
     ConversionOutOfRange,
-    /// A subgroup or derivative operation read a lane that is not in the tangle (or does not
+    /// A subgroup operation read a lane that is not in the tangle (or does not
     /// exist).
     InactiveLane {
         lane: i64,
@@ -222,9 +216,6 @@ pub enum TrapKind {
     /// poison through most of these and makes the rest undefined; a test reads either as a
     /// failure, so the model stops at the first.
     Poison,
-    /// An operation whose result Vulkan lets the implementation choose among several values, and
-    /// the choices differ here (named), e.g. a coarse derivative over a group whose rows differ.
-    ImplementationChoice(&'static str),
     /// `OpUnreachable` executed.
     Unreachable,
     /// An image access whose coordinate, layer, level, or sample index is outside bound image
@@ -250,8 +241,7 @@ impl TrapKind {
 pub enum Unmodelled {
     /// Only `GLCompute` and `Vertex` entry points run.
     ExecModel(ExecModel),
-    /// An instruction outside the model (sampling, derivatives under `DerivativeGroupQuadsKHR`,
-    /// fragment operations, kills).
+    /// An instruction outside the model (sampling, derivatives, fragment operations, kills).
     Opcode(crate::spv::Op),
     /// A `GLSL.std.450` instruction outside the exact subset (transcendentals and friends).
     Glsl(GlslOp),

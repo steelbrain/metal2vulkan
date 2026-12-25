@@ -370,14 +370,14 @@ fn a_member_is_enabled_only_through_a_listed_extension() {
     let alternative = Available::at(
         ApiVersion::V1_2,
         [
-            c"VK_NV_compute_shader_derivatives".to_owned(),
+            c"VK_ARM_rasterization_order_attachment_access".to_owned(),
             c"VK_EXT_vertex_attribute_divisor".to_owned(),
             c"VK_KHR_vertex_attribute_divisor".to_owned(),
         ],
     );
     assert_eq!(
-        alternative.exposing(Structure::Derivatives),
-        Some(Some(c"VK_NV_compute_shader_derivatives"))
+        alternative.exposing(Structure::RasterOrder),
+        Some(Some(c"VK_ARM_rasterization_order_attachment_access"))
     );
     assert_eq!(
         alternative.exposing(Structure::Divisor),

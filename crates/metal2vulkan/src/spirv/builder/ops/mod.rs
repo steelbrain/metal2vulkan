@@ -32,7 +32,7 @@ use crate::spirv::builder::module::BlockDraft;
 use crate::spirv::error::{BResult, BuildError, EntryRule, OperandRule};
 use crate::spirv::ids::{ConstId, TypeId, Value};
 use crate::spirv::ir::{
-    ConstKind, EntryPoint, ExecMode, ExecModel, Inst, ModelNeed, Terminator, Type, ValueOrigin,
+    ConstKind, EntryPoint, ExecModel, Inst, ModelNeed, Terminator, Type, ValueOrigin,
 };
 
 /// The component class of a scalar or vector.
@@ -244,12 +244,6 @@ pub(super) fn check_entry_model(
     is_subpass: impl Fn(Value) -> BResult<bool>,
 ) -> BResult<()> {
     let frag = entry.model == ExecModel::Fragment;
-    let derivatives = frag
-        || (entry.model == ExecModel::GLCompute
-            && entry
-                .modes
-                .iter()
-                .any(|m| matches!(m, ExecMode::DerivativeGroupLinear)));
     let interlock = frag && entry.modes.iter().any(|m| m.is_interlock());
     for b in blocks {
         // A task entry launches its mesh workgroups from the entry function itself.
@@ -268,7 +262,6 @@ pub(super) fn check_entry_model(
                 continue;
             };
             let ok = match need {
-                ModelNeed::ImplicitDerivatives => derivatives,
                 ModelNeed::Fragment => frag,
                 ModelNeed::Interlock => interlock,
                 ModelNeed::WorkgroupScope => matches!(

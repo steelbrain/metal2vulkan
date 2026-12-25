@@ -38,7 +38,7 @@ values ULessThanEqual SLessThanEqual FOrdEqual FUnordEqual FOrdNotEqual FUnordNo
 values FUnordLessThan FOrdGreaterThan FUnordGreaterThan FOrdLessThanEqual FUnordLessThanEqual
 values FOrdGreaterThanEqual FUnordGreaterThanEqual ShiftRightLogical ShiftRightArithmetic
 values ShiftLeftLogical BitwiseOr BitwiseXor BitwiseAnd Not BitFieldInsert BitFieldSExtract
-values BitFieldUExtract BitReverse BitCount DPdx DPdy Fwidth DPdxFine DPdyFine FwidthFine
+values BitFieldUExtract BitReverse BitCount DPdx DPdy DPdxFine DPdyFine FwidthFine
 values ControlBarrier MemoryBarrier AtomicLoad AtomicStore AtomicExchange AtomicCompareExchange
 values AtomicIAdd AtomicISub AtomicSMin AtomicUMin AtomicSMax AtomicUMax AtomicAnd AtomicOr
 values AtomicXor Phi LoopMerge SelectionMerge Label Branch BranchConditional Switch Kill Return
@@ -86,7 +86,7 @@ values SpacingEqual SpacingFractionalEven SpacingFractionalOdd VertexOrderCw Ver
 values OriginUpperLeft EarlyFragmentTests DepthReplacing DepthGreater DepthLess LocalSize Triangles
 values Quads OutputVertices OutputPoints SubgroupUniformControlFlowKHR SignedZeroInfNanPreserve
 values StencilRefReplacingEXT RequireFullQuadsKHR OutputLinesEXT OutputPrimitivesEXT
-values DerivativeGroupLinearKHR OutputTrianglesEXT PixelInterlockOrderedEXT
+values OutputTrianglesEXT PixelInterlockOrderedEXT
 values MaximallyReconvergesKHR DenormPreserve RoundingModeRTE
 test-values ContractionOff FPFastMathDefault LocalSizeId
 

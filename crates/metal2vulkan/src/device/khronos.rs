@@ -1039,9 +1039,6 @@ pub(crate) fn extension_from_name(name: &str) -> Option<VkExtension> {
         "VK_KHR_shader_quad_control" => E::KhrShaderQuadControl,
         "VK_KHR_shader_subgroup_uniform_control_flow" => E::KhrShaderSubgroupUniformControlFlow,
         "VK_KHR_fragment_shader_barycentric" => E::KhrFragmentShaderBarycentric,
-        "VK_KHR_compute_shader_derivatives" | "VK_NV_compute_shader_derivatives" => {
-            E::KhrComputeShaderDerivatives
-        }
         "VK_KHR_zero_initialize_workgroup_memory" => E::KhrZeroInitializeWorkgroupMemory,
         "VK_KHR_dynamic_rendering_local_read" => E::KhrDynamicRenderingLocalRead,
         "VK_KHR_vertex_attribute_divisor" => E::KhrVertexAttributeDivisor,

@@ -164,7 +164,6 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
         robust_image_access2: has(VkFeature::RobustImageAccess2),
         sampler_anisotropy: has(VkFeature::SamplerAnisotropy),
         sampler_mirror_clamp_to_edge: has(VkFeature::SamplerMirrorClampToEdge),
-        compute_derivative_linear: has(VkFeature::ComputeDerivativeGroupLinear),
     };
     let descriptors = DescriptorCaps {
         buffer_device_address: has(VkFeature::BufferDeviceAddress),

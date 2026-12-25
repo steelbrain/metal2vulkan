@@ -492,22 +492,15 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
 /// after the returns, and a walked invocation's fetch reads a grid thread's element
 /// (`lower::stage_io::stage_in`). A cooperative imageblock slice write (`texture::cooperative`) is
 /// one of the walk's synchronizations: Metal's threads write the slice's cells among them, and
-/// every invocation reaches its barrier. A tile function and one with compute derivatives (whose
-/// quads a returned lane would leave partial) are refused the kernel's input,
+/// every invocation reaches its barrier. A tile function is refused the kernel's input,
 /// `Unsupported{PartialThreadgroups, NotImplemented}` naming the structure
 /// (`PartialThreadgroupsCause`). Called before the push fields are placed.
 pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     match cx.stage {
         Stage::Object | Stage::Mesh => {}
         Stage::Kernel if cx.inputs.partial_threadgroups => {
-            let cause = if crate::lower::access::tile::is_tile(cx) {
-                Some(PartialThreadgroupsCause::TileFunction)
-            } else if cx.families.barrier.compute_derivatives {
-                Some(PartialThreadgroupsCause::ComputeDerivatives)
-            } else {
-                None
-            };
-            if let Some(cause) = cause {
+            if crate::lower::access::tile::is_tile(cx) {
+                let cause = PartialThreadgroupsCause::TileFunction;
                 return Err(Unsupported::partial_threadgroups(cause).into());
             }
         }

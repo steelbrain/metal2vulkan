@@ -2338,8 +2338,7 @@ pub(crate) fn interface(
         };
         constants.push((constant.id, set));
     }
-    // A multiple outside a flattened local size is a derivative group's, which a kernel over
-    // buffers alone does not take.
+    // A multiple is a flattened local size's.
     let flat = constants
         .iter()
         .any(|(_, set)| matches!(set, Constant::Threadgroup(SpecKey::FlatLocalSize)));
@@ -2347,8 +2346,7 @@ pub(crate) fn interface(
         return Err(KernelInputKind::Workgroup);
     }
     // Every workgroup is within the floor's sizes: a flattened one is one row of the threadgroup,
-    // and any other runs a threadgroup deeper than `DEEP_THREADGROUP` as one row, which a module
-    // that cannot (compute derivatives) does not declare.
+    // and any other runs a threadgroup deeper than `DEEP_THREADGROUP` as one row.
     let deep = constants
         .iter()
         .any(|(_, set)| matches!(set, Constant::Threadgroup(SpecKey::DeepThreadgroup)));

@@ -718,16 +718,15 @@ pub enum Feature {
     /// Simdgroup width 32 is not achievable for this usage, stage, and device.
     SimdWidth,
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
-    /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
-    /// with compute derivatives, a body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
-    /// static arena, or an object function asked for it. The
+    /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, a
+    /// body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold
+    /// beside its static arena, or an object function asked for it. The
     /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
     /// An irreducible region containing a convergent instruction.
     IrreducibleConvergent,
-    /// Compute derivatives in a flattened simd tier.
-    ComputeDerivativesWithSimd,
-    /// Derivatives outside fragment without compute-derivative support.
+    /// A derivative outside a fragment function: in a kernel or a vertex function, where Metal's
+    /// compiler refuses it, or in an object or mesh function.
     ComputeDerivatives,
     /// Quad operations in a stage without quad support.
     QuadOperations,

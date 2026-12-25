@@ -292,6 +292,7 @@ pub enum Op {
     BitCount = 205,
     DPdx = 207,
     DPdy = 208,
+    #[cfg(test)]
     Fwidth = 209,
     DPdxFine = 210,
     DPdyFine = 211,
@@ -2230,7 +2231,6 @@ pub enum ExecutionMode {
     RequireFullQuadsKHR = 5089,
     OutputLinesEXT = 5269,
     OutputPrimitivesEXT = 5270,
-    DerivativeGroupLinearKHR = 5290,
     OutputTrianglesEXT = 5298,
     PixelInterlockOrderedEXT = 5366,
     MaximallyReconvergesKHR = 6023,

@@ -2500,7 +2500,7 @@ pub enum KernelInputKind {
     /// stands for: a sampler state's descriptor, or `setThreadgroupMemoryLength:atIndex:`.
     Specialization,
     /// A workgroup the module fixes in a shape the runtime does not run: a subgroup multiple
-    /// outside a flattened local size (a compute-derivative group), or a module that neither
+    /// outside a flattened local size, or a module that neither
     /// flattens its threadgroup nor runs a deep one as one row. Metal's counterpart is the
     /// dispatch's threadgroup size, which Metal runs in any shape within its limits.
     Workgroup,

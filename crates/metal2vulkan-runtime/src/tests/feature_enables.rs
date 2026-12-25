@@ -1,8 +1,7 @@
 //! What the translator's profile reads against what device creation enables: the translator's
 //! description of a device states every feature and extension creation enables that the
 //! translator names, and the translator's profile reads no feature a device reports that creation
-//! does not enable, but those the README's `Not enabled` table records (`## Floor`), each with the
-//! form or the refusal a program meets without it.
+//! does not enable, but those the README's `Enabled, not stated` table records (`## Floor`).
 
 use super::floor::{at_the_floor, table};
 use crate::floor::{
@@ -61,25 +60,6 @@ fn unstated(kind: &str) -> BTreeSet<String> {
     .filter(|row| row[1].starts_with(kind))
     .map(|row| row[0].clone())
     .collect()
-}
-
-/// The README's `Not enabled` table: each feature it records, by the translator's name.
-fn recorded() -> BTreeSet<VkFeature> {
-    readme_table("Not enabled", &["Feature", "Structure", "Without it"])
-        .into_iter()
-        .map(|row| {
-            vocabulary(&row[0])
-                .unwrap_or_else(|| panic!("{}: not a feature the translator names", row[0]))
-        })
-        .collect()
-}
-
-/// Each feature of a table device creation enables, by the translator's name, where it names
-/// one.
-fn creation_features() -> BTreeSet<VkFeature> {
-    floor::creation_features()
-        .filter_map(|feature| vocabulary(&vulkan_name(feature.member)))
-        .collect()
 }
 
 /// Every entry of a table device creation enables carries the translator's name for its member,
@@ -485,13 +465,11 @@ fn committed_profiles() -> Vec<(String, String)> {
 
 /// The features creation never enables that the translator's profile reads: on each committed
 /// device profile at or above the floor, each feature the device reports that creation does not
-/// enable, whose enabling changes the profile, is one the README's `Not enabled` table records;
-/// and each recorded feature is one creation enables nowhere, and one the profile reads
-/// where a profile reports it.
+/// enable, whose enabling changes the profile, is one the README's `Enabled, not stated` table
+/// records.
 #[test]
 fn the_profile_reads_no_feature_creation_withholds_unrecorded() {
     let mut read = BTreeMap::new();
-    let mut reported = BTreeSet::new();
     let mut checked = Vec::new();
     let mut failures = Vec::new();
     for (name, text) in committed_profiles() {
@@ -502,7 +480,6 @@ fn the_profile_reads_no_feature_creation_withholds_unrecorded() {
         let Ok(capabilities) = decide(&queried(&doc, &description)) else {
             continue;
         };
-        reported.extend(description.features.iter().copied());
         match read_but_withheld(&name, &description, &capabilities, &mut read) {
             Ok(()) => checked.push(name),
             Err(failure) => failures.push(failure),
@@ -511,51 +488,25 @@ fn the_profile_reads_no_feature_creation_withholds_unrecorded() {
     println!("feature-enables: profiles checked {checked:?}");
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(checked.len() >= 5, "{checked:?}");
-    judge(&read, &reported);
+    all_recorded(&read);
 }
 
-/// Each feature `read` names is in the README's `Not enabled` table or its `Enabled, not stated`
-/// one: a feature creation enables only where its own rule says, and never states, is withheld
-/// wherever that rule does not hold.
+/// Each feature `read` names is in the README's `Enabled, not stated` table: a feature creation
+/// enables only where its own rule says, and never states, is withheld wherever that rule does not
+/// hold.
 fn all_recorded(read: &BTreeMap<VkFeature, Vec<String>>) {
     for (feature, devices) in read {
         println!("feature-enables: {feature:?} changes the profile on {devices:?}");
     }
-    let recorded = recorded();
     let unstated: BTreeSet<VkFeature> = unstated("feature")
         .iter()
         .filter_map(|member| vocabulary(member))
         .collect();
-    let unrecorded: Vec<&VkFeature> = read
-        .keys()
-        .filter(|f| !recorded.contains(f) && !unstated.contains(f))
-        .collect();
+    let unrecorded: Vec<&VkFeature> = read.keys().filter(|f| !unstated.contains(f)).collect();
     assert!(
         unrecorded.is_empty(),
-        "read by the translator's profile, withheld by creation and in neither the README's `Not \
-         enabled` table nor its `Enabled, not stated` one: {unrecorded:?}"
-    );
-}
-
-/// Each feature `read` names is recorded in the README's `Not enabled` table or its `Enabled, not
-/// stated` one, and each feature `Not enabled` records is not a feature creation enables, and is
-/// in `read` wherever some device reports it.
-fn judge(read: &BTreeMap<VkFeature, Vec<String>>, reported: &BTreeSet<VkFeature>) {
-    let recorded = recorded();
-    all_recorded(read);
-    let creation = creation_features();
-    let enabled: Vec<&VkFeature> = recorded.intersection(&creation).collect();
-    assert!(
-        enabled.is_empty(),
-        "recorded as not enabled, but creation enables {enabled:?}"
-    );
-    let unread: Vec<&VkFeature> = recorded
-        .iter()
-        .filter(|f| reported.contains(f) && !read.contains_key(f))
-        .collect();
-    assert!(
-        unread.is_empty(),
-        "recorded as not enabled, reported by a device, and not read by the profile: {unread:?}"
+        "read by the translator's profile, withheld by creation and not in the README's \
+         `Enabled, not stated` table: {unrecorded:?}"
     );
 }
 

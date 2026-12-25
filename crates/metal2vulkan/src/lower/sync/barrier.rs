@@ -58,12 +58,8 @@
 //!   does not specify either): `OpDPdxFine`, `OpDPdyFine`, `OpFwidthFine` in fragment, since
 //!   Metal's are fine: each pixel's x derivative is its own quad row's difference and its y
 //!   derivative its own column's (measured on an M3), where an unqualified `OpDPdx` may be a coarse
-//!   one a driver reuses for the whole quad. `DerivativeControl` is core in Vulkan. A kernel's are
-//!   `OpDPdx`, `OpDPdy`, `OpFwidth` (Metal's kind there is not measured), and need
-//!   `computeDerivativeGroupLinear` and use `DerivativeGroupLinearKHR`, because Metal compute quads
-//!   are four consecutive linear threads; the kernel then depends on `LocalSizeConstraint{multiple:
-//!   4}`, and the flattened simd tiers refuse it (`ComputeDerivativesWithSimd`,
-//!   `dispatch::plan_kernel`). A vertex function has no derivatives. Derivatives are tangled.
+//!   one a driver reuses for the whole quad. `DerivativeControl` is core in Vulkan. A kernel or a
+//!   vertex function has none: Metal's compiler refuses them there. Derivatives are tangled.
 //!   A `half`'s are rounded to `half`, and its `fwidth` is the rounded sum of the magnitudes of its
 //!   two rounded derivatives, as on an M3 Max (macOS 27.0.1, `half-derivatives` of the conformance
 //!   suite).
@@ -72,15 +68,13 @@ use crate::air::intrinsics::{
     AirIntrinsic, Derivative, DerivativeOp, MemFlags, MemoryOrder as AirOrder, Sync, ThreadScope,
 };
 use crate::air::ir::{BinOp as AirBin, Callee, Inst, InstId, InstKind, Value, ValueId};
-use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{form_on, FloatFmt};
 use crate::lower::arith::{narrow, ops, Form};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::{FamilyStrategy, Strategy};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{PushField, Stage, SEQ_CST_FENCE_WORD};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -206,8 +200,6 @@ impl FamilyStrategy for BarrierStrategy {
 /// The barrier family's part of the per-function plan (`select::FamilyPlans`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BarrierPlan {
-    /// A kernel uses derivatives (`DerivativeGroupLinearKHR`).
-    pub compute_derivatives: bool,
     /// Every threadgroup barrier. Metal requires every
     /// thread of the threadgroup to execute each, the same number of times, so its invocations
     /// reach it together wherever SPIR-V reconverges them: everywhere but a loop a back edge
@@ -218,29 +210,16 @@ pub struct BarrierPlan {
     pub fence_word: bool,
 }
 
-/// Complete the barrier family's plan: a kernel with derivatives depends on a local size that is
-/// a multiple of 4 (one derivative group of four linear invocations).
-pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    if cx.families.barrier.compute_derivatives {
-        cx.facts
-            .insert(RuntimeFact::LocalSizeConstraint { multiple: 4 });
-    }
-    Ok(())
-}
-
 /// The barrier family's module-scope objects (none).
 #[derive(Clone, Debug, Default)]
 pub struct Declared {}
 
-/// Add the derivative group mode of a kernel with derivatives to `modes`.
+/// Declare nothing: every barrier and fence names its scopes and semantics itself.
 pub fn declare(
     _mb: &mut ModuleBuilder,
-    plan: &Plan,
-    modes: &mut Vec<ExecMode>,
+    _plan: &Plan,
+    _modes: &mut Vec<ExecMode>,
 ) -> BResult<Declared> {
-    if plan.families.barrier.compute_derivatives {
-        modes.push(ExecMode::DerivativeGroupLinear);
-    }
     Ok(Declared::default())
 }
 
@@ -482,17 +461,8 @@ fn select_derivative(
 ) -> Result<BarrierStrategy, Error> {
     match cx.stage {
         Stage::Fragment => {}
-        Stage::Kernel => {
-            if !cx.profile.fields().images.compute_derivative_linear {
-                return Err(Unsupported::needs(
-                    Feature::ComputeDerivatives,
-                    Capability::Feature(VkFeature::ComputeDerivativeGroupLinear),
-                )
-                .into());
-            }
-            cx.families.barrier.compute_derivatives = true;
-        }
-        Stage::Vertex => {
+        // Metal's compiler refuses them.
+        Stage::Kernel | Stage::Vertex => {
             return Err(Unsupported::not_representable(Feature::ComputeDerivatives).into())
         }
         // Task and mesh derivatives (`meshAndTaskShaderDerivatives`) are not lowered.
@@ -512,16 +482,11 @@ fn select_derivative(
         .values
         .id(*a)
         .ok_or_else(|| cx.invariant("a derivative operand out of range"))?;
-    // A fragment function's derivatives are Metal's fine ones (its own row's and column's
-    // differences, measured on an M3); a kernel's keep the unqualified kind, unmeasured.
-    let fine = cx.stage == Stage::Fragment;
-    let op = match (d.op, fine) {
-        (DerivativeOp::Dfdx, true) => DerivOp::DPdxFine,
-        (DerivativeOp::Dfdy, true) => DerivOp::DPdyFine,
-        (DerivativeOp::Fwidth, true) => DerivOp::FwidthFine,
-        (DerivativeOp::Dfdx, false) => DerivOp::DPdx,
-        (DerivativeOp::Dfdy, false) => DerivOp::DPdy,
-        (DerivativeOp::Fwidth, false) => DerivOp::Fwidth,
+    // Metal's are fine: its own row's and column's differences, measured on an M3.
+    let op = match d.op {
+        DerivativeOp::Dfdx => DerivOp::DPdxFine,
+        DerivativeOp::Dfdy => DerivOp::DPdyFine,
+        DerivativeOp::Fwidth => DerivOp::FwidthFine,
     };
     cx.tangled.insert(id);
     cx.derivatives.insert(id);
@@ -611,7 +576,6 @@ pub fn emit(
 /// conversion's round trip.
 fn derivative(fb: &mut FunctionBuilder<'_>, op: DerivOp, form: Form, a: SValue) -> BResult<SValue> {
     let (along_x, along_y) = match op {
-        DerivOp::Fwidth if form.is_narrow() => (DerivOp::DPdx, DerivOp::DPdy),
         DerivOp::FwidthFine if form.is_narrow() => (DerivOp::DPdxFine, DerivOp::DPdyFine),
         _ => {
             let x = fb.derivative(op, a)?;

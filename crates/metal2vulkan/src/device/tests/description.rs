@@ -516,20 +516,20 @@ fn another_extensions_member_of_the_same_name_does_not_count() {
 #[test]
 fn the_committed_profiles_state_these_features() {
     const READ: &[(&str, usize, u64)] = &[
-        ("amd-780m-hawkpoint-radv", 111, 0x41e0_1981_a0a0_89e2),
-        ("amd-780m-radv", 111, 0x41e0_1981_a0a0_89e2),
-        ("amd-rdna2-apu-radv", 111, 0x41e0_1981_a0a0_89e2),
-        ("gate-lavapipe", 107, 0xff51_be11_f973_43ed),
-        ("gate-lavapipe-x86_64", 107, 0xff51_be11_f973_43ed),
-        ("intel-arl-anv", 108, 0x5060_afef_4b2d_cbe0),
-        ("intel-irisxe-anv", 99, 0x128c_673a_4ec7_8a67),
-        ("intel-irisxe-rplp-anv", 99, 0x128c_673a_4ec7_8a67),
-        ("intel-uhd770-rpls-anv", 99, 0x128c_673a_4ec7_8a67),
-        ("lavapipe", 107, 0xff51_be11_f973_43ed),
+        ("amd-780m-hawkpoint-radv", 110, 0x554d_cddb_2f32_2489),
+        ("amd-780m-radv", 110, 0x554d_cddb_2f32_2489),
+        ("amd-rdna2-apu-radv", 110, 0x554d_cddb_2f32_2489),
+        ("gate-lavapipe", 106, 0x99ae_bcd1_0725_4f94),
+        ("gate-lavapipe-x86_64", 106, 0x99ae_bcd1_0725_4f94),
+        ("intel-arl-anv", 107, 0xf1c3_e926_9f17_f0ff),
+        ("intel-irisxe-anv", 98, 0xf54a_4e60_b013_a056),
+        ("intel-irisxe-rplp-anv", 98, 0xf54a_4e60_b013_a056),
+        ("intel-uhd770-rpls-anv", 98, 0xf54a_4e60_b013_a056),
+        ("lavapipe", 106, 0x99ae_bcd1_0725_4f94),
         ("moltenvk-m3", 96, 0x15f8_36f2_5944_d3fd),
         ("nvidia-pascal-linux", 100, 0x8069_f953_4ed9_2027),
-        ("nvidia-rtx50-linux", 109, 0x4f13_2fad_8b56_e9bd),
-        ("nvidia-rtx5080-laptop", 109, 0x4f13_2fad_8b56_e9bd),
+        ("nvidia-rtx50-linux", 108, 0xb889_4795_cac5_b40a),
+        ("nvidia-rtx5080-laptop", 108, 0xb889_4795_cac5_b40a),
         ("runtime-floor", 63, 0x9c83_a141_18ab_d3e6),
     ];
     let read: Vec<(String, usize, u64)> = crate::metal::format::tests::committed_descriptions()

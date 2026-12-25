@@ -1160,10 +1160,8 @@ impl Inst {
     /// What the instruction needs from the entry point's execution model, if anything.
     pub fn model_need(&self) -> Option<ModelNeed> {
         match self {
-            Inst::ImageSample { form, .. } if form.implicit => Some(ModelNeed::ImplicitDerivatives),
-            Inst::ImageQueryLod { .. } | Inst::Derivative { .. } => {
-                Some(ModelNeed::ImplicitDerivatives)
-            }
+            Inst::ImageSample { form, .. } if form.implicit => Some(ModelNeed::Fragment),
+            Inst::ImageQueryLod { .. } | Inst::Derivative { .. } => Some(ModelNeed::Fragment),
             Inst::DemoteToHelperInvocation | Inst::IsHelperInvocation => Some(ModelNeed::Fragment),
             Inst::Glsl {
                 op:
@@ -1479,7 +1477,6 @@ pub enum ExecMode {
         y: u32,
         z: u32,
     },
-    DerivativeGroupLinear,
     SignedZeroInfNanPreserve {
         width: u8,
     },

@@ -369,7 +369,6 @@ impl AtomicOp {
 pub enum DerivOp {
     DPdx,
     DPdy,
-    Fwidth,
     /// `OpDPdxFine`: the difference along x within the invocation's own row of its quad
     /// (`DerivativeControl`, which every Vulkan device has).
     DPdxFine,
@@ -386,7 +385,6 @@ impl DerivOp {
         match self {
             DerivOp::DPdx => Op::DPdx,
             DerivOp::DPdy => Op::DPdy,
-            DerivOp::Fwidth => Op::Fwidth,
             DerivOp::DPdxFine => Op::DPdxFine,
             DerivOp::DPdyFine => Op::DPdyFine,
             DerivOp::FwidthFine => Op::FwidthFine,
@@ -1110,9 +1108,8 @@ impl GlslOp {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ModelNeed {
-    /// Implicit derivatives: fragment, or compute with a derivative group mode.
-    ImplicitDerivatives,
-    /// The fragment execution model.
+    /// The fragment execution model: a derivative, a sample at an implicit level, a read of an
+    /// input attachment, or another instruction of a fragment alone.
     Fragment,
     /// The fragment execution model with a fragment-interlock mode.
     Interlock,

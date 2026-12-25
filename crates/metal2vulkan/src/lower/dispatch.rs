@@ -502,9 +502,8 @@ pub struct DispatchPlan {
     /// never reads `SubgroupSize`. `None` outside the flattened tiers and where the stage pins no
     /// size, where `lin` reads the builtin.
     pub pinned_subgroup_size: Option<u32>,
-    /// A kernel of the [`LocalSizeForm::Spec`] form without compute derivatives (whose quads are
-    /// two-dimensional): it declares `SpecKey::DeepThreadgroup`, under which its threadgroup runs
-    /// as one row (the module docs).
+    /// A kernel of the [`LocalSizeForm::Spec`] form: it declares `SpecKey::DeepThreadgroup`, under
+    /// which its threadgroup runs as one row (the module docs).
     pub deep: bool,
     /// A kernel whose private arena lives in device memory (`memory::plan::ArenaLayout::device`):
     /// each invocation reaches its slot by its index in its dispatch ([`KernelDecl::arena_slot`]).
@@ -572,17 +571,12 @@ fn grid_edge(cx: &SelectCx<'_>) -> bool {
 }
 
 /// Plan the kernel's dispatch under subgroup tier `tier`: the local-size form (flattened in the
-/// Direct and Cluster32 tiers), the builtins it reads, and its facts. A kernel with compute
-/// derivatives is refused in the flattened tiers (`ComputeDerivativesWithSimd`): flattening
-/// destroys the 2D quad shape.
+/// Direct and Cluster32 tiers), the builtins it reads, and its facts.
 pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Error> {
     let local_size = match tier {
         Tier::Direct | Tier::Cluster32 => LocalSizeForm::Flat,
         _ => LocalSizeForm::Spec,
     };
-    if local_size == LocalSizeForm::Flat && cx.families.barrier.compute_derivatives {
-        return Err(Unsupported::not_representable(Feature::ComputeDerivativesWithSimd).into());
-    }
     let mut builtins = BuiltinSet::default();
     let mut params = Vec::new();
     for b in &cx.entry.ep.params {
@@ -647,9 +641,7 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
     if grid_edge {
         cx.facts.insert(RuntimeFact::GridTiles);
     }
-    let deep = local_size == LocalSizeForm::Spec
-        && cx.stage == crate::pipeline::sym::Stage::Kernel
-        && !cx.families.barrier.compute_derivatives;
+    let deep = local_size == LocalSizeForm::Spec && cx.stage == crate::pipeline::sym::Stage::Kernel;
     Ok(DispatchPlan {
         local_size,
         builtins,

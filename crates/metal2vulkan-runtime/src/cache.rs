@@ -166,12 +166,8 @@ const REFUSED: &[u8] = b"m2v-refused";
 /// ([`REFUSED_VOTE`]), one for each structure of the kernel's the translator names, and any
 /// other refusal's ([`REFUSED`]). The markers are bytes no lowering encodes to, no two alike nor
 /// [`OBSERVES`], and none a file cut short.
-pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 5] = [
+pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 4] = [
     (VariantRefusal::VoteWord, REFUSED_VOTE),
-    (
-        VariantRefusal::Structure(PartialThreadgroupsCause::ComputeDerivatives),
-        b"m2v-refused-derivatives",
-    ),
     (
         VariantRefusal::Structure(PartialThreadgroupsCause::OtherForm),
         b"m2v-refused-form",

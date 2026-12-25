@@ -133,9 +133,7 @@
 //! (Vulkan 9.5.2), so at every size of 4 lanes or more each quad is four lanes of one subgroup;
 //! the kernel's simdgroup builtins derive from the linear index (`lower::dispatch`), whatever the
 //! size. Such a kernel pins nothing, so the widest mode is not weighed for it. A threadgroup that
-//! is not a multiple of the largest size runs the emulated variant, as a pinned kernel's does. A
-//! kernel with compute derivatives keeps the tier its class takes: their quads need its
-//! two-dimensional local size, which the flattened tiers do not keep.
+//! is not a multiple of the largest size runs the emulated variant, as a pinned kernel's does.
 //!
 //! **Partly live groups on subgroups**. On `Direct`, `PartialFragment` and `Cluster32`, an
 //! operation that reads another lane's value by its index (a matrix or AGX multiply-add's cells; a

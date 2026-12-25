@@ -1540,7 +1540,6 @@ fn finish(
     simd::whole_quads(&mut cx, &sel.strategy, m)?;
     simd::finish(&mut cx, m)?;
     tessellation::finish(&mut cx)?;
-    sync::barrier::finish(&mut cx)?;
     sync::memory_model::finish(&mut cx)?;
     arith::finish(&mut cx, m)?;
 
@@ -1573,12 +1572,9 @@ fn finish(
     let variant = cx.inputs.emulated_simdgroups && stage == Stage::Kernel;
     // A kernel whose every cross-lane operation stays inside its quad takes its quads from the
     // subgroup at the size the device gives, where the device's narrowest size is below 32: no
-    // pin, so no widest mode to weigh. One with compute derivatives keeps the tier its class
-    // takes: a flattened local size has no derivative quads (`dispatch::plan_kernel`).
-    let quad_free = !variant
-        && !cx.families.barrier.compute_derivatives
-        && simd::quad_only(&sel.strategy)
-        && subgroup::quad_free(&cx.simd, stage, model);
+    // pin, so no widest mode to weigh.
+    let quad_free =
+        !variant && simd::quad_only(&sel.strategy) && subgroup::quad_free(&cx.simd, stage, model);
     let widest = !variant
         && !quad_free
         && widest_pin == simd::WidestPin::Weighed

@@ -4,25 +4,23 @@
 //! compiles on the M1 profiles (or is refused exactly where its simd tier is), links, relocates,
 //! and passes L3; its artifact carries the specialization symbols; and its
 //! typed module runs on the CPU interpreter with the consumer's specialization and push values, for
-//! `MultiRegion` 0 and 1 (a `dispatchThreads` edge region). Compute derivatives run on the
-//! interpreter's `DerivativeGroupLinearKHR` model. Synthetic kernels pin that each builtin
+//! `MultiRegion` 0 and 1 (a `dispatchThreads` edge region). Synthetic kernels pin that each builtin
 //! parameter the body reads is derived once in the function's first block, and each push field
 //! the plan places is loaded once there, wherever its first use sits. No GPU is used.
 
 use std::collections::BTreeMap;
 
-use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, SubgroupRequirement, Tier};
-use crate::error::{Capability, Error, Feature, Needs};
+use crate::error::{Error, Feature, Needs};
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    typed_module, HEADER,
+    typed_module,
 };
-use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize, TrapKind};
+use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 use crate::spirv::testing::{committed_profiles, spirv_dis};
 
@@ -443,8 +441,8 @@ fn barrier_kernels_run_on_the_interpreter() {
     }
 }
 
-/// `store_const` with extra calls before its return (a synthetic kernel: Metal does not expose
-/// derivatives in kernels), assembled from a scratch copy of the owned fixture.
+/// `store_const` with extra calls before its return, assembled from a scratch copy of the owned
+/// fixture.
 pub(super) fn store_const_with(calls: &[&str], decls: &[&str]) -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).expect("read");
     let body = format!("{}\n  ret void\n}}", calls.join("\n"));
@@ -454,195 +452,24 @@ pub(super) fn store_const_with(calls: &[&str], decls: &[&str]) -> Vec<u8> {
     llvm_assemble_text(&text)
 }
 
-pub(super) const DFDX: &str = "  %d = tail call float @air.dfdx.f32(float 1.000000e+00)";
-pub(super) const DFDX_DECL: &str = "declare float @air.dfdx.f32(float)";
-const SIMD_BARRIER: &str = "  tail call void @air.simdgroup.barrier(i32 0, i32 4)";
-const SIMD_BARRIER_DECL: &str = "declare void @air.simdgroup.barrier(i32, i32)";
-const QUAD_SHUFFLE: &str = "  %q = tail call i32 @air.quad_shuffle.u.i32(i32 1, i16 1)\n  store i32 %q, ptr addrspace(1) %0, align 4";
-const QUAD_SHUFFLE_DECL: &str = "declare i32 @air.quad_shuffle.u.i32(i32, i16)";
-
-/// A kernel's derivatives use `DerivativeGroupLinearKHR` where the profile has
-/// `computeDerivativeGroupLinear` (and depend on a local size that is a multiple of 4), are refused
-/// naming the feature elsewhere, and are refused as `ComputeDerivativesWithSimd` when a simdgroup
-/// barrier flattens the kernel. Beside a quad operation they keep the tier the quad class takes: a
-/// device whose quads are emulated keeps the local size, and no such kernel takes its quads from
-/// the subgroup at the device's size (which would flatten it).
+/// A derivative in a kernel is refused as `ComputeDerivatives` on every committed profile, as Metal's
+/// compiler refuses it.
 #[test]
-fn compute_derivatives_need_the_linear_group_and_no_flattening() {
-    let deriv = store_const_with(&[DFDX], &[DFDX_DECL]);
-    let with_simd = store_const_with(&[DFDX, SIMD_BARRIER], &[DFDX_DECL, SIMD_BARRIER_DECL]);
-    let with_quad = store_const_with(&[DFDX, QUAD_SHUFFLE], &[DFDX_DECL, QUAD_SHUFFLE_DECL]);
-    let (mut ok, mut missing, mut flattened, mut kept) = (0, 0, 0, 0);
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let linear = p.fields().images.compute_derivative_linear;
-        match compile(&deriv, "store_const", &p) {
-            Ok(a) => {
-                assert!(linear, "{stem}");
-                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-                assert!(a
-                    .facts
-                    .contains(&RuntimeFact::LocalSizeConstraint { multiple: 4 }));
-                ok += 1;
-            }
-            Err(Error::Unsupported(u)) => {
-                assert!(!linear, "{stem}: {u:?}");
-                assert_eq!(u.feature, Feature::ComputeDerivatives, "{stem}");
-                assert_eq!(
-                    u.needs,
-                    Needs::AnyOf(vec![vec![Capability::Feature(
-                        VkFeature::ComputeDerivativeGroupLinear
-                    )]])
-                );
-                missing += 1;
-            }
-            Err(e) => panic!("{stem}: {e}"),
-        }
-        let tier = subgroup::tier(
-            &SimdClass::CrossLane(OpBits::BASIC),
-            Stage::Kernel,
-            &p.fields().subgroup,
-        );
-        if linear && tier.is_ok() {
-            match (compile(&with_simd, "store_const", &p), tier) {
-                // Emulated simdgroups keep the local size.
-                (Ok(a), Ok(Tier::Emulated)) => {
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+fn a_kernel_s_derivative_is_refused() {
+    for op in ["dfdx", "dfdy", "fwidth"] {
+        let call = format!("  %d = tail call float @air.{op}.f32(float 1.000000e+00)");
+        let declare = format!("declare float @air.{op}.f32(float)");
+        let bc = store_const_with(&[&call], &[&declare]);
+        for (stem, p) in committed_profiles().expect("profiles") {
+            match compile(&bc, "store_const", &p) {
+                Err(Error::Unsupported(u)) => {
+                    assert_eq!(u.feature, Feature::ComputeDerivatives, "{op} on {stem}");
+                    assert_eq!(u.needs, Needs::NotRepresentable, "{op} on {stem}");
                 }
-                (Err(Error::Unsupported(u)), _) => {
-                    assert_eq!(u.feature, Feature::ComputeDerivativesWithSimd, "{stem}");
-                    flattened += 1;
-                }
-                (other, t) => panic!("{stem} {t:?}: {other:?}"),
-            }
-        }
-        let quad = subgroup::tier(&SimdClass::Quad, Stage::Kernel, &p.fields().subgroup);
-        if linear && quad.is_ok() {
-            match (compile(&with_quad, "store_const", &p), quad) {
-                (Ok(a), Ok(Tier::Emulated)) => {
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-                    assert_eq!(a.subgroup, SubgroupRequirement::NONE, "{stem}");
-                    kept += 1;
-                }
-                (Err(Error::Unsupported(u)), Ok(Tier::Direct | Tier::Cluster32)) => {
-                    assert_eq!(u.feature, Feature::ComputeDerivativesWithSimd, "{stem}");
-                }
-                (other, t) => panic!("{stem} quad {t:?}: {other:?}"),
+                other => panic!("{op} on {stem}: {other:?}"),
             }
         }
     }
-    assert!(
-        ok > 0 && missing > 0 && flattened > 0 && kept > 0,
-        "{ok} ok, {missing} missing, {flattened} flattened, {kept} kept beside a quad"
-    );
-}
-
-/// Kernel `deriv_k(device float *out [[buffer(0)]], uint t [[thread_index_in_threadgroup]])`
-/// storing `dfdx(P)`, `dfdy(P)`, and `fwidth(P)` to `out[3t.3t + 3]` for `P = float(t)` (or
-/// `float(t)²` when `square`), a synthetic kernel assembled.
-fn derivative_kernel(square: bool) -> Vec<u8> {
-    let p = if square {
-        "  %g = uitofp i32 %1 to float\n  %f = fmul float %g, %g\n"
-    } else {
-        "  %f = uitofp i32 %1 to float\n"
-    };
-    let mut body = String::from(p);
-    body.push_str("  %i = mul i32 %1, 3\n");
-    for (k, op) in ["dfdx", "dfdy", "fwidth"].iter().enumerate() {
-        body.push_str(&format!(
-            "  %d{k} = tail call float @air.{op}.f32(float %f)\n  %i{k} = add i32 %i, {k}\n  %e{k} = zext i32 %i{k} to i64\n  %p{k} = getelementptr inbounds float, ptr addrspace(1) %0, i64 %e{k}\n  store float %d{k}, ptr addrspace(1) %p{k}, align 4\n"
-        ));
-    }
-    let text = format!(
-        "{HEADER}define void @deriv_k(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0, i32 noundef %1) {{\nentry:\n{body}  ret void\n}}\n\n\
-         declare float @air.dfdx.f32(float)\ndeclare float @air.dfdy.f32(float)\ndeclare float @air.fwidth.f32(float)\n\n\
-         !air.kernel = !{{!9}}\n!air.version = !{{!17}}\n!air.language_version = !{{!18}}\n\
-         !9 = !{{ptr @deriv_k, !10, !11}}\n!10 = !{{}}\n!11 = !{{!12, !13}}\n\
-         !12 = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"float\", !\"air.arg_name\", !\"out\"}}\n\
-         !13 = !{{i32 1, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}}\n\
-         !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
-    );
-    llvm_assemble_text(&text)
-}
-
-/// Run `deriv_k` (planned as `plan`) over one workgroup of `local` in both orders: buffer 0's
-/// words, or the run's error.
-fn run_derivatives(
-    plan: &Plan,
-    m: &TypedModule,
-    local: [u32; 3],
-) -> Result<Vec<u32>, crate::spirv::interp::InterpError> {
-    let mut spec = BTreeMap::new();
-    spec.extend(crate::pipeline::threadgroup_constants(local));
-    let n: u32 = local.iter().product();
-    let push = super::identity_harness::push_block(plan, |_| None);
-    let res = Resources {
-        buffers: vec![Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: 0,
-            }),
-            address: None,
-            bytes: vec![0; n as usize * 12],
-        }],
-        push,
-        spec,
-    };
-    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
-    let mut outs = Vec::new();
-    for order in [Order::Forward, Order::Reverse] {
-        let cfg = Config {
-            order,
-            ..Config::default()
-        };
-        let out = run(m, &cfg, res.clone())?;
-        outs.push(
-            out.buffers[0]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect::<Vec<u32>>(),
-        );
-    }
-    assert_eq!(outs[0], outs[1], "order independent");
-    Ok(outs.swap_remove(0))
-}
-
-/// On the interpreter's derivative model: on every profile with `computeDerivativeGroupLinear`, a
-/// kernel's `dfdx`, `dfdy`, and `fwidth` of its linear thread index are 1, 2, and 3 in every lane
-/// (Metal's compute quads are four consecutive linear threads, positions `t & 3`), for 1D and 2D
-/// local sizes; the value is affine in the group, so the fine or coarse choice the unqualified
-/// operations leave to the device cannot matter. Of `t²`, whose rows differ, the choice matters and
-/// the interpreter refuses to pick one.
-#[test]
-fn compute_derivatives_run_on_the_linear_group_model() {
-    let (linear, square) = (derivative_kernel(false), derivative_kernel(true));
-    let mut ran = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        if !p.fields().images.compute_derivative_linear {
-            continue;
-        }
-        let a = compile(&linear, "deriv_k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let (plan, m) = typed_module(&linear, "deriv_k", &p).expect("module");
-        for local in [[16, 1, 1], [8, 4, 1]] {
-            let n = (local[0] * local[1]) as usize;
-            let w = run_derivatives(&plan, &m, local).unwrap_or_else(|e| panic!("{stem}: {e}"));
-            let want: Vec<u32> = (0..n)
-                .flat_map(|_| [1f32, 2.0, 3.0].map(f32::to_bits))
-                .collect();
-            assert_eq!(w, want, "{stem} {local:?}");
-        }
-        let (plan, m) = typed_module(&square, "deriv_k", &p).expect("module");
-        let e = run_derivatives(&plan, &m, [16, 1, 1]).expect_err("rows differ");
-        assert!(
-            matches!(e.trap_kind(), Some(TrapKind::ImplementationChoice(_))),
-            "{stem}: {e}"
-        );
-        ran += 1;
-    }
-    assert!(ran > 0, "no profile has computeDerivativeGroupLinear");
 }
 
 /// A synthetic kernel `k(device uint* out [[buffer(0)]], uint gid [[thread_position_in_grid]])`

@@ -17,7 +17,6 @@ use crate::spirv::ir::{
     StorageClass, TexelMemory, Type, TypedModule, UnOp,
 };
 
-mod derivative;
 mod float_props;
 mod harness;
 mod memory;
