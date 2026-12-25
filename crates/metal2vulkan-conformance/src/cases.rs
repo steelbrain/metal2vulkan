@@ -402,7 +402,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([mesh_members::MeshMembers]),
         boxed([ushort_grid::case()]),
         boxed([half_derivatives::case()]),
-        boxed([stage_in_regions::stage_in_region_clamps()]),
+        boxed([
+            stage_in_regions::stage_in_region_clamps(),
+            stage_in_regions::stage_in_region_unset(),
+        ]),
+        boxed([stage_in_regions::StageInRegionReads]),
         boxed(compressed_decode::all()),
         boxed(etc_textures::all()),
         boxed(astc_textures::all()),
