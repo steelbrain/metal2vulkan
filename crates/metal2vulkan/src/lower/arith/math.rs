@@ -1189,8 +1189,9 @@ impl FloatFn {
             // The truncation, the difference's test against one half and the step away from zero.
             FloatFn::Round => 112,
             // The device's function and the operands' tests where Metal answers NaN, the precise
-            // sign's on the bits, each operand classified once.
-            FloatFn::Powr => 208,
+            // sign's on the bits, each operand classified once, and the infinity of a zero base to
+            // a negative exponent.
+            FloatFn::Powr => 232,
             // And the infinite product's tests and select, on the same classification
             // (`fast_powr_special`).
             FloatFn::FastPowr => 208 + INFINITE_PRODUCT_WORDS,
@@ -1748,13 +1749,17 @@ impl PowrOperands {
     }
 }
 
-/// `powr(x, y)`'s result `r` (floats of form `f`) with a quiet NaN where MSL's `powr`, `exp2(y *
-/// log2(x))` for `x >= 0`, is a NaN whatever the device's `Pow` answers: `x` below zero (`-inf`
-/// included), `y` zero with `x` a zero or an infinity (`0 * inf`), `y` infinite with `x` one
-/// (`inf * 0`), and those two with a NaN in the infinity's place, which C's `pow` answers `1` and
-/// RADV's `Pow` with it (Metal's `powr(1, NaN)` is a NaN, `float` and `half`). Devices answer `0` or `1`
-/// there (`GLSL.std.450 Pow` leaves `x < 0` and `x = 0, y <= 0` undefined), so the NaN is a
-/// capability the device lacks, not an answer it gives otherwise. The operands are classed once
+/// `powr(x, y)`'s result `r` (floats of form `f`) with `+inf` where `x` is a zero and `y` below
+/// zero, and with a quiet NaN where MSL's `powr`, `exp2(y * log2(x))` for `x >= 0`, is a NaN
+/// whatever the device's `Pow` answers: `x` below zero (`-inf` included), `y` zero with `x` a zero
+/// or an infinity (`0 * inf`), `y` infinite with `x` one (`inf * 0`), and those two with a NaN in
+/// the infinity's place, which C's `pow` answers `1` and RADV's `Pow` with it (Metal's
+/// `powr(1, NaN)` is a NaN, `float` and `half`).
+///
+/// `GLSL.std.450 Pow` is poison for `x < 0`, and for `x = 0` with `y <= 0`, so these are no answers of
+/// the device's own: no lane keeps the poison, since a negative `x` and a zero `y` are the NaN's and
+/// a zero `x` with a negative `y` the infinity's. That one is `exp2(+inf)` for both zeros: `log2(x)`
+/// is `-inf` at each. Lavapipe answers `0` for `x = -0`. The operands are classed once
 /// ([`PowrOperands`]), by the device's comparisons: an `f32` denormal is a zero, or below zero, as
 /// the device reads it (`PrecisionNote::DeviceDenormals`, the call's static note). `float` and
 /// `half`; `bfloat` keeps `r` (not measured).
@@ -1769,6 +1774,10 @@ pub(super) fn powr_nan(
         return Ok(r);
     }
     let c = PowrOperands::of(fb, f, [x, y], BinOp::UGreaterThanEqual)?;
+    let y_negative = below_zero(fb, f, y)?;
+    let infinite = bin(fb, BinOp::LogicalAnd, c.x_zero, y_negative)?;
+    let inf = wide_splat(fb, f, f64::INFINITY)?;
+    let r = fb.select(infinite, inf, r)?;
     let negative = below_zero(fb, f, x)?;
     let log_infinite = c.log_infinite(fb)?;
     let nan = c.nan(fb, negative, log_infinite)?;

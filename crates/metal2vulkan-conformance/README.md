@@ -296,7 +296,7 @@ One family reads the validation crate's **authored cases** as data. An authored 
 fixture states every byte its shader reads, and which bytes are its answer, so `programs` dispatches
 it and compares with a recording of its own. `programs.tsv`, which
 `scripts/conformance-programs/programs.py` writes, lists every such case and says which the suite
-runs, what another waits for, or why it is left out: 222 rows the family can run wait for a stated bound
+runs, what another waits for, or why it is left out: 234 rows the family can run wait for a stated bound
 on the device's own arithmetic, conversions or filtering, which move their words. A row that differs is rerun by its case's name alone
 (`conformance replay program-NAME`, one case a fixture); its site is the authored case's name, and
 `src/cases/programs.rs` says where its inputs and its shader's source stand.

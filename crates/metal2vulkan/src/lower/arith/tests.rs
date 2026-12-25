@@ -3253,10 +3253,11 @@ fn nan_answers_follow_the_measured_flag_states() {
 /// 0` (`-0` is not), `y = ±0` with `x = ±0` or `+inf`, and `y = ±inf` with `x = 1`; precise `powr`
 /// also at `x = 1` with a NaN `y` and at a NaN `x` with `y = ±0`, which C's `pow` answers 1; each by
 /// the device's comparisons (the interpreter reads an `f32` denormal as a value, where Metal reads a
-/// zero); every other lane keeps the device's result, which the kernel's third input stands for,
-/// except that `fast::powr` answers IEEE's value where `y · log2(x)` is infinite
-/// (`math::infinite_product`'s rule, on the same classification of the operands). `half`'s NaN
-/// lanes are the same rule's (`nan_half`, `nan_half_fast`, every lane, class K).
+/// zero). Precise `powr` is `+inf` at `x = ±0` with `y < 0`, where `Pow` is poison. Every other lane
+/// keeps the device's result, which the kernel's third input stands for, except that `fast::powr`
+/// answers IEEE's value where `y · log2(x)` is infinite (`math::infinite_product`'s rule, on the
+/// same classification of the operands). `half`'s NaN lanes are the same rule's (`nan_half`,
+/// `nan_half_fast`, every lane, class K).
 #[test]
 fn powr_answers_c99_nan_at_its_special_operands() {
     // The answer where `y · log2(x)` is infinite (`log2(x)` read as `-inf` at a zero), for
@@ -3308,6 +3309,9 @@ fn powr_answers_c99_nan_at_its_special_operands() {
                     return Some(vec![0x7E00]);
                 }
                 let y_negative = arg(c, 1) & 0x8000 != 0;
+                if x == 0.0 && y < 0.0 {
+                    return Some(vec![0x7C00]);
+                }
                 Some(vec![match infinite(x, y, y_negative) {
                     Some(v) if fast && !x.is_nan() && !y.is_nan() => {
                         if v == 0.0 {
@@ -3375,6 +3379,9 @@ fn powr_answers_c99_nan_at_its_special_operands() {
                     return Some(vec![0x7FC0_0000]);
                 }
                 let y_negative = arg(c, 1) & 0x8000_0000 != 0;
+                if x == 0.0 && y < 0.0 {
+                    return Some(vec![0x7F80_0000]);
+                }
                 let product = infinite(f64::from(x), f64::from(y), y_negative);
                 Some(vec![match product {
                     Some(v) if fast && !x.is_nan() && !y.is_nan() => {
