@@ -1,0 +1,571 @@
+{
+  "format": 1,
+  "case": "surfaces-by-turns",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_rect",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_rect",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_colour",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_colour",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    },
+    {
+      "fixture": "api_probes.ll",
+      "entry": "apr_texels",
+      "source_sha256": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+    },
+    {
+      "fixture": "api_probes.air.ll",
+      "entry": "apr_texels",
+      "source_sha256": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59dae91e8bca87d43df36ce8d6551c98bc3daf0e43bbf144ea07a8da765e784e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e948d9516d4f2d49e32a6a643a4f9a3ce5069fb62ad936c377903301403fb2a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "laid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e1b9d4dad8e11e59a30756d828f28f9a65b77481fb4853cddb5d0b1267a62ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d4a89589e42deef55ff8ac28d753141a2ef0f3aaaeac45356d3cc0cd9002cac9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b1813ac81d6f6cf75cf2d4c07c562c0a9244d7a22159ab7f6babdacefad0c01"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f963eb785db99be344f2be0bfd2281b5219fc5cf985ea7234267f1cac44fb597"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa6f2756bcadf4f0f79f5d8fb0f57c3002d7950d018a2872347f7498a0610c24"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e4fd6ae50c337b8df1826e672126432622453b708ed0e3e2ff2213ddd7a2a942"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-5",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df8f24702ad8534578478da36c40bd29d80b4eccf2928d254bc04c3b77ddcc25"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-6",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0526ec75d527d54b0c7249241247f7c0a91c0374cf3881c1b798d5b685b66a1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-7",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d7cd1ecc86693c167c97feab6362f07b9089bd42e098e611839d7789e15093c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-8",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c5f9be8fff31d449233f8f4ccbfdcc33558cecb4fc4f1af7d344a444eec9f1ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-9",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7b152f45d82b9df12060e5294294ea0635feef1aa09263b74cb4f6883e3a186a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-10",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa6f2756bcadf4f0f79f5d8fb0f57c3002d7950d018a2872347f7498a0610c24"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8e5fbe67fe32cd7a51486b7615032df07c1b4eeac8e5b163efde6627fd2e55c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-12",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4ebbfacde78e729bd9e24f577b895cda0b5a02160e56a5890b6fa715d9879bd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-13",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d244a7e7c2048e4ef7ba074bc127feb92d4721347b98f961bada2264717634fe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-14",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0526ec75d527d54b0c7249241247f7c0a91c0374cf3881c1b798d5b685b66a1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-15",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7dd6eeb6dd9736cf1d9e1617527a8483eb4f9bb354bc7dda2909f9fa056396ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-16",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa6f2756bcadf4f0f79f5d8fb0f57c3002d7950d018a2872347f7498a0610c24"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-17",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c5f9be8fff31d449233f8f4ccbfdcc33558cecb4fc4f1af7d344a444eec9f1ca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-18",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4ebbfacde78e729bd9e24f577b895cda0b5a02160e56a5890b6fa715d9879bd"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "surface",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "step-3/kernel-reads-texture-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ARAggQERIIEBEiCBARMggQEUIIEBFSCBARYggQEXIIEBECGBAREhgQESIYEBEyGBARQhgQEVIYEBFiGBARchgQEQIoEBESKBARIigQETIoEBFCKBARUigQEWIoEBFyKBARAjgQERI4EBEiOBARMjgQEUI4EBFSOBARYjgQEXI4EBECSBAREkgQESJIEBEySBARQkgQEVJIEBFiSBARckgQEQJYEBESWBARIlgQETJYEBFCWBARUlgQEWJYEBFyWBARAmgQERJoEBEiaBARMmgQEUJoEBFSaBARYmgQEXJoEBECeBAREngQESJ4EBEyeBARQngQEVJ4EBFieBARcngQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-6/kernel-reads-texture-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AxAggwMRIIMDEiCDAxMggwMUIIMDFSCDAxYggwMXIIMDECGDAxEhgwMSIYMDEyGDAxQhgwMVIYMDFiGDAxchgwMQIoMDESKDAxIigwMTIoMDFCKDAxUigwMWIoMDFyKDAxAjgwMRI4MDEiODAxMjgwMUI4MDFSODAxYjgwMXI4MDECSDAxEkgwMSJIMDEySDAxQkgwMVJIMDFiSDAxckgwMQJYMDESWDAxIlgwMTJYMDFCWDAxUlgwMWJYMDFyWDAxAmgwMRJoMDEiaDAxMmgwMUJoMDFSaDAxYmgwMXJoMDECeDAxEngwMSJ4MDEyeDAxQngwMVJ4MDFieDAxcngw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-8/cpu-reads-surface-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ARAggQERIIEBEiCBARMggQEUIIEBFSCBARYggQEXIIEBECGBAREhgQESIYEBEyGBARQhgQEVIYEBFiGBARchgQEQIoEBESKBARIigQETIoEBFCKBARUigQEWIoEBFyKBARAjgQERI4EBEiOBARMjgQEUI4EBFSOBARYjgQEXI4EBECSBAREkgQESJIEBEySBARQkgQEVJIEBFiSBARckgQEQJYEBESWBARIlgQETJYEBFCWBARUlgQEWJYEBFyWB7uIC/+7iAv/u4gL/7uIC/+7iAv/u4gL/7uIC/+7iAv/u4gL/7uIC/+7iAv/u4gL/7uIC/+7iAv/u4gL/7uIC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-10/kernel-reads-texture-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BRAghQURIIUFEiCFBRMghQUUIIUFFSCFBRYghQUXIIUFECGFBREhhQUSIYUFEyGFBRQhhQUVIYUFFiGFBRchhQUQIoUFESKFBRIihQUTIoUFFCKFBRUihQUWIoUFFyKFBRAjhQURI4UFEiOFBRMjhQUUI4UFFSOFBRYjhQUXI4UFECSFBREkhQUSJIUFEySFBRQkhQUVJIUFFiSFBRckhQUQJYUFESWFBRIlhQUTJYUFFCWFBRUlhQUWJYUFFyWFBRAmhQURJoUFEiaFBRMmhQUUJoUFFSaFBRYmhQUXJoUFECeFBREnhQUSJ4UFEyeFBRQnhQUVJ4UFFieFBRcnhQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-12/cpu-reads-surface-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AxAggwMRIIMDEiCDAxMggwMUIIMDFSCDAxYggwMXIIMDECGDAxEhgwMSIYMDEyGDAxQhgwMVIYMDFiGDAxchgwMQIoMDESKDAxIigwMTIoMDFCKDAxUigwMWIoMDFyKDAxAjgwMRI4MDEiODAxMjgwMUI4MDFSODAxYjgwMXI4MDECSDAxEkgwMSJIMDEySDAxQkgwMVJIMDFiSDAxckgwMQJYMDESWDAxIlgwMTJYMDFCWDAxUlgwMWJYMDFyWD7OQE/+zkBP/s5AT/7OQE/+zkBP/s5AT/7OQE/+zkBP/s5AT/7OQE/+zkBP/s5AT/7OQE/+zkBP/s5AT/7OQE/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-14/kernel-reads-texture-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "BxAghwcRIIcHEiCHBxMghwcUIIcHFSCHBxYghwcXIIcHECGHBxEhhwcSIYcHEyGHBxQhhwcVIYcHFiGHBxchhwcQIocHESKHBxIihwcTIocHFCKHBxUihwcWIocHFyKHBxAjhwcRI4cHEiOHBxMjhwcUI4cHFSOHBxYjhwcXI4cHECSHBxEkhwcSJIcHEySHBxQkhwcVJIcHFiSHBxckhwcQJYcHESWHBxIlhwcTJYcHFCWHBxUlhwcWJYcHFyWHBxAmhwcRJocHEiaHBxMmhwcUJocHFSaHBxYmhwcXJocHECeHBxEnhwcSJ4cHEyeHBxQnhwcVJ4cHFieHBxcnhw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-16/kernel-reads-texture-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BRAghQURIIUFEiCFBRMghQUUIIUFFSCFBRYghQUXIIUFECGFBREhhQUSIYUFEyGFBRQhhQUVIYUFFiGFBRchhQUQIoUFESKFBRIihQUTIoUFFCKFBRUihQUWIoUFFyKFBRAjhQURI4UFEiOFBRMjhQUUI4UFFSOFBRYjhQUXI4UFECSFBREkhQUSJIUFEySFBRQkhQUVJIUFFiSFBRckhQUQJYUFESWFBRIlhQUTJYUFFCWFBRUlhQUWJYUFFyWF6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-17/cpu-reads-surface-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "BRAghQURIIUFEiCFBRMghQUUIIUFFSCFBRYghQUXIIUFECGFBREhhQUSIYUFEyGFBRQhhQUVIYUFFiGFBRchhQUQIoUFESKFBRIihQUTIoUFFCKFBRUihQUWIoUFFyKFBRAjhQURI4UFEiOFBRMjhQUUI4UFFSOFBRYjhQUXI4UFECSFBREkhQUSJIUFEySFBRQkhQUVJIUFFiSFBRckhQUQJYUFESWFBRIlhQUTJYUFFCWFBRUlhQUWJYUFFyWF6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/+rmBv/q5gb/6uYG/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step-18/cpu-reads-surface-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "BxAghwcRIIcHEiCHBxMghwcUIIcHFSCHBxYghwcXIIcHECGHBxEhhwcSIYcHEyGHBxQhhwcVIYcHFiGHBxchhwcQIocHESKHBxIihwcTIocHFCKHBxUihwcWIocHFyKHBxAjhwcRI4cHEiOHBxMjhwcUI4cHFSOHBxYjhwcXI4cHECSHBxEkhwcSJIcHEySHBxQkhwcVJIcHFiSHBxckhwcQJYcHESWHBxIlhwcTJYcHFCWHBxUlhwcWJYcHFyWH6OgI/+joCP/o6Aj/6OgI/+joCP/o6Aj/6OgI/+joCP/o6Aj/6OgI/+joCP/o6Aj/6OgI/+joCP/o6Aj/6OgI/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
