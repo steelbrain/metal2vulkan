@@ -833,13 +833,12 @@ def write_option_space(w, space) -> None:
         "code, not by this derivation, so the unknown is not small on the evidence."
     )
     w(
-        f"- **A value the suite reaches through a shared item rather than a spelling** — the "
-        "vocabulary read above is of enums, and a value a case reaches by naming a shared "
-        "**constant** or **function** is attributed to no case: `heap_facts` and `resource_facts` "
-        "sweep `MTLPurgeableState` through `heap_query`'s `purgeable_pairs()` and "
-        "`MTLCPUCacheMode` through its `CACHE_MODES`, and both read as *shared only* below. "
-        "Following a name to the item it imports is a resolution of the suite's text and not a "
-        "spelling of a value, so the two are kept apart and this one is not read."
+        "- **A value the suite reaches through a shared function that chooses.** The suite's own "
+        "enums are read, and so are its **tables**: a shared constant, or a function of no "
+        "argument, whose text names values (`heap_query`'s `CACHE_MODES` and `purgeable_pairs()`), "
+        "which a case that names it puts to Metal whole. A shared function that takes an argument "
+        "chooses among the values it names, so no case is credited with one, and such a value "
+        "reads as *shared only* below."
     )
     w(
         "- **A value a case states as a raw ordinal.** A case may hand the Metal leg an enum's "

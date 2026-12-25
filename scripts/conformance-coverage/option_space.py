@@ -45,14 +45,13 @@ one. Three things, and as far as has been measured no fourth:
    neither list is the floor. Three have been found, each by someone checking a printed count
    against the code rather than by this file, which is the evidence for taking the unknown
    seriously rather than calling it small.
-3. **A value a case reaches by naming a shared item rather than a value.** `vocabulary` reads the
-   suite's own **enums**, because a variant of one is a value's name under another spelling. A
-   shared `const` or `fn` is not: `heap_facts` and `resource_facts` sweep `MTLPurgeableState`
-   through `heap_query::purgeable_pairs()` and `MTLCPUCacheMode` through its `CACHE_MODES`, and
-   nothing in those modules' text names a state or a cache mode. Following a name to the item it
-   imports would be a resolution of the suite's text and not a spelling of a value, so it is not
-   read here and those values stay in the *shared only* column, which is where the document says
-   a value some case reaches and no module can be credited with belongs.
+3. **A value a case reaches through a shared item that is not plain data.** `vocabulary` reads the
+   suite's own **enums**, and `shared_tables` its **tables**: a `const`, or a function of no
+   argument, whose text names values (`heap_query::CACHE_MODES`, `purgeable_pairs()`), which a
+   case that names the item puts to Metal whole. A function that takes an argument chooses among
+   the values it names, so it credits none, and a value only such a function reaches stays in the
+   *shared only* column, which is where the document says a value some case reaches and no module
+   can be credited with belongs.
 
 What is **not** part of the floor, because it is measured: the generated denominator (every type
 `regen-metal-enums` covers, by `ENUMS`, `OPTIONS` or `TABLE_ONLY`), the `#[cfg(test)]` exclusion,
@@ -636,6 +635,69 @@ def _stated_in(
     return out
 
 
+#: The head of a shared source's table: a constant, or a function of no argument.
+TABLE = re.compile(
+    r"^(?:pub(?:\s*\([^)]*\))?\s+)?(?:const\s+([A-Z][A-Z0-9_]*)\s*:|(?:const\s+)?fn\s+([a-z_]\w*)\(\))",
+    re.M,
+)
+
+
+def _table_bodies(text: str) -> dict[str, str]:
+    """Each table of `text` by its name, and its text from its type to its end.
+
+    A constant ends at the first `;` outside every bracket, and a function where its braces close.
+    """
+    out: dict[str, str] = {}
+    for found in TABLE.finditer(text):
+        depth = 0
+        for at in range(found.end(), len(text)):
+            char = text[at]
+            depth += char in "([{"
+            depth -= char in ")]}"
+            if depth == 0 and (char == ";" or (found.group(2) and char == "}")):
+                out[found.group(1) or found.group(2)] = text[found.end() : at]
+                break
+    return out
+
+
+def shared_tables(
+    sources: list[tuple[str, str, str]],
+    by_rust: dict[str, Type],
+    by_metal: dict[str, Type],
+    by_vocab: dict[str, dict[str, frozenset[tuple[str, str]]]],
+) -> dict[str, frozenset[tuple[str, str]]]:
+    """Each table of the shared sources by its name, and the values it holds.
+
+    A table holds what its own text names and what the tables of its own file that it names hold,
+    so `purgeable_pairs()` holds `PURGEABLE_STATES`. A name two sources declare is no table: a case
+    names an item by its name alone, and which of the two it means is not read here. Nor is an item
+    no case can name, one that is not public.
+    """
+    out: dict[str, frozenset[tuple[str, str]]] = {}
+    twice: set[str] = set()
+    for _, _, text in sources:
+        bodies = _table_bodies(text)
+        held = {
+            name: _stated_in(body, by_rust, by_metal, by_vocab) for name, body in bodies.items()
+        }
+        grew = True
+        while grew:
+            grew = False
+            for name, body in bodies.items():
+                for other in set(re.findall(r"\w+", body)) & held.keys() - {name}:
+                    if not held[other] <= held[name]:
+                        held[name] |= held[other]
+                        grew = True
+        public = set(re.findall(r"^pub(?:\s*\([^)]*\))?\s+(?:const\s+)?(?:fn\s+)?(\w+)", text, re.M))
+        for name in held.keys() & public:
+            values = held[name]
+            if name in out:
+                twice.add(name)
+            elif values:
+                out[name] = frozenset(values)
+    return {name: values for name, values in out.items() if name not in twice}
+
+
 def _types_named_in(text: str, held: dict[str, Type]) -> set[str]:
     """The Metal types `text` names **as a type**, by either spelling, as whole identifiers.
 
@@ -666,6 +728,7 @@ def stated(
     by_rust = {held.rust: held for held in types.values()}
     by_metal = {held.metal: held for held in types.values()}
     src = root / SHARED
+    tables = shared_tables(sources, by_rust, by_metal, by_vocab)
     in_effect: dict[tuple[str, str], set[str]] = {}
     # Each module to the types its text is about, so a type a module names and states no value of
     # can be reported as one whose depth is unreadable here rather than as one nothing reaches.
@@ -675,6 +738,9 @@ def stated(
             continue
         text = without_tests(path.read_text())
         stated_here = _stated_in(text, by_rust, by_metal, by_vocab)
+        own = set(re.findall(r"\b(?:fn|const)\s+(\w+)", text))
+        for name in set(re.findall(r"\w+", text)) & tables.keys() - own:
+            stated_here |= tables[name]
         for pair in stated_here:
             in_effect.setdefault(pair, set()).add(path.stem)
         said = {metal for metal, _ in stated_here}

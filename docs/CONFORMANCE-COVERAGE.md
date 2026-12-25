@@ -80,10 +80,10 @@ What this axis cannot see, measured rather than asserted:
 
 - **A value Metal answers as a bare ordinal.** A transcript holds a `uint`, and nothing in it says which enum the number belongs to, so only a site that records the enumerator's **name** is read. The *answered* column is a floor by every site that records an ordinal instead.
 - **A spelling of a value this derivation does not read.** Both numerators read names, and a name written in a shape the reading does not cover is counted nowhere and looks exactly like a value no case reaches. Five shapes are read: a variant beside its type, `objc2`'s own spelling, a renaming `use`, a braced `use` whose variants the module then writes bare, and a variant of the suite's **own vocabulary** whose declaration names the Metal enumerator it spells (`Storage::Private` is `MTLStorageModePrivate`). A sixth shape would be invisible the same way, so every count here is a floor by that unknown — and all three shapes found so far were caught by someone checking a count against the code, not by this derivation, so the unknown is not small on the evidence.
-- **A value the suite reaches through a shared item rather than a spelling** — the vocabulary read above is of enums, and a value a case reaches by naming a shared **constant** or **function** is attributed to no case: `heap_facts` and `resource_facts` sweep `MTLPurgeableState` through `heap_query`'s `purgeable_pairs()` and `MTLCPUCacheMode` through its `CACHE_MODES`, and both read as *shared only* below. Following a name to the item it imports is a resolution of the suite's text and not a spelling of a value, so the two are kept apart and this one is not read.
+- **A value the suite reaches through a shared function that chooses.** The suite's own enums are read, and so are its **tables**: a shared constant, or a function of no argument, whose text names values (`heap_query`'s `CACHE_MODES` and `purgeable_pairs()`), which a case that names it puts to Metal whole. A shared function that takes an argument chooses among the values it names, so no case is credited with one, and such a value reads as *shared only* below.
 - **A value a case states as a raw ordinal.** A case may hand the Metal leg an enum's ordinal as a number — a sweep over `0..n` rather than over named variants — and no reading of the text can say which value a computed number is. So *in effect*, and the *stated* column of the hand-modelled table below, are floors by every sweep written that way: a type they report short of its values may in fact be swept exhaustively, and the case is what says so. Read the case before taking a row of the work list as work.
 - **Which case put a value in effect.** The unit is the case module, as it is for the items axis: a value named anywhere in a module whose cases include a Metal run counts for that module, even where one of its cases names it and the rest do not.
-- **A value only the suite's shared sources name** — 15 of them. Some case puts it to Metal through the render or texture vocabulary, but which case is not a property of the text, so it is neither compared nor missing and has its own column.
+- **A value only the suite's shared sources name** — 11 of them. Some case puts it to Metal through the render or texture vocabulary, but which case is not a property of the text, so it is neither compared nor missing and has its own column.
 - **Combinations.** Every column here is per value. A type whose values are all compared says nothing about the pairs and triples of them, which is where most of the behaviour an implementation can get wrong lives.
 - **Metal's API validation is excluded.** Its complaints name enumerators, and the suite records that leg and never compares it, so reading it would count Apple's prose as a comparison. So are the cost and timing tables: a site name there is what was measured, not an answer that was compared.
 - **A `#[cfg(test)]` item is excluded.** One of the suite's unit tests names four blend factors to assert that no case uses them; counting those would have this report the opposite of what the code says.
@@ -92,14 +92,14 @@ What this axis cannot see, measured rather than asserted:
 |---|---|
 | Metal enums and option sets with a generated value list | 60 |
 | their values | 787 |
-| of those, unreachable: no case can put them to Metal | 51 |
-| so reachable by some case | 736 |
-| values compared | 708 |
-| share of the reachable compared | 96% |
-| values only the suite's shared sources name | 15 |
-| values no source names and no recording holds | 13 |
+| of those, unreachable: no case can put them to Metal | 55 |
+| so reachable by some case | 732 |
+| values compared | 712 |
+| share of the reachable compared | 97% |
+| values only the suite's shared sources name | 11 |
+| values no source names and no recording holds | 9 |
 | of the types above, those the suite also spells through its own vocabulary | 16 |
-| types every reachable value of which is compared | 46 |
+| types every reachable value of which is compared | 49 |
 | types no value of which is compared | 2 |
 
 The share is weakly informative on its own: `MTLPixelFormat`, `MTLDataType`, `MTLAttributeFormat`, `MTLVertexFormat` hold 532 of the 787 values between them, so an aggregate over types this uneven is mostly theirs. The per-type table is the one to read.
@@ -111,16 +111,13 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | Metal type | values | compared | answered | at a site | in effect | shared only | unreachable | missing |
 |---|---|---|---|---|---|---|---|---|
 | `MTLBindingType` | 12 | 8 | 8 | 0 | 0 | 0 | 0 | 4 |
-| `MTLStepFunction` | 9 | 5 | 0 | 0 | 5 | 0 | 0 | 4 |
 | `MTLArgumentBuffersTier` | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 | `MTLDataType` | 123 | 106 | 106 | 0 | 23 | 0 | 16 | 1 |
 | `MTLFunctionType` | 8 | 7 | 7 | 0 | 0 | 0 | 0 | 1 |
 | `MTLPixelFormat` | 301 | 265 | 7 | 157 | 204 | 0 | 35 | 1 |
 | `MTLReadWriteTextureTier` | 3 | 2 | 1 | 0 | 2 | 0 | 0 | 1 |
 | `MTLCommandBufferStatus` | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0 |
-| `MTLPurgeableState` | 4 | 1 | 0 | 0 | 1 | 3 | 0 | 0 |
 | `MTLSparseTextureRegionAlignmentMode` | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0 |
-| `MTLCPUCacheMode` | 2 | 1 | 0 | 0 | 1 | 1 | 0 | 0 |
 | `MTLHeapType` | 3 | 2 | 0 | 0 | 2 | 1 | 0 | 0 |
 | `MTLIndirectCommandType` | 8 | 7 | 0 | 0 | 7 | 1 | 0 | 0 |
 | `MTLPipelineOption` | 4 | 3 | 0 | 0 | 3 | 1 | 0 | 0 |
@@ -130,6 +127,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLBlendFactor` | 20 | 20 | 10 | 0 | 20 | 0 | 0 | 0 |
 | `MTLBlendOperation` | 6 | 6 | 5 | 0 | 6 | 0 | 0 | 0 |
 | `MTLBlitOption` | 4 | 4 | 0 | 2 | 4 | 0 | 0 | 0 |
+| `MTLCPUCacheMode` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
 | `MTLColorWriteMask` | 7 | 7 | 0 | 0 | 7 | 0 | 0 | 0 |
 | `MTLCompareFunction` | 8 | 8 | 0 | 0 | 8 | 0 | 0 | 0 |
 | `MTLCullMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
@@ -145,6 +143,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLPatchType` | 3 | 3 | 3 | 0 | 2 | 0 | 0 | 0 |
 | `MTLPrimitiveTopologyClass` | 4 | 4 | 2 | 0 | 4 | 0 | 0 | 0 |
 | `MTLPrimitiveType` | 5 | 5 | 0 | 5 | 5 | 0 | 0 | 0 |
+| `MTLPurgeableState` | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
 | `MTLRenderStages` | 5 | 5 | 0 | 0 | 5 | 0 | 0 | 0 |
 | `MTLResourceUsage` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLSamplerAddressMode` | 6 | 6 | 0 | 0 | 6 | 0 | 0 | 0 |
@@ -154,6 +153,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLSamplerReductionMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLSparsePageSize` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLStencilOperation` | 8 | 8 | 0 | 0 | 8 | 0 | 0 | 0 |
+| `MTLStepFunction` | 9 | 5 | 0 | 0 | 5 | 0 | 4 | 0 |
 | `MTLStorageMode` | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
 | `MTLStoreAction` | 6 | 6 | 0 | 6 | 6 | 0 | 0 | 0 |
 | `MTLStoreActionOptions` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
@@ -179,6 +179,8 @@ Counted apart from the gap above, because a gap is work and these are not. Each 
   Held by `cases/tile_pipeline_reflection.rs`: `MTLDataTypeR16Snorm`, `MTLDataTypeR16Unorm`, `MTLDataTypeR8Snorm`, `MTLDataTypeR8Unorm`, `MTLDataTypeRG11B10Float`, `MTLDataTypeRG16Snorm`, `MTLDataTypeRG16Unorm`, `MTLDataTypeRG8Snorm`, `MTLDataTypeRG8Unorm`, `MTLDataTypeRGB10A2Unorm`, `MTLDataTypeRGB9E5Float`, `MTLDataTypeRGBA16Snorm`, `MTLDataTypeRGBA16Unorm`, `MTLDataTypeRGBA8Snorm`, `MTLDataTypeRGBA8Unorm`, `MTLDataTypeRGBA8Unorm_sRGB`
 - **`MTLPixelFormat`**, 35 of 301: every MTLTextureDescriptor bearing it fails `-[MTLTextureDescriptorInternal validateWithDevice:]` with `has invalid pixelFormat` and the process ends on SIGABRT: measured over 350 shapes on an M3 Max / macOS 27.0.1 (all eight non-multisample texture types, both storage modes, newTextureWithDescriptor: and heapTextureSizeAndAlignWithDescriptor:), every one fatal and not one answering nil.
   Held by `cases/format_footprints.rs`: `MTLPixelFormatBGRA10Uint`, `MTLPixelFormatBGRA10Uint_PACKED`, `MTLPixelFormatBGRA10Unorm`, `MTLPixelFormatBGRA10Unorm_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED`, `MTLPixelFormatBGRA10Unorm_PACKED_HLG`, `MTLPixelFormatBGRA10Unorm_PACKED_PQ`, `MTLPixelFormatBGRA10Unorm_PACKED_sRGB`, `MTLPixelFormatBGRA10Unorm_PQ`, `MTLPixelFormatBGRA10Unorm_sRGB`, `MTLPixelFormatBGRA10_XR_PACKED`, `MTLPixelFormatBGRA10_XR_PACKED_sRGB`, `MTLPixelFormatR10Uint_PACKED`, `MTLPixelFormatR10Uint_X6`, `MTLPixelFormatR12Uint_PACKED`, `MTLPixelFormatR12Uint_X4`, `MTLPixelFormatRG10Uint_PACKED`, `MTLPixelFormatRG10Uint_X12`, `MTLPixelFormatRG12Uint_PACKED`, `MTLPixelFormatRG12Uint_X8`, `MTLPixelFormatRGB10A8Uint_2P`, `MTLPixelFormatRGB16Bfloat`, `MTLPixelFormatRGB16Float`, `MTLPixelFormatRGB16Sint`, `MTLPixelFormatRGB16Snorm`, `MTLPixelFormatRGB16Uint`, `MTLPixelFormatRGB16Unorm`, `MTLPixelFormatRGB32Float`, `MTLPixelFormatRGB32Sint`, `MTLPixelFormatRGB32Uint`, `MTLPixelFormatRGB8Sint`, `MTLPixelFormatRGB8Snorm`, `MTLPixelFormatRGB8Uint`, `MTLPixelFormatRGB8Unorm`, `MTLPixelFormatX24_Stencil8`
+- **`MTLStepFunction`**, 4 of 9: a kernel's stage-input layout that steps by it fails `-[MTLStageInputOutputDescriptorInternal newSerializedDescriptor]` with `Serialized Descriptor Creation / invalid stepFunction value` and the process ends on SIGABRT: measured on an M3 Max / macOS 27.0.1, with the validation layer and without (`probes/stage_in_step_functions.m`); a render pipeline names its steps by `MTLVertexStepFunction`.
+  Held by `cases/stage_in_regions.rs`: `MTLStepFunctionPerInstance`, `MTLStepFunctionPerPatch`, `MTLStepFunctionPerPatchControlPoint`, `MTLStepFunctionPerVertex`
 
 ### Types a case is about, whose values this axis cannot read
 
@@ -200,7 +202,6 @@ It names the type and the module, and no value: which value a computed number is
 The work list. A name here is a value of Metal's that no committed recording holds and no case module states **by name**: it is not a claim that Metal accepts the value on every device, and not a claim that no case reaches it, because a case that sweeps a type by ordinal states none of its values here. Each row is a question for the case, not a verdict on it.
 
 - **`MTLBindingType`**, 4 of 12: `MTLBindingTypePrimitiveAccelerationStructure`, `MTLBindingTypeInstanceAccelerationStructure`, `MTLBindingTypeIntersectionFunctionTable`, `MTLBindingTypeTensor`
-- **`MTLStepFunction`**, 4 of 9: `MTLStepFunctionPerVertex`, `MTLStepFunctionPerInstance`, `MTLStepFunctionPerPatch`, `MTLStepFunctionPerPatchControlPoint`
 - **`MTLArgumentBuffersTier`**, 1 of 2: `MTLArgumentBuffersTier1`
 - **`MTLDataType`**, 1 of 123: `MTLDataTypeTensor`
 - **`MTLFunctionType`**, 1 of 8: `MTLFunctionTypeExtern`
@@ -209,12 +210,10 @@ The work list. A name here is a value of Metal's that no committed recording hol
 
 And the values only the suite's shared sources name, which some case reaches and this cannot attribute:
 
-- **`MTLCPUCacheMode`**: `MTLCPUCacheModeWriteCombined`
 - **`MTLCommandBufferStatus`**: `MTLCommandBufferStatusNotEnqueued`, `MTLCommandBufferStatusEnqueued`, `MTLCommandBufferStatusCommitted`, `MTLCommandBufferStatusScheduled`, `MTLCommandBufferStatusCompleted`, `MTLCommandBufferStatusError`
 - **`MTLHeapType`**: `MTLHeapTypeSparse`
 - **`MTLIndirectCommandType`**: `MTLIndirectCommandTypeDrawMeshThreads`
 - **`MTLPipelineOption`**: `MTLPipelineOptionArgumentInfo`
-- **`MTLPurgeableState`**: `MTLPurgeableStateNonVolatile`, `MTLPurgeableStateVolatile`, `MTLPurgeableStateEmpty`
 - **`MTLSparseTextureRegionAlignmentMode`**: `MTLSparseTextureRegionAlignmentModeOutward`, `MTLSparseTextureRegionAlignmentModeInward`
 
 ### Metal types with no generated value list

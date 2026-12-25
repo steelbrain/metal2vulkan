@@ -299,6 +299,24 @@ class SharedOnly(unittest.TestCase):
         self.assertNotIn("MTLThingDelta", row["compared"])
         self.assertNotIn("MTLThingDelta", row["missing"])
 
+    def test_a_case_naming_a_shared_table_puts_its_values(self):
+        shared = """
+const THINGS: [Thing; 2] = [Thing::Beta, Thing::Delta];
+pub fn pairs() -> Vec<(Thing, Thing)> {
+    THINGS.map(|one| (one, one)).to_vec()
+}
+pub fn word(of: Thing) -> &'static str {
+    match of { Thing::Alpha => "alpha", _ => "other" }
+}
+"""
+        text = "fn go() { for (a, b) in pairs() { d.set(a, word(b)); } }"
+        row = axis(tree({"blends": text}, shared=shared), {"blends"})
+        self.assertEqual(sorted(row["in_effect"]), ["MTLThingBeta", "MTLThingDelta"])
+        self.assertEqual(row["shared"], ["MTLThingAlpha"])
+        # And no case that names no table is credited with one.
+        row = axis(tree({"blends": "fn go() { word(x); }"}, shared=shared), {"blends"})
+        self.assertEqual(row["in_effect"], [])
+
     def test_a_case_module_naming_it_takes_it_out_of_shared(self):
         root = tree(
             {"blends": "fn go() { let x = Thing::Delta; }"},
