@@ -1,0 +1,461 @@
+{
+  "format": 1,
+  "case": "large-layers-drawn-and-laid-over",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "screen_feeds.ll",
+      "entry": "scd_box",
+      "source_sha256": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+    },
+    {
+      "fixture": "screen_feeds.air.ll",
+      "entry": "scd_box",
+      "source_sha256": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+    },
+    {
+      "fixture": "screen_feeds.ll",
+      "entry": "scd_color",
+      "source_sha256": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+    },
+    {
+      "fixture": "screen_feeds.air.ll",
+      "entry": "scd_color",
+      "source_sha256": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+    },
+    {
+      "fixture": "screen_feeds.ll",
+      "entry": "scd_whole",
+      "source_sha256": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+    },
+    {
+      "fixture": "screen_feeds.air.ll",
+      "entry": "scd_whole",
+      "source_sha256": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+    },
+    {
+      "fixture": "screen_feeds.ll",
+      "entry": "scd_read",
+      "source_sha256": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+    },
+    {
+      "fixture": "screen_feeds.air.ll",
+      "entry": "scd_read",
+      "source_sha256": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+    },
+    {
+      "fixture": "screen_feeds.ll",
+      "entry": "scd_sums",
+      "source_sha256": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+    },
+    {
+      "fixture": "screen_feeds.air.ll",
+      "entry": "scd_sums",
+      "source_sha256": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:screen_feeds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e179eaa04e115e082451013c7606a2675537ecb7c2ec8f0f6040ef14a59cfca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:screen_feeds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c29b1cd57b58a376e27869fe72b045eee45b5c70232b1f78a96b23fbcac48ff9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5bd89072d14172a87da1474022c464c5bd5c7d345d40c63ebdf2904ae5860e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "19c411f76d2ec7ad111e2dfcafeecb5c5cca5cfabeb32e33f338568a399390f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/2:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc34c3055e08c8e20e56ef7c9cc8a29d1b50953f2c8f3ac6cd1892a607b38b1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bb5f1b8c7eb334b621816dada52c4943e6e0cade47d9d2e6ee4afb776fc44757"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "53cdc8ae8f0ac1a7f3e29eb8bcffb0e2777bd5d96b07768cbe7e16b9ae00dad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/5:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "53cdc8ae8f0ac1a7f3e29eb8bcffb0e2777bd5d96b07768cbe7e16b9ae00dad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "53cdc8ae8f0ac1a7f3e29eb8bcffb0e2777bd5d96b07768cbe7e16b9ae00dad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51797f74986e6ec205bd261a7981871960a401ed69274b010c8a057cbc33c5ff"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "60c985222277495cb058b09623934cded7dfe78cd627d63324076ef9764debd0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a184c3ee793631934efe790995488056a058672ed73a8c0faf51c9fac4d363f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2c2e674a5bb69e6e0aa333f336f88b19f4ea9f464f66fc16c2c00348e54a93f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/15:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b54a6538735f8153016c112d350ff9d0e5a4c3f942d3e8d608c0b099ff1cd3f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd847f4344db8e6a0a433f7554e98b2e438a9866f8d73c68b0a6d5d7cc6b0c2c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "five-frames/17:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "277245d01a8c18dddaf7e206497d4c1812be60e39cc375d78b6336166bdd27ce"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "five-frames",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABrABKBV+asOS7Q7ADr13fh4YMGg55/qoOef6qAMH9MAGjkxABo5MQAaOTEAGjkxToOmo6D0Y+cQUnb+QOy2A+AcxubXCH55ABpHKwAaRytAam8TACqJpiAzjxck6q0roBguD9DYu3IAsL5moCmBr/Dj4vnACcxLAgtPkwAaOTHaFquRmebAf4Bdynyw4BwZmIjkM9rxrC9glEkerEY0/qApx9oAusroVBgMFAT+nYNm/LMStF+5ROZRDgkAGjkxnDoEwQ5fLY2Qb4XAqBADAUyk/waOZoUm3c7xUVlVoabiGV0eALrK6BB8uwAABo45AAaOOUCP1LS4qVVaABo5MQAaOTE+WpvKECG1nu7UBud8P43f4VfTSxizLykA76mXbkTPnABSY8U8ay5NwFAy6cBQMukikCvy0XNo2isjN4IAGjkxuCKkrhjWD5QA9KnWABo5McO/pOGgSDmyudiPsY/ieL8Ar5POpFYzO+w8uglWqmkrOIR0OygN498ANmxUABo5MQAaOTGo1Uo3ABo5MQAaOTFcu6mKaDOXgQBomFMAYuzuAPNvlSSMZucAgpWzADzwEl/e4YEANmxUADZsVAAaOTGKZdtOABo5MQAaOTEAGjkx2NsWg7QFTviAteQ2gNAQcVyctdVA1GkEnvI7daAi9S6gKN8gANlg/wDZYP8AGjkxLEY9AgAaOTG4hXfBuLWOaGAabnEA5yBeAE2dpwBKiF8ASohfACgs2nA1ajlARv7HQEb+x/TbRYwAGjkx"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 9,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ABrABMtJkeImCJpVIC83j2CE8MOg55/qoOef6qAMH9MAGjkxABo5MQAaOTEAGjkxToOmo6D0Y+cQUnb+QOy2A+AcxuZru64gAHguDABI2sBg2+pRALJArwCyQK8AIC87gG9g6NDYu3IAsL5moCmBr/Dj4vnACcxLAgtPkwAaOTHaFquRpt5J3gBstBcAmCDR3vOoqW7efveycsUpEBVistDRbd0AusroALrK6GRCNUmawzjBSANiruZRDgkAGjkxnDoEwZliIqyAhe0bANjaR6zy9EeWK4nsqOoo+AC/hZ4AKkfDALrK6FFkIJhw79NWPOw6RtAgiYu4qVVaABo5MQAaOTHOwPCnsKkVxsDQMP1upIKETywDJ+/24j6QJ7tJwG2Q1gBSY8WUJXUjAEEANoLdb9ka4Jq20XNo2isjN4IAGjkxuCKkrhjWD5QA9KnWABo5MVAY8VbhxkCMABGw/PALLnsAr5POGUfxV8l25zkIFRyf0PW5vCgN498ANmxUABo5MQAaOTGo1Uo3ABo5MQAaOTEVOR2xcE+LBcDTlwVAK5KtAPNvlez2pTiVFXZwIAHAEiJ0JGQANmxUADZsVAAaOTGKZdtOABo5MQAaOTEAGjkx2NsWg7QFTviAteQ2gNAQcVyctdW/IIthe7nTtyB1HJxAbSWoANlg/wDZYP8AGjkxLEY9AgAaOTG4hXfBuLWOaGAabnEA5yBeAE2dpwBKiF8ASohfACgs2nA1ajlARv7HQEb+x/TbRYwAGjkx"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 9,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0blS+g18BypXwC6BSiA9pAMAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGPQ77QwBstBcAmCDRJrSjNxiQgkY6V8dvEPqoLdBAslIAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRsyPXoOAhe0bANjaRzzmobkM2wHtqOoo+AC/hZ4AOGpxAGirRhPh4AFw+7emcOZDkYQ7ZOsAaKtGAGirRgBoq0bMi3WKgFoho1Ban23a16tTDNsB7e/24j6QJ7tJwLcQYgBoq0YceY1hAEEANoLdb9mYa5xcAGirRgBoq0YAaKtGMotnBTAySRuQgjQayFFO8AzbAe3hxkCMABGw/PDUfqIAaKtGjXRjc8l25zkIFRyfAB8W3QBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0aDu0bJ4lLflMAxFzrAP62iAGirRhB6VMCVFXZwIAHAEgKgUvQAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0aXeywGcUxJdQAbllvAravsAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtG"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 9,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0Y32IxOQJJV2yBxLhEIaCaLAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtG3axiCizLyVgAhhKNILqJqMhEhJ8AQ0FxAJ/1WxBqxj0AaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRi2QEdEjVSlZYEJ7czjKDinlNryfgJL5UgBPt5LAmBiQAGirRsctuHycF95rcAwi0RQWzvoAaKtGAGirRgBoq0b0tdcicPXdpwAwDM2Ay1cRZJNskcDJWEIAI0Q88AlDYQBoq0aYOb8wJI9u7lAcmhac01QvAGirRgBoq0YAaKtGLpr434CSQy0ACm/pQF6+51yzJtGQfqw7AJxWlCCcHWgAaKtGVbx/n9A8FHK4p/DHND6/sQBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0bB3kNBcNOSH3DTkh8CAovwAGirRr/rsPrwGfZ3ANxsoFA0m2UAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0ZQ+I7xAEwv1aARAwNwfbFKAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtGAGirRgBoq0YAaKtG"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 9,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "ALYdXAC2HVwAth1cyPazAwATERWgpawuALYdXABVp3igUV21qFq2HgC2HVwAth1cALYdXAC2HVwAth1cALYdXAC2HVxN2VjE4KQQ1kzYxpiIGYZ/zrKoFACpO3oAkOJFAGwfqYCPkW8A9SF3AJnr0gC2HVxgbenRoG9LwQCzFbYAth1c9S5eQizLyVgAhhKNmuakUQazx8oAdnEXgFlsdgjzfOjQy81bAOpZjoCPmPhGvfqEgMpCQKA9YvkAd52mALYdXEUSDQkjVSlZYEJ7cwQdjT4RHbwCgJL5UgBPt5LAeqS1gHl/vI33W1O5gQdycJsjonim0/nYIH3hEHPQiAC2HVwMONNacPXdpwAwDM0odj/rIoFtO8DJWEIAI0Q88LOlagDyzudgfPHZJI9u7lAcmhbMQkGzAMvXGfCm+NQAth1crgeXxgA2+LdgbSMHukHeScDXTpSQfqw7AJxWlCCwvmoAtSSklRi1jdA8FHK4p/DHZK2rNQDL1xnwpvjUALYdXAC2HVz4qws8zh7ZnQBax8cruDdqINlaWCDZWliyWS51wJUDEkdmpgfwGfZ3ANxsoFAm821wGTfTcKpeQAC2HVx+rjdBbP3XTzkN260AWsfHADMiXxC4tPIQuLTyVEJ4eXCs08pE/FXjvDmX9oDqMVEAQL2iIBzDuCDesroAth1cNmz49gAdsQgoH2CcRmhrCJCWKv4AwrbaAEDNVojN3l4Ath1cfDmSpnuEPs0Q2Xw6EAdXtIZT5tjcJWMz"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 576
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 9,
+                            "image_pitch": 576,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "Set Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatBGRA8Unorm\n    width = 1600\n    height = 900\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>."
+        }
+      }
+    }
+  ]
+}
