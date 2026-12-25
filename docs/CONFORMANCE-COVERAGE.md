@@ -41,8 +41,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 391 |
 | of those exercised, a case reaching it loosens some site | 244 |
-| case modules | 275 |
-| committed recordings | 1873 |
+| case modules | 276 |
+| committed recordings | 1875 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 837 |
 | of those, reached only where this cannot name the family | 3 |
@@ -390,18 +390,18 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 275 |
-| committed recordings | 1873 |
+| case modules | 276 |
+| committed recordings | 1875 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1366 |
-| cases whose Metal answer is `metal_run` | 1759 |
+| cases running a committed shader fixture | 1368 |
+| cases whose Metal answer is `metal_run` | 1761 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
 | tolerances in all | 32 |
-| modules declaring a notice (loosening no value) | 83 |
+| modules declaring a notice (loosening no value) | 84 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
@@ -412,7 +412,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1987 |
 | distinct selectors the leg sends | 700 |
 | of those, resolved to an item of the coverage map | 680 |
-| oracles the recordings name | `apple-m3-max` ×1873 |
+| oracles the recordings name | `apple-m3-max` ×1875 |
 
 ## By family
 
@@ -528,7 +528,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `int_attributes` | 1 | 1 | 0 | every field | 109 |
 | `integer_color_outputs` | 2 | 2 | 0 | every field | 123 |
 | `integer_storage_writes` | 2 | 2 | 0 | every field | 33 |
-| `kernel_words` | 14 | 14 | 0 | every field | 46 |
+| `kernel_words` | 15 | 15 | 0 | every field | 46 |
 | `layered_attachment_reads` | 4 | 4 | 0 | every field | 127 |
 | `layered_targets` | 8 | 8 | 0 | every field | 139 |
 | `level_sizes` | 2 | 2 | 0 | every field | 40 |
@@ -683,6 +683,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `viewport_maps` | 2 | 2 | 0 | every field | 71 |
 | `visibility` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 136 |
 | `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 121 |
+| `visibility_targets` | 1 | 1 | 0 | every field | 135 |
 | `visible_tables` | 24 | 24 | 0 | every field | 87 |
 | `wide_int_attributes` | 2 | 2 | 0 | every field | 109 |
 | `wide_points` | 1 | 1 | 0 | every field | 124 |
@@ -714,7 +715,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAllocation` | yes | 238: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1579 |
+| `MTLAllocation` | yes | 239: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1581 |
 
 ### `MTLArgument`
 
@@ -832,11 +833,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBuffer` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1404 |
-| `length` | yes | 207: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1300 |
-| `contents` | yes | 222: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1402 |
+| `MTLBuffer` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1406 |
+| `length` | yes | 208: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1302 |
+| `contents` | yes | 223: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1404 |
 | `didModifyRange:` | no | — | — |
-| `newTextureWithDescriptor:offset:bytesPerRow:` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 761 |
+| `newTextureWithDescriptor:offset:bytesPerRow:` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 762 |
 | `gpuAddress` | yes | `compute_orders` | 8 |
 
 ### `MTLBufferBinding`
@@ -871,23 +872,23 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandBuffer` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1395 |
+| `MTLCommandBuffer` | yes | 226: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1397 |
 | `kernelStartTime` | yes | `command_buffer_facts`, `empty_command_buffers`, `queue_orders` | 6 |
 | `kernelEndTime` | yes | `command_buffer_facts`, `empty_command_buffers`, `queue_orders` | 6 |
 | `GPUStartTime` | yes | 27: `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`… | 236 |
 | `GPUEndTime` | yes | 27: `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`… | 236 |
 | `enqueue` | yes | `queue_orders`, `scheduled_handlers` | 6 |
-| `commit` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1395 |
+| `commit` | yes | 226: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1397 |
 | `addScheduledHandler:` | yes | `empty_command_buffers`, `event_orders`, `queue_orders`, `scheduled_handlers` | 12 |
 | `waitUntilScheduled` | yes | `scheduled_handlers` | 2 |
 | `addCompletedHandler:` | yes | `empty_command_buffers`, `event_orders`, `fence_orders`, `host_detach`, `host_writes`, `queue_orders`, `scheduled_handlers` | 20 |
-| `waitUntilCompleted` | yes | 221: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1386 |
-| `status` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1393 |
-| `error` | yes | 223: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1392 |
+| `waitUntilCompleted` | yes | 222: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1388 |
+| `status` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1395 |
+| `error` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1394 |
 | `blitCommandEncoder` | yes | 111: `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… | 725 |
-| `renderCommandEncoderWithDescriptor:` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 708 |
+| `renderCommandEncoderWithDescriptor:` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 709 |
 | `computeCommandEncoderWithDescriptor:` | no | — | — |
-| `computeCommandEncoder` | yes | 103: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 697 |
+| `computeCommandEncoder` | yes | 103: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 698 |
 | `computeCommandEncoderWithDispatchType:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
 | `encodeWaitForEvent:value:` | yes | `event_orders`, `fence_orders`, `host_writes`, `queue_orders` | 16 |
 | `encodeSignalEvent:value:` | yes | `command_buffer_errors`, `event_orders`, `queue_orders`, `shared_events` | 13 |
@@ -896,17 +897,17 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandEncoder` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1393 |
-| `endEncoding` | yes | 223: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1379 |
+| `MTLCommandEncoder` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1395 |
+| `endEncoding` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1381 |
 | `barrierAfterQueueStages:beforeStages:` | no | — | — |
 
 ### `MTLCommandQueue`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandQueue` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1380 |
+| `MTLCommandQueue` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1382 |
 | `device` | yes | `command_buffer_facts` | 1 |
-| `commandBuffer` | yes | 224: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1380 |
+| `commandBuffer` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1382 |
 | `commandBufferWithUnretainedReferences` | no | — | — |
 
 ### `MTLCommandQueueDescriptor`
@@ -920,10 +921,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputeCommandEncoder` | yes | 103: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 697 |
-| `setComputePipelineState:` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 677 |
+| `MTLComputeCommandEncoder` | yes | 103: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 698 |
+| `setComputePipelineState:` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 678 |
 | `setBytes:length:atIndex:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
-| `setBuffer:offset:atIndex:` | yes | 97: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 675 |
+| `setBuffer:offset:atIndex:` | yes | 97: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 676 |
 | `setBufferOffset:atIndex:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
 | `setBuffers:offsets:withRange:` | yes | `compute_encoder_commands` | 8 |
 | `setBuffer:offset:attributeStride:atIndex:` | yes | `attribute_strides` | 4 |
@@ -932,9 +933,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setBytes:length:attributeStride:atIndex:` | yes | `attribute_strides` | 4 |
 | `setVisibleFunctionTable:atBufferIndex:` | yes | `linked_functions`, `visible_tables` | 33 |
 | `setVisibleFunctionTables:withBufferRange:` | no | — | — |
-| `setTexture:atIndex:` | yes | 88: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 587 |
+| `setTexture:atIndex:` | yes | 88: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 588 |
 | `setTextures:withRange:` | yes | `compute_encoder_commands` | 8 |
-| `setSamplerState:atIndex:` | yes | 72: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 479 |
+| `setSamplerState:atIndex:` | yes | 72: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 480 |
 | `setSamplerStates:withRange:` | yes | `compute_encoder_commands` | 8 |
 | `setSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | yes | `compute_encoder_commands`, `sampler_bind_clamps` | 10 |
 | `setSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | yes | `compute_encoder_commands`, `sampler_bind_clamps` | 10 |
@@ -944,10 +945,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setStageInRegionWithIndirectBuffer:indirectBufferOffset:` | yes | `stage_in_regions` | 1 |
 | `dispatchThreadgroups:threadsPerThreadgroup:` | yes | 22: `argument_encoders`, `attribute_strides`, `block_writes_only`, `buffer_bind_off_alignment`… | 113 |
 | `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
-| `dispatchThreads:threadsPerThreadgroup:` | yes | 79: `alpha_to_one_formats`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 574 |
+| `dispatchThreads:threadsPerThreadgroup:` | yes | 79: `alpha_to_one_formats`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 575 |
 | `updateFence:` | no | — | — |
 | `waitForFence:` | no | — | — |
-| `useResource:usage:` | yes | 78: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 548 |
+| `useResource:usage:` | yes | 78: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 549 |
 | `useResources:count:usage:` | yes | `compute_encoder_commands` | 8 |
 | `useHeap:` | yes | `compute_heap_residency`, `host_writes` | 2 |
 | `useHeaps:count:` | yes | `compute_heap_residency` | 1 |
@@ -993,10 +994,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputePipelineState` | yes | `compute_threadgroups`, `kernel_words`, `linked_functions`, `pipeline_facts`, `pipeline_handlers`, `pipeline_limits`, `visible_tables` | 108 |
+| `MTLComputePipelineState` | yes | `compute_threadgroups`, `kernel_words`, `linked_functions`, `pipeline_facts`, `pipeline_handlers`, `pipeline_limits`, `visible_tables` | 109 |
 | `maxTotalThreadsPerThreadgroup` | yes | `pipeline_limits` | 27 |
 | `threadExecutionWidth` | no | — | — |
-| `staticThreadgroupMemoryLength` | yes | `compute_threadgroups`, `kernel_words`, `pipeline_facts`, `pipeline_handlers` | 48 |
+| `staticThreadgroupMemoryLength` | yes | `compute_threadgroups`, `kernel_words`, `pipeline_facts`, `pipeline_handlers` | 49 |
 | `imageblockMemoryLengthForDimensions:` | yes | `pipeline_facts`, `pipeline_handlers` | 33 |
 | `supportIndirectCommandBuffers` | yes | `pipeline_facts`, `pipeline_handlers` | 33 |
 | `functionHandleWithFunction:` | yes | `linked_functions`, `visible_tables` | 33 |
@@ -1007,11 +1008,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLDepthStencilDescriptor` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `depthCompareFunction` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `depthWriteEnabled` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `frontFaceStencil` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `backFaceStencil` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
+| `MTLDepthStencilDescriptor` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `depthCompareFunction` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `depthWriteEnabled` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `frontFaceStencil` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `backFaceStencil` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
 
 ### `MTLDepthStencilState`
 
@@ -1023,7 +1024,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLDevice` | yes | 256: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1683 |
+| `MTLDevice` | yes | 257: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1685 |
 | `hasUnifiedMemory` | no | — | — |
 | `readWriteTextureSupport` | yes | `read_write_tiers` | 7 |
 | `argumentBuffersSupport` | yes | `read_write_tiers` | 7 |
@@ -1032,13 +1033,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `newCommandQueueWithDescriptor:` | no | — | — |
 | `heapTextureSizeAndAlignWithDescriptor:` | yes | `compressed_moves`, `format_footprints`, `heap_metal_sizes`, `host_writes`, `texture_descriptor_pairs`, `texture_programs`, `two_plane_copies`, `ycbcr_textures` | 50 |
 | `heapBufferSizeAndAlignWithLength:options:` | yes | `device_queries` | 6 |
-| `newBufferWithLength:options:` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1409 |
+| `newBufferWithLength:options:` | yes | 226: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1411 |
 | `newBufferWithBytesNoCopy:length:options:deallocator:` | yes | `host_detach`, `host_page_writes`, `texture_uses` | 15 |
-| `newDepthStencilStateWithDescriptor:` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `newTextureWithDescriptor:` | yes | 183: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1328 |
+| `newDepthStencilStateWithDescriptor:` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `newTextureWithDescriptor:` | yes | 184: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1330 |
 | `newSamplerStateWithDescriptor:` | yes | 37: `argument_encoder_crossings`, `argument_encoders`, `border_swizzles`, `chroma_pairs`… | 284 |
 | `newLibraryWithData:error:` | yes | `dynamic_libraries` | 3 |
-| `newRenderPipelineStateWithDescriptor:error:` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 661 |
+| `newRenderPipelineStateWithDescriptor:error:` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 662 |
 | `newRenderPipelineStateWithDescriptor:options:reflection:error:` | yes | `binary_archives`, `fragment_imageblock_reflection`, `pipeline_handlers`, `pipeline_options`, `texture_accesses` | 53 |
 | `newRenderPipelineStateWithDescriptor:completionHandler:` | yes | `pipeline_handlers` | 24 |
 | `newComputePipelineStateWithDescriptor:options:reflection:error:` | yes | 14: `attribute_formats`, `attribute_strides`, `binary_archives`, `blit_indirect_commands`… | 133 |
@@ -1105,8 +1106,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLFunctionConstantValues` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 674 |
-| `setConstantValue:type:atIndex:` | yes | `function_constant_setters`, `function_constants_half3`, `kernel_words`, `linked_functions` | 28 |
+| `MTLFunctionConstantValues` | yes | 119: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 676 |
+| `setConstantValue:type:atIndex:` | yes | `function_constant_setters`, `function_constants_half3`, `kernel_words`, `linked_functions` | 29 |
 | `setConstantValues:type:withRange:` | yes | `function_constant_setters` | 4 |
 | `setConstantValue:type:withName:` | yes | `function_constant_setters` | 4 |
 | `reset` | no | — | — |
@@ -1139,7 +1140,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
 | `newBufferWithLength:options:offset:` | yes | `compute_heap_residency`, `compute_orders`, `heap_facts`, `resource_facts`, `texture_fills`, `two_plane_heap_blits` | 21 |
-| `newTextureWithDescriptor:offset:` | yes | 92: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 550 |
+| `newTextureWithDescriptor:offset:` | yes | 93: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 551 |
 
 ### `MTLIndirectCommandBuffer`
 
@@ -1185,9 +1186,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLLibrary` | yes | 233: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1508 |
-| `newFunctionWithName:` | yes | 229: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1491 |
-| `newFunctionWithName:constantValues:error:` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 665 |
+| `MTLLibrary` | yes | 234: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1510 |
+| `newFunctionWithName:` | yes | 230: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1493 |
+| `newFunctionWithName:constantValues:error:` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 667 |
 | `newFunctionWithName:constantValues:completionHandler:` | no | — | — |
 | `reflectionForFunctionWithName:` | no | — | — |
 | `newFunctionWithDescriptor:completionHandler:` | no | — | — |
@@ -1333,8 +1334,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderCommandEncoder` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 708 |
-| `setRenderPipelineState:` | yes | 111: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 644 |
+| `MTLRenderCommandEncoder` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 709 |
+| `setRenderPipelineState:` | yes | 112: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 645 |
 | `setVertexBytes:length:atIndex:` | yes | 26: `attached_depth_reads`, `buffer_sibling_reads`, `compute_render_chains`, `depth_past_range`… | 139 |
 | `setVertexBuffer:offset:atIndex:` | yes | 43: `color_write_masks`, `depth_stencil_space`, `drawn_words`, `fetch_commands`… | 243 |
 | `setVertexBufferOffset:atIndex:` | yes | `render_state`, `vertex_stride_binds` | 18 |
@@ -1361,7 +1362,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setScissorRects:count:` | yes | `render_state` | 3 |
 | `setTriangleFillMode:` | yes | `depth_qualifiers`, `render_state`, `viewport_cuts` | 7 |
 | `setFragmentBytes:length:atIndex:` | yes | 14: `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`, `pass_start_reads`… | 97 |
-| `setFragmentBuffer:offset:atIndex:` | yes | 52: `alpha_coverage_pairs`, `alpha_to_one_formats`, `blend_interactions`, `blend_sweeps`… | 405 |
+| `setFragmentBuffer:offset:atIndex:` | yes | 53: `alpha_coverage_pairs`, `alpha_to_one_formats`, `blend_interactions`, `blend_sweeps`… | 406 |
 | `setFragmentBufferOffset:atIndex:` | yes | `render_state` | 3 |
 | `setFragmentBuffers:offsets:withRange:` | yes | `render_state` | 3 |
 | `setFragmentTexture:atIndex:` | yes | 20: `attached_depth_reads`, `buffer_sibling_reads`, `compute_render_chains`, `discard_hoist`… | 120 |
@@ -1373,10 +1374,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setFragmentVisibleFunctionTable:atBufferIndex:` | yes | `visible_tables` | 24 |
 | `setFragmentVisibleFunctionTables:withBufferRange:` | no | — | — |
 | `setBlendColorRed:green:blue:alpha:` | yes | `blend_interactions`, `blend_sweeps`, `half_output_blends`, `rotated_targets` | 36 |
-| `setDepthStencilState:` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
+| `setDepthStencilState:` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
 | `setStencilReferenceValue:` | yes | `attached_depth_reads`, `depth_stencil_space`, `render_depth_stencil_state`, `shader_stencil`, `stencil_resolve_pairs`, `stencil_resolved_sample` | 22 |
 | `setStencilFrontReferenceValue:backReferenceValue:` | yes | `depth_stencil_space`, `render_depth_stencil_state` | 11 |
-| `setVisibilityResultMode:offset:` | yes | `depth_past_range`, `depth_qualifiers`, `host_page_writes`, `primitive_places`, `shader_stencil`, `visibility`, `visibility_fetches` | 30 |
+| `setVisibilityResultMode:offset:` | yes | `depth_past_range`, `depth_qualifiers`, `host_page_writes`, `primitive_places`, `shader_stencil`, `visibility`, `visibility_fetches`, `visibility_targets` | 31 |
 | `setColorStoreAction:atIndex:` | yes | `resolve_then_load` | 2 |
 | `setDepthStoreAction:` | no | — | — |
 | `setStencilStoreAction:` | no | — | — |
@@ -1407,7 +1408,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `drawPrimitives:vertexStart:vertexCount:` | yes | `indirect_ranges`, `nan_integer_conversions`, `render_draw_forms`, `rgb10a2_srgb`, `visible_tables` | 65 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` | yes | `render_draw_forms`, `vertex_attachment_reads` | 14 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:` | yes | `primitive_type_crossings`, `render_draw_forms` | 5 |
-| `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | yes | 88: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 530 |
+| `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | yes | 89: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 531 |
 | `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | yes | `render_draw_forms`, `vertex_constant_step`, `vertex_fetch_reach`, `vertex_step_rate` | 7 |
 | `drawPrimitives:indirectBuffer:indirectBufferOffset:` | yes | `render_draw_forms`, `visibility` | 20 |
 | `drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:` | yes | `render_draw_forms` | 4 |
@@ -1436,118 +1437,118 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassAttachmentDescriptor` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
-| `texture` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
-| `level` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `slice` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 626 |
-| `depthPlane` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `resolveTexture` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `resolveLevel` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `resolveSlice` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `resolveDepthPlane` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `loadAction` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
-| `storeAction` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
+| `MTLRenderPassAttachmentDescriptor` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 718 |
+| `texture` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 718 |
+| `level` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `slice` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 627 |
+| `depthPlane` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `resolveTexture` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `resolveLevel` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `resolveSlice` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `resolveDepthPlane` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `loadAction` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 718 |
+| `storeAction` | yes | 122: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 718 |
 
 ### `MTLRenderPassColorAttachmentDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassColorAttachmentDescriptor` | yes | 120: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 716 |
-| `clearColor` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 699 |
+| `MTLRenderPassColorAttachmentDescriptor` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
+| `clearColor` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 700 |
 
 ### `MTLRenderPassColorAttachmentDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassColorAttachmentDescriptorArray` | yes | 120: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 716 |
-| `objectAtIndexedSubscript:` | yes | 120: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 716 |
+| `MTLRenderPassColorAttachmentDescriptorArray` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
+| `objectAtIndexedSubscript:` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
 | `setObject:atIndexedSubscript:` | yes | `render_pass_descriptors` | 12 |
 
 ### `MTLRenderPassDepthAttachmentDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassDepthAttachmentDescriptor` | yes | 116: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 658 |
-| `clearDepth` | yes | 116: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 658 |
-| `depthResolveFilter` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
+| `MTLRenderPassDepthAttachmentDescriptor` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 659 |
+| `clearDepth` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 659 |
+| `depthResolveFilter` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
 
 ### `MTLRenderPassDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassDescriptor` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 720 |
-| `renderPassDescriptor` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 720 |
-| `colorAttachments` | yes | 120: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 716 |
-| `depthAttachment` | yes | 116: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 658 |
-| `stencilAttachment` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 626 |
-| `visibilityResultBuffer` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `renderTargetArrayLength` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
-| `defaultRasterSampleCount` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 592 |
-| `renderTargetWidth` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 592 |
-| `renderTargetHeight` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 592 |
-| `setSamplePositions:count:` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
+| `MTLRenderPassDescriptor` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 721 |
+| `renderPassDescriptor` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 721 |
+| `colorAttachments` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 717 |
+| `depthAttachment` | yes | 117: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 659 |
+| `stencilAttachment` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 627 |
+| `visibilityResultBuffer` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `renderTargetArrayLength` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
+| `defaultRasterSampleCount` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 593 |
+| `renderTargetWidth` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 593 |
+| `renderTargetHeight` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 593 |
+| `setSamplePositions:count:` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
 | `getSamplePositions:count:` | yes | `render_pass_descriptors` | 12 |
-| `visibilityResultType` | yes | 100: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 577 |
+| `visibilityResultType` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 578 |
 
 ### `MTLRenderPassStencilAttachmentDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPassStencilAttachmentDescriptor` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 626 |
-| `clearStencil` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 626 |
-| `stencilResolveFilter` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 589 |
+| `MTLRenderPassStencilAttachmentDescriptor` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 627 |
+| `clearStencil` | yes | 105: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 627 |
+| `stencilResolveFilter` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 590 |
 
 ### `MTLRenderPipelineColorAttachmentDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineColorAttachmentDescriptor` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 720 |
-| `pixelFormat` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 720 |
-| `blendingEnabled` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `sourceRGBBlendFactor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `destinationRGBBlendFactor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `rgbBlendOperation` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `sourceAlphaBlendFactor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `destinationAlphaBlendFactor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `alphaBlendOperation` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
-| `writeMask` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 606 |
+| `MTLRenderPipelineColorAttachmentDescriptor` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 721 |
+| `pixelFormat` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 721 |
+| `blendingEnabled` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `sourceRGBBlendFactor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `destinationRGBBlendFactor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `rgbBlendOperation` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `sourceAlphaBlendFactor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `destinationAlphaBlendFactor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `alphaBlendOperation` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
+| `writeMask` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 607 |
 
 ### `MTLRenderPipelineColorAttachmentDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineColorAttachmentDescriptorArray` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 720 |
-| `objectAtIndexedSubscript:` | yes | 123: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 720 |
+| `MTLRenderPipelineColorAttachmentDescriptorArray` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 721 |
+| `objectAtIndexedSubscript:` | yes | 124: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 721 |
 | `setObject:atIndexedSubscript:` | no | — | — |
 
 ### `MTLRenderPipelineDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLRenderPipelineDescriptor` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 693 |
-| `vertexFunction` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 693 |
-| `fragmentFunction` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 693 |
-| `vertexDescriptor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLRenderPipelineDescriptor` | yes | 110: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 694 |
+| `vertexFunction` | yes | 110: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 694 |
+| `fragmentFunction` | yes | 110: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 694 |
+| `vertexDescriptor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `sampleCount` | yes | `pipeline_descriptors` | 3 |
-| `rasterSampleCount` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `alphaToCoverageEnabled` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `alphaToOneEnabled` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `rasterizationEnabled` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 655 |
+| `rasterSampleCount` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `alphaToCoverageEnabled` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `alphaToOneEnabled` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `rasterizationEnabled` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 656 |
 | `maxVertexAmplificationCount` | yes | `pipeline_descriptors` | 3 |
-| `colorAttachments` | yes | 109: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 693 |
-| `depthAttachmentPixelFormat` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `stencilAttachmentPixelFormat` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `inputPrimitiveTopology` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 603 |
-| `tessellationPartitionMode` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `maxTessellationFactor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `tessellationFactorScaleEnabled` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `tessellationFactorFormat` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `tessellationControlPointIndexType` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `tessellationFactorStepFunction` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `tessellationOutputWindingOrder` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `colorAttachments` | yes | 110: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `binary_archives`… | 694 |
+| `depthAttachmentPixelFormat` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `stencilAttachmentPixelFormat` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `inputPrimitiveTopology` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 604 |
+| `tessellationPartitionMode` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `maxTessellationFactor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `tessellationFactorScaleEnabled` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `tessellationFactorFormat` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `tessellationControlPointIndexType` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `tessellationFactorStepFunction` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `tessellationOutputWindingOrder` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `vertexBuffers` | yes | `pipeline_descriptors` | 3 |
 | `fragmentBuffers` | yes | `pipeline_descriptors` | 3 |
-| `supportIndirectCommandBuffers` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `supportIndirectCommandBuffers` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `vertexPreloadedLibraries` | yes | `pipeline_descriptors` | 3 |
 | `fragmentPreloadedLibraries` | yes | `pipeline_descriptors` | 3 |
 | `vertexLinkedFunctions` | yes | `pipeline_descriptors`, `visible_tables` | 27 |
@@ -1594,7 +1595,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLResource` | yes | 235: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1519 |
+| `MTLResource` | yes | 236: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1521 |
 | `storageMode` | yes | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `read_write_tiers`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_uses` | 36 |
 
 ### `MTLSamplerDescriptor`
@@ -1650,13 +1651,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStencilDescriptor` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `stencilCompareFunction` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `stencilFailureOperation` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `depthFailureOperation` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `depthStencilPassOperation` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `readMask` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
-| `writeMask` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
+| `MTLStencilDescriptor` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `stencilCompareFunction` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `stencilFailureOperation` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `depthFailureOperation` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `depthStencilPassOperation` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `readMask` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
+| `writeMask` | yes | 15: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 58 |
 
 ### `MTLStructMember`
 
@@ -1684,19 +1685,19 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTexture` | yes | 194: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1371 |
+| `MTLTexture` | yes | 195: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1373 |
 | `textureType` | yes | 14: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_textures`, `compressed_moves`… | 186 |
 | `pixelFormat` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_view_casts`, `texture_views` | 19 |
 | `width` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_views` | 14 |
 | `height` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_views` | 14 |
 | `depth` | yes | `buffer_textures`, `compressed_render_targets`, `texture_descriptor_pairs` | 8 |
 | `mipmapLevelCount` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_view_casts`, `texture_views` | 19 |
-| `sampleCount` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 585 |
+| `sampleCount` | yes | 104: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 586 |
 | `arrayLength` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_view_casts`, `texture_views` | 19 |
 | `usage` | yes | `buffer_textures`, `compressed_render_targets`, `texture_descriptor_pairs`, `two_plane_usages` | 16 |
-| `gpuResourceID` | yes | 14: `half_storage_writes`, `host_writes`, `integer_storage_writes`, `kernel_words`… | 187 |
+| `gpuResourceID` | yes | 14: `half_storage_writes`, `host_writes`, `integer_storage_writes`, `kernel_words`… | 188 |
 | `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:` | yes | 11: `blit_encoder_commands`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`… | 57 |
-| `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` | yes | 61: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 440 |
+| `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` | yes | 61: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 441 |
 | `getBytes:bytesPerRow:fromRegion:mipmapLevel:` | yes | 33: `alpha_coverage_pairs`, `block_writes_only`, `buffer_tails`, `color_write_masks`… | 212 |
 | `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` | yes | 65: `argument_encoder_crossings`, `argument_encoders`, `bicubic_texel_classes`, `blend_interactions`… | 561 |
 | `newTextureViewWithPixelFormat:` | yes | `attached_depth_reads`, `texture_uses`, `texture_views` | 19 |
@@ -1719,18 +1720,18 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTextureDescriptor` | yes | 191: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1376 |
-| `textureType` | yes | 155: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 1105 |
-| `pixelFormat` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 654 |
-| `width` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 654 |
-| `height` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 654 |
-| `depth` | yes | 149: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 993 |
-| `mipmapLevelCount` | yes | 149: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 993 |
-| `sampleCount` | yes | 120: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 798 |
-| `arrayLength` | yes | 149: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 993 |
-| `storageMode` | yes | 191: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1376 |
-| `usage` | yes | 191: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1376 |
-| `swizzle` | yes | 61: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 440 |
+| `MTLTextureDescriptor` | yes | 192: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1378 |
+| `textureType` | yes | 156: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 1107 |
+| `pixelFormat` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 655 |
+| `width` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 655 |
+| `height` | yes | 77: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 655 |
+| `depth` | yes | 150: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 995 |
+| `mipmapLevelCount` | yes | 150: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 995 |
+| `sampleCount` | yes | 121: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 799 |
+| `arrayLength` | yes | 150: `alpha_coverage_pairs`, `alpha_to_one_formats`, `astc_textures`, `attached_depth_reads`… | 995 |
+| `storageMode` | yes | 192: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1378 |
+| `usage` | yes | 192: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1378 |
+| `swizzle` | yes | 61: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 441 |
 
 ### `MTLTextureReferenceType`
 
@@ -1817,44 +1818,44 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexAttributeDescriptor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `format` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `offset` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `bufferIndex` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLVertexAttributeDescriptor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `format` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `offset` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `bufferIndex` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 
 ### `MTLVertexAttributeDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexAttributeDescriptorArray` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `objectAtIndexedSubscript:` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLVertexAttributeDescriptorArray` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `objectAtIndexedSubscript:` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `setObject:atIndexedSubscript:` | no | — | — |
 
 ### `MTLVertexBufferLayoutDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexBufferLayoutDescriptor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `stride` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `stepFunction` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `stepRate` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLVertexBufferLayoutDescriptor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `stride` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `stepFunction` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `stepRate` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 
 ### `MTLVertexBufferLayoutDescriptorArray`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexBufferLayoutDescriptorArray` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `objectAtIndexedSubscript:` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLVertexBufferLayoutDescriptorArray` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `objectAtIndexedSubscript:` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `setObject:atIndexedSubscript:` | no | — | — |
 
 ### `MTLVertexDescriptor`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLVertexDescriptor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `vertexDescriptor` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `layouts` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
-| `attributes` | yes | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 631 |
+| `MTLVertexDescriptor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `vertexDescriptor` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `layouts` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
+| `attributes` | yes | 103: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 632 |
 | `reset` | no | — | — |
 
 ### `MTLVisibleFunctionTable`
@@ -1948,7 +1949,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newSharedEventWithHandle:` | missing | texture and event handles shared across processes | `shared_events` |
 | `MTLDevice` `newSharedTextureWithDescriptor:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
 | `MTLDevice` `newSharedTextureWithHandle:` | missing | texture and event handles shared across processes | `shared_creator_formats`, `texture_views` |
-| `MTLDevice` `newTextureWithDescriptor:iosurface:plane:` | out of scope | IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer | 97: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
+| `MTLDevice` `newTextureWithDescriptor:iosurface:plane:` | out of scope | IOSurface is the consumer's; the runtime offers the plane over a no-copy buffer | 98: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLDevice` `registryID` | missing | a query or call metal2vulkan-runtime does not answer | 16: `argument_encoder_crossings`, `argument_encoders`, `binary_archives`, `command_buffer_facts`… |
 | `MTLDevice` `sparseTileSizeInBytes` | missing | sparse tiles | `sparse_tiles` |
 | `MTLDevice` `sparseTileSizeInBytesForSparsePageSize:` | missing | sparse tiles | `sparse_tiles` |
@@ -2029,14 +2030,14 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLRenderCommandEncoder` `setTileBuffer:offset:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setTileBytes:length:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setTileTexture:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
-| `MTLRenderPassAttachmentDescriptor` `storeActionOptions` | missing | store action options, whose one option needs more than one sample | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
+| `MTLRenderPassAttachmentDescriptor` `storeActionOptions` | missing | store action options, whose one option needs more than one sample | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPassDescriptor` `imageblockSampleLength` | missing | a pass's imageblock memory, which tile functions use | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` `rasterizationRateMap` | missing | rasterization rate maps | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` `threadgroupMemoryLength` | missing | a pass's threadgroup memory, which tile functions use | `render_pass_descriptors` |
 | `MTLRenderPassDescriptor` `tileHeight` | missing | tile render pipelines; metal2vulkan-runtime makes none | `render_pass_descriptors`, `tile_threadgroups` |
 | `MTLRenderPassDescriptor` `tileWidth` | missing | tile render pipelines; metal2vulkan-runtime makes none | `render_pass_descriptors`, `tile_threadgroups` |
 | `MTLRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `pipeline_descriptors` |
-| `MTLRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
+| `MTLRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 102: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLRenderPipelineFunctionsDescriptor` `fragmentAdditionalBinaryFunctions` | missing | tile functions' function tables, binary functions and dynamic libraries | `pipeline_functions` |
 | `MTLRenderPipelineFunctionsDescriptor` `tileAdditionalBinaryFunctions` | missing | tile functions' function tables, binary functions and dynamic libraries | `pipeline_functions` |
 | `MTLRenderPipelineFunctionsDescriptor` `vertexAdditionalBinaryFunctions` | missing | tile functions' function tables, binary functions and dynamic libraries | `pipeline_functions` |
@@ -2075,7 +2076,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLTexture` `shareable` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `shared_creator_formats`, `texture_view_casts`, `texture_views` |
 | `MTLTexture` `tailSizeInBytes` | missing | sparse tiles | `sparse_heaps`, `sparse_mappings` |
 | `MTLTextureDescriptor` `allowGPUOptimizedContents` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | 69: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… |
-| `MTLTextureDescriptor` `texture2DDescriptorWithPixelFormat:width:height:mipmapped:` | missing | a query or call metal2vulkan-runtime does not answer | 151: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
+| `MTLTextureDescriptor` `texture2DDescriptorWithPixelFormat:width:height:mipmapped:` | missing | a query or call metal2vulkan-runtime does not answer | 152: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… |
 | `MTLTextureDescriptor` `textureBufferDescriptorWithPixelFormat:width:resourceOptions:usage:` | missing | a query or call metal2vulkan-runtime does not answer | 23: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`… |
 | `MTLTileRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `tile_pipeline_descriptors` |
 | `MTLTileRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `tile_pipeline_descriptors` |

@@ -3830,12 +3830,14 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   query's, precise for `Counting`, where Metal documents "the number of samples that passed depth
   and stencil tests". Vulkan does not hold devices to one count ("Occlusion Queries"): a device may
   kill fragments before rasterization, which then count nothing, and may count the samples that pass
-  once for each colour output; and where `earlyFragmentMultisampleCoverageAfterSampleCounting` is
-  false, a fragment function with early fragment tests may shade and drop coverage before the
-  samples are counted. No bound against Metal's count is measured. Cost: a count can differ from
-  Metal's, and a `Boolean` result with it, where a sample is killed, dropped or counted once per
-  colour output. Vulkan's words: "Setting VK_QUERY_CONTROL_PRECISE_BIT does not guarantee that
-  different implementations return the same number of samples in an occlusion query."
+  once for each colour output (an Iris Xe under ANV does: the attached colours the fragment function
+  writes decide it, a colour whose write mask is none among them); and where
+  `earlyFragmentMultisampleCoverageAfterSampleCounting` is false, a fragment function with early
+  fragment tests may shade and drop coverage before the samples are counted. No bound against
+  Metal's count is measured. Cost: a count can differ from Metal's, and a `Boolean` result with it,
+  where a sample is killed, dropped or counted once per colour output. Vulkan's words: "Setting
+  VK_QUERY_CONTROL_PRECISE_BIT does not guarantee that different implementations return the same
+  number of samples in an occlusion query."
 
 ## 10. Accepted differences
 

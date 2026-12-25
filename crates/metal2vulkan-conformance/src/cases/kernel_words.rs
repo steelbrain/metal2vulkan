@@ -1,7 +1,7 @@
 //! The words kernels write whose shapes the translator once refused or answered wrongly: pointers
 //! of no named space, pointers held in a thread's memory, a table of constexpr samplers, a
-//! program-scope constant made from a function constant, a buffer's last bytes, and a kernel's own
-//! memory.
+//! program-scope constant made from a function constant, a buffer's last bytes, rows of four words
+//! of a constant table behind tables of other lengths, and a kernel's own memory.
 //!
 //! One case a fixture, one row a kernel. A row states its buffers' bytes, its function constants,
 //! its grid and the buffers it reads back, and its site is each such buffer whole, one row of
@@ -304,6 +304,20 @@ fn own_memory_rows() -> Vec<Row> {
     ]
 }
 
+/// Every row of four words of the last constant table, over the tables before it.
+fn table_rows() -> Vec<Row> {
+    let which: Vec<u8> = (0..9u32).rev().flat_map(u32::to_le_bytes).collect();
+    [
+        "table_rows_165",
+        "table_rows_1221",
+        "table_rows_bytes",
+        "table_pairs_165",
+    ]
+    .into_iter()
+    .map(|entry| Row::new(entry, 9, Element::U32, 5, vec![which.clone()]))
+    .collect()
+}
+
 /// The cases of the family.
 pub fn all() -> Vec<KernelWords> {
     let case = |name, fixture, rows| KernelWords {
@@ -378,6 +392,7 @@ pub fn all() -> Vec<KernelWords> {
             "buffer_end_byte_store",
             end_store_rows,
         ),
+        case("kernel-words-table-rows", "table_rows", table_rows),
         case(
             "kernel-words-own-memory",
             "kernel_private_and_static_memory",

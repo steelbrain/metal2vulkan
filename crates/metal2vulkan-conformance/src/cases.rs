@@ -298,6 +298,7 @@ pub mod viewport_cuts;
 pub mod viewport_maps;
 pub mod visibility;
 pub mod visibility_fetches;
+pub mod visibility_targets;
 pub mod visible_tables;
 pub mod wide_int_attributes;
 pub mod wide_points;
@@ -468,6 +469,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(blend_interactions::all()),
         boxed(visibility::all()),
         boxed(visibility_fetches::all()),
+        boxed(visibility_targets::all()),
         boxed(textures::all()),
         boxed(handler_waits::all()),
         boxed([shared_events::rising_value()]),
