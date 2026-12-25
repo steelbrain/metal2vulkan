@@ -7455,8 +7455,10 @@ cache is answered compile-required on both.
   pointer (MSL 4.1's, of no address space) that points into one of two or three spaces as the run
   decides is read, written, stepped, compared for equality, asked its space, cast to a named one and
   used by atomics; one that is stored, held in an aggregate, passed to a function the compiler
-  keeps, made an integer or ordered against another is `Unsupported{GenericPointer(TwoSpaces)}`. A
-  thread pointer's bits pass through an integer (`PrecisionNote::ThreadPointerBits`: the number is
+  keeps, made an integer or ordered against another is `Unsupported{GenericPointer(TwoSpaces)}`. One
+  loaded from a buffer is a device pointer or null, as any other space's points at nothing once its
+  threads are over; a kernel that stores another space's in a buffer and loads one from a buffer is
+  refused alike. A thread pointer's bits pass through an integer (`PrecisionNote::ThreadPointerBits`: the number is
   not Metal's; the round trip, equality, distances inside an object and its alignment are), but not
   a threadgroup pointer's, nor a thread pointer's in a kernel whose recursion keeps its variables on
   a call stack (`AccessCause::PointerInteger`).

@@ -732,6 +732,9 @@ impl<'m> Cx<'m, '_> {
                     }
                 };
                 let space = match space {
+                    // A generic pointer an argument buffer holds is encoded, and read, as a
+                    // device pointer: `canon::generic` holds it to that space.
+                    Some(AddrSpace::Generic) if indirect => AddrSpace::Device,
                     Some(
                         s @ (AddrSpace::Device | AddrSpace::Constant | AddrSpace::Threadgroup),
                     ) => s,

@@ -18,6 +18,9 @@
 //! - an `addrspacecast` from a pointer of a device, thread or threadgroup space brings in that
 //!   space, and so does a constant expression of such a cast;
 //! - a null, undefined or poison constant brings in none: it points nowhere;
+//! - a generic pointer loaded from memory threads share is in one group with every one the entry
+//!   stores there, the buffers one memory and threadgroup memory another; a buffer's are device
+//!   pointers ([`plan::Shared`]);
 //! - a generic pointer a call, an `inttoptr`, an atomic or a load from other memory gives, or a
 //!   parameter, brings in a space only the run knows, and so does an aggregate a load or a call
 //!   gives for each of its leaves.

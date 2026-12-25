@@ -1170,9 +1170,9 @@ pub enum GenericPointer {
     /// taking it apart into a pointer of each does not cover: it is stored, held in an aggregate,
     /// passed to a call, made an integer or ordered against another.
     TwoSpaces,
-    /// It is loaded from memory other than a thread allocation whose every use the translation
-    /// sees and whose generic pointers no other write may overlap, or is an atomic operation's
-    /// old value.
+    /// It is loaded from thread memory other than an allocation whose every use the translation
+    /// sees and whose generic pointers no other write may overlap, or from shared memory a copy of
+    /// thread memory may have left it in, or is an atomic operation's old value.
     Memory,
     /// It is held in an aggregate or a vector value the translation does not follow element by
     /// element: one an instruction makes other than `insertvalue`, `extractvalue`,

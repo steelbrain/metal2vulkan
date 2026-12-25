@@ -3,7 +3,7 @@
 //!
 //! The union-find's nodes are the instructions, then the slots of thread memory generic pointers
 //! pass through ([`cells`]), then the leaves of the aggregate and vector values that hold them
-//! ([`leaves`]). Nullness flows along the same links, from a value to what takes it: an operand to
+//! ([`leaves`]), then the memory threads share: the buffers', and the threadgroup's ([`Shared`]). Nullness flows along the same links, from a value to what takes it: an operand to
 //! the address it derives, a stored value to its slot and the slot to its loads and to the slots
 //! copies move it to, an inserted value
 //! or an aggregate's leaf to the leaf that takes it.
@@ -13,7 +13,8 @@
 use crate::budget::Meter;
 use crate::error::{Error, GenericPointer};
 use crate::intrinsics::AirIntrinsic;
-use crate::ir::{Callee, CastOp, Const, Idx, InstId, InstKind, Type, Value};
+use crate::intrinsics::LlvmIntrinsic;
+use crate::ir::{AddrSpace, Callee, CastOp, Const, Idx, InstId, InstKind, Type, Value};
 
 use super::super::rewrite::{filled, invariant};
 use super::cells::{self, Cells};
@@ -50,12 +51,43 @@ pub(super) fn linked(kind: &InstKind) -> Vec<Value> {
     }
 }
 
+/// The memory threads share, whose generic pointers are one group each: any load of one may give
+/// any the entry stores there.
+///
+/// A buffer (device or constant memory) also gives what the host or another function left in it,
+/// which is a device pointer or null: a pointer to thread or threadgroup memory points at nothing
+/// once its thread or threadgroup is over. So the buffers' group holds device pointers, and an
+/// entry that stores another space's pointer in one and loads a generic pointer from one is
+/// refused as two spaces. Threadgroup memory starts with none.
+#[derive(Clone, Copy)]
+enum Shared {
+    Buffers,
+    Threadgroup,
+}
+
+impl Shared {
+    /// The shared memory `ptr` points into; `None` for thread memory and for a pointer whose space
+    /// is not stated.
+    fn of(cx: &Cx<'_>, ptr: Value) -> Option<Shared> {
+        match cx.ty(ptr).and_then(|t| cx.parts.types.get(t))? {
+            Type::Ptr {
+                space: AddrSpace::Device | AddrSpace::Constant,
+            } => Some(Shared::Buffers),
+            Type::Ptr {
+                space: AddrSpace::Threadgroup,
+            } => Some(Shared::Threadgroup),
+            _ => None,
+        }
+    }
+}
+
 /// The union-find, what enters each node, and the links nullness flows along.
 struct Groups<'c, 'a> {
     cx: &'c Cx<'a>,
-    /// Instructions, then slots, then leaves.
+    /// Instructions, then slots, then leaves, then the shared memories.
     n: usize,
     slots: usize,
+    leaves: usize,
     parent: Vec<u32>,
     source: Vec<Space>,
     null: Vec<bool>,
@@ -70,6 +102,27 @@ impl Groups<'_, '_> {
 
     fn leaf(&self, first: u32, k: u32) -> usize {
         self.n + self.slots + first as usize + k as usize
+    }
+
+    fn shared(&self, memory: Shared) -> usize {
+        let first = self.n + self.slots + self.leaves;
+        match memory {
+            Shared::Buffers => first,
+            Shared::Threadgroup => first + 1,
+        }
+    }
+
+    /// Node `to`, a generic pointer instruction `at` loads through `ptr`, is in the group of the
+    /// memory it is loaded from.
+    fn loaded(&mut self, to: usize, ptr: Value, at: InstId, m: &mut Meter) -> Result<(), Error> {
+        match Shared::of(self.cx, ptr) {
+            Some(memory) => self.takes(to, self.shared(memory), m),
+            None => {
+                let unknown = Space::Many(GenericPointer::Memory, Some(at));
+                self.enter(to, unknown, false, at);
+                Ok(())
+            }
+        }
     }
 
     /// The group's representative of `i` (path halving).
@@ -200,11 +253,12 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
     let mut leaves = Leaves::find(cx, m, held)?;
     let slots = cells.as_ref().map_or(0, |c| c.slots);
     let total = leaves.as_ref().map_or(0, |l| l.total);
-    let nodes = n + slots + total;
+    let nodes = n + slots + total + 2;
     let mut g = Groups {
         cx,
         n,
         slots,
+        leaves: total,
         parent: filled(m, held, nodes, 0)?,
         source: filled(m, held, nodes, Space::Unseen)?,
         null: filled(m, held, nodes, false)?,
@@ -213,6 +267,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
     for (k, slot) in g.parent.iter_mut().enumerate() {
         *slot = u32::try_from(k).map_err(|_| invariant("nodes past u32"))?;
     }
+    shared_sources(&mut g, m)?;
     let reach = |c: &Option<Cells>, i: InstId| c.as_ref().and_then(|c| c.reach(i));
     let mut folds = false;
     for (i, inst) in cx.body.insts.iter() {
@@ -254,13 +309,23 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
             continue;
         }
         // A store of a generic pointer is in its value's group, and in its slot's where it
-        // stores into a cell.
-        if let InstKind::Store { val, .. } = inst.kind {
+        // stores into a cell, and in the group of the shared memory it stores into.
+        if let InstKind::Store { val, ptr, .. } = inst.kind {
+            let memory = Shared::of(cx, ptr).map(|memory| g.shared(memory));
             if cx.is_generic(val) {
                 g.operand(i.index(), (val, 0, true), &mut leaves, i, m)?;
                 if let Some(Some(node)) = reach(&cells, i) {
                     let s = g.slot(node);
                     g.takes(s, i.index(), m)?;
+                }
+                if let Some(memory) = memory {
+                    g.takes(memory, i.index(), m)?;
+                }
+            } else if let (Some(memory), true) = (memory, holds(cx, cx.ty(val))?) {
+                let ty = cx.ty(val).ok_or_else(|| invariant("an operand's type"))?;
+                let (lo, hi, _) = range(&mut leaves, cx, ty, &[])?;
+                for k in lo..hi {
+                    g.operand(memory, (val, k, true), &mut leaves, i, m)?;
                 }
             }
         }
@@ -306,18 +371,14 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
                     g.operand(i.index(), (v, 0, true), &mut leaves, i, m)?;
                 }
             }
-            // A load from a cell's slot is in the slot's group.
-            InstKind::Load { .. } => match reach(&cells, i) {
+            // A load from a cell's slot is in the slot's group, and one from shared memory in that
+            // memory's.
+            InstKind::Load { ptr, .. } => match reach(&cells, i) {
                 Some(Some(node)) => {
                     let s = g.slot(node);
                     g.takes(i.index(), s, m)?;
                 }
-                _ => g.enter(
-                    i.index(),
-                    Space::Many(GenericPointer::Memory, Some(i)),
-                    false,
-                    i,
-                ),
+                _ => g.loaded(i.index(), *ptr, i, m)?,
             },
             // A generic pointer an aggregate or a vector holds is its leaf's.
             InstKind::ExtractValue { agg, indices } => {
@@ -474,6 +535,55 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
     }))
 }
 
+/// What enters the memory threads share before the entry runs ([`Shared`]), where a load of the
+/// entry reads a generic pointer from it: device pointers and null, in the buffers. A copy out of
+/// thread memory that holds generic pointers brings in ones the plan does not see.
+fn shared_sources(g: &mut Groups<'_, '_>, m: &mut Meter) -> Result<(), Error> {
+    let cx = g.cx;
+    let mut loaded = false;
+    let mut kept = false;
+    for inst in cx.body.insts.values() {
+        m.tick(1)?;
+        match &inst.kind {
+            InstKind::Load { ptr, .. } if Shared::of(cx, *ptr).is_some() => {
+                loaded |= cx.generic(inst.ty) || holds(cx, Some(inst.ty))?;
+            }
+            InstKind::Alloca { ty, .. } => kept |= cx.generic(*ty) || holds(cx, Some(*ty))?,
+            _ => {}
+        }
+    }
+    if !loaded {
+        return Ok(());
+    }
+    let first = InstId::new(0);
+    let buffers = g.shared(Shared::Buffers);
+    g.enter(buffers, Space::One(AddrSpace::Device), true, first);
+    if !kept {
+        return Ok(());
+    }
+    for (i, inst) in cx.body.insts.iter() {
+        let InstKind::Call(call) = &inst.kind else {
+            continue;
+        };
+        if let Callee::Llvm {
+            op:
+                LlvmIntrinsic::Memcpy {
+                    src: AddrSpace::Thread,
+                    ..
+                },
+            ..
+        } = call.callee
+        {
+            let to = call.args.first().and_then(|&to| Shared::of(cx, to));
+            if let Some(memory) = to.map(|memory| g.shared(memory)) {
+                let unknown = Space::Many(GenericPointer::Memory, Some(i));
+                g.enter(memory, unknown, false, i);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether type `ty` is an aggregate or a vector that holds a generic pointer.
 fn holds(cx: &Cx<'_>, ty: Option<crate::ir::TypeId>) -> Result<bool, Error> {
     match ty {
@@ -552,9 +662,14 @@ fn aggregate(
             g.operand(to, (*vec, 0, true), leaves, i, m)?;
             g.operand(to, (*elt, 0, true), leaves, i, m)?;
         }
+        InstKind::Load { ptr, .. } => {
+            for k in 0..count {
+                let to = g.leaf(first, k);
+                g.loaded(to, *ptr, i, m)?;
+            }
+        }
         _ => {
             let how = match kind {
-                InstKind::Load { .. } => GenericPointer::Memory,
                 InstKind::Call(_) => GenericPointer::Call,
                 _ => GenericPointer::Aggregate,
             };
