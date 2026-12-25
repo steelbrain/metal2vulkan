@@ -14,7 +14,7 @@ The suite reaches Metal through `objc2-metal`, whose Rust name for a binding is 
 
 Its limits, measured rather than asserted:
 
-- **2608 of 2879 call sites** in the Metal leg resolve to an item of the SDK. 63 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
+- **2609 of 2880 call sites** in the Metal leg resolve to an item of the SDK. 63 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
 - **12 call sites send a selector `objc2-metal` binds on no Metal type at all**, so they are an item of no Metal container and there is no count for them to cost: `alloc`, `class`, which are `NSObject`'s.
 - **47 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `commitAndWaitUntilSubmitted`, `cpuType`, `detachBacking`, `encodeSignalEventScheduled:value:`, `fillTexture:level:slice:region:bytes:length:`, `finish`, `getBackgroundGPUPriority`, `getGPUPriority`, `isDrawable`, `newFunctionWithPluginData:bitcodeType:`, `newLibraryWithFunctionArray:error:`, `newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:`, `setAdditionalCompilerArguments:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setBackgroundGPUPriority:`, `setClipDistanceEnableMask:`, `setCompletionQueue:`, `setDepthStencilWriteDisabled:`, `setFragmentDepthCompareClampMask:`, `setFramebufferOnly:`, `setGPUPriority:`, `setIsDrawable:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setSourceLanguage:`, `setTextureWriteRoundingMode:`, `setTwoSideEnabled:`, `subType`, `supportsTextureWriteRoundingMode:`, `targetDeviceArchitecture`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **113 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 378 |
 | of those exercised, a case reaching it loosens some site | 344 |
-| case modules | 332 |
-| committed recordings | 2575 |
+| case modules | 336 |
+| committed recordings | 2581 |
 | of those, our side answers nothing of the case on any venue | 144 |
 | distinct SDK items the Metal leg reaches, of any status | 984 |
 | of those, reached only where this cannot name the family | 0 |
@@ -384,13 +384,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 332 |
-| committed recordings | 2575 |
+| case modules | 336 |
+| committed recordings | 2581 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2029 |
-| cases whose Metal answer is `metal_run` | 2461 |
+| cases running a committed shader fixture | 2035 |
+| cases whose Metal answer is `metal_run` | 2467 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 29 |
@@ -403,10 +403,10 @@ An implemented container no case's Metal leg touches. These are the families of 
 | `Side` methods the Metal leg reaches an SDK item through | 168 |
 | SDK items a case's Metal leg reaches, median | 68 |
 | the same, least and most | 0 and 257 |
-| Metal call sites in the leg | 2879 |
+| Metal call sites in the leg | 2880 |
 | distinct selectors the leg sends | 839 |
 | of those, resolved to an item of the coverage map | 787 |
-| oracles the recordings name | `apple-m3-max` ×2575 |
+| oracles the recordings name | `apple-m3-max` ×2581 |
 
 ## By family
 
@@ -463,6 +463,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `consumers_calls` | 20 | 20 | 20 | nothing | 171 |
 | `copy_offsets` | 1 | 1 | 0 | every field | 42 |
 | `copy_out_strides` | 1 | 1 | 0 | every field | 42 |
+| `cube_reads` | 2 | 2 | 0 | every field | 0 |
 | `debug_info_library` | 1 | 1 | 0 | every field | 31 |
 | `denormal_word_fetches` | 1 | 1 | 0 | every field | 47 |
 | `depth_clear_codes` | 1 | 1 | 0 | every field | 68 |
@@ -552,6 +553,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `library_facts` | 9 | 9 | 0 | every field | 42 |
 | `line_multisample_coverage` | 1 | 1 | 0 | every field | 130 |
 | `linked_functions` | 14 | 14 | 0 | every field | 55 |
+| `long_threadgroups` | 1 | 1 | 0 | every field | 0 |
 | `managed_draws` | 1 | 1 | 0 | every field | 0 |
 | `managed_first_bytes` | 1 | 1 | 0 | every field | 20 |
 | `managed_naming` | 6 | 0 | 0 | every field | 0 |
@@ -690,6 +692,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tessellation_sweeps` | 9 | 9 | 0 | every field | 122 |
 | `texel_swizzles` | 6 | 6 | 0 | every field | 47 |
 | `texel_views` | 3 | 3 | 0 | every field | 47 |
+| `texel_words` | 2 | 2 | 0 | every field | 0 |
 | `texture_accesses` | 1 | 1 | 0 | every field | 26 |
 | `texture_buffer_fills` | 3 | 0 | 0 | every field | 0 |
 | `texture_buffer_tails` | 1 | 1 | 0 | every field | 55 |
@@ -710,6 +713,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_threadgroups` | 8 | 8 | 0 | every field | 49 |
 | `tiled_textures` | 21 | 0 | 0 | every field | 0 |
 | `topology_classes` | 2 | 2 | 0 | every field | 126 |
+| `triangle_layers` | 1 | 1 | 0 | every field | 0 |
 | `two_plane_copies` | 3 | 1 | 0 | every field | 46 |
 | `two_plane_heap_blits` | 1 | 1 | 0 | every field | 44 |
 | `two_plane_samples` | 16 | 16 | 0 | every field | 55 |

@@ -95,7 +95,7 @@ impl Upload<'_> {
 
 /// What a texture is made **over**, where it is not made of memory of its own.
 ///
-/// Both forms are one Metal call that answers a texture, so they belong to
+/// Each form is one Metal call that answers a texture, so they belong to
 /// [`Side::texture`](crate::case::Side::texture) rather than to methods of their own: the
 /// descriptor a case states is the same descriptor, and what changes is which object the call is
 /// sent to. A request that names neither is `newTextureWithDescriptor:` as before.
@@ -118,6 +118,9 @@ pub enum Over {
     /// A view holds no memory, so a request that names one loads nothing: the case loads the
     /// parent and then views it, which is the order a swizzled view's answer depends on.
     View { texture: Handle },
+    /// `newTextureWithDescriptor:offset:` of a placement heap the case made: the texture's memory is
+    /// the heap's from `offset`, a multiple of the alignment Metal answers for it.
+    Heap { heap: Handle, offset: u64 },
 }
 
 /// A texture a case makes, as `MTLTextureDescriptor` describes one, with the bytes it starts from.
@@ -300,6 +303,10 @@ impl<'a> TextureRequest<'a> {
                 out.extend(bytes_per_row.to_le_bytes());
             }
             Some(Over::View { texture: _ }) => out.extend(b"view-of"),
+            Some(Over::Heap { heap: _, offset }) => {
+                out.extend(b"in-heap");
+                out.extend(offset.to_le_bytes());
+            }
         }
         for upload in self.uploads {
             out.extend(upload.words());

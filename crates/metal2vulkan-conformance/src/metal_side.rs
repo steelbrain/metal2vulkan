@@ -3800,8 +3800,8 @@ impl Side for MetalSide {
     fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle> {
         let descriptor = texture_descriptor(request);
         let swizzle = descriptor.swizzle();
-        // One of the three Metal calls that answers a texture of this descriptor, as the request
-        // says: the device's own, a buffer's, or a parent texture's view.
+        // One of the four Metal calls that answers a texture of this descriptor, as the request
+        // says: the device's own, a buffer's, a parent texture's view, or a heap's.
         let made = match request.over {
             None => self.device.newTextureWithDescriptor(&descriptor),
             Some(crate::texture::Over::Buffer {
@@ -3819,6 +3819,12 @@ impl Side for MetalSide {
                     bytes_per_row as usize,
                 )
             }
+            // SAFETY: the offset is the case's own, a multiple of the placement's alignment, and the
+            // heap holds the texture from there, which the case states.
+            Some(crate::texture::Over::Heap { heap, offset }) => unsafe {
+                self.held_heap(heap)?
+                    .newTextureWithDescriptor_offset(&descriptor, offset as usize)
+            },
             Some(crate::texture::Over::View { texture }) => {
                 let held: Retained<ProtocolObject<dyn MTLTexture>> =
                     Retained::from(self.held_texture(texture)?);

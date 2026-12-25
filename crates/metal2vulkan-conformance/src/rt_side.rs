@@ -1550,6 +1550,10 @@ impl Side for RtSide<'_> {
                 }
                 held.new_texture(&descriptor, index(request.usage), offset, bytes_per_row)
             }
+            Some(Over::Heap { heap, offset }) => {
+                let heap = self.held_heap(heap)?.range;
+                (self.on.device).new_heap_texture(&descriptor, index(request.usage), heap, offset)
+            }
             Some(Over::View { texture }) => {
                 let parent = self.held_texture(texture)?;
                 parent.new_texture_view_with_swizzle(

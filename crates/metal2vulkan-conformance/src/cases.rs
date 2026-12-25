@@ -84,6 +84,7 @@ pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copy_offsets;
 pub mod copy_out_strides;
+pub mod cube_reads;
 pub mod debug_info_library;
 pub mod denormal_word_fetches;
 pub mod depth_clear_codes;
@@ -173,6 +174,7 @@ pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
 pub mod linked_functions;
+pub mod long_threadgroups;
 pub mod managed_draws;
 pub mod managed_first_bytes;
 pub mod managed_naming;
@@ -311,6 +313,7 @@ pub mod tessellation_rendered;
 pub mod tessellation_sweeps;
 pub mod texel_swizzles;
 pub mod texel_views;
+pub mod texel_words;
 pub mod texture_accesses;
 pub mod texture_buffer_fills;
 pub mod texture_buffer_tails;
@@ -331,6 +334,7 @@ pub mod tile_pipeline_reflection;
 pub mod tile_threadgroups;
 pub mod tiled_textures;
 pub mod topology_classes;
+pub mod triangle_layers;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
@@ -619,6 +623,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
+        boxed(cube_reads::all()),
+        boxed(long_threadgroups::all()),
+        boxed(triangle_layers::all()),
+        boxed(texel_words::all()),
         boxed(frame_steps::all()),
         boxed(frame_targets::all()),
         boxed(pass_company::all()),
