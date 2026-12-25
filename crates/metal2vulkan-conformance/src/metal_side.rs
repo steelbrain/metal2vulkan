@@ -8827,6 +8827,51 @@ impl Side for MetalSide {
         ))
     }
 
+    fn managed_first_bytes(&mut self, bytes: &[u8]) -> Answer<Vec<u8>> {
+        let managed = self.managed_buffer(bytes.len())?;
+        let managed: Retained<ProtocolObject<dyn MTLBuffer>> = Retained::from(self.held(managed)?);
+        let out = self.zeroed_buffer(bytes.len())?;
+        let out: Retained<ProtocolObject<dyn MTLBuffer>> = Retained::from(self.held(out)?);
+        let whole = NSRange::new(0, bytes.len());
+        let other: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&self.queue)?;
+        let encoder = blit_encoder(&other)?;
+        encoder.fillBuffer_range_value(&out, whole, 0x5a);
+        encoder.endEncoding();
+        other.commit();
+        waited(&other);
+        // SAFETY: the buffer holds `bytes.len()` bytes the host reaches, and no command that uses
+        // it was committed.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                managed.contents().as_ptr().cast::<u8>(),
+                bytes.len(),
+            );
+        }
+        let reader: Retained<ProtocolObject<dyn MTLCommandBuffer>> =
+            command_buffer_of(&self.queue)?;
+        let encoder = blit_encoder(&reader)?;
+        // SAFETY: both ranges are the whole of two buffers of that length.
+        unsafe {
+            encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                &managed,
+                0,
+                &out,
+                0,
+                bytes.len(),
+            );
+        }
+        encoder.endEncoding();
+        reader.commit();
+        waited(&reader);
+        // SAFETY: the buffer holds `bytes.len()` bytes of shared storage, and the command buffer
+        // that wrote them completed.
+        let read = unsafe {
+            std::slice::from_raw_parts(out.contents().as_ptr().cast::<u8>(), bytes.len())
+        };
+        Ok(read.to_vec())
+    }
+
     fn empty_command_buffers(
         &mut self,
     ) -> Answer<crate::empty_command_buffers::EmptyCommandBuffers> {

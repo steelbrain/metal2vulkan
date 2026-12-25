@@ -5,7 +5,7 @@ use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
 use crate::blit::CopyRun;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::capture;
+use crate::capture::{self, ByAddress};
 use crate::coherence::{self, Ranges};
 use crate::command_states::Uncommitted;
 use crate::complete::Completion;
@@ -1558,7 +1558,12 @@ impl CommandBuffer {
             false => {
                 building.wrote_named();
                 let names = capture::Names::of(&building.gpu.kept);
-                match core.work.capture(&core, work, &names) {
+                let by_address = match (building.gpu.writes_unbound, building.gpu.unbound) {
+                    (true, _) => ByAddress::Writes,
+                    (false, true) => ByAddress::Reads,
+                    (false, false) => ByAddress::Nothing,
+                };
+                match core.work.capture(&core, work, &names, by_address) {
                     Ok(work) => work,
                     Err(error) => {
                         self.seal(building);

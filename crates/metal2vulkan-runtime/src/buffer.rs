@@ -397,10 +397,14 @@ impl Device {
     ///   Private block the consumer holds, its [`Buffer::gpu_address`] that block's address plus
     ///   the offset. The rest past its first `copied` bytes is zeroed, ahead of every command
     ///   buffer committed after this call, and those first bytes (all of them where `copied` is
-    ///   the length or more) are copied from the consumer's bytes on the GPU at the next commit,
-    ///   whatever its encoders name, as Metal's device copy holds a buffer's bytes from its
-    ///   making; a range [`Buffer::did_modify_range`] names waits for a commit that names the
-    ///   buffer. The consumer's own bytes are as it wrote them. The consumer's block lives until
+    ///   the length or more) are copied from the consumer's bytes on the GPU at the first commit,
+    ///   on any queue, whose encoders name the buffer, as a range
+    ///   [`Buffer::did_modify_range`] names is: they reach the GPU as the consumer wrote them by
+    ///   then, a write after this call that no range names among them, which Metal's header leaves
+    ///   undefined. A shader may reach the buffer at its address before that commit, so the next
+    ///   commit of commands that may reach a resource so copies them too, ahead of those commands;
+    ///   where they may write one, that copy is the last, and only a range named is copied from
+    ///   then on. The consumer's own bytes are as it wrote them. The consumer's block lives until
     ///   every copy from it has run.
     ///
     /// Metal keeps such a copy on a Mac with a discrete GPU, and places it itself. Here the
@@ -489,7 +493,8 @@ impl Device {
     ///   them;
     /// - the copies in of the ranges [`Buffer::did_modify_range`] named that no commit has taken,
     ///   or that one took whose command buffer ended without running, none submitted since, and of
-    ///   a new buffer's first bytes ([`Device::new_managed_buffer`]).
+    ///   a new buffer's first bytes, where no commit has named it since its making
+    ///   ([`Device::new_managed_buffer`]).
     ///
     /// It makes one commit of its own that names each buffer that owes one, whose submission makes
     /// them in that order, as any commit that names the buffers does, and waits for it. Where none

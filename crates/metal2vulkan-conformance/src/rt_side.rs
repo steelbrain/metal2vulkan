@@ -2212,6 +2212,10 @@ impl Side for RtSide<'_> {
         self.managed_naming_run(way, libraries)
     }
 
+    fn managed_first_bytes(&mut self, bytes: &[u8]) -> Answer<Vec<u8>> {
+        self.managed_first_bytes_run(bytes)
+    }
+
     fn tiled_texture(
         &mut self,
         row: crate::tiled_textures::Row,

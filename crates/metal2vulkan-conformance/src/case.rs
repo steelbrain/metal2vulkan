@@ -2161,6 +2161,11 @@ side! { pub trait Side {
         libraries: crate::managed_naming::Libraries,
     ) -> Answer<Vec<u8>>;
 
+    /// A Managed buffer of `bytes`' length, zeroed; a command buffer whose one blit fills another
+    /// buffer, committed and waited for; `bytes` written into the Managed buffer's `contents`, no
+    /// `didModifyRange:` after; then the bytes a blit copies out of it into a Shared buffer.
+    fn managed_first_bytes(&mut self, bytes: &[u8]) -> Answer<Vec<u8>>;
+
     /// The sequence of [`crate::tiled_textures`]'s `row`: a texture of a buffer's tiled form
     /// (`newTiledTextureWithDescriptor:offset:bytesPerRow:`, not in Metal's public headers), and
     /// the uses, writes and calls around it the row names, its kernel `invert_texels` of `examples`

@@ -127,6 +127,60 @@ impl RtSide<'_> {
         Ok(read)
     }
 
+    /// [`crate::case::Side::managed_first_bytes`] on the runtime: the Managed buffer is made with
+    /// all of its bytes the host's, as `newBufferWithLength:options:` leaves them the program's to
+    /// write.
+    pub(super) fn managed_first_bytes_run(&mut self, bytes: &[u8]) -> Answer<Vec<u8>> {
+        let on = self.on;
+        let device = &on.device;
+        let of_rt = |error: rt::Error| on.failure(&error);
+        let length = bytes.len() as u64;
+        let contents = (device.take_block(rt::MemoryClass::Shared, length)).map_err(of_rt)?;
+        let host = (device.new_buffer(contents.id, 0, length, None)).map_err(of_rt)?;
+        write(&host, &vec![0; bytes.len()])?;
+        let copy = match device.has_unified_memory() {
+            true => None,
+            false => Some((device.take_block(rt::MemoryClass::Private, length)).map_err(of_rt)?),
+        };
+        let at = |block: &rt::Block| (block.id, 0);
+        let managed = (device)
+            .new_managed_buffer(at(&contents), copy.as_ref().map(at), length, length)
+            .map_err(of_rt)?;
+        let out_block = (device.take_block(rt::MemoryClass::Shared, length)).map_err(of_rt)?;
+        let out = (device.new_buffer(out_block.id, 0, length, Some(0))).map_err(of_rt)?;
+        let queue = (device.new_command_queue(2)).map_err(of_rt)?;
+        let run = |command_buffer: &rt::CommandBuffer| -> Answer<()> {
+            command_buffer.commit().map_err(of_rt)?;
+            match waited_for(command_buffer, WAIT) {
+                Some(_) => match command_buffer.error() {
+                    None => Ok(()),
+                    Some(error) => Err(Failure::named("CommandBufferError", format!("{error:?}"))),
+                },
+                None => Err(Failure::named("NeverCompleted", "a command buffer")),
+            }
+        };
+        let other = queue.command_buffer().map_err(of_rt)?;
+        let mut blit = other.blit_command_encoder().map_err(of_rt)?;
+        (blit.fill_buffer(&out, 0..length, 0x5a)).map_err(of_rt)?;
+        blit.end_encoding();
+        run(&other)?;
+        write(&managed, bytes)?;
+        let reader = queue.command_buffer().map_err(of_rt)?;
+        let mut blit = reader.blit_command_encoder().map_err(of_rt)?;
+        (blit.copy_from_buffer_to_buffer(&managed, 0, &out, 0, length)).map_err(of_rt)?;
+        blit.end_encoding();
+        run(&reader)?;
+        let read = read_buffer(&out, 0, bytes.len())?;
+        drop((reader, other, queue, managed, host, out));
+        for block in [Some(contents), Some(out_block), copy]
+            .into_iter()
+            .flatten()
+        {
+            device.release_block(block).map_err(of_rt)?;
+        }
+        Ok(read)
+    }
+
     /// `scale_and_offset` over `managed` at slot 0 into `out` at slot 1, scale 1, one thread an
     /// element's word.
     fn slot_reader(

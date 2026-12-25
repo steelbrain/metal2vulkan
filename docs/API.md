@@ -4089,17 +4089,14 @@ named states the rule in full.
   Apple's tiled or compressed one.
 - **The runtime's Managed copies read the consumer's bytes when the GPU reaches them**
   (`metal2vulkan-runtime`'s `Buffer::did_modify_range`). A Managed buffer with a device copy (on a
-  device that is neither integrated nor a CPU) takes its named ranges into that copy at the next
-  commit of a command buffer, with commands or none, on any queue, by device copies ahead of that
+  device that is neither integrated nor a CPU) takes its named ranges into that copy at the first
+  commit, on any queue, of a command buffer whose encoders name it, by device copies ahead of that
   command buffer's commands. The copy reads the bytes as they are when the GPU runs it, so a write the
   consumer makes after the commit and before then may be seen. Metal leaves it undefined: an Apple
   M3 and an Intel UHD 630 take the bytes when the GPU reads them, an AMD Radeon Pro 5300M at the
   commit. That 5300M takes a named range at the first commit whose encoder binds its buffer (a
-  dispatch of a zero grid included) and none at a commit that binds nothing; the runtime takes it
-  at the next commit of any command buffer: the same commit where that one binds the buffer, an
-  earlier one where it binds nothing, and never a later one. Only a write made after that earlier
-  commit without naming it again can tell them apart, and Metal leaves its bytes undefined for
-  the GPU. For a range named, that 5300M uploads the whole buffer while the GPU has not written it;
+  dispatch of a zero grid included) and none at a commit that binds nothing, as the runtime does.
+  For a range named, that 5300M uploads the whole buffer while the GPU has not written it;
   the runtime does so for a buffer of at most `WHOLE_COPY_IN` bytes, and takes the ranges named
   alone of a longer one (the runtime's README, Memory blocks and buffers).
 

@@ -3,8 +3,11 @@
 //! names a range ([`Changes::add`]), and the first commit on any queue of a command buffer whose
 //! encoders name the buffer ([`Names`]) takes its ranges named and not yet taken, once each
 //! ([`Work::capture`](crate::submit::Work::capture)); a commit that does not name it takes nothing
-//! of it. A buffer's first bytes at its making go at the next commit, whatever it names
-//! ([`Changes::made`]), as Metal's device copy holds them from the making. Its copy-in
+//! of it. A buffer's first bytes at its making ([`Changes::made`]) wait for that commit too, so a
+//! program that writes them after the making and names no range has them read, whatever other
+//! commits fall between. A shader may reach the buffer by its address before then: the next commit
+//! that may ([`ByAddress`]) takes them early, once. They stay owed, unless a commit since may have
+//! written there: a later copy would then overwrite the GPU's bytes with the program's. Its copy-in
 //! ([`copy_in`]) is a command buffer of its own, [`CopyIn`]: GPU copies of each range from the
 //! consumer's block into the device copy, then the copies in the textures over the ranges in images
 //! of their own take (`crate::over::ManagedOvers`). It waits in [`Captured`] at the capturing
@@ -110,11 +113,19 @@ pub(crate) struct Modified {
     pub(crate) named: Option<Vec<(u64, u64)>>,
 }
 
-/// A Managed buffer's ranges named and not yet captured, `start..end` in the buffer, by start, no
-/// two overlapping or touching. The buffer is held weakly (the module's doc).
+/// What a Managed buffer owes the next commit that names it. The buffer is held weakly (the module's
+/// doc).
 struct Named {
     buffer: Weak<BufferInner>,
+    /// Its ranges named and not yet captured, `start..end` in the buffer, by start, no two
+    /// overlapping or touching.
     ranges: Vec<(u64, u64)>,
+    /// The first bytes it was made with, up to here, where no commit has named it yet: 0 for none.
+    first: u64,
+    /// [`Changes::written`] as it was made: another one since, and it owes `first` no more.
+    since: u64,
+    /// Whether no commit has taken them early ([`Changes::made`]).
+    fresh: bool,
     /// A call that named one of them answered the whole buffer as what the copy-in may read
     /// (`crate::ModifiedRange::range`).
     whole: bool,
@@ -157,18 +168,49 @@ impl<'a> Names<'a> {
     }
 }
 
-/// The device's ranges named and not yet captured. An entry stays until a commit whose encoders
-/// name its buffer takes it, or its buffer is gone: then the next sweep drops it.
+impl Named {
+    /// The first bytes owed, up to here: 0 for none, where `written` is [`Changes::written`].
+    fn first(&self, written: u64) -> u64 {
+        match self.since == written {
+            true => self.first,
+            false => 0,
+        }
+    }
+
+    /// Whether a commit that names the buffer has anything of it to take.
+    fn owes(&self, written: u64) -> bool {
+        !self.ranges.is_empty() || self.first(written) > 0
+    }
+}
+
+/// What a committing command buffer may reach through something no encoder named: an address or a
+/// resource ID that memory holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ByAddress {
+    Nothing,
+    /// It may read there.
+    Reads,
+    /// It may write there, or read.
+    Writes,
+}
+
+/// The device's ranges named and not yet captured, and the first bytes of the buffers no commit has
+/// named. An entry stays until a commit whose encoders name its buffer takes it, or its buffer is
+/// gone: then the next sweep drops it.
 pub(crate) struct Changes {
     named: Vec<Named>,
     /// Each buffer's place in `named`, by its address, which a weak hold keeps from reuse.
     at: HashMap<usize, usize, BuildHasherDefault<AddressHasher>>,
-    /// The first bytes of the buffers made since the last commit, which Metal's device copy holds
-    /// from the making: the next commit takes them, whatever its encoders name
-    /// ([`made`](Self::made)).
-    made: Vec<Named>,
-    /// The length of `made` at which the next [`made`](Self::made) first drops the entries of
-    /// buffers gone, as `sweep_at` does for `named`.
+    /// The buffers made since the last commit that may reach one by its address, but for those
+    /// `named` holds no more or a commit named since: each one's first bytes are taken early by the
+    /// next such commit ([`made`](Self::made)).
+    made: Vec<Weak<BufferInner>>,
+    /// The commits so far whose command buffer may write a resource no encoder named: one may have
+    /// written any buffer made before it, whose first bytes would then overwrite the GPU's, so each
+    /// takes them itself, ahead of its commands, and they are owed no more.
+    written: u64,
+    /// The length of `made` at which the next [`made`](Self::made) first drops those of which
+    /// nothing is to be taken early, as `sweep_at` does for `named`.
     made_sweep_at: usize,
     /// The length of `named` at which the next [`add`](Self::add) of a new buffer first drops the
     /// entries of buffers gone: twice the entries left by the last sweep, at least
@@ -188,6 +230,7 @@ impl Default for Changes {
             named: Vec::new(),
             at: HashMap::default(),
             made: Vec::new(),
+            written: 0,
             made_sweep_at: SWEEP_FLOOR,
             sweep_at: SWEEP_FLOOR,
             captured: Captured::default(),
@@ -196,8 +239,8 @@ impl Default for Changes {
 }
 
 impl Changes {
-    /// For the device tests: the entries of the ranges named, of their index by buffer, and of
-    /// the buffers made since the last commit.
+    /// For the device tests: the entries of what buffers owe, of their index by buffer, and of
+    /// the buffers whose first bytes may be taken early.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn entries(&self) -> [usize; 3] {
         [self.named.len(), self.at.len(), self.made.len()]
@@ -213,45 +256,67 @@ impl Changes {
             named.whole |= whole;
             return;
         }
-        if self.named.len() >= self.sweep_at {
-            self.sweep();
-        }
-        self.at.insert(key, self.named.len());
-        self.named.push(Named {
+        self.push(Named {
             buffer: Arc::downgrade(buffer),
             ranges: vec![(start, end)],
+            first: 0,
+            since: self.written,
+            fresh: false,
             whole,
         });
     }
 
-    /// Names the first `end` bytes of `buffer`, a Managed buffer with a device copy just made with
-    /// them, for the next commit, whatever its encoders name: Metal's device copy holds a buffer's
-    /// bytes from its making, before any command names it.
-    pub(crate) fn made(&mut self, buffer: &Arc<BufferInner>, end: u64) {
-        if self.made.len() >= self.made_sweep_at {
-            self.made.retain(|made| made.buffer.strong_count() > 0);
-            self.made_sweep_at = (2 * self.made.len()).max(SWEEP_FLOOR);
+    /// Adds the entry of a buffer that has none.
+    fn push(&mut self, named: Named) {
+        if self.named.len() >= self.sweep_at {
+            self.sweep();
         }
-        self.made.push(Named {
-            buffer: Arc::downgrade(buffer),
-            ranges: vec![(0, end)],
-            whole: false,
-        });
+        (self.at).insert(Weak::as_ptr(&named.buffer) as usize, self.named.len());
+        self.named.push(named);
     }
 
-    /// The live buffers with ranges named, or made since the last commit, or with a copy-in no
-    /// submission has taken: where the command buffer that captured it ended without running and
-    /// none came after it. One of several of these is given once for each.
+    /// `buffer`, a Managed buffer with a device copy, was just made with its first `end` bytes: it
+    /// owes them to the first commit whose encoders name it, as a range named is owed, with what
+    /// they then hold. A shader may reach it by its address before that commit, so the next one
+    /// whose command buffer may reach a resource no encoder named takes them early
+    /// ([`take`](Self::take)), and they stay owed: the program may write them after that commit,
+    /// which may be another program's, and need name no range before a command uses the buffer.
+    pub(crate) fn made(&mut self, buffer: &Arc<BufferInner>, end: u64) {
+        self.push(Named {
+            buffer: Arc::downgrade(buffer),
+            ranges: Vec::new(),
+            first: end,
+            since: self.written,
+            fresh: true,
+            whole: false,
+        });
+        if self.made.len() >= self.made_sweep_at {
+            let (named, at) = (&self.named, &self.at);
+            (self.made).retain(|made| {
+                made.strong_count() > 0
+                    && (at.get(&(Weak::as_ptr(made) as usize)))
+                        .is_some_and(|&index| named[index].fresh)
+            });
+            self.made_sweep_at = (2 * self.made.len()).max(SWEEP_FLOOR);
+        }
+        self.made.push(Arc::downgrade(buffer));
+    }
+
+    /// The live buffers with ranges named, or that no commit has named since their making, or with
+    /// a copy-in no submission has taken: where the command buffer that captured it ended without
+    /// running and none came after it. One of several of these is given once for each.
     pub(crate) fn owing(&self) -> impl Iterator<Item = Arc<BufferInner>> + '_ {
-        let named = (self.named.iter().chain(&self.made)).map(|named| &named.buffer);
+        let owes = |named: &&Named| named.owes(self.written);
+        let named = (self.named.iter().filter(owes)).map(|named| &named.buffer);
         let captured = (self.captured.0.iter()).flat_map(|waiting| &waiting.copy_in.modified);
         (named.chain(captured.map(|modified| &modified.buffer))).filter_map(Weak::upgrade)
     }
 
-    /// Drops the entries of buffers gone, whose ranges nothing can take: no command buffer names a
-    /// buffer gone.
+    /// Drops the entries of buffers gone, whose ranges nothing can take, as no command buffer names a
+    /// buffer gone, and those that owe nothing more.
     fn sweep(&mut self) {
-        self.named.retain(|named| named.buffer.strong_count() > 0);
+        let written = self.written;
+        (self.named).retain(|named| named.buffer.strong_count() > 0 && named.owes(written));
         self.at.clear();
         for (index, named) in self.named.iter().enumerate() {
             self.at.insert(Weak::as_ptr(&named.buffer) as usize, index);
@@ -259,48 +324,61 @@ impl Changes {
         self.sweep_at = (2 * self.named.len()).max(SWEEP_FLOOR);
     }
 
-    /// The first bytes of the buffers made since the last commit, and the ranges named of the
-    /// buffers `names` holds, taken, each holding its buffer's blocks from here; every other
-    /// buffer's ranges stay named, for a later commit that names it. A buffer made and named both
-    /// is taken once, its ranges merged. It looks up each buffer and texture the command buffer
-    /// keeps, and allocates only where it takes a range.
-    pub(crate) fn take(&mut self, names: &Names<'_>) -> Vec<Modified> {
-        if self.named.is_empty() && self.made.is_empty() {
+    /// The ranges named of the buffers `names` holds, with the first bytes of those no commit named
+    /// before, taken, each holding its buffer's blocks from here; every other buffer's stay owed,
+    /// for a later commit that names it. Where the committing command buffer may reach a resource no
+    /// encoder named, as `by_address` says, it takes the first bytes of every buffer made since the
+    /// last such commit as well. They stay owed to the first commit that names the buffer, but where
+    /// it may write there: it may write any buffer made before it, which owes its first bytes no
+    /// more. It looks up each buffer and texture the command buffer keeps, and allocates only where
+    /// it takes a range.
+    pub(crate) fn take(&mut self, names: &Names<'_>, by_address: ByAddress) -> Vec<Modified> {
+        if self.named.is_empty() {
+            self.made.clear();
             return Vec::new();
         }
-        let mut taken: Vec<usize> = Vec::new();
-        if !self.named.is_empty() {
-            taken.extend((names.addresses()).filter_map(|address| self.at.get(&address).copied()));
-            taken.sort_unstable();
-            taken.dedup();
-        }
-        let mut modified = Vec::with_capacity(taken.len() + self.made.len());
-        for made in self.made.drain(..) {
-            let index = self.at.get(&(Weak::as_ptr(&made.buffer) as usize)).copied();
-            match index.filter(|index| taken.binary_search(index).is_ok()) {
-                Some(index) => {
-                    for (start, end) in made.ranges {
-                        merge(&mut self.named[index].ranges, start, end);
-                    }
-                }
-                None => {
-                    if let Some(buffer) = made.buffer.upgrade() {
-                        modified.extend(buffer.modified(made.ranges, made.whole));
-                    }
-                }
+        let mut taken: Vec<usize> = (names.addresses())
+            .filter_map(|address| self.at.get(&address).copied())
+            .collect();
+        taken.sort_unstable();
+        taken.dedup();
+        let mut modified = Vec::with_capacity(taken.len());
+        let early = match by_address {
+            ByAddress::Nothing => 0,
+            ByAddress::Reads | ByAddress::Writes => self.made.len(),
+        };
+        for made in self.made.drain(..early) {
+            let index = self.at.get(&(Weak::as_ptr(&made) as usize)).copied();
+            let Some(index) = index.filter(|index| taken.binary_search(index).is_err()) else {
+                continue;
+            };
+            let named = &mut self.named[index];
+            let owed = if named.fresh {
+                named.first(self.written)
+            } else {
+                0
+            };
+            named.fresh = false;
+            if let (1.., Some(buffer)) = (owed, made.upgrade()) {
+                modified.extend(buffer.modified(vec![(0, owed)], false));
             }
         }
         // The last first, so each index left to take stays where it was; `at` follows each move.
         for &index in taken.iter().rev() {
-            let named = self.named.swap_remove(index);
+            let mut named = self.named.swap_remove(index);
+            if let owed @ 1.. = named.first(self.written) {
+                merge(&mut named.ranges, 0, owed);
+            }
             self.at.remove(&(Weak::as_ptr(&named.buffer) as usize));
             if let Some(moved) = self.named.get(index) {
                 self.at.insert(Weak::as_ptr(&moved.buffer) as usize, index);
             }
-            if let Some(buffer) = named.buffer.upgrade() {
+            let owes = !named.ranges.is_empty();
+            if let (true, Some(buffer)) = (owes, named.buffer.upgrade()) {
                 modified.extend(buffer.modified(named.ranges, named.whole));
             }
         }
+        self.written += u64::from(by_address == ByAddress::Writes);
         modified
     }
 

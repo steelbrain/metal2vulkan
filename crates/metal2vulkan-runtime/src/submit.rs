@@ -1580,8 +1580,9 @@ impl Work {
     }
 
     /// A Managed buffer with a device copy made with its first `end` bytes the consumer's: the
-    /// next commit copies them in ([`capture`](Self::capture)), whatever its encoders name, where
-    /// the buffer still lives. It allocates nothing past the entry.
+    /// first commit that names it copies them in ([`capture`](Self::capture)), where the buffer
+    /// still lives, and the next that may reach it by its address does so early
+    /// ([`capture::Changes::made`]). It allocates nothing past the entries.
     ///
     /// Err: [`Error::Quiesced`].
     pub(crate) fn made(&self, buffer: &Arc<BufferInner>, end: u64) -> Result<(), Error> {
@@ -1594,10 +1595,11 @@ impl Work {
     }
 
     /// At every commit, with commands or none, on the committing thread, under the work lock
-    /// `state`, which it keeps: takes the first bytes of the Managed buffers made since the last
-    /// commit ([`made`](Self::made)) and the ranges named and not yet taken of each Managed buffer
-    /// the committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in,
-    /// GPU copies from the consumers' blocks into the device copies, recorded into a command
+    /// `state`, which it keeps: takes the ranges named and not yet taken of each Managed buffer
+    /// the committing command buffer's encoders name (`names`, `crate::capture`), with the first
+    /// bytes of a new one ([`made`](Self::made)), and, where it may reach a buffer `by_address`,
+    /// the first bytes of every one made since the last such commit, into one copy-in, GPU copies
+    /// from the consumers' blocks into the device copies, recorded into a command
     /// buffer of its own, or cut into one for each [`COPY_RUN`] bytes ([`capture::copy_in`]); none
     /// where there are none. Every other buffer's
     /// ranges stay named. It waits at the committing command buffer's number, the next in the
@@ -1612,8 +1614,9 @@ impl Work {
         core: &Core,
         mut state: MutexGuard<'a, WorkState>,
         names: &capture::Names<'_>,
+        by_address: capture::ByAddress,
     ) -> Result<MutexGuard<'a, WorkState>, Error> {
-        let named = state.changes.take(names);
+        let named = state.changes.take(names, by_address);
         if named.is_empty() {
             return Ok(state);
         }
@@ -2052,8 +2055,8 @@ impl Work {
     }
 
     /// The Managed buffers whose device copies are behind what a commit that names them would
-    /// make them: with ranges named and not taken, or made since the last commit, or captured by a
-    /// command buffer that never ran and taken by none since (`crate::capture`), or with a copy back owed by a texture over them, live or released
+    /// make them: with ranges named and not taken, or first bytes no commit that names them took, or
+    /// captured by a command buffer that never ran and taken by none since (`crate::capture`), or with a copy back owed by a texture over them, live or released
     /// (`crate::over::ManagedOvers`). A buffer may be named more than once.
     pub(crate) fn managed_owing(&self) -> Vec<Arc<BufferInner>> {
         let mut owing: Vec<Arc<BufferInner>> = self.lock().changes.owing().collect();

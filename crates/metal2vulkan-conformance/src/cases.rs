@@ -158,6 +158,7 @@ pub mod library_facts;
 pub mod line_multisample_coverage;
 pub mod linked_functions;
 pub mod managed_draws;
+pub mod managed_first_bytes;
 pub mod managed_naming;
 pub mod math_routines;
 pub mod memory_probes;
@@ -555,6 +556,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         command_buffer_facts::all(),
         command_buffer_errors::all(),
         empty_command_buffers::all(),
+        managed_first_bytes::all(),
         managed_naming::all(),
         boxed(managed_draws::all()),
         tiled_textures::all(),

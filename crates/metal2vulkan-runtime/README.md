@@ -677,8 +677,16 @@ in its memory.
   none, `Refusal::ManagedCopyNotPrivate` for a Shared block, `Refusal::ManagedCopyExported` for an
   exported one). Either offset is any byte, and `gpu_address` is the block's address plus it. The
   copy's rest past its first `copied` bytes is zeroed in the upload, and those bytes are copied in
-  at the next commit, whatever its encoders name, as Metal's device copy holds a buffer's bytes from
-  its making. `Buffer::did_modify_range(start, length)` names a range changed
+  at the first commit whose encoders name the buffer, as a range named is (below), so the bytes a
+  program writes after the making and names no range of, which Metal's header leaves undefined,
+  reach the GPU whatever other commits came between. Metal's device copy holds a buffer's bytes from
+  its making, for a shader that reaches it at its address too: the next commit whose commands may
+  reach a resource so (an argument buffer's, an address loaded from memory, an indirect command
+  buffer's) copies the first bytes of every buffer made since the last such commit, and the commit
+  that names a buffer copies its again, unless a commit since its making had commands that may write
+  a resource so, as a copy after them could overwrite what they wrote. A buffer made again by
+  `Device::restore_managed_buffer` owes no first bytes. `Buffer::did_modify_range(start, length)`
+  names a range changed
   (`Refusal::ModifiedRange` past the buffer), merged with the buffer's others where they overlap or
   touch, and submits and allocates nothing. The first commit, on any queue, of a command buffer
   whose encoders name the buffer (a slot of any stage, `use_resource`, a blit, an index, indirect,
@@ -851,8 +859,8 @@ enables it (Chosen by a query, "Capture and replay"):
   otherwise); they read zero in every command buffer committed after it.
 - A Managed buffer with a device copy owes that copy what waits for a commit that names the
   buffer: the ranges `didModifyRange:` named and no commit took, or one took whose command buffer
-  ended without running, a new buffer's first bytes, and the copies back of the GPU's writes to
-  textures over the buffer in images of their own.
+  ended without running, the first bytes of a new buffer no commit has named, and the copies back
+  of the GPU's writes to textures over the buffer in images of their own.
   `Device::settle_managed_copies`, after `wait_idle` and before the blocks are read, makes them by
   one commit of its own that names every such buffer, waited for; it submits nothing where none is
   owed, and is refused while a command buffer is in flight (`Refusal::ContentsInFlight`). The device
@@ -2461,10 +2469,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   buffer's: one more command buffer in the submission that takes it
   (`Metrics::runtime_command_buffers`), and the barrier after its copies, a pair where textures
   over the ranges in images of their own take copies in (`Metrics::upload_barriers`). A commit
-  takes the ranges of the buffers its own encoders name, and the first bytes of the buffers made
-  since the last commit, so a program that names ranges of several buffers and commits command
-  buffers that each name some of them pays that command buffer and its barrier at each of those
-  commits, where one copy-in for all the ranges would take the same bytes.
+  takes the ranges of the buffers its own encoders name, with the first bytes of the new ones among
+  them (and, where its commands may reach a resource at an address, those of every buffer made since
+  the last such commit, which the commit that names each copies a second time), so a program that
+  names ranges of several buffers and commits command buffers that each name some of them pays that
+  command buffer and its barrier at each of those commits, where one copy-in for all the ranges
+  would take the same bytes.
 - For a range of a Managed buffer named with `Buffer::did_modify_range`, a copy-in copies more than
   the range: the whole buffer, up to `WHOLE_COPY_IN` bytes (64 KiB, the same on every device), while
   no command may have written its device copy (Memory blocks and buffers). Metal's documentation

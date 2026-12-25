@@ -237,6 +237,15 @@ pub(crate) mod on_device {
             }
         }
 
+        /// Every buffer.
+        fn buffers(&self) -> impl Iterator<Item = &Buffer> {
+            (self.streams.iter().flatten())
+                .chain(&self.uploads)
+                .chain(&self.lights)
+                .chain(&self.indices)
+                .chain([&self.arguments])
+        }
+
         /// Binds the first of everything a draw takes.
         fn bind(&self, encoder: &mut RenderCommandEncoder) -> Result<(), Error> {
             self.bind_streams(encoder, 0)?;
@@ -792,8 +801,15 @@ pub(crate) mod on_device {
             let resources = Resources::new(name, &device, true, 1);
             let counters = device.counters();
             let captured = || counters.metrics().managed_bytes_captured;
-            // The other buffers' first bytes, taken at the next commit whatever it names.
-            ran(name, &queue.command_buffer().expect("a command buffer"));
+            // Every buffer's first bytes, taken at the first commit that names it.
+            let first = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (first.compute_command_encoder(DispatchType::Serial))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for buffer in resources.buffers() {
+                ok(encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ));
+            }
+            encoder.end_encoding();
+            ran(name, &first);
             let pixels = u64::from(SIDE * SIDE);
             let copied = match device.has_unified_memory() {
                 true => 0,

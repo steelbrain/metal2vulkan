@@ -128,6 +128,14 @@ pub(crate) mod on_device {
         add_with(device, |interface| interface.writes_unbound = true)
     }
 
+    /// [`add`]'s words under an interface that may reach a resource past its bound slots, and writes
+    /// through none of them (`Interface::reaches_unbound`).
+    pub(crate) fn add_reaching(device: &Device) -> ComputePipelineState {
+        add_with(device, |interface| {
+            (interface.reaches_unbound, interface.reads_unbound) = (true, true);
+        })
+    }
+
     /// [`add`] with its interface as `change` leaves it.
     fn add_with(device: &Device, change: impl FnOnce(&mut Interface)) -> ComputePipelineState {
         let fields = vec![
