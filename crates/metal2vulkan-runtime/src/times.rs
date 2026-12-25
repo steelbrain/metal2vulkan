@@ -488,17 +488,15 @@ impl Pair {
     /// How far the GPU came in its command buffer, in flight at a loss, by which of its timestamps
     /// are written ([`readback::written`]). Err: the driver's answer, where it gave none.
     pub(crate) fn written(self, core: &Core) -> Result<GpuProgress, vk::Result> {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let stand = core.stands.loss_read();
-        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-        let stand = None;
-        let read = stand.unwrap_or_else(|| {
+        let read = || {
             let ahead = self.ahead.then(|| self.ahead_query());
             // SAFETY: the pair's pool is the device's, and nothing resets the queries of a pair
             // read at the loss ([`recycle`]).
             unsafe { readback::written(&core.device, self.pool, self.first, ahead) }
-        });
-        read.map(|written| match written {
+        };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let read = || core.stands.loss_read().unwrap_or_else(read);
+        read().map(|written| match written {
             (_, true) => GpuProgress::Ended,
             (true, false) => GpuProgress::Begun,
             (false, false) => GpuProgress::NotBegun,

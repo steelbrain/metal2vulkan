@@ -6,7 +6,7 @@
 //! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
 //!
 //! - Own inputs: the subpass takes each colour attachment below
-//!   [`Capabilities::in_place_colors`], including any second plane, as the
+//!   `Capabilities::in_place_colors`, including any second plane, as the
 //!   input attachment of the same index too, in the general layout, the one Vulkan leaves a colour
 //!   and input attachment of one subpass (`VUID-VkSubpassDescription2-layout-02528`), and depends
 //!   on itself, from colour attachment writes to input attachment reads, by region, so a barrier
@@ -751,7 +751,7 @@ impl Shape {
     }
 }
 
-/// Whether `t`, a colour attachment below [`Capabilities::in_place_colors`], is its subpass's own input
+/// Whether `t`, a colour attachment below `Capabilities::in_place_colors`, is its subpass's own input
 /// attachment in a pass of the own inputs form: its view takes the input attachment usage, and the
 /// pass renders it in place, not through a stand-in.
 pub(crate) fn own_input(t: &Target) -> bool {
@@ -761,7 +761,7 @@ pub(crate) fn own_input(t: &Target) -> bool {
 }
 
 /// Whether `pass` renders through the own inputs form: each colour attachment (including any
-/// second plane) below [`Capabilities::in_place_colors`] is its own input ([`own_input`]), and the driver reads
+/// second plane) below `Capabilities::in_place_colors` is its own input ([`own_input`]), and the driver reads
 /// an input at the layer the fragment renders (`DriverBug::LayeredInputReads`).
 pub(crate) fn own_inputs(core: &Core, pass: &Pass) -> bool {
     let count = core.capabilities.in_place_colors;

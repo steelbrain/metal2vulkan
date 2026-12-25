@@ -267,7 +267,7 @@ fn announced_fields(found: &Comparison) -> Vec<String> {
 /// Whether a typed `Unsupported` is a device's honest gap rather than ours: it names
 /// capabilities a device could enable. A refusal the translator or the
 /// runtime has not built, and one Metal itself gives, is ours to answer for, and so is one by a
-/// bound of our own that no Vulkan property states ([`our_own`]).
+/// bound of our own that no Vulkan property states (`our_own`).
 pub fn device_gap_of(unsupported: &Unsupported) -> Option<String> {
     match &unsupported.needs {
         Needs::AnyOf(alternatives) if alternatives.iter().any(|all| !all.iter().any(our_own)) => {
