@@ -334,7 +334,7 @@ pub(crate) mod on_device {
     }
 
     /// Writes `bytes` at `at` in the consumer's bytes of `managed`.
-    fn write(managed: &Buffer, at: u64, bytes: &[u8]) {
+    pub(crate) fn write(managed: &Buffer, at: u64, bytes: &[u8]) {
         let contents = managed.contents().expect("the consumer's bytes");
         // SAFETY: `at..at + bytes.len()` lies in the buffer, and nothing reads it meanwhile.
         unsafe {
@@ -649,7 +649,11 @@ pub(crate) mod on_device {
 
     /// The add kernel over `managed`, a zeroed buffer and `out`, encoded into `command_buffer`:
     /// `out` takes the bytes the kernel reads of `managed`.
-    fn kernel(command_buffer: &CommandBuffer, state: &ComputePipelineState, buffers: [&Buffer; 3]) {
+    pub(crate) fn kernel(
+        command_buffer: &CommandBuffer,
+        state: &ComputePipelineState,
+        buffers: [&Buffer; 3],
+    ) {
         kernel_at(command_buffer, state, buffers, 0);
     }
 

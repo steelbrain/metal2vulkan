@@ -516,7 +516,7 @@ pub(crate) mod on_device {
     }
 
     /// The RGBA8 texel `color` of a float colour of 0 or 1 channels.
-    fn rgba8(color: [f32; 4]) -> [u8; 4] {
+    pub(crate) fn rgba8(color: [f32; 4]) -> [u8; 4] {
         color.map(|c| (c * 255.0) as u8)
     }
 
