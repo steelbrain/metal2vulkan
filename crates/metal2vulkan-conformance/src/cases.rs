@@ -109,6 +109,7 @@ pub mod descriptor_array_writes;
 pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
+pub mod draw_offsets;
 pub mod draw_state_changes;
 pub mod drawn_mipmaps;
 pub mod drawn_objects;
@@ -190,6 +191,7 @@ pub mod library_facts;
 pub mod line_multisample_coverage;
 pub mod linked_functions;
 pub mod long_threadgroups;
+pub mod made_patches;
 pub mod managed_draws;
 pub mod managed_first_bytes;
 pub mod managed_naming;
@@ -316,6 +318,7 @@ pub mod sparse_mappings;
 pub mod sparse_read_through;
 pub mod sparse_status;
 pub mod sparse_tiles;
+pub mod split_passes;
 pub mod srgb_fetch;
 pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
@@ -327,6 +330,7 @@ pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
 pub mod stitched_functions;
 pub mod storage_alias_writes;
+pub mod stored_fragments;
 pub mod surface_composites;
 pub mod surface_fills;
 pub mod surface_targets;
@@ -794,6 +798,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(written_buffers::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),
+        boxed(draw_offsets::all()),
+        boxed(split_passes::all()),
+        boxed(made_patches::all()),
+        boxed(stored_fragments::all()),
         boxed(depth_layers::all()),
         boxed(buffer_texture_turns::all()),
         viewport_cuts::all(),
