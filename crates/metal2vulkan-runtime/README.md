@@ -3693,8 +3693,8 @@ same colour with the larger mantissas.
   a buffer use no such command and are whole there.
 - NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
   first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
-  stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 3090 at 620.85.02 is
-  right). There a blit's copy of such a level's stencil, and a function that reads or samples it,
+  stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 2080 and an RTX 3090
+  at 620.85.02 are right). There a blit's copy of such a level's stencil, and a function that reads or samples it,
   answer what the level held before the pass: 0 in a new texture. The level's depth, level 0, every
   slice of a texture of one level, `Stencil8`, and a stencil that a copy into the level wrote are
   right. Nothing is refused and nothing stands in.
