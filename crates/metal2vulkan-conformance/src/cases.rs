@@ -97,6 +97,7 @@ pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
 pub mod draw_state_changes;
+pub mod drawn_objects;
 pub mod drawn_textures;
 pub mod drawn_words;
 pub mod dynamic_libraries;
@@ -208,6 +209,7 @@ pub mod pipeline_option_reflection;
 pub mod pipeline_options;
 pub mod pixel_downscales;
 pub mod pixel_samplers;
+pub mod plane_textures;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod private_render_state;
@@ -573,6 +575,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         empty_command_buffers::all(),
         managed_first_bytes::all(),
         managed_naming::all(),
+        boxed(drawn_objects::all()),
+        boxed(plane_textures::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),
         fresh_contents::all(),

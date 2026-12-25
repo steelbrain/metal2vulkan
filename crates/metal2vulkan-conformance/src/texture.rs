@@ -44,6 +44,18 @@ pub struct Upload<'a> {
     pub image_pitch: u32,
 }
 
+/// The upload of `size` texels at `origin` of a 2D texture's level 0 from rows of `row_pitch` bytes.
+pub const fn replacing(
+    origin: [u32; 2],
+    size: [u32; 2],
+    row_pitch: u32,
+    bytes: &[u8],
+) -> Upload<'_> {
+    let mut upload = Upload::level_0(size, row_pitch, size[1], bytes);
+    upload.origin = [origin[0], origin[1], 0];
+    upload
+}
+
 impl Upload<'_> {
     /// Level 0, slice 0, the whole of a 2D extent, `rows` rows of `row_pitch` bytes.
     pub const fn level_0(size: [u32; 2], row_pitch: u32, rows: u32, bytes: &[u8]) -> Upload<'_> {
@@ -124,6 +136,8 @@ pub struct TextureRequest<'a> {
     pub usage: TextureUsage,
     /// Whether the storage is private; shared otherwise, so the host reads it back.
     pub private: bool,
+    /// Whether the storage is managed, where it is not private.
+    pub managed: bool,
     /// `allowGPUOptimizedContents`.
     pub gpu_optimized: bool,
     pub swizzle: TextureSwizzleChannels,
@@ -147,6 +161,7 @@ impl<'a> TextureRequest<'a> {
             slices: 1,
             usage: TextureUsage::SHADER_READ,
             private: false,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: None,
@@ -174,6 +189,7 @@ impl<'a> TextureRequest<'a> {
             slices: 1,
             usage: TextureUsage::SHADER_READ,
             private: false,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: Some(Over::Buffer {
@@ -204,6 +220,13 @@ impl<'a> TextureRequest<'a> {
     #[must_use]
     pub const fn private(mut self) -> Self {
         self.private = true;
+        self
+    }
+
+    /// The same texture in managed storage.
+    #[must_use]
+    pub const fn managed(mut self) -> Self {
+        self.managed = true;
         self
     }
 
@@ -255,7 +278,7 @@ impl<'a> TextureRequest<'a> {
         for word in [self.levels, self.slices, self.usage.as_raw()] {
             out.extend(word.to_le_bytes());
         }
-        out.push(u8::from(self.private));
+        out.push(u8::from(self.private) | u8::from(self.managed) << 1);
         out.push(u8::from(self.gpu_optimized));
         for channel in [
             self.swizzle.red,

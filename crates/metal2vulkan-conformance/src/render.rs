@@ -57,8 +57,7 @@
 //! multisample resolve filters by its raw ordinal on the Metal side, and reaches the runtime's
 //! descriptor unchanged. There is no second spelling to keep in step.
 
-use crate::case::Failure;
-use crate::case::Handle;
+use crate::case::{Answer, Failure, Handle};
 use crate::function_facts::ConstantValue;
 use crate::steps::{calls, steps};
 use crate::values::{
@@ -172,6 +171,19 @@ pub struct OverBuffer {
     pub bytes_per_row: u64,
     /// One row of the target in bytes, which the case states.
     pub row_bytes: u64,
+    /// The plane, where the buffer stands for a surface of one plane
+    /// (`newTextureWithDescriptor:iosurface:plane:`): Metal's side makes one surface of the buffer's
+    /// bytes for every texture over it, and the runtime's keeps the buffer.
+    pub plane: Option<PlaneTexels>,
+}
+
+/// The plane of the surface a buffer stands for: its texels, which a texture over it need not be of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaneTexels {
+    /// The plane's width and height in its own texels.
+    pub size: [u32; 2],
+    /// `kIOSurfaceBytesPerElement`.
+    pub texel: u32,
 }
 
 impl OverBuffer {
@@ -182,7 +194,15 @@ impl OverBuffer {
             offset,
             bytes_per_row,
             row_bytes,
+            plane: None,
         }
+    }
+
+    /// The target over the plane `plane` of the surface the buffer stands for.
+    #[must_use]
+    pub const fn of_a_surface(mut self, plane: PlaneTexels) -> Self {
+        self.plane = Some(plane);
+        self
     }
 
     /// Why handing this backing to Metal would end the process, where it would.
@@ -208,6 +228,12 @@ impl OverBuffer {
         bytes.extend(self.offset.to_le_bytes());
         bytes.extend(self.bytes_per_row.to_le_bytes());
         bytes.extend(self.row_bytes.to_le_bytes());
+        if let Some(plane) = &self.plane {
+            bytes.extend(b"newTextureWithDescriptor:iosurface:plane:");
+            for word in [plane.size[0], plane.size[1], plane.texel] {
+                bytes.extend(word.to_le_bytes());
+            }
+        }
         bytes
     }
 }
@@ -2807,6 +2833,32 @@ impl ReadAt {
     }
 }
 
+/// An object a program lets go of ([`RenderWork::Release`]). Its handle then names a new object of
+/// the side's, which takes the memory the old one left where a device gives that out again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Released {
+    /// A shared buffer: the new one is as long, every byte 0xff.
+    Buffer(Handle),
+    /// A 2D texture of one level: the new one is of its size, format, usage and storage, with
+    /// nothing loaded.
+    Texture(Handle),
+    /// A sampler state: the new one is a default descriptor's.
+    Sampler(Handle),
+    /// A depth/stencil state: the new one is a default descriptor's.
+    DepthState(Handle),
+    /// A render pipeline state: the handle then names `other`, one the case made.
+    Pipeline { released: Handle, other: Handle },
+}
+
+/// The object `handle` names in `pool`, whose last object takes its place and its handle.
+pub(crate) fn let_go<T>(pool: &mut Vec<T>, handle: Handle) -> Answer<T> {
+    let at = handle.0 as usize;
+    if at + 1 >= pool.len() {
+        return Err(Failure::named("NoSuchHandle", format!("object {at}")));
+    }
+    Ok(pool.swap_remove(at))
+}
+
 calls! {
 /// One piece of the work a command buffer holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -2885,6 +2937,19 @@ pub enum RenderWork {
         offset: u64,
         bytes: Vec<u8>,
     } => "didModifyRange",
+    /// `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` of `size` texels at `origin` of a 2D
+    /// texture's level 0, called at this place of the list: after the pieces before it are encoded
+    /// and before the command buffer is committed.
+    ReplaceRegion {
+        texture: Handle,
+        origin: [u32; 2],
+        size: [u32; 2],
+        row_pitch: u32,
+        bytes: Vec<u8>,
+    } => "replaceRegion",
+    /// The program lets go of its one reference to an object the pieces before this one encoded,
+    /// before the command buffer is committed ([`Released`]).
+    Release(value: Released) => "release",
     /// One compute encoder that makes every buffer of `used` resident (`useResource:usage:`) and
     /// then runs `count` of an indirect command buffer's commands from `first`
     /// (`executeCommandsInBuffer:withRange:`).

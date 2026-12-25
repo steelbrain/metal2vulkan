@@ -2263,6 +2263,15 @@ side! { pub trait Side {
         spec: &crate::render::MeshPipelineSpec<'_>,
     ) -> Answer<Handle>;
 
+    /// `newRenderPipelineStateWithDescriptor:options:reflection:error:` of the pipeline `spec`
+    /// describes, and the stage lists its reflection answers, asked for its bindings and the types
+    /// of their buffers. The state is kept by neither side.
+    fn render_pipeline_bindings(
+        &mut self,
+        library: Handle,
+        spec: &crate::render::RenderPipelineSpec<'_>,
+    ) -> Answer<crate::function_bindings::StageReflection>;
+
     /// `newDepthStencilStateWithDescriptor:` of the state `spec` names.
     ///
     /// The descriptor is `MTLDepthStencilDescriptor` as the translator's public API already names

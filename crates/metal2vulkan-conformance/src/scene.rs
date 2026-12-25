@@ -20,8 +20,8 @@ use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::render::{
-    Dispatch, MeshPipelineSpec, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork,
-    StageFunction, TargetSpec,
+    Dispatch, MeshPipelineSpec, Plane, ReadAt, Released, RenderPipelineSpec, RenderStep,
+    RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
 use crate::texture_views::ViewRequest;
@@ -399,6 +399,27 @@ impl Bench<'_> {
         self.make("render-pipeline", &spec.words(), Handle(0), |side| {
             side.render_pipeline(library, spec)
         })
+    }
+
+    /// Emit at `name` what the reflection of the render pipeline `spec` of `fixture`'s functions
+    /// says of each stage's bindings.
+    pub fn shows_pipeline_bindings(
+        &mut self,
+        name: &str,
+        fixture: &'static str,
+        spec: &RenderPipelineSpec<'_>,
+    ) -> Result<(), Abort> {
+        let library = self.library(fixture)?;
+        for stage in [Some(spec.vertex), spec.fragment].into_iter().flatten() {
+            self.runs(fixture, stage.entry.to_owned());
+        }
+        let reflection = self.make("pipeline-bindings", &spec.words(), None, |side| {
+            side.render_pipeline_bindings(library, spec).map(Some)
+        })?;
+        if let (Some(reflection), On::Side { held, .. }) = (reflection, &mut self.on) {
+            held.push(reflection.node(name));
+        }
+        Ok(())
     }
 
     /// The mesh render pipeline of `fixture`'s `functions`.
@@ -863,6 +884,25 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             }
             words.extend(bytes);
         }
+        RenderWork::ReplaceRegion {
+            texture: _,
+            origin,
+            size,
+            row_pitch,
+            bytes,
+        } => {
+            for number in origin.iter().chain(size).chain([row_pitch]) {
+                words.extend(number.to_le_bytes());
+            }
+            words.extend(bytes);
+        }
+        RenderWork::Release(released) => words.extend(match released {
+            Released::Buffer(_) => b"buffer".as_slice(),
+            Released::Texture(_) => b"texture",
+            Released::Sampler(_) => b"sampler",
+            Released::DepthState(_) => b"depth-state",
+            Released::Pipeline { .. } => b"pipeline",
+        }),
         RenderWork::ComputeCommands { first, count, .. }
         | RenderWork::ResetCommands { first, count, .. }
         | RenderWork::OptimizeCommands { first, count, .. } => {

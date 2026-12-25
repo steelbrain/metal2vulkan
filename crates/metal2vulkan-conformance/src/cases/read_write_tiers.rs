@@ -655,6 +655,7 @@ impl ReadWriteRoundTrip {
             slices: 1,
             usage: READ_WRITE,
             private: false,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: None,
@@ -774,6 +775,7 @@ impl HeldReadWrite {
             slices: 1,
             usage: READ_WRITE,
             private: false,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: None,
@@ -968,6 +970,7 @@ impl SrgbViews {
             slices: 1,
             usage: READ_WRITE,
             private: false,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: under.map(|buffer| Over::Buffer {

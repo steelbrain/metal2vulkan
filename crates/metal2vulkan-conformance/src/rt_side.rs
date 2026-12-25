@@ -443,6 +443,9 @@ pub struct RtSide<'a> {
     pipelines: Vec<rt::ComputePipelineState>,
     /// Each buffer, with the block it lies in, which it alone takes.
     buffers: Vec<(rt::Buffer, rt::Block)>,
+    /// The blocks of the buffers the case let go of ([`crate::render::Released::Buffer`]), kept as
+    /// long as the side: a consumer gives a block back once no work uses it.
+    left_blocks: Vec<rt::Block>,
     /// The managed buffers, each with the block of its device copy where the device keeps one.
     managed: Vec<(Handle, Option<rt::Block>)>,
     textures: Vec<rt::Texture>,
@@ -489,6 +492,7 @@ impl<'a> RtSide<'a> {
             libraries: Vec::new(),
             pipelines: Vec::new(),
             buffers: Vec::new(),
+            left_blocks: Vec::new(),
             managed: Vec::new(),
             textures: Vec::new(),
             command_buffers: Vec::new(),
@@ -1497,9 +1501,10 @@ impl Side for RtSide<'_> {
         descriptor.mipmap_level_count = request.levels.max(1);
         descriptor.array_length = request.slices.max(1);
         descriptor.usage = request.usage;
-        descriptor.storage_mode = match request.private {
-            true => rt::StorageMode::Private,
-            false => rt::StorageMode::Shared,
+        descriptor.storage_mode = match (request.private, request.managed) {
+            (true, _) => rt::StorageMode::Private,
+            (false, true) => rt::StorageMode::Managed,
+            (false, false) => rt::StorageMode::Shared,
         };
         descriptor.swizzle = request.swizzle;
         let pf = descriptor.pixel_format;
@@ -1987,6 +1992,14 @@ impl Side for RtSide<'_> {
         spec: &crate::mesh_descriptors::DescriptorSpec<'_>,
     ) -> Answer<crate::mesh_descriptors::MeshDescriptorFacts> {
         self.mesh_descriptor(library, spec)
+    }
+
+    fn render_pipeline_bindings(
+        &mut self,
+        library: Handle,
+        spec: &crate::render::RenderPipelineSpec<'_>,
+    ) -> Answer<crate::function_bindings::StageReflection> {
+        self.drawing_bindings(library, spec)
     }
 
     fn mesh_pipeline_bindings(

@@ -238,6 +238,7 @@ impl Pair {
             },
             usage: TextureUsage::RENDER_TARGET.union(TextureUsage::SHADER_READ),
             private: true,
+            managed: false,
             gpu_optimized: true,
             swizzle: TextureSwizzleChannels::DEFAULT,
             over: None,

@@ -77,8 +77,9 @@ use crate::queue_orders::{
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, StageFunction, StepResource, TargetSpec, VertexStride,
+    let_go, Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, Released, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource, TargetSpec,
+    VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -215,6 +216,8 @@ pub struct MetalSide {
     /// differs between them is the layout asked for and the geometry it comes from, and that lives
     /// in [`crate::metal_surface`]'s two constructors, not in a second owner.
     surfaces: Vec<crate::metal_surface::Surface>,
+    /// The surface each buffer that stands for one names, by its place in `surfaces`.
+    surfaces_of_buffers: Vec<(Handle, usize)>,
     /// Which surface a texture handle's plane reads and writes, and how long that plane is.
     ///
     /// **A lookup, not a pool**: it owns nothing and releases nothing, and the surface it names
@@ -847,6 +850,7 @@ impl MetalSide {
             heaps: Vec::new(),
             argument_encoders: Vec::new(),
             surfaces: Vec::new(),
+            surfaces_of_buffers: Vec::new(),
             planes: Vec::new(),
             scratch: Scratch::new()?,
             host_pages: Vec::new(),
@@ -867,6 +871,53 @@ impl MetalSide {
             .get(handle.0 as usize)
             .map(|texture| &**texture)
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("texture {}", handle.0)))
+    }
+
+    /// Lets go of the object `released` names and makes the one its handle names from then on.
+    fn release(&mut self, released: Released) -> Answer<()> {
+        match released {
+            Released::Buffer(handle) => {
+                let bytes = vec![0xff; self.held(handle)?.length()];
+                // Let go of before the new one is made, behind a buffer of one byte.
+                for bytes in [&bytes[..1], &bytes] {
+                    self.buffer(bytes)?;
+                    let_go(&mut self.buffers, handle)?;
+                }
+            }
+            Released::Texture(handle) => {
+                let held = self.held_texture(handle)?;
+                let usage = metal2vulkan::metal::TextureUsage::try_from(held.usage().0 as u32)
+                    .map_err(|why| Failure::named("NoSuchUsage", format!("{why:?}")))?;
+                let mut request = crate::texture::TextureRequest::read_2d(
+                    held.pixelFormat().0 as u32,
+                    held.width() as u32,
+                    held.height() as u32,
+                )
+                .used(usage);
+                request.private = held.storageMode() == MTLStorageMode::Private;
+                request.managed = held.storageMode() == MTLStorageMode::Managed;
+                self.texture(&request)?;
+                let_go(&mut self.textures, handle)?;
+            }
+            Released::Sampler(handle) => {
+                self.sampler(&SamplerSpec::new())?;
+                let_go(&mut self.samplers, handle)?;
+            }
+            Released::DepthState(handle) => {
+                self.depth_stencil_state(&DepthStencilDescriptor::default())?;
+                let_go(&mut self.depth_stencil_states, handle)?;
+            }
+            Released::Pipeline { released, other } => {
+                let state = (self.render_pipelines.get(other.0 as usize))
+                    .map(|other| RenderPipeline::unreflected(other.state.clone()))
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("pipeline {}", other.0))
+                    })?;
+                keep(&mut self.render_pipelines, state);
+                let_go(&mut self.render_pipelines, released)?;
+            }
+        }
+        Ok(())
     }
 
     /// The sampler state `handle` names.
@@ -2414,10 +2465,10 @@ pub(crate) fn texture_descriptor(
         descriptor.setArrayLength(request.slices.max(1) as usize);
     }
     descriptor.setUsage(MTLTextureUsage(request.usage.as_raw() as usize));
-    descriptor.setStorageMode(if request.private {
-        MTLStorageMode::Private
-    } else {
-        MTLStorageMode::Shared
+    descriptor.setStorageMode(match (request.private, request.managed) {
+        (true, _) => MTLStorageMode::Private,
+        (false, true) => MTLStorageMode::Managed,
+        (false, false) => MTLStorageMode::Shared,
     });
     descriptor.setAllowGPUOptimizedContents(request.gpu_optimized);
     descriptor.setSwizzle(MTLTextureSwizzleChannels {
@@ -2427,6 +2478,49 @@ pub(crate) fn texture_descriptor(
         alpha: swizzle_of(request.swizzle.alpha),
     });
     descriptor
+}
+
+/// The `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` of `upload`.
+fn replace(
+    texture: &ProtocolObject<dyn MTLTexture>,
+    upload: &crate::texture::Upload<'_>,
+) -> Answer<()> {
+    if upload.bytes.len() < upload.needed() {
+        return Err(Failure::named(
+            "TooFewBytes",
+            format!(
+                "{} bytes for {} rows of {}",
+                upload.bytes.len(),
+                upload.rows,
+                upload.row_pitch
+            ),
+        ));
+    }
+    let region = MTLRegion {
+        origin: MTLOrigin {
+            x: upload.origin[0] as usize,
+            y: upload.origin[1] as usize,
+            z: upload.origin[2] as usize,
+        },
+        size: MTLSize {
+            width: upload.size[0] as usize,
+            height: upload.size[1] as usize,
+            depth: upload.size[2].max(1) as usize,
+        },
+    };
+    // SAFETY: `upload.bytes` holds the rows of the pitch the region writes, checked just
+    // above, and the region lies in the level and slice the texture was made with.
+    unsafe {
+        texture.replaceRegion_mipmapLevel_slice_withBytes_bytesPerRow_bytesPerImage(
+            region,
+            upload.level as usize,
+            upload.slice as usize,
+            std::ptr::NonNull::from(upload.bytes).cast(),
+            upload.row_pitch as usize,
+            upload.image_pitch as usize,
+        );
+    }
+    Ok(())
 }
 
 /// Run `xcrun tool args`, answering why it could not.
@@ -3626,41 +3720,7 @@ impl Side for MetalSide {
             )
         })?;
         for upload in request.uploads {
-            if upload.bytes.len() < upload.needed() {
-                return Err(Failure::named(
-                    "TooFewBytes",
-                    format!(
-                        "{} bytes for {} rows of {}",
-                        upload.bytes.len(),
-                        upload.rows,
-                        upload.row_pitch
-                    ),
-                ));
-            }
-            let region = MTLRegion {
-                origin: MTLOrigin {
-                    x: upload.origin[0] as usize,
-                    y: upload.origin[1] as usize,
-                    z: upload.origin[2] as usize,
-                },
-                size: MTLSize {
-                    width: upload.size[0] as usize,
-                    height: upload.size[1] as usize,
-                    depth: upload.size[2].max(1) as usize,
-                },
-            };
-            // SAFETY: `upload.bytes` holds the rows of the pitch the region writes, checked just
-            // above, and the region lies in the level and slice the texture was made with.
-            unsafe {
-                texture.replaceRegion_mipmapLevel_slice_withBytes_bytesPerRow_bytesPerImage(
-                    region,
-                    upload.level as usize,
-                    upload.slice as usize,
-                    std::ptr::NonNull::from(upload.bytes).cast(),
-                    upload.row_pitch as usize,
-                    upload.image_pitch as usize,
-                );
-            }
+            replace(&texture, upload)?;
         }
         Ok(keep(&mut self.textures, texture))
     }
@@ -6514,6 +6574,27 @@ impl Side for MetalSide {
         self.made_mesh_pipeline(&descriptor)
     }
 
+    fn render_pipeline_bindings(
+        &mut self,
+        library: Handle,
+        spec: &RenderPipelineSpec<'_>,
+    ) -> Answer<crate::function_bindings::StageReflection> {
+        let descriptor = self.render_descriptor_from(library, spec)?;
+        let mut reflection = None;
+        self.device
+            .newRenderPipelineStateWithDescriptor_options_reflection_error(
+                &descriptor,
+                MTLPipelineOption::BindingInfo | MTLPipelineOption::BufferTypeInfo,
+                Some(&mut reflection),
+            )
+            .map_err(|error| Failure::named("NewRenderPipelineState", error.to_string()))?;
+        let reflection: Retained<MTLRenderPipelineReflection> =
+            reflection.ok_or_else(|| Failure::named("RenderPipelineReflection", "returned nil"))?;
+        Ok(crate::function_bindings::StageReflection::reflected(
+            metal_stage_bindings(&reflection)?,
+        ))
+    }
+
     fn depth_stencil_state(&mut self, spec: &DepthStencilDescriptor) -> Answer<Handle> {
         let descriptor = MTLDepthStencilDescriptor::new();
         descriptor.setDepthCompareFunction(compare_function(spec.depth_compare_function));
@@ -6684,6 +6765,21 @@ impl Side for MetalSide {
                     }
                     buffer.didModifyRange(range);
                 }
+                RenderWork::ReplaceRegion {
+                    texture,
+                    origin,
+                    size,
+                    row_pitch,
+                    bytes,
+                } => {
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    replace(
+                        &texture,
+                        &crate::texture::replacing(*origin, *size, *row_pitch, bytes),
+                    )?;
+                }
+                RenderWork::Release(released) => self.release(*released)?,
                 RenderWork::ComputeCommands {
                     commands,
                     first,
@@ -9297,6 +9393,9 @@ impl MetalSide {
         if let Some(why) = over.unsafe_stride() {
             return Err(Failure::named("WouldEndMetalsProcess", why));
         }
+        if let Some(plane) = &over.plane {
+            return self.target_over_a_buffers_surface(spec, over, plane);
+        }
         let buffer = self.held(over.buffer)?;
         // SAFETY: the descriptor constructor reads only the format and the size it is given.
         let descriptor = unsafe {
@@ -9326,6 +9425,67 @@ impl MetalSide {
                     ),
                 )
             })?;
+        Ok(keep(&mut self.textures, texture))
+    }
+
+    /// A target over the surface `over`'s buffer stands for, which is made of the buffer's bytes at
+    /// the first texture over it.
+    fn target_over_a_buffers_surface(
+        &mut self,
+        spec: &TargetSpec,
+        over: &crate::render::OverBuffer,
+        plane: &crate::render::PlaneTexels,
+    ) -> Answer<Handle> {
+        let pitch = u32::try_from(over.bytes_per_row)
+            .map_err(|_| Failure::named("NoSuchPitch", over.bytes_per_row.to_string()))?;
+        let plane = crate::surface::PlaneSpec::new(0, plane.size, pitch, plane.texel, 0);
+        let held = (self.surfaces_of_buffers.iter()).find(|(buffer, _)| *buffer == over.buffer);
+        let at = match held {
+            Some(&(_, at)) => at,
+            None => {
+                let bytes = {
+                    let buffer = self.held(over.buffer)?;
+                    // SAFETY: the buffer's own shared storage, whole, and no command uses it.
+                    unsafe {
+                        std::slice::from_raw_parts(
+                            buffer.contents().as_ptr().cast::<u8>(),
+                            buffer.length(),
+                        )
+                        .to_vec()
+                    }
+                };
+                let surface = crate::metal_surface::Surface::single_plane(
+                    None,
+                    plane.plane,
+                    plane.texel,
+                    plane.row_pitch,
+                    plane.pad,
+                )
+                .map_err(|why| Failure::named("IOSurfaceCreate", why))?;
+                surface
+                    .is_as_asked(plane.plane, plane.row_pitch)
+                    .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
+                surface
+                    .fill(&bytes)
+                    .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
+                self.surfaces.push(surface);
+                let at = self.surfaces.len() - 1;
+                self.surfaces_of_buffers.push((over.buffer, at));
+                at
+            }
+        };
+        // SAFETY: the descriptor constructor reads only the format and the size it is given.
+        let descriptor = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                MTLPixelFormat(spec.format.as_raw() as usize),
+                spec.size[0] as usize,
+                spec.size[1] as usize,
+                false,
+            )
+        };
+        descriptor.setUsage(target_usage(spec));
+        descriptor.setStorageMode(MTLStorageMode::Shared);
+        let texture = self.texture_over_surface(&descriptor, &self.surfaces[at], &plane)?;
         Ok(keep(&mut self.textures, texture))
     }
 

@@ -246,6 +246,20 @@ impl RtSide<'_> {
         Ok(StageReflection::reflected(stage_bindings(&held)))
     }
 
+    /// [`crate::case::Side::render_pipeline_bindings`]: the runtime's state is made too, whose
+    /// refusal is this call's.
+    pub(super) fn drawing_bindings(
+        &mut self,
+        library: Handle,
+        spec: &crate::render::RenderPipelineSpec<'_>,
+    ) -> Answer<StageReflection> {
+        crate::case::Side::render_pipeline(self, library, spec)?;
+        let held = (self.descriptor_of(library, spec)?)
+            .reflection(&Budget::standard())
+            .map_err(|error| self.on.translation_failure(&error))?;
+        Ok(StageReflection::reflected(stage_bindings(&held)))
+    }
+
     /// [`crate::case::Side::render_pipeline_with_reflection`]: the runtime's state, and the
     /// reflection of its descriptor kept beside it for [`RtSide::reflected_accesses`].
     pub(super) fn reflected_drawing(

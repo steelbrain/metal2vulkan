@@ -223,6 +223,7 @@ fn texture_3d<'a>(format: PixelFormat, uploads: &'a [Upload<'a>]) -> TextureRequ
         slices: 1,
         usage: TextureUsage::SHADER_READ,
         private: false,
+        managed: false,
         gpu_optimized: true,
         swizzle: metal2vulkan::metal::TextureSwizzleChannels::DEFAULT,
         over: None,

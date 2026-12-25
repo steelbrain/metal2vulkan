@@ -643,12 +643,12 @@ fn target_reads(b: &mut Bench<'_>) {
             let memory = b.zeroed(PITCH * SIZE[1] as usize)?;
             let spec = TargetSpec::read(format, SIZE);
             let target = match name {
-                "over-a-buffer" => b.target(&spec.over_buffer(OverBuffer {
-                    buffer: memory,
-                    offset: 0,
-                    bytes_per_row: PITCH as u64,
-                    row_bytes: u64::from(SIZE[0] * 4),
-                }))?,
+                "over-a-buffer" => b.target(&spec.over_buffer(OverBuffer::new(
+                    memory,
+                    0,
+                    PITCH as u64,
+                    u64::from(SIZE[0] * 4),
+                )))?,
                 _ => b.target(&spec)?,
             };
             b.render(&[RenderWork::Pass(

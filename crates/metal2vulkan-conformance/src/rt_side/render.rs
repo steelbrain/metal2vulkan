@@ -8,10 +8,10 @@
 
 use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
-use crate::case::{Answer, Failure, Handle, PassOutcome};
+use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::render::{
-    AttachmentPlace, MeshPipelineSpec, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
-    ScissorBox, StageFunction, StepResource, TargetSpec, ViewportRect,
+    let_go, AttachmentPlace, MeshPipelineSpec, Released, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, ScissorBox, StageFunction, StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -122,6 +122,47 @@ fn step_name(step: &RenderStep) -> String {
 }
 
 impl RtSide<'_> {
+    /// Lets go of the object `released` names and makes the one its handle names from then on.
+    fn release(&mut self, released: Released) -> Answer<()> {
+        match released {
+            Released::Buffer(handle) => {
+                let bytes = vec![0xff; self.held(handle)?.length() as usize];
+                self.buffer(&bytes)?;
+                let (_, block) = let_go(&mut self.buffers, handle)?;
+                self.left_blocks.push(block);
+            }
+            Released::Texture(handle) => {
+                let held = self.held_texture(handle)?.descriptor();
+                let format = held.pixel_format.as_raw();
+                let mut request =
+                    crate::texture::TextureRequest::read_2d(format, held.width, held.height)
+                        .used(held.usage);
+                request.private = held.storage_mode == rt::StorageMode::Private;
+                request.managed = held.storage_mode == rt::StorageMode::Managed;
+                self.texture(&request)?;
+                let_go(&mut self.textures, handle)?;
+            }
+            Released::Sampler(handle) => {
+                self.sampler(&crate::case::SamplerSpec::new())?;
+                let_go(&mut self.samplers, handle)?;
+            }
+            Released::DepthState(handle) => {
+                self.depth_stencil_state(&rt::DepthStencilDescriptor::default())?;
+                let_go(&mut self.depth_stencils, handle)?;
+            }
+            Released::Pipeline { released, other } => {
+                let state = (self.render_pipelines.get(other.0 as usize))
+                    .cloned()
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("pipeline {}", other.0))
+                    })?;
+                keep(&mut self.render_pipelines, state);
+                let_go(&mut self.render_pipelines, released)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn held_sampler(&self, handle: Handle) -> Answer<&rt::SamplerState> {
         (self.samplers.get(handle.0 as usize))
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("sampler {}", handle.0)))
@@ -250,6 +291,20 @@ impl RtSide<'_> {
         library: Handle,
         spec: &RenderPipelineSpec<'_>,
     ) -> Answer<Handle> {
+        let descriptor = self.descriptor_of(library, spec)?;
+        let on = self.on;
+        let state = (on.device)
+            .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
+            .map_err(|error| on.failure(&error))?;
+        Ok(keep(&mut self.render_pipelines, state))
+    }
+
+    /// The descriptor `spec` states.
+    pub(super) fn descriptor_of(
+        &mut self,
+        library: Handle,
+        spec: &RenderPipelineSpec<'_>,
+    ) -> Answer<rt::RenderPipelineDescriptor> {
         let stage = |stage: &StageFunction<'_>| self.stage_source(library, stage);
         let mut descriptor = rt::RenderPipelineDescriptor::new(stage(&spec.vertex)?);
         descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;
@@ -266,11 +321,7 @@ impl RtSide<'_> {
         descriptor.alpha_to_one = apart.alpha_to_one;
         descriptor.input_primitive_topology = apart.input_primitive_topology;
         descriptor.private = apart.private;
-        let on = self.on;
-        let state = (on.device)
-            .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
-            .map_err(|error| on.failure(&error))?;
-        Ok(keep(&mut self.render_pipelines, state))
+        Ok(descriptor)
     }
 
     /// One command buffer of `work` in order, committed and waited for within [`WAIT`].
@@ -365,6 +416,21 @@ impl RtSide<'_> {
                     super::work::write_at(buffer, *offset, bytes)?;
                     (buffer.did_modify_range(*offset, bytes.len() as u64)).map_err(of_rt)
                 })(),
+                RenderWork::ReplaceRegion {
+                    texture,
+                    origin,
+                    size,
+                    row_pitch,
+                    bytes,
+                } => (|| {
+                    let texture = self.held_texture(*texture)?.clone();
+                    let region = rt::Region {
+                        origin: [origin[0], origin[1], 0],
+                        size: [size[0], size[1], 1],
+                    };
+                    self.replace(&texture, (region, 0, 0), bytes, ((*row_pitch).into(), 0))
+                })(),
+                RenderWork::Release(released) => self.release(*released),
                 RenderWork::WriteTexture {
                     from,
                     offset,
