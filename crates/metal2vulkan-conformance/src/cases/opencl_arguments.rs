@@ -12,6 +12,9 @@
 //! The probe `opencl_arguments.m` measured which form Metal's pipeline takes; the cases lie on both
 //! sides of its change at 26 arguments, and on both sides of Metal's 31 indices.
 //!
+//! Others read up to 901 buffers in one order and write one answer that every word they read moves
+//! by a factor of its own, so a buffer read before its bytes are there shows.
+//!
 //! One more kernel of few arguments is declared with OpenCL C's `work_group_size_hint` and
 //! `vec_type_hint`, which change nothing it computes.
 //!
@@ -25,7 +28,8 @@ use crate::opencl_arguments::{words, OpenClArgument, OpenClDispatch, OpenClRange
 use crate::recording::ShaderRef;
 use crate::transcript::{Sites, Value};
 use metal2vulkan_devtools::opencl_arguments::{
-    arguments, before, hinted, module, typed_module, Argument, THREADS,
+    arguments, before, fold_module, fold_word, hinted, module, typed_fold_module, typed_module,
+    Argument, FOLD_THREADS, THREADS,
 };
 use metal2vulkan_devtools::{try_llvm_assemble_text, AssembleError};
 
@@ -38,56 +42,78 @@ const HELD: &str = "held";
 /// The kernel's entry function.
 const ENTRY: &str = "__entry_many";
 
-/// A kernel of `pointers` pointers, then `values` values, `hinted` with OpenCL C's
-/// `work_group_size_hint` and `vec_type_hint`.
+/// What a case's kernel does with its arguments.
+#[derive(Clone, Copy)]
+enum Kernel {
+    /// [`module`]'s, of so many pointers and then so many values.
+    Many(usize, usize),
+    /// The same, with OpenCL C's `work_group_size_hint` and `vec_type_hint`.
+    Hinted(usize, usize),
+    /// [`fold_module`]'s, of so many buffers read and one written.
+    Fold(usize),
+}
+
+/// A kernel of many arguments, dispatched once.
 pub struct OpenClArgumentsCase {
     name: &'static str,
-    pointers: usize,
-    values: usize,
-    hinted: bool,
+    kernel: Kernel,
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<OpenClArgumentsCase> {
+    use Kernel::{Fold, Hinted, Many};
     [
-        ("opencl-arguments-25-pointers", 25, 0, false),
-        ("opencl-arguments-28-pointers", 28, 0, false),
-        ("opencl-arguments-29-pointers", 29, 0, false),
-        ("opencl-arguments-31-pointers", 31, 0, false),
-        ("opencl-arguments-36-pointers", 36, 0, false),
-        ("opencl-arguments-2-pointers-34-values", 2, 34, false),
-        ("opencl-arguments-80-pointers-20-values", 80, 20, false),
-        ("opencl-arguments-hinted", 3, 2, true),
+        ("opencl-arguments-25-pointers", Many(25, 0)),
+        ("opencl-arguments-28-pointers", Many(28, 0)),
+        ("opencl-arguments-29-pointers", Many(29, 0)),
+        ("opencl-arguments-31-pointers", Many(31, 0)),
+        ("opencl-arguments-36-pointers", Many(36, 0)),
+        ("opencl-arguments-2-pointers-34-values", Many(2, 34)),
+        ("opencl-arguments-80-pointers-20-values", Many(80, 20)),
+        ("opencl-arguments-hinted", Hinted(3, 2)),
+        ("opencl-arguments-200-buffers-read", Fold(200)),
+        ("opencl-arguments-499-buffers-read", Fold(499)),
+        ("opencl-arguments-901-buffers-read", Fold(901)),
     ]
-    .map(|(name, pointers, values, hinted)| OpenClArgumentsCase {
-        name,
-        pointers,
-        values,
-        hinted,
-    })
+    .map(|(name, kernel)| OpenClArgumentsCase { name, kernel })
     .into()
 }
 
 impl OpenClArgumentsCase {
     fn arguments(&self) -> Vec<Argument> {
-        arguments(self.pointers, self.values)
+        match self.kernel {
+            Kernel::Many(pointers, values) | Kernel::Hinted(pointers, values) => {
+                arguments(pointers, values)
+            }
+            Kernel::Fold(inputs) => arguments(inputs + 1, 0),
+        }
+    }
+
+    fn threads(&self) -> u32 {
+        match self.kernel {
+            Kernel::Fold(_) => FOLD_THREADS,
+            Kernel::Many(..) | Kernel::Hinted(..) => THREADS,
+        }
     }
 
     /// The kernel's two texts, the one the runtime's side reads and Metal's.
     fn texts(&self) -> [String; 2] {
         let all = self.arguments();
-        let texts = [module(&all), typed_module(&all)];
-        match self.hinted {
-            true => texts.map(|text| hinted(&text)),
-            false => texts,
+        match self.kernel {
+            Kernel::Many(..) => [module(&all), typed_module(&all)],
+            Kernel::Hinted(..) => [module(&all), typed_module(&all)].map(|text| hinted(&text)),
+            Kernel::Fold(inputs) => [fold_module(inputs, false), typed_fold_module(inputs, false)],
         }
     }
 
     /// The bytes argument `k` of `all` holds before the dispatch.
-    fn bytes(all: &[Argument], k: usize) -> Vec<u8> {
-        (before(all, k).iter())
-            .flat_map(|word| word.to_le_bytes())
-            .collect()
+    fn bytes(&self, all: &[Argument], k: usize) -> Vec<u8> {
+        let words = match self.kernel {
+            Kernel::Fold(inputs) if k == inputs => vec![0; FOLD_THREADS as usize],
+            Kernel::Fold(_) => (0..FOLD_THREADS).map(|i| fold_word(k, i)).collect(),
+            Kernel::Many(..) | Kernel::Hinted(..) => before(all, k),
+        };
+        words.into_iter().flat_map(u32::to_le_bytes).collect()
     }
 }
 
@@ -116,7 +142,7 @@ impl Case for OpenClArgumentsCase {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let all = self.arguments();
         let [text, typed] = self.texts();
-        let held: Vec<u8> = (0..all.len()).flat_map(|k| Self::bytes(&all, k)).collect();
+        let held: Vec<u8> = (0..all.len()).flat_map(|k| self.bytes(&all, k)).collect();
         Ok(vec![
             Input::bytes("air", text.as_bytes()),
             Input::bytes("air-typed", typed.as_bytes()),
@@ -142,14 +168,14 @@ impl Case for OpenClArgumentsCase {
         let library = crate::case::made(sites, LIBRARY, side.open_cl_library(&source))?;
         let given: Vec<OpenClArgument> = (0..all.len())
             .map(|k| match all[k] {
-                Argument::Pointer => OpenClArgument::Pointer(Self::bytes(&all, k)),
-                Argument::Value => OpenClArgument::Value(Self::bytes(&all, k)),
+                Argument::Pointer => OpenClArgument::Pointer(self.bytes(&all, k)),
+                Argument::Value => OpenClArgument::Value(self.bytes(&all, k)),
             })
             .collect();
         let dispatch = OpenClDispatch {
             entry: ENTRY,
             arguments: &given,
-            range: OpenClRange::line(THREADS),
+            range: OpenClRange::line(self.threads()),
             formats: &[],
         };
         let of = |bytes: &Vec<u8>| {
@@ -160,7 +186,11 @@ impl Case for OpenClArgumentsCase {
             sites,
             HELD,
             side.open_cl_dispatch(library, &dispatch),
-            |held| Value::List(held.iter().map(of).collect()),
+            |held| match self.kernel {
+                // The buffers read hold what they held.
+                Kernel::Fold(inputs) => Value::List(held[inputs..].iter().map(of).collect()),
+                Kernel::Many(..) | Kernel::Hinted(..) => Value::List(held.iter().map(of).collect()),
+            },
         )?;
         Ok(())
     }
