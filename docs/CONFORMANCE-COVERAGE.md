@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 349 |
 | case modules | 387 |
 | committed recordings | 2841 |
-| of those, our side answers nothing of the case on any venue | 153 |
+| of those, our side answers nothing of the case on any venue | 152 |
 | distinct SDK items the Metal leg reaches, of any status | 997 |
 | of those, reached only where this cannot name the family | 2 |
 
@@ -573,7 +573,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `late_aspect_stores` | 1 | 1 | 0 | every field | 151 |
 | `layered_attachment_reads` | 4 | 4 | 0 | every field | 136 |
 | `layered_targets` | 8 | 8 | 0 | every field | 148 |
-| `less_used_forms` | 5 | 5 | 1 | every field | 0 |
+| `less_used_forms` | 5 | 5 | 0 | every field | 0 |
 | `level_sizes` | 2 | 2 | 0 | every field | 47 |
 | `library_facts` | 9 | 9 | 0 | every field | 42 |
 | `line_multisample_coverage` | 4 | 4 | 0 | every field | 133 |

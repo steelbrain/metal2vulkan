@@ -28,27 +28,27 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 102 | 102 | 6 | 19 | 58 | 19 | 0 |
+| Translator and front-end refusals | 101 | 101 | 6 | 19 | 57 | 19 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 124 | 124 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 27 | 27 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 2 | 38 | 62 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 2 | 38 | 61 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 14 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 41 | 30 | 0 | 0 | 53 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 26 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 25 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -69,7 +69,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `InlineAsm` | A call to inline assembly (`asm`) that an entry reaches, other than the empty `asm sideeffect "", ""` decode drops | every device (not implemented) | `ours` | 1: `crates/metal2vulkan-air/src/canon/mod.rs (post_check)` | `none`: inline assembly other than the empty asm("") decode drops, which MSL refuses to compile |
 | `Linking` | Linkage signatures / stitching / dynamic libraries | every device (not implemented) | `ours` | 3: `crates/metal2vulkan-air/src/canon/link.rs (not_implemented)`, `crates/metal2vulkan-air/src/canon/mod.rs (post_check)` (+1) | `rare`: dynamic libraries and linked functions |
 | `SimdWidth` | Simdgroup width 32 is not achievable for this usage, stage, and device | devices without a capability the site computes (`subgroup::width_needs(cx.stage, model.stage(cx.stage))`); devices without a capability the site computes (`width_needs(stage, st)`) | `device` | 2: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`, `crates/metal2vulkan/src/lower/simd/mod.rs (finish)` | `app`: simdgroup functions on a device whose subgroups cannot run 32 wide for the use |
-| `PartialThreadgroups` | A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the lowering cannot make, its cause named... | devices without a capability the site computes (`limit`); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)`, `crates/metal2vulkan/src/lower/simd/divergent.rs (barriers)` | `app`: a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made |
+| `PartialThreadgroups` | A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the lowering cannot make, its cause named... | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)` | `app`: a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made |
 | `ComputeDerivatives` | A derivative outside a fragment function | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 2 sites)` | `none`: derivatives in a kernel, which Metal's compiler refuses in every language version it takes (2.3 to 4.1) |
 | `QuadOperations` | Quad operations in a stage without quad support | devices without VkLimit::MinSubgroupSize | `device` | 1: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)` | `app`: quad shuffles in kernels on devices without quad operations there |
 | `SimdgroupMatrix` | Simdgroup matrix operations | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/simd/matrix.rs (not_implemented)` | `rare`: simdgroup matrix kernels |
@@ -110,7 +110,6 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `StencilExport` | Stencil export | devices without VkExtension::ExtShaderStencilExport | `device` | 1: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)` | `rare`: stencil from the shader |
 | `SampleRateShading` | Per-sample shading | devices without VkFeature::SampleRateShading; devices without a capability the site computes (`needs`); every device (not implemented) | `ours` | 3: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)` | `rare`: per-sample shading |
 | `PullModelInterpolation` | Metal's pull-model interpolation (`interpolant` fragment inputs and their `interpolate_at_center`, `_centroid`, `_sample` and `_offset` functions)... | devices without VkProperty::InterpolateAtOffsetCentered; devices without a capability the site computes (`lacks`); every device (not implemented) | `ours` | 5: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select, 2 sites)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant, 2 sites)` (+1) | `rare`: interpolant inputs read at the centroid, a sample or an offset |
-| `DivergentInterpolation` | Metal's pull-model interpolation at a sample or an offset (`interpolate_at_sample`, `interpolate_at_offset`) outside the fragment function's first... | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select)` | `rare`: an interpolant read at a run-time offset in a branch, a loop or after a discard |
 | `PixelCoverageAtSampleRate` | The pixel's coverage (`[[sample_mask]]` read) in a fragment function that runs once per sample | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/simd/mod.rs (select_param)`, `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations)` | `rare`: coverage read at sample rate |
 | `InterfaceComponents` | Too many interface components or locations | devices without a capability the site computes (`over`) | `device` | via a helper: 7: `crates/metal2vulkan/src/lower/stage_io/plan.rs (alpha_plane)`, `crates/metal2vulkan/src/lower/stage_io/plan.rs (finish)` (+5) | `rare`: too many varyings or attachments for a device |
 | `UnmatchedVarying` | A fragment input without a vertex or mesh output of its key and type | every device (no Vulkan mechanism); every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/pipeline/link/varyings.rs (unmatched, 2 sites)` | `rare`: a varying read wider than written behind a vertex function compiled alone, or at another component count behind a mesh function, under agx.allow_mismatched_component_counts as 1 (seen in modules Apple's Metal shader converter wrote); behind a vertex function, IEEE half widens to float of equal component count while unmeasured bfloat mismatches return NotImplemented (Ours); float4->half4 and the other unmatched shapes are measured on the M3 Max (conformance case unmatched-varyings), whose Error::basis is MetalMeasured |
@@ -375,8 +374,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | `StageIn` | A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which | every device (a public call's own check of its arguments) | `ours`: not built | 1: `crates/metal2vulkan-runtime/src/encoder.rs (set_stage_in_region_with_indirect_buffer)` | `-` |
 | `ImageblockLength` | An imageblock length Metal answers by a rule no case measures | every device (a public call's own check of its arguments) | `ours`: no case measures Metal's rule for the length | 2: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`, `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)` | `-` |
 | `PartialSimdgroups` | A dispatch whose threadgroup is not whole SIMD groups of a kernel whose tier runs each SIMD group as one subgroup of `width` threads (a pinned... | every device (a public call's own check of its arguments) | `ours`: no emulated-SIMD-group module | 1: `crates/metal2vulkan-runtime/src/encoder.rs (decide)` | `-` |
-| `PartialThreadgroups` | `dispatchThreads` with a grid that is not a whole number of threadgroups on some axis, of a kernel that observes its threadgroup partition and... | every device (a public call's own check of its arguments) | `ours`: the translator's partial-threadgroups variant does not take those kernels, nor a vote word past the workgroup memory | 1: `crates/metal2vulkan-runtime/src/encoder.rs (decide)` | `-` |
-| `IndirectPrivateArena` | `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` of a kernel whose private memory lives in the runtime's... | every device (a public call's own check of its arguments) | `ours`: not built | 1: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)` | `-` |
+| `PartialThreadgroups` | `dispatchThreads` with a grid that is not a whole number of threadgroups on some axis, of a kernel that observes its threadgroup partition and... | every device (a public call's own check of its arguments) | `ours`: the translator's partial-threadgroups variant does not take those kernels | 1: `crates/metal2vulkan-runtime/src/encoder.rs (decide)` | `-` |
 | `TextureBufferSwizzle` | A texture buffer (`MTLTextureTypeTextureBuffer`) made with a swizzle (`Buffer::new_texture`), or a view of one made with one... | every device (a public call's own check of its arguments) | `ours`: a texel buffer view has no component mapping, and a texture buffer's resource ID carries no swizzle to the shader | 1: `crates/metal2vulkan-runtime/src/texture.rs (texel_swizzle)` | `-` |
 | `TextureFormat` | A texture of a pixel format the runtime makes no image of on this device for the descriptor's usage, `cause` naming the step that answered no | every device (a public call's own check of its arguments) | `ours`: the device's format query, or the identity domains' shaders read every texture through its view alone | 9: `crates/metal2vulkan-runtime/src/texture.rs (attachment_view)`, `crates/metal2vulkan-runtime/src/texture.rs (form)` (+7) | `-` |
 | `ChromaPairsUse` | A texture of `GBGR422` or `BGRG422` asked for a use the runtime does not build, `cause` naming it | every device (a public call's own check of its arguments) | `ours`: Metal's render pipelines refuse the formats as colour attachments, and the runtime builds reads, samples, gathers and copies of them | 4: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (bind_content)` (+2) | `-` |
@@ -418,7 +416,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::InlineAsm`: `crates/metal2vulkan-air/src/canon/mod.rs (post_check)`
 - `feature::Linking`: `crates/metal2vulkan-air/src/canon/link.rs (not_implemented)`; `crates/metal2vulkan-air/src/canon/mod.rs (post_check)`; `crates/metal2vulkan-air/src/canon/mod.rs (specialize_dynamic)`
 - `feature::SimdWidth`: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`; `crates/metal2vulkan/src/lower/simd/mod.rs (finish)`
-- `feature::PartialThreadgroups`: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)`; `crates/metal2vulkan/src/lower/simd/divergent.rs (barriers)`
+- `feature::PartialThreadgroups`: `crates/metal2vulkan/src/error/mod.rs (partial_threadgroups)`
 - `feature::ComputeDerivatives`: `crates/metal2vulkan/src/lower/sync/barrier.rs (select_derivative, 2 sites)`
 - `feature::QuadOperations`: `crates/metal2vulkan/src/device/subgroup.rs (subgroup_tier)`
 - `feature::SimdgroupMatrix`: `crates/metal2vulkan/src/lower/simd/matrix.rs (not_implemented)`
@@ -459,7 +457,6 @@ Each refusal's sites, with the function that builds it.
 - `feature::StencilExport`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (stencil_export_refused)`
 - `feature::SampleRateShading`: `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations, 3 sites)`
 - `feature::PullModelInterpolation`: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select, 2 sites)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant, 2 sites)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (interpolant_reads)`
-- `feature::DivergentInterpolation`: `crates/metal2vulkan/src/lower/fragment/interpolate.rs (select)`
 - `feature::PixelCoverageAtSampleRate`: `crates/metal2vulkan/src/lower/simd/mod.rs (select_param)`; `crates/metal2vulkan/src/pipeline/link/graphics.rs (sample_invocations)`
 - `feature::InterfaceComponents`: `crates/metal2vulkan/src/lower/stage_io/plan.rs (alpha_plane)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (finish)`; `crates/metal2vulkan/src/lower/stage_io/plan.rs (output)`; `crates/metal2vulkan/src/pipeline/link/graphics.rs (graphics_state)`; `crates/metal2vulkan/src/pipeline/link/graphics.rs (second_planes)`; `crates/metal2vulkan/src/pipeline/link/varyings.rs (assign)`; `crates/metal2vulkan/src/pipeline/link/varyings.rs (locations_fit)`
 - `feature::UnmatchedVarying`: `crates/metal2vulkan/src/pipeline/link/varyings.rs (unmatched, 2 sites)`
@@ -690,7 +687,6 @@ Each refusal's sites, with the function that builds it.
 - `rt:Gap::ImageblockLength`: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`; `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)`
 - `rt:Gap::PartialSimdgroups`: `crates/metal2vulkan-runtime/src/encoder.rs (decide)`
 - `rt:Gap::PartialThreadgroups`: `crates/metal2vulkan-runtime/src/encoder.rs (decide)`
-- `rt:Gap::IndirectPrivateArena`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`
 - `rt:Gap::TextureBufferSwizzle`: `crates/metal2vulkan-runtime/src/texture.rs (texel_swizzle)`
 - `rt:Gap::TextureFormat`: `crates/metal2vulkan-runtime/src/texture.rs (attachment_view)`; `crates/metal2vulkan-runtime/src/texture.rs (form)`; `crates/metal2vulkan-runtime/src/texture.rs (new_ycbcr_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (plane_plan)`; `crates/metal2vulkan-runtime/src/texture.rs (planned)`; `crates/metal2vulkan-runtime/src/texture.rs (second_plane)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_form)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_texture)`; `crates/metal2vulkan-runtime/src/texture.rs (unconverted)`
 - `rt:Gap::ChromaPairsUse`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (bind_content)`; `crates/metal2vulkan-runtime/src/texture.rs (attachment)`; `crates/metal2vulkan-runtime/src/texture.rs (form)`

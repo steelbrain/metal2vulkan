@@ -7939,7 +7939,6 @@ variant	metal2vulkan-air::error::Feature::DereferenceLoadedPointer	DereferenceLo
 variant	metal2vulkan-air::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan-air::error::Feature::DirectCall	DirectCall
 variant	metal2vulkan-air::error::Feature::DivergentImplicitLod	DivergentImplicitLod
-variant	metal2vulkan-air::error::Feature::DivergentInterpolation	DivergentInterpolation
 variant	metal2vulkan-air::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan-air::error::Feature::DynamicCall	DynamicCall
 variant	metal2vulkan-air::error::Feature::Float64Arithmetic	Float64Arithmetic
@@ -8974,7 +8973,6 @@ variant	metal2vulkan-runtime::Gap::Draw	Draw { kind: DrawKind }
 variant	metal2vulkan-runtime::Gap::HeapTexture	HeapTexture { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::ImageblockLength	ImageblockLength
 variant	metal2vulkan-runtime::Gap::IndirectCommandBuffers	IndirectCommandBuffers { kind: IndirectCommandsKind }
-variant	metal2vulkan-runtime::Gap::IndirectPrivateArena	IndirectPrivateArena
 variant	metal2vulkan-runtime::Gap::KernelInput	KernelInput { kind: KernelInputKind }
 variant	metal2vulkan-runtime::Gap::MipmapFilter	MipmapFilter { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::OpenClLineTexture	OpenClLineTexture { slot: u32 }
@@ -9088,11 +9086,9 @@ variant	metal2vulkan-runtime::OverCause::Spilled	Spilled
 variant	metal2vulkan-runtime::OverCause::ViewStorage	ViewStorage
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::OtherForm	OtherForm
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::TileFunction	TileFunction
-variant	metal2vulkan-runtime::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { width: u32 }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
-variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
 variant	metal2vulkan-runtime::PassCut::Cut	Cut
 variant	metal2vulkan-runtime::PassCut::Whole	Whole(KeptWhole)
 variant	metal2vulkan-runtime::PipelinePart::Library	Library
@@ -10083,7 +10079,6 @@ variant	metal2vulkan::error::Feature::DereferenceLoadedPointer	DereferenceLoaded
 variant	metal2vulkan::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan::error::Feature::DirectCall	DirectCall
 variant	metal2vulkan::error::Feature::DivergentImplicitLod	DivergentImplicitLod
-variant	metal2vulkan::error::Feature::DivergentInterpolation	DivergentInterpolation
 variant	metal2vulkan::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan::error::Feature::DynamicCall	DynamicCall
 variant	metal2vulkan::error::Feature::Float64Arithmetic	Float64Arithmetic
@@ -10262,7 +10257,6 @@ variant	metal2vulkan::error::Needs::NotImplemented	NotImplemented
 variant	metal2vulkan::error::Needs::NotRepresentable	NotRepresentable
 variant	metal2vulkan::error::PartialThreadgroupsCause::OtherForm	OtherForm
 variant	metal2vulkan::error::PartialThreadgroupsCause::TileFunction	TileFunction
-variant	metal2vulkan::error::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan::error::PrivateRenderField::AlphaTest	AlphaTest
 variant	metal2vulkan::error::PrivateRenderField::ExplicitVisibilityGroup	ExplicitVisibilityGroup
 variant	metal2vulkan::error::PrivateRenderField::FragmentDepthCompareClamp	FragmentDepthCompareClamp
