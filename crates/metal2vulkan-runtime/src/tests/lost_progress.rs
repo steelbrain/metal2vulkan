@@ -32,7 +32,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, fill, finished, shared_event, within, Arena, Busy,
     };
-    use crate::{CommandBufferError, CommandBufferStatus};
+    use crate::{CommandBufferError, CommandBufferStatus, GpuProgress, LossMetBy};
     use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
     use std::sync::Arc;
     use std::time::Duration;
@@ -95,7 +95,17 @@ mod on_device {
                 );
             }
 
+            // One the round took as complete before it found the device lost among them.
+            let timing = device.loss_timing().expect("the loss's timing");
+            let named = timing.unfinished;
+
             busy.open();
+            assert_eq!(
+                named.iter().map(|cb| cb.progress).collect::<Vec<_>>(),
+                vec![GpuProgress::NotBegun; count as usize],
+                "{name}: each in flight at the loss, none begun"
+            );
+            assert_eq!(timing.met_by, LossMetBy::CompletionThread, "{name}");
             for command_buffer in &held {
                 finished(name, command_buffer);
                 assert_eq!(

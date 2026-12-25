@@ -85,7 +85,9 @@ use crate::counters::{os_thread_id, Counters, Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{EventInner, Listener};
-use crate::fault::{self, FaultRange, LossTiming, Timed, UnfinishedCommandBuffer};
+use crate::fault::{
+    self, FaultRange, GpuProgress, LossMetBy, LossTiming, Timed, UnfinishedCommandBuffer,
+};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Unsignalled, Upload, UPLOADS_KEPT};
@@ -94,7 +96,7 @@ use ash::vk;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, and how long
@@ -193,6 +195,10 @@ pub(crate) struct Done {
     /// can be above every value the GPU was given to signal, never below one: [`judge`] is then
     /// the more lenient, and takes no live device for a lost one.
     submitted: AtomicU64,
+    /// How far the GPU came in each command buffer [`AtLoss::unfinished`] names, read once with no
+    /// lock of the state's held, as the driver may take its time ([`lose`]). A thread that meets
+    /// the loss meanwhile waits for it.
+    progress_at_loss: OnceLock<Vec<GpuProgress>>,
     /// For the device tests: the timed waits a standby began to watch a handler ([`Done::watch`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     watches: AtomicU64,
@@ -527,6 +533,7 @@ impl Done {
             completed: AtomicU64::new(0),
             confirmed: AtomicU64::new(0),
             submitted: AtomicU64::new(0),
+            progress_at_loss: OnceLock::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             watches: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -659,9 +666,10 @@ impl Done {
     }
 
     /// When the device's first loss came, against the completion thread's last completion before
-    /// it; None while the completion side has not learned of a loss
+    /// it; None while the completion side has not learned of a loss, and read what goes with it
     /// ([`Device::loss_timing`](crate::Device::loss_timing)).
     pub(crate) fn loss_timing(&self) -> Option<LossTiming> {
+        let progress = self.progress_at_loss.get()?;
         let state = self.lock();
         let loss = state.loss.as_ref()?;
         let (last_completion, in_flight) = match state.last_reached {
@@ -670,13 +678,19 @@ impl Done {
         };
         Some(LossTiming {
             at: loss.at,
+            met_by: loss.met_by,
             last_completion,
             in_flight,
             call_nanos: loss.call.map(|call| call.nanos),
             call_met_free: loss.call.and_then(|call| call.met_free),
             frees_in_flight: loss.frees_in_flight,
             freed: loss.freed.clone(),
-            unfinished: loss.unfinished.clone(),
+            unfinished: (loss.unfinished.iter().zip(progress))
+                .map(|(unfinished, &progress)| UnfinishedCommandBuffer {
+                    progress,
+                    ..unfinished.named.clone()
+                })
+                .collect(),
             pipelines_destroyed: loss.pipelines_destroyed.clone(),
         })
     }
@@ -1060,7 +1074,9 @@ impl Done {
                 return;
             }
             if let Some(loss) = core.settle.ask(core) {
-                lose(core, None, || fault::report(core, loss));
+                lose(core, LossMetBy::CompletionThread, None, || {
+                    fault::report(core, loss)
+                });
             }
         });
         // For the device tests: the wait fails as out of host memory once the driver's call
@@ -1236,8 +1252,29 @@ impl Done {
 /// report, answers it, so they are set before [`Device::loss`](crate::Device::loss) answers the loss
 /// ([`Done::loss_timing`]); and the submit side has it before the completion side's state says
 /// lost, so before any command buffer ends with it.
-pub(crate) fn lose(core: &Core, call: Option<Timed>, loss: impl FnOnce() -> DeviceLoss) {
-    core.done.lock().loss_seen(core, call);
+///
+/// The timestamps of the command buffers in flight are read before any other call at the driver, its
+/// fault report among them: a driver may refuse the read once a call of its own told it of the loss.
+pub(crate) fn lose(
+    core: &Core,
+    by: LossMetBy,
+    call: Option<Timed>,
+    loss: impl FnOnce() -> DeviceLoss,
+) {
+    lose_with(core, by, call, Vec::new(), loss);
+}
+
+/// [`lose`], where a round took the command buffers `taken` from flight as complete before it found
+/// the device lost: the loss names them first.
+fn lose_with(
+    core: &Core,
+    by: LossMetBy,
+    call: Option<Timed>,
+    taken: Vec<Unfinished>,
+    loss: impl FnOnce() -> DeviceLoss,
+) {
+    let stamps = core.done.lock().loss_seen(core, by, call, taken);
+    (core.done.progress_at_loss).get_or_init(|| progress(core, &stamps));
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.stands.lost.store(true, Ordering::SeqCst);
     let loss = loss();
@@ -1247,11 +1284,51 @@ pub(crate) fn lose(core: &Core, call: Option<Timed>, loss: impl FnOnce() -> Devi
     core.done.wake(&mut state, false);
 }
 
+/// How far the GPU came in the command buffer of each of `stamps`, one read of each pair
+/// ([`Pair::written`]) until the driver refuses one, whose answer stands for the rest. A read of a
+/// pool's whole range would take in queries of command buffers another thread retires, and resets,
+/// meanwhile (`VUID-vkResetQueryPool-firstQuery-02742`).
+fn progress(core: &Core, stamps: &[AtLossStamps]) -> Vec<GpuProgress> {
+    let mut refused = None;
+    (stamps.iter())
+        .map(|&stamps| match (stamps, refused) {
+            (AtLossStamps::None, _) => GpuProgress::Untimed,
+            (AtLossStamps::Read(progress), _) => progress,
+            (AtLossStamps::Unread(_), Some(result)) => GpuProgress::Refused(result),
+            (AtLossStamps::Unread(pair), None) => pair.written(core).unwrap_or_else(|result| {
+                refused = Some(result);
+                GpuProgress::Refused(result)
+            }),
+        })
+        .collect()
+}
+
+/// The timestamps of a command buffer in flight at a loss.
+#[derive(Clone, Copy)]
+enum AtLossStamps {
+    /// No submission of it writes any.
+    None,
+    /// To be read.
+    Unread(Pair),
+    /// Read already.
+    Read(GpuProgress),
+}
+
+/// A command buffer a loss names.
+struct Unfinished {
+    /// Its [`progress`](UnfinishedCommandBuffer::progress) not yet read.
+    named: UnfinishedCommandBuffer,
+    /// What that is read by.
+    stamps: AtLossStamps,
+}
+
 /// What the completion side reads once, as it learns of the device's first loss
 /// ([`Done::loss_timing`]).
 struct AtLoss {
     /// The host time it learned of the loss.
     at: u64,
+    /// Who met it.
+    met_by: LossMetBy,
     /// The failing call, where the runtime timed it.
     call: Option<Timed>,
     /// `Gauges::frees_in_flight` then.
@@ -1259,7 +1336,7 @@ struct AtLoss {
     /// The ranges freed from [`fault::TRAIL`] before the last completion on, oldest first.
     freed: Vec<FaultRange>,
     /// The oldest [`fault::UNFINISHED`] command buffers in flight then, oldest first.
-    unfinished: Vec<UnfinishedCommandBuffer>,
+    unfinished: Vec<Unfinished>,
     /// When the reaper last destroyed pipelines before it (`Reaper::pipelines_destroyed`).
     pipelines_destroyed: Vec<u64>,
 }
@@ -1268,37 +1345,39 @@ impl DoneState {
     /// A loss came, its failing call timed as `call` where the runtime timed it: for the first,
     /// its host time is read once, with the frees in flight, the ranges freed from
     /// [`fault::TRAIL`] before the last completion on (before the loss, where the completion
-    /// thread saw none), the command buffers in flight with what each holds, and the
-    /// last pipelines destroyed. The device's book of ranges, the contents' creations and the
+    /// thread saw none), the command buffers in flight, `taken` first, with what each holds, and the
+    /// last pipelines destroyed. Answers the timestamps of the command buffers the first loss
+    /// names. The device's book of ranges, the contents' creations and the
     /// reaper's times take their own locks under this one, as nothing that holds one of those
     /// takes this one.
-    fn loss_seen(&mut self, core: &Core, call: Option<Timed>) {
-        if self.loss.is_none() {
+    fn loss_seen(
+        &mut self,
+        core: &Core,
+        met_by: LossMetBy,
+        call: Option<Timed>,
+        taken: Vec<Unfinished>,
+    ) -> Vec<AtLossStamps> {
+        let flight = &mut self.flight;
+        let last_reached = self.last_reached;
+        let loss = self.loss.get_or_insert_with(|| {
             let at = times::host_time();
-            let stopped = self.last_reached.map_or(at, |(seen, _)| seen.min(at));
-            let unfinished = self
-                .flight
-                .iter()
-                .filter_map(|retiree| match &retiree.item {
-                    Item::Command {
-                        cb, gpu, committed, ..
-                    } => Some(UnfinishedCommandBuffer {
-                        tag: cb.tag(),
-                        queue: cb.queue.number,
-                        committed: *committed,
-                        pipelines: gpu.kept.held_pipelines(),
-                    }),
-                    Item::Upload(_) | Item::CopyIn(_) | Item::Part => None,
-                });
-            self.loss = Some(AtLoss {
+            let stopped = last_reached.map_or(at, |(seen, _)| seen.min(at));
+            let in_flight = flight.iter_mut().filter_map(Retiree::unfinished);
+            AtLoss {
                 at,
+                met_by,
                 call,
                 frees_in_flight: core.counters.live(Gauge::FreesInFlight),
                 freed: core.spans.freed_since(stopped.saturating_sub(fault::TRAIL)),
-                unfinished: unfinished.take(fault::UNFINISHED).collect(),
+                unfinished: (taken.into_iter().chain(in_flight))
+                    .take(fault::UNFINISHED)
+                    .collect(),
                 pipelines_destroyed: core.reaper.pipelines_destroyed(),
-            });
-        }
+            }
+        });
+        (loss.unfinished.iter())
+            .map(|unfinished| unfinished.stamps)
+            .collect()
     }
 }
 
@@ -1412,6 +1491,47 @@ impl Retiree {
                 ..
             }
         )
+    }
+
+    /// The timestamps of a command buffer in flight at a loss: none for anything else.
+    fn at_loss(&self) -> AtLossStamps {
+        match self.item {
+            Item::Command {
+                stamps: Some((pair, 1..)),
+                ..
+            } => AtLossStamps::Unread(pair),
+            _ => AtLossStamps::None,
+        }
+    }
+
+    /// A command buffer in flight at the loss, as its record names it: nothing resets its timestamp
+    /// queries from now on ([`Pair::at_loss`]).
+    fn unfinished(&mut self) -> Option<Unfinished> {
+        let unread = self.at_loss();
+        let Item::Command {
+            cb,
+            gpu,
+            committed,
+            stamps,
+            ..
+        } = &mut self.item
+        else {
+            return None;
+        };
+        if let Some((pair, _)) = stamps {
+            pair.at_loss = true;
+        }
+        let named = UnfinishedCommandBuffer {
+            tag: cb.tag(),
+            queue: cb.queue.number,
+            committed: *committed,
+            progress: GpuProgress::Untimed,
+            pipelines: gpu.kept.held_pipelines(),
+        };
+        Some(Unfinished {
+            named,
+            stamps: unread,
+        })
     }
 
     /// In flight at a loss: a command buffer ends with it, so nothing of it is read.
@@ -2104,9 +2224,12 @@ fn lead(core: &Arc<Core>) -> bool {
         if let Err(result) = result {
             let nanos = times::host_time().saturating_sub(began);
             let met_free = None;
-            lose(core, Some(Timed { nanos, met_free }), || {
-                fault::report(core, DeviceLoss::of("vkWaitSemaphores")(result))
-            });
+            lose(
+                core,
+                LossMetBy::CompletionThread,
+                Some(Timed { nanos, met_free }),
+                || fault::report(core, DeviceLoss::of("vkWaitSemaphores")(result)),
+            );
         }
     };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2415,7 +2538,9 @@ fn due<'a>(
         if let Some(loss) = newly_lost {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("the loss's fault report and work.lose ({loss:?})"));
-            lose(core, None, || fault::report(core, loss));
+            lose(core, LossMetBy::CompletionThread, None, || {
+                fault::report(core, loss)
+            });
         }
         // `completed` was raised before the submit thread's mark is read (`Work::completed`):
         // what it holds goes as the completion left room. The round sees no completion until
@@ -2467,14 +2592,37 @@ fn due<'a>(
         // cancelled it: the counter tells which, read only here, so a round of one value
         // whose timestamps are there makes no call for it. On a lost device what the round
         // took from flight without timestamps was in flight at the loss, and retires once
-        // the device is idle, as the next round's does.
+        // the device is idle, as the next round's does. Which of its timestamps are written is read
+        // ahead of the counter, a call that may tell the driver of the loss ([`lose`]).
         let unrun = (retire.iter().zip(&stamps))
             .any(|(retiree, stamps)| stamps.is_none() && retiree.timed());
+        let cut = |stamps: &Option<(u64, u64)>| stamps.is_none();
+        let came = match unrun {
+            true => {
+                let stamps: Vec<_> = (retire.iter().zip(&stamps).skip(ended))
+                    .map(|(retiree, stamps)| match cut(stamps) {
+                        true => retiree.at_loss(),
+                        false => AtLossStamps::None,
+                    })
+                    .collect();
+                progress(core, &stamps)
+            }
+            false => Vec::new(),
+        };
         if let Some(loss) = unrun.then(|| done.lost_by_value(core)).flatten() {
             let mut state = done.lock();
             state.last_reached = last_reached;
             drop(state);
-            lose(core, None, || fault::report(core, loss));
+            let taken = (retire.iter_mut().zip(&stamps).skip(ended).zip(came))
+                .filter(|((_, stamps), _)| cut(stamps))
+                .filter_map(|((retiree, _), came)| {
+                    let stamps = AtLossStamps::Read(came);
+                    (retiree.unfinished()).map(|taken| Unfinished { stamps, ..taken })
+                })
+                .collect();
+            lose_with(core, LossMetBy::CompletionThread, None, taken, || {
+                fault::report(core, loss)
+            });
             core.wait_idle();
             retire = (retire.into_iter().zip(&stamps).enumerate())
                 .map(

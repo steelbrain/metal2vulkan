@@ -10,7 +10,7 @@ use crate::counters::{Counters, Gauge, Site};
 use crate::error::{Error, Refusal, ReplayGap};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
-use crate::fault::{LossTiming, RecentCommandBuffer};
+use crate::fault::{LossMetBy, LossTiming, RecentCommandBuffer};
 use crate::floor::{self, DriverBug, IndirectCommandForm, Queried};
 use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
@@ -1487,7 +1487,8 @@ impl Device {
     /// completion already reads. A submission's call is timed by the reads its counts already
     /// make; the completion thread reads the host clock once before each of its waits on the GPU,
     /// into a local of its own. The frees in flight and the ranges freed are read at the loss
-    /// alone. A read takes that lock and changes nothing.
+    /// alone, and so is which of its two timestamps the GPU had written of each command buffer in
+    /// flight ([`GpuProgress`](crate::GpuProgress)). A read takes that lock and changes nothing.
     pub fn loss_timing(&self) -> Option<LossTiming> {
         self.shared.core.done.loss_timing()
     }
@@ -1523,7 +1524,7 @@ impl Device {
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {
-        complete::lose(&self.shared.core, None, || loss);
+        complete::lose(&self.shared.core, LossMetBy::Consumer, None, || loss);
     }
 
     /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no

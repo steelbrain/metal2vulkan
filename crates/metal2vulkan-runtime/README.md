@@ -11560,10 +11560,12 @@ On every device, `Device::loss_timing` names when the first loss came against th
 completion thread saw the GPU complete the device's work, how long the failing call was inside the
 driver, what the runtime was freeing and had freed, each command buffer in flight with the pipelines
 it holds, and when pipelines were last destroyed (`LossTiming`, one line by its `Display`). The line
-has six parts, joined by "; ":
+has seven parts, joined by "; ":
 
 - "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
   flight then", or "the completion thread saw no completion before the loss";
+- "the submit thread met the loss", "the completion thread met the loss" or "the consumer reported
+  the loss" (`LossTiming::met_by`);
 - "the failing call returned it after 0.000125 s in the driver" (`LossTiming::call_nanos`), with
   ", while a free of the runtime's ran" or ", while no free of the runtime's ran" after it for a
   `vkQueueSubmit2` (`LossTiming::call_met_free`), or "the runtime did not time the failing call";
@@ -11574,7 +11576,7 @@ has six parts, joined by "; ":
   1 s before the last completion on"; from 1 s before the loss, where the completion thread saw no
   completion;
 - "1 command buffers in flight at the loss, oldest first: 0x13 of queue 2, committed 10.900 s before,
-  3 pipelines, last made: render 0x2a (link 11.000 s before in 0.000020 s, compiled, beside 0 others, on worker-1;
+  begun and not ended, 3 pipelines, last made: render 0x2a (link 11.000 s before in 0.000020 s, compiled, beside 0 others, on worker-1;
   library 11.020 s before in 0.017400 s, compiled, beside 2 others, on worker-1)", or "no command buffer in flight at
   the loss" (`LossTiming::unfinished`);
 - "the last pipelines destroyed 12.000 s, 11.500 s before", or "no pipeline destroyed"
@@ -11583,7 +11585,7 @@ has six parts, joined by "; ":
 `LossTiming::unfinished` names the oldest 64 command buffers in flight at the loss, each submitted by a
 `vkQueueSubmit2` that succeeded and not seen complete, however many committed after it have finished;
 those of a failing `vkQueueSubmit2` itself are only among `Device::recent_command_buffers`. Each has
-its tag, its queue, its commit's host time, and every pipeline state its encoders set and every
+its tag, its queue, its commit's host time, how far the GPU had come in it, and every pipeline state its encoders set and every
 variant of a kernel its dispatches ran (`HeldPipeline`), each with its functions' hashes and the
 driver calls that made its pipelines (`PipelineCreation`): what the call made (a whole pipeline, a
 library, a link of two), when, for how long, on which thread, whether the pipeline cache answered it,
@@ -11592,6 +11594,19 @@ calls. A translated kernel module and a render state's content each keep their l
 written as each returns; each `vkDestroyPipeline` on the reaper thread notes its time. The list of
 command buffers is read at the loss from what the completion side holds to retire them, so a commit, a
 draw and a dispatch do nothing for it.
+
+How far the GPU had come in one (`UnfinishedCommandBuffer::progress`, a `GpuProgress`) is which of
+the two timestamps it writes for its GPU times the driver reports written, read once, at the loss,
+with no wait: neither ("not begun"), the start alone ("begun and not ended"), or the end ("ended",
+which the runtime had not yet seen). It says no more than that: the GPU begins a command buffer while
+the ones before it still run, so several can be begun, and what a lost device wrote last may not
+have reached memory. A driver may refuse the read, and the line then says "the driver gave no
+timestamps" with its answer. By the sources of three open drivers (RADV, ANV and NVK of Mesa 26.3.2),
+each refuses every such read once a call of its own has reported the loss: a loss the submit thread
+met there has no timestamps, one the completion thread met by a false progress value may have them.
+So the runtime reads them before its other calls at a loss, and the line says who met it. On lavapipe
+the read waits for the device to be idle. This is tested with a stand-in for the loss, and has not
+been seen after a real one.
 
 The runtime times two calls. One is a `vkQueueSubmit2` of the submit thread's, timed by the clock
 reads around each call that `Metrics::submit_call_nanos` already sums; whether a free ran beside it

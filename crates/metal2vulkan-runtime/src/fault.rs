@@ -122,10 +122,10 @@ pub struct RecentCommandBuffer {
 /// a completion the runtime saw, and how many command buffers were then still in flight; how long
 /// the failing call was inside the driver, where the runtime timed it, and whether a free of the
 /// runtime's ran beside it; the frees in flight; the ranges freed from a second before that last
-/// completion on; the command buffers in flight at the loss, each with the pipelines it holds and
-/// how the driver made them; and when the last pipelines were destroyed: read once, at the loss,
-/// on every device, with or without a fault report ([`DeviceLoss::fault`]). Its `Display` is one
-/// line.
+/// completion on; the command buffers in flight at the loss, each with how far the GPU had come in
+/// it, the pipelines it holds and how the driver made them; and when the last pipelines were
+/// destroyed: read once, at the loss, on every device, with or without a fault report
+/// ([`DeviceLoss::fault`]). Its `Display` is one line.
 ///
 /// No Metal counterpart: Metal reports a fault by the error of each command buffer it ends
 /// (`MTLCommandBufferError`'s `PageFault`, `Timeout`, ...), with no time of the fault and no
@@ -137,6 +137,10 @@ pub struct LossTiming {
     /// own Vulkan call's failure, or the consumer's report
     /// ([`Device::report_loss`](crate::Device::report_loss)).
     pub at: u64,
+    /// Who met the loss: a driver may give no timestamps of the command buffers in flight
+    /// ([`GpuProgress::Refused`]) once a call of its own reported the loss, so a loss the submit
+    /// thread met may have none.
+    pub met_by: LossMetBy,
     /// The host time the completion thread last saw work of the device's complete before the
     /// loss: a command buffer, a part of one, or the runtime's own uploads and copies, as a host
     /// wait confirmed the progress value they signal. None where it saw none.
@@ -177,6 +181,34 @@ pub struct LossTiming {
     pub pipelines_destroyed: Vec<u64>,
 }
 
+/// Who met a device's first loss ([`LossTiming::met_by`]).
+///
+/// No Metal counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossMetBy {
+    /// The runtime's submit thread, whose `vkQueueSubmit2` failed.
+    SubmitThread,
+    /// The runtime's completion thread, by the GPU's progress as the driver answers it, or by the
+    /// submission it asks a device with that completes nothing
+    /// ([`Metrics::loss_asks`](crate::Metrics::loss_asks)).
+    CompletionThread,
+    /// The consumer, which reported it ([`Device::report_loss`](crate::Device::report_loss)).
+    Consumer,
+}
+
+/// "the submit thread met the loss", "the completion thread met the loss" or "the consumer reported
+/// the loss".
+impl fmt::Display for LossMetBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            LossMetBy::SubmitThread => "the submit thread met the loss",
+            LossMetBy::CompletionThread => "the completion thread met the loss",
+            LossMetBy::Consumer => "the consumer reported the loss",
+        })
+    }
+}
+
 /// A command buffer in flight at a loss ([`LossTiming::unfinished`]).
 ///
 /// No Metal counterpart.
@@ -189,10 +221,56 @@ pub struct UnfinishedCommandBuffer {
     pub queue: u64,
     /// The host time it was committed ([`host_time`](crate::host_time)).
     pub committed: u64,
+    /// How far the GPU had come in it, read at the loss with no wait.
+    pub progress: GpuProgress,
     /// The pipelines it holds: of each render pipeline state its encoders set, in the order first
     /// set, then of each compute pipeline state, then of each variant of a kernel its dispatches
     /// ran.
     pub pipelines: Vec<HeldPipeline>,
+}
+
+/// How far the GPU had come in a command buffer in flight at a loss
+/// ([`UnfinishedCommandBuffer::progress`]), by the two timestamps every command buffer writes for its
+/// GPU times: one as its first commands begin
+/// ([`gpu_start_time`](crate::CommandBuffer::gpu_start_time)), one once every command of it and of
+/// the queue before it has completed ([`gpu_end_time`](crate::CommandBuffer::gpu_end_time)). They
+/// say which are written, as the driver tells at the loss, and no more: the GPU begins a command
+/// buffer while the ones before it still run, so several can be [`Begun`](Self::Begun), and what a
+/// lost device wrote last may not have reached memory.
+///
+/// No Metal counterpart: Metal's nearest is the status of a failed command buffer's own encoders
+/// (`MTLCommandEncoderErrorState`).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuProgress {
+    /// Neither is written: the GPU had not begun it.
+    NotBegun,
+    /// The first alone: the GPU had begun it and not ended it.
+    Begun,
+    /// The last: the GPU had ended it, and the runtime had not yet seen it complete.
+    Ended,
+    /// The driver gave no timestamps: its answer to the read. A driver may refuse every call on a
+    /// device it knows lost.
+    Refused(vk::Result),
+    /// It writes none: it has no work for the GPU, or found no timestamps free
+    /// ([`Metrics::untimed_command_buffers`](crate::Metrics::untimed_command_buffers)).
+    Untimed,
+}
+
+/// "not begun", "begun and not ended", "ended", "the driver gave no timestamps
+/// (ERROR_DEVICE_LOST)" or "without timestamps".
+impl fmt::Display for GpuProgress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GpuProgress::NotBegun => f.write_str("not begun"),
+            GpuProgress::Begun => f.write_str("begun and not ended"),
+            GpuProgress::Ended => f.write_str("ended"),
+            GpuProgress::Refused(result) => {
+                write!(f, "the driver gave no timestamps ({result:?})")
+            }
+            GpuProgress::Untimed => f.write_str("without timestamps"),
+        }
+    }
 }
 
 /// The pipelines of one state a command buffer in flight at a loss holds
@@ -255,18 +333,19 @@ pub enum PipelinePart {
 /// A content's functions and the driver calls that made its pipelines ([`HeldPipeline`]).
 pub(crate) type Held = ([Option<Hash256>; 3], Vec<PipelineCreation>);
 
-/// "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers
-/// in flight then" (or "the completion thread saw no completion before the loss"); then "; the
-/// failing call returned it after 0.000125 s in the driver, while a free of the runtime's ran"
-/// (", while no free of the runtime's ran", nothing for a call other than a `vkQueueSubmit2`) or
-/// "; the runtime did not time the failing call"; then "; 1 frees in flight at the loss"; then
-/// "; 2 ranges freed from 1 s before the last completion on, oldest first: import [0x10000,
-/// +0x10000) made 0.250 s before, freed 0.120 s before with 0 command buffers in flight; ..." (each
-/// range as a fault report names it, its ages counted back from the loss) or "; no range freed from
-/// 1 s before the last completion on" (", from 1 s before the loss on" where it saw none); then "; 1
-/// command buffers in flight at the loss, oldest first: 0x13 of queue 2, committed 1.234 s before,
-/// 3 pipelines, last made: render 0x2a (link 1.300 s before in 0.000020 s, from the cache, beside 0
-/// others, on worker-1; ...)" (each command buffer's 4 most recently made pipelines, each with its last 4
+/// "the completion thread last saw a completion 2.345 s before the loss, with 0 command buffers in
+/// flight then" (or "the completion thread saw no completion before the loss"); then "; the submit
+/// thread met the loss" ([`LossMetBy`]); then "; the failing call returned it after 0.000125 s in
+/// the driver, while a free of the runtime's ran" (", while no free of the runtime's ran", nothing
+/// for a call other than a `vkQueueSubmit2`) or "; the runtime did not time the failing call"; then
+/// "; 1 frees in flight at the loss"; then "; 2 ranges freed from 1 s before the last completion
+/// on, oldest first: import [0x10000, +0x10000) made 0.250 s before, freed 0.120 s before with 0
+/// command buffers in flight; ..." (each range as a fault report names it, its ages counted back
+/// from the loss) or "; no range freed from 1 s before the last completion on" (", from 1 s before
+/// the loss on" where it saw none); then "; 1 command buffers in flight at the loss, oldest first:
+/// 0x13 of queue 2, committed 1.234 s before, begun and not ended ([`GpuProgress`]), 3 pipelines,
+/// last made: render 0x2a (link 1.300 s before in 0.000020 s, from the cache, beside 0 others, on
+/// worker-1; ...)" (each command buffer's 4 most recently made pipelines, each with its last 4
 /// calls, the latest first; "compiled" for one the cache did not answer, nothing where the driver
 /// does not say) or "; no command buffer in flight at the loss"; then "; the last pipelines
 /// destroyed 0.500 s, 0.200 s before" or "; no pipeline destroyed".
@@ -282,6 +361,7 @@ impl fmt::Display for LossTiming {
             )?,
             None => f.write_str("the completion thread saw no completion before the loss")?,
         }
+        write!(f, "; {}", self.met_by)?;
         match self.call_nanos {
             Some(nanos) => write!(
                 f,
@@ -355,10 +435,11 @@ impl UnfinishedCommandBuffer {
     fn name(&self, f: &mut fmt::Formatter<'_>, at: u64) -> fmt::Result {
         write!(
             f,
-            "{:#x} of queue {}, committed {:.3} s before, {} pipelines",
+            "{:#x} of queue {}, committed {:.3} s before, {}, {} pipelines",
             self.tag,
             self.queue,
             ago(at, self.committed),
+            self.progress,
             self.pipelines.len()
         )?;
         let mut newest: Vec<_> = (self.pipelines.iter())

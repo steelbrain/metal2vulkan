@@ -2,7 +2,9 @@
 //! answers, and what they read of it ([`Stands`]). It exists in device test builds alone, as every
 //! read of it in product code does.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64};
+use crate::device::lock;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A device's stand-ins, each with no effect until a test sets it (`crate::device::Core`'s
@@ -57,6 +59,13 @@ pub(crate) struct Stands {
     /// wait of timeout 0 succeeds, and the counter reads 2^64-1. On a CPU device the timestamps of
     /// work not yet run read as not available too, as a GPU's do unaided.
     pub(crate) lost_answers: AtomicBool,
+    /// What the reads of the timestamps of the command buffers in flight at a loss
+    /// (`times::Pair::written`) answer in place of the driver, the first first: whether the start
+    /// and the end are written, or the call's failure.
+    pub(crate) loss_reads: Mutex<VecDeque<Result<(bool, bool), ash::vk::Result>>>,
+    /// Past those, the driver is asked on a CPU device too, whose call waits for the device to be
+    /// idle, which work a test holds never is: there, else, neither is written.
+    pub(crate) loss_reads_ask: AtomicBool,
     /// How many more of the submit thread's `vkQueueSubmit2` calls fail as out of device memory,
     /// before the driver is called, once [`pass_submits`](Self::pass_submits) more have gone to the
     /// driver.
@@ -191,4 +200,14 @@ pub(crate) struct Stands {
     /// twice before it allocates, once parked and once released; a later making finds none and
     /// meets nothing.
     pub(crate) park_region: Mutex<Option<Arc<std::sync::Barrier>>>,
+}
+
+impl Stands {
+    /// What stands in for the next read of a command buffer's timestamps at a loss
+    /// ([`loss_reads`](Self::loss_reads)); None where the driver is asked.
+    pub(crate) fn loss_read(&self) -> Option<Result<(bool, bool), ash::vk::Result>> {
+        let ask = cfg!(not(m2v_cpu_icd)) || self.loss_reads_ask.load(Ordering::SeqCst);
+        let stand = lock(&self.loss_reads).pop_front();
+        stand.or((!ask).then_some(Ok((false, false))))
+    }
 }

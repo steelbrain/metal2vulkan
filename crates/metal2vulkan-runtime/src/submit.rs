@@ -64,7 +64,7 @@ use crate::device::{lock, Core};
 use crate::either;
 use crate::error::Error;
 use crate::event::EventInner;
-use crate::fault::{self, Timed};
+use crate::fault::{self, LossMetBy, Timed};
 use crate::fill;
 use crate::floor::DriverBug;
 use crate::handed::{self, Hand, Handed, Owed};
@@ -4873,7 +4873,9 @@ fn submit(
         // A loss ends every command buffer of the submission, the withdrawn ones too, as lost.
         Err(loss) => {
             withdrawn.clear();
-            complete::lose(core, timed, || fault::report(core, loss));
+            complete::lose(core, LossMetBy::SubmitThread, timed, || {
+                fault::report(core, loss)
+            });
         }
     }
     // Device work of the submission wrote these Managed buffers: their textures over their device

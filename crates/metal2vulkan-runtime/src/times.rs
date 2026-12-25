@@ -25,6 +25,7 @@
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
+use crate::fault::GpuProgress;
 use crate::readback;
 use ash::vk;
 use std::collections::VecDeque;
@@ -441,6 +442,10 @@ pub(crate) struct Pair {
     pub(crate) first: u32,
     /// The command buffer's start is its third query's: its first segment's copies wrote it.
     pub(crate) ahead: bool,
+    /// Its command buffer was in flight at the loss, whose record reads its queries on the thread
+    /// that met the loss ([`written`](Self::written)): nothing resets them, and it stays out of the
+    /// free pairs to the device's teardown.
+    pub(crate) at_loss: bool,
 }
 
 /// The command buffers a pool holds queries for: a pair each, side by side from the pool's first,
@@ -478,6 +483,26 @@ impl Pair {
             counters.count(Metric::StampsNotAvailable);
         }
         read
+    }
+
+    /// How far the GPU came in its command buffer, in flight at a loss, by which of its timestamps
+    /// are written ([`readback::written`]). Err: the driver's answer, where it gave none.
+    pub(crate) fn written(self, core: &Core) -> Result<GpuProgress, vk::Result> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let stand = core.stands.loss_read();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        let stand = None;
+        let read = stand.unwrap_or_else(|| {
+            let ahead = self.ahead.then(|| self.ahead_query());
+            // SAFETY: the pair's pool is the device's, and nothing resets the queries of a pair
+            // read at the loss ([`recycle`]).
+            unsafe { readback::written(&core.device, self.pool, self.first, ahead) }
+        });
+        read.map(|written| match written {
+            (_, true) => GpuProgress::Ended,
+            (true, false) => GpuProgress::Begun,
+            (false, false) => GpuProgress::NotBegun,
+        })
     }
 }
 
@@ -535,6 +560,7 @@ impl StampPools {
                     pool,
                     first,
                     ahead: false,
+                    at_loss: false,
                 });
             }
         }
@@ -562,6 +588,7 @@ impl StampPools {
             pool,
             first: 0,
             ahead: false,
+            at_loss: false,
         })
     }
 
@@ -651,7 +678,12 @@ pub(crate) fn write_end(
 
 /// Gives back `pair`, the first `count` of its queries reset first ([`reset`]): a retired command
 /// buffer's once its round's handlers returned (`complete::Recycle`), or an unsent one's.
+///
+/// One a loss's record reads stays as it is ([`Pair::at_loss`]).
 pub(crate) fn recycle(core: &Core, pair: Pair, count: u32) {
+    if pair.at_loss {
+        return;
+    }
     reset(&core.device, pair.pool, pair.first, count);
     // Written in the submission that wrote the first.
     if pair.ahead && count > 0 {

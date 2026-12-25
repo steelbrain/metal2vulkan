@@ -11,9 +11,9 @@
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
 };
-use crate::UnfinishedCommandBuffer;
-use crate::{BlockId, BoundState, CommandBufferError, LossTiming};
+use crate::{BlockId, BoundState, CommandBufferError, LossMetBy, LossTiming};
 use crate::{FaultRange, HeldPipeline, PipelineCreation, PipelinePart, RangeFreed};
+use crate::{GpuProgress, UnfinishedCommandBuffer};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -344,6 +344,7 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     };
     let seen = LossTiming {
         at: 7_000_000_000,
+        met_by: LossMetBy::SubmitThread,
         last_completion: Some(4_655_000_000),
         in_flight: 3,
         call_nanos: Some(125_000),
@@ -370,6 +371,7 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
                 tag: 0x13,
                 queue: 2,
                 committed: 6_000_000_000,
+                progress: GpuProgress::Begun,
                 pipelines: vec![
                     held(BoundState::Compute(0x7), Vec::new()),
                     held(
@@ -385,6 +387,7 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
                 tag: 0,
                 queue: 1,
                 committed: 6_250_000_000,
+                progress: GpuProgress::NotBegun,
                 pipelines: Vec::new(),
             },
         ],
@@ -393,18 +396,30 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     assert_eq!(
         seen.to_string(),
         "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
-         buffers in flight then; the failing call returned it after 0.000125 s in the driver, \
+         buffers in flight then; the submit thread met the loss; the failing call returned it \
+         after 0.000125 s in the driver, \
          while a free of the runtime's ran; 1 frees in flight at the loss; 2 ranges freed from \
          1 s before the last completion on, oldest first: import [0x40000000, +0x10000) made 1.000 s before, \
          freed 0.500 s before with 2 command buffers in flight; export block 4 [0x50000000, \
          +0x10000) made 6.000 s before, freed 0.120 s before with 2 command buffers \
          in flight, after command buffer 17 retired; 2 command buffers in flight at the loss, \
-         oldest first: 0x13 of queue 2, committed 1.000 s before, 2 pipelines, last made: render \
+         oldest first: 0x13 of queue 2, committed 1.000 s before, begun and not ended, 2 pipelines, last made: render \
          0x2a (link 1.050 s before in 0.017400 s, beside 2 others, on a thread without a name; library 1.100 s \
          before in 0.017400 s, compiled, beside 2 others, on worker-1); 0x0 of queue 1, committed 0.750 s before, \
-         0 pipelines; the last pipelines destroyed 2.000 s, 0.500 s before"
+         not begun, 0 pipelines; the last pipelines destroyed 2.000 s, 0.500 s before"
     );
+    for (progress, said) in [
+        (GpuProgress::Ended, "ended"),
+        (
+            GpuProgress::Refused(vk::Result::ERROR_DEVICE_LOST),
+            "the driver gave no timestamps (ERROR_DEVICE_LOST)",
+        ),
+        (GpuProgress::Untimed, "without timestamps"),
+    ] {
+        assert_eq!(progress.to_string(), said);
+    }
     let waited = LossTiming {
+        met_by: LossMetBy::CompletionThread,
         call_nanos: Some(2_000_100_000),
         call_met_free: None,
         frees_in_flight: 0,
@@ -416,12 +431,14 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     assert_eq!(
         waited.to_string(),
         "the completion thread last saw a completion 2.345 s before the loss, with 3 command \
-         buffers in flight then; the failing call returned it after 2.000100 s in the driver; 0 \
+         buffers in flight then; the completion thread met the loss; the failing call returned it \
+         after 2.000100 s in the driver; 0 \
          frees in flight at the loss; no range freed from 1 s before the last completion on; no \
          command buffer in flight at the loss; no pipeline destroyed"
     );
     let none = LossTiming {
         at: 7_000_000_000,
+        met_by: LossMetBy::Consumer,
         last_completion: None,
         in_flight: 0,
         call_nanos: None,
@@ -433,7 +450,8 @@ fn a_loss_timing_names_the_last_completion_the_failing_call_and_the_frees_before
     };
     assert_eq!(
         none.to_string(),
-        "the completion thread saw no completion before the loss; the runtime did not time the \
+        "the completion thread saw no completion before the loss; the consumer reported the \
+         loss; the runtime did not time the \
          failing call; 0 frees in flight at the loss; no range freed from 1 s before the loss on; \
          no command buffer in flight at the loss; no pipeline destroyed"
     );
@@ -464,6 +482,7 @@ fn the_ranges_freed_since_a_time_are_the_newest_freed() {
 /// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::device::lock;
     use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT, TRAIL};
     use crate::memory::GateAt;
     use crate::tests::allocation_retries::HeldFrees;
@@ -475,7 +494,9 @@ mod on_device {
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::skips::skipped;
     use crate::{host_time, BoundState, CommandBufferError, DeviceLoss, DispatchType};
-    use crate::{CommandBuffer, ComputePipelineState, PipelinePart};
+    use crate::{
+        Buffer, CommandBuffer, ComputePipelineState, GpuProgress, LossMetBy, PipelinePart,
+    };
     use crate::{Device, TextureUsage};
     use crate::{PixelFormat, RecentCommandBuffer};
     use ash::vk;
@@ -913,7 +934,8 @@ mod on_device {
             let line = timing.to_string();
             let head = format!(
                 "the completion thread last saw a completion {:.3} s before the loss, with 1 \
-                 command buffers in flight then; the runtime did not time the failing call; ",
+                 command buffers in flight then; the consumer reported the loss; the runtime did \
+                 not time the failing call; ",
                 (timing.at - last) as f64 / 1e9
             );
             assert!(line.starts_with(&head), "{name}: {line}");
@@ -1144,6 +1166,158 @@ mod on_device {
                 finished(name, command_buffer);
             }
             drop((held, gate, compute, drawn, color, x, arena, queues, device));
+        });
+    }
+
+    /// A loss the consumer reports of `device`.
+    fn lost(device: &Device) {
+        device.report_loss(DeviceLoss {
+            call: "vkQueuePresentKHR",
+            result: vk::Result::ERROR_DEVICE_LOST,
+            fault: None,
+        });
+    }
+
+    /// How far the GPU had come in each command buffer `device`'s loss names, oldest first.
+    fn progress(device: &Device) -> Vec<GpuProgress> {
+        let timing = device.loss_timing().expect("the loss's timing");
+        (timing.unfinished.iter()).map(|cb| cb.progress).collect()
+    }
+
+    /// `count` fills of `x`, each on a queue of its own and handed to the completion side, past
+    /// a few that completed, whose timestamp queries they take again.
+    fn in_flight(
+        name: &str,
+        device: &Device,
+        x: &Buffer,
+        count: u64,
+        gate: impl FnOnce(),
+    ) -> Vec<CommandBuffer> {
+        let queues: Vec<_> = (0..count)
+            .map(|_| device.new_command_queue(1).expect("a queue"))
+            .collect();
+        for queue in &queues {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, x, 1);
+            ran(name, &command_buffer);
+        }
+        waited(name, device, "every one complete", || {
+            device.core().done.command_buffers_in_flight() == 0
+        });
+        gate();
+        (queues.iter().zip(1..))
+            .map(|(queue, n)| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, x, 2);
+                command_buffer.commit().expect("a commit");
+                waited(name, device, "a submission", || {
+                    device.core().done.command_buffers_in_flight() == n
+                });
+                command_buffer
+            })
+            .collect()
+    }
+
+    /// Behind a gate, no command buffer in flight at a loss has a timestamp written, though each
+    /// takes queries an earlier one wrote: the GPU had begun none of them. A CPU device is not
+    /// asked, as its call waits for the gate (`Stands::loss_reads_ask`).
+    #[test]
+    fn a_loss_says_the_gpu_had_not_begun_what_a_gate_holds() {
+        each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let mut busy = None;
+            let held = in_flight(name, &device, &x, 3, || busy = Some(Busy::new(&device)));
+            lost(&device);
+            assert_eq!(progress(&device), [GpuProgress::NotBegun; 3], "{name}");
+            let met_by = device.loss_timing().map(|timing| timing.met_by);
+            assert_eq!(met_by, Some(LossMetBy::Consumer), "{name}");
+            drop(busy);
+            for command_buffer in &held {
+                finished(name, command_buffer);
+            }
+            println!("loss progress: {name}: not begun behind the gate");
+            drop((held, x, arena, device));
+        });
+    }
+
+    /// Work the GPU ended that the runtime has not yet seen complete has both its timestamps, by
+    /// the driver's own answer: the loss says it had ended. Its command buffer ends as lost all the
+    /// same.
+    #[test]
+    fn a_loss_says_the_gpu_had_ended_what_the_runtime_had_not_yet_seen_complete() {
+        each_device(|name, _, device| {
+            let core = device.core();
+            core.stands.loss_reads_ask.store(true, SeqCst);
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let mut rounds = None;
+            let held = in_flight(name, &device, &x, 2, || {
+                rounds = Some(core.done.hold_rounds());
+            });
+            let submitted = core.work.progress();
+            waited(name, &device, "the GPU's end", || {
+                crate::complete::reached_by_wait(core, submitted).expect("a wait")
+            });
+            lost(&device);
+            let seen = progress(&device);
+            drop(rounds);
+            for command_buffer in &held {
+                finished(name, command_buffer);
+            }
+            assert_eq!(seen, [GpuProgress::Ended; 2], "{name}");
+            println!("loss progress: {name}: ended and not yet seen complete");
+            drop((held, x, arena, device));
+        });
+    }
+
+    /// Of the command buffers in flight at a loss, the driver says of the first that both its
+    /// timestamps are written, of the second its start alone, of the third neither, and refuses the
+    /// fourth's read (the tests' stand-in, `Stands::loss_reads`): it gave no timestamps of that
+    /// one and of the fifth, for which it is not asked. A later loss changes nothing.
+    #[test]
+    fn a_loss_tells_the_command_buffer_the_gpu_was_in_from_those_it_had_not_begun() {
+        each_device(|name, _, device| {
+            let core = device.core();
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let mut busy = None;
+            let held = in_flight(name, &device, &x, 5, || busy = Some(Busy::new(&device)));
+            let refused = vk::Result::ERROR_DEVICE_LOST;
+            let answers = [
+                Ok((true, true)),
+                Ok((true, false)),
+                Ok((false, false)),
+                Err(refused),
+                Ok((true, true)),
+            ];
+            lock(&core.stands.loss_reads).extend(answers);
+            lost(&device);
+            let want = [
+                GpuProgress::Ended,
+                GpuProgress::Begun,
+                GpuProgress::NotBegun,
+                GpuProgress::Refused(refused),
+                GpuProgress::Refused(refused),
+            ];
+            assert_eq!(progress(&device), want, "{name}");
+            let left = lock(&core.stands.loss_reads).len();
+            assert_eq!(left, 1, "{name}: the driver is not asked past its refusal");
+            lost(&device);
+            assert_eq!(progress(&device), want, "{name}: after a later loss");
+            let line = device.loss_timing().expect("the loss's timing").to_string();
+            assert!(
+                line.contains(" before, begun and not ended, ")
+                    && line
+                        .contains(" before, the driver gave no timestamps (ERROR_DEVICE_LOST), "),
+                "{name}: {line}"
+            );
+            drop(busy);
+            for command_buffer in &held {
+                finished(name, command_buffer);
+            }
+            println!("loss progress: {name}: {line}");
+            drop((held, x, arena, device));
         });
     }
 

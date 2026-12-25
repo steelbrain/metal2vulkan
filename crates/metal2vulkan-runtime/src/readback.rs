@@ -53,6 +53,48 @@ pub(crate) unsafe fn timestamps(
     Some((start[0], pair[1]))
 }
 
+/// Whether the start and the end timestamp of a command buffer in flight at a loss are written, from
+/// its pair in the device's pools, as the driver reports their queries available
+/// (`crate::GpuProgress`). The copies that went ahead of its first segment count as its start,
+/// where it has any (`ahead`).
+///
+/// The read does not wait, and takes no value: a query of a command buffer in flight was reset
+/// before its submission, so it is available only once that submission wrote it. A driver may
+/// refuse any call on a device it knows lost (RADV, ANV and NVK of Mesa 26.3.2 do,
+/// `VK_ERROR_DEVICE_LOST`). Lavapipe's call waits for the device to be idle.
+///
+/// Err: the driver's answer, where it gave none of them.
+///
+/// Bound: the answer only decides what the loss's record says of that command buffer.
+///
+/// # Safety
+///
+/// `pool` is a timestamp pool of `device` with the queries `first`, `first + 1` and `ahead`, none of
+/// which another thread resets while it reads.
+pub(crate) unsafe fn written(
+    device: &ash::Device,
+    pool: vk::QueryPool,
+    first: u32,
+    ahead: Option<u32>,
+) -> Result<(bool, bool), vk::Result> {
+    let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WITH_AVAILABILITY;
+    let read = |first, queries: &mut [[u64; 2]]| {
+        // SAFETY: by the caller; `queries` holds a 64-bit result of each query and its
+        // availability.
+        match unsafe { device.get_query_pool_results(pool, first, queries, flags) } {
+            Ok(()) | Err(vk::Result::NOT_READY) => Ok(()),
+            Err(result) => Err(result),
+        }
+    };
+    let (mut pair, mut copies) = ([[0; 2]; 2], [[0; 2]]);
+    read(first, &mut pair)?;
+    if let Some(query) = ahead {
+        read(query, &mut copies)?;
+    }
+    let [start, end] = pair.map(|[_, available]| available != 0);
+    Ok((start || copies[0][1] != 0, end))
+}
+
 /// Copies `runs` (each an offset in `bytes`, one in `staging`, and a length) from a span of the
 /// staging region the GPU copied a texture's bytes into, for `Texture::get_bytes`.
 ///

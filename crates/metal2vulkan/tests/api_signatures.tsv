@@ -607,6 +607,7 @@ enum	metal2vulkan-runtime::DrawKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, 
 enum	metal2vulkan-runtime::Error	#[derive(Debug)] #[non_exhaustive] pub enum Error
 enum	metal2vulkan-runtime::ExportHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ExportHandle
 enum	metal2vulkan-runtime::Gap	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Gap
+enum	metal2vulkan-runtime::GpuProgress	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum GpuProgress
 enum	metal2vulkan-runtime::ImportHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ImportHandle
 enum	metal2vulkan-runtime::IndexClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndexClass
 enum	metal2vulkan-runtime::IndirectCommandsKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndirectCommandsKind
@@ -614,6 +615,7 @@ enum	metal2vulkan-runtime::KeptWhole	#[derive(Clone, Copy, Debug, PartialEq, Eq)
 enum	metal2vulkan-runtime::KernelInputKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum KernelInputKind
 enum	metal2vulkan-runtime::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan-runtime::LoadAction	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LoadAction
+enum	metal2vulkan-runtime::LossMetBy	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum LossMetBy
 enum	metal2vulkan-runtime::MemoryClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum MemoryClass
 enum	metal2vulkan-runtime::MultisampleDepthResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleDepthResolveFilter
 enum	metal2vulkan-runtime::MultisampleStencilResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleStencilResolveFilter
@@ -1417,6 +1419,7 @@ field	metal2vulkan-runtime::LossTiming.freed	pub freed: Vec<FaultRange>
 field	metal2vulkan-runtime::LossTiming.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::LossTiming.in_flight	pub in_flight: u64
 field	metal2vulkan-runtime::LossTiming.last_completion	pub last_completion: Option<u64>
+field	metal2vulkan-runtime::LossTiming.met_by	pub met_by: LossMetBy
 field	metal2vulkan-runtime::LossTiming.pipelines_destroyed	pub pipelines_destroyed: Vec<u64>
 field	metal2vulkan-runtime::LossTiming.unfinished	pub unfinished: Vec<UnfinishedCommandBuffer>
 field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
@@ -1665,6 +1668,7 @@ field	metal2vulkan-runtime::Timed.over_5_ms	pub over_5_ms: u64
 field	metal2vulkan-runtime::Timed.total_nanos	pub total_nanos: u64
 field	metal2vulkan-runtime::UnfinishedCommandBuffer.committed	pub committed: u64
 field	metal2vulkan-runtime::UnfinishedCommandBuffer.pipelines	pub pipelines: Vec<HeldPipeline>
+field	metal2vulkan-runtime::UnfinishedCommandBuffer.progress	pub progress: GpuProgress
 field	metal2vulkan-runtime::UnfinishedCommandBuffer.queue	pub queue: u64
 field	metal2vulkan-runtime::UnfinishedCommandBuffer.tag	pub tag: u64
 field	metal2vulkan-runtime::VariantMake.began	pub began: u64
@@ -7532,10 +7536,12 @@ trait-impl	metal2vulkan-runtime::Error impl std::error::Error	impl std::error::E
 trait-impl	metal2vulkan-runtime::FaultAddress impl fmt::Debug	impl fmt::Debug for FaultAddress
 trait-impl	metal2vulkan-runtime::FaultPlace impl fmt::Display	impl fmt::Display for FaultPlace
 trait-impl	metal2vulkan-runtime::Gap impl fmt::Display	impl fmt::Display for Gap
+trait-impl	metal2vulkan-runtime::GpuProgress impl fmt::Display	impl fmt::Display for GpuProgress
 trait-impl	metal2vulkan-runtime::HostBytes impl From<&'a [u8]>	impl<'a> From<&'a [u8]> for HostBytes<'a>
 trait-impl	metal2vulkan-runtime::IndirectCommandType impl std::ops::BitOr	impl std::ops::BitOr for IndirectCommandType
 trait-impl	metal2vulkan-runtime::Limit impl fmt::Display	impl fmt::Display for Limit
 trait-impl	metal2vulkan-runtime::LinkedFunction impl From<Function>	impl From<Function> for LinkedFunction
+trait-impl	metal2vulkan-runtime::LossMetBy impl fmt::Display	impl fmt::Display for LossMetBy
 trait-impl	metal2vulkan-runtime::LossTiming impl fmt::Display	impl fmt::Display for LossTiming
 trait-impl	metal2vulkan-runtime::PassNotes impl IntoIterator	impl IntoIterator for PassNotes
 trait-impl	metal2vulkan-runtime::PassNotesIter impl Iterator	impl Iterator for PassNotesIter
@@ -8993,6 +8999,11 @@ variant	metal2vulkan-runtime::Gap::TextureOverBuffer	TextureOverBuffer { pixel_f
 variant	metal2vulkan-runtime::Gap::TextureView	TextureView { kind: TextureViewKind }
 variant	metal2vulkan-runtime::Gap::TwoPlaneUse	TwoPlaneUse { cause: TwoPlaneGap }
 variant	metal2vulkan-runtime::Gap::YCbCrPlanes	YCbCrPlanes { pixel_format: PixelFormat, cause: YCbCrPlanesGap }
+variant	metal2vulkan-runtime::GpuProgress::Begun	Begun
+variant	metal2vulkan-runtime::GpuProgress::Ended	Ended
+variant	metal2vulkan-runtime::GpuProgress::NotBegun	NotBegun
+variant	metal2vulkan-runtime::GpuProgress::Refused	Refused(vk::Result)
+variant	metal2vulkan-runtime::GpuProgress::Untimed	Untimed
 variant	metal2vulkan-runtime::ImportHandle::D3d11Texture	D3d11Texture
 variant	metal2vulkan-runtime::ImportHandle::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::ImportHandle::DmaBufs	DmaBufs
@@ -9058,6 +9069,9 @@ variant	metal2vulkan-runtime::Limit::ThreadgroupThreads	ThreadgroupThreads { siz
 variant	metal2vulkan-runtime::LoadAction::Clear	Clear
 variant	metal2vulkan-runtime::LoadAction::DontCare	DontCare
 variant	metal2vulkan-runtime::LoadAction::Load	Load
+variant	metal2vulkan-runtime::LossMetBy::CompletionThread	CompletionThread
+variant	metal2vulkan-runtime::LossMetBy::Consumer	Consumer
+variant	metal2vulkan-runtime::LossMetBy::SubmitThread	SubmitThread
 variant	metal2vulkan-runtime::MemoryClass::Private	Private
 variant	metal2vulkan-runtime::MemoryClass::Shared	Shared
 variant	metal2vulkan-runtime::MultisampleDepthResolveFilter::Max	Max
