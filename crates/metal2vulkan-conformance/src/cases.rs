@@ -331,6 +331,7 @@ pub mod texture_buffer_tails;
 pub mod texture_descriptor_pairs;
 pub mod texture_fence_turns;
 pub mod texture_fills;
+pub mod texture_forms;
 pub mod texture_hand_overs;
 pub mod texture_programs;
 pub mod texture_regions;
@@ -642,6 +643,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(surface_composites::all()),
         boxed(texture_regions::all()),
         boxed(depth_hand_overs::all()),
+        boxed(texture_forms::all()),
         boxed(texture_hand_overs::all()),
         boxed(many_draws::all()),
         boxed(frame_queues::all()),

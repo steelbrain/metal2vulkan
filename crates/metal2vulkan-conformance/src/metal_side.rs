@@ -2467,6 +2467,18 @@ fn swizzle_of(source: metal2vulkan::metal::TextureSwizzle) -> MTLTextureSwizzle 
     MTLTextureSwizzle(source.as_raw() as u8)
 }
 
+/// Metal's descriptor's swizzle for the translator's.
+fn swizzle_channels(
+    swizzle: metal2vulkan::metal::TextureSwizzleChannels,
+) -> MTLTextureSwizzleChannels {
+    MTLTextureSwizzleChannels {
+        red: swizzle_of(swizzle.red),
+        green: swizzle_of(swizzle.green),
+        blue: swizzle_of(swizzle.blue),
+        alpha: swizzle_of(swizzle.alpha),
+    }
+}
+
 fn keep<T>(kept: &mut Vec<T>, value: T) -> Handle {
     kept.push(value);
     Handle(u32::try_from(kept.len() - 1).expect("fewer than 2^32 objects"))
@@ -2503,12 +2515,7 @@ pub(crate) fn texture_descriptor(
         (false, false) => MTLStorageMode::Shared,
     });
     descriptor.setAllowGPUOptimizedContents(request.gpu_optimized);
-    descriptor.setSwizzle(MTLTextureSwizzleChannels {
-        red: swizzle_of(request.swizzle.red),
-        green: swizzle_of(request.swizzle.green),
-        blue: swizzle_of(request.swizzle.blue),
-        alpha: swizzle_of(request.swizzle.alpha),
-    });
+    descriptor.setSwizzle(swizzle_channels(request.swizzle));
     descriptor
 }
 
@@ -8241,6 +8248,7 @@ impl Side for MetalSide {
         buffer: Handle,
         over: &crate::case::PlaneTexture,
         usage: metal2vulkan::metal::TextureUsage,
+        swizzle: metal2vulkan::metal::TextureSwizzleChannels,
     ) -> Answer<Handle> {
         let bytes = {
             let held = self.held(buffer)?;
@@ -8267,6 +8275,7 @@ impl Side for MetalSide {
             match over.ostype {
                 Some(ostype) => {
                     descriptor.setUsage(MTLTextureUsage(usage.as_raw() as usize));
+                    descriptor.setSwizzle(swizzle_channels(swizzle));
                     let format = PixelFormat::try_from(over.format).map_err(|problem| {
                         Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
                     })?;

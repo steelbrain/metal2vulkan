@@ -2340,6 +2340,7 @@ impl Side for RtSide<'_> {
         buffer: Handle,
         over: &crate::case::PlaneTexture,
         usage: rt::TextureUsage,
+        swizzle: rt::TextureSwizzleChannels,
     ) -> Answer<Handle> {
         let format = rt::PixelFormat::try_from(over.format).map_err(|problem| {
             Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
@@ -2358,6 +2359,7 @@ impl Side for RtSide<'_> {
                 rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
             // Metal's `MTLTextureUsageUnknown` is the runtime descriptor's empty usage.
             descriptor.usage = usage;
+            descriptor.swizzle = swizzle;
             let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
             let texture = (self.held(buffer)?)
                 .new_ycbcr_texture(&descriptor, index, over.planes, conversion)

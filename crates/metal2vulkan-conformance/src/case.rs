@@ -25,7 +25,7 @@ use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
     AttributeFormat, BindingAccess, CompareFunction, IndexType, IndirectCommandType, PixelFormat,
     RenderStages, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
-    SamplerReductionMode, StepFunction,
+    SamplerReductionMode, StepFunction, TextureSwizzleChannels,
 };
 
 /// A shader as both sides can take it.
@@ -1748,17 +1748,19 @@ side! { pub trait Side {
     ///
     /// The buffer stands for the surface with its planes where the surface's lie, which is how the
     /// probe wrote these cases: a host without CoreVideo then runs them unchanged, and the bytes a
-    /// fill wrote are the buffer's own.
+    /// fill wrote are the buffer's own. A texture over a surface takes `swizzle` too.
     fn texture_over_planes(
         &mut self,
         buffer: Handle,
         over: &PlaneTexture,
         usage: metal2vulkan::metal::TextureUsage,
+        swizzle: TextureSwizzleChannels,
     ) -> Answer<Handle>;
 
     /// [`Side::texture_over_planes`] of a texture shaders read.
     fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
-        self.texture_over_planes(buffer, over, metal2vulkan::metal::TextureUsage::SHADER_READ)
+        let read = metal2vulkan::metal::TextureUsage::SHADER_READ;
+        self.texture_over_planes(buffer, over, read, TextureSwizzleChannels::DEFAULT)
     };
 
     /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
@@ -1777,7 +1779,7 @@ side! { pub trait Side {
                 "a render target over the buffer itself is not plane_target's".to_owned(),
             ));
         }
-        self.texture_over_planes(buffer, over, usage.usage())
+        self.texture_over_planes(buffer, over, usage.usage(), TextureSwizzleChannels::DEFAULT)
     };
 
     /// [`Side::plane_texture`] over a surface's planes (`over.ostype` named), with the
@@ -1793,7 +1795,7 @@ side! { pub trait Side {
                 "plane_texture_of_usage of a texture over the buffer itself",
             ));
         }
-        self.texture_over_planes(buffer, over, usage)
+        self.texture_over_planes(buffer, over, usage, TextureSwizzleChannels::DEFAULT)
     };
 
     /// `usage` of the texture `texture` names, by its raw `MTLTextureUsage`.
