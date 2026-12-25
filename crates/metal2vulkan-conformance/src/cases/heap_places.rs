@@ -224,20 +224,20 @@ impl Held {
 }
 
 /// The fence each encoder waits for, but the first, and updates.
-struct InOrder {
+pub(super) struct InOrder {
     fence: Handle,
     updated: bool,
 }
 
 impl InOrder {
-    fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
+    pub(super) fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
         Ok(Self {
             fence: b.fence()?,
             updated: false,
         })
     }
 
-    fn around(&mut self, command: RenderWork) -> RenderWork {
+    pub(super) fn around(&mut self, command: RenderWork) -> RenderWork {
         RenderWork::Fenced(Fenced {
             fence: self.fence,
             waits: std::mem::replace(&mut self.updated, true),
@@ -247,7 +247,7 @@ impl InOrder {
     }
 
     /// The steps of a pass that waits before its vertices and updates behind its fragments.
-    fn within(&mut self, steps: Vec<RenderStep>) -> Vec<RenderStep> {
+    pub(super) fn within(&mut self, steps: Vec<RenderStep>) -> Vec<RenderStep> {
         let fence = self.fence;
         let mut all = Vec::with_capacity(steps.len() + 2);
         if std::mem::replace(&mut self.updated, true) {

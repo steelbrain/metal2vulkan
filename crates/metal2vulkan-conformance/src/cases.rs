@@ -290,6 +290,7 @@ pub mod sampler_filtering;
 pub mod scene_frames;
 pub mod scheduled_handlers;
 pub mod screen_kinds;
+pub mod screen_memory;
 pub mod screen_sized;
 pub mod self_pointing_structs;
 pub mod shader_calls;
@@ -675,6 +676,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(scene_frames::all()),
         boxed(screen_sized::all()),
         boxed(screen_kinds::all()),
+        boxed(screen_memory::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

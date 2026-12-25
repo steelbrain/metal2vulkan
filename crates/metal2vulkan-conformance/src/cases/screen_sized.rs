@@ -286,66 +286,77 @@ fn layers(b: &mut Bench<'_>) {
 }
 
 fn in_turn(b: &mut Bench<'_>) {
-    const COLORS: PixelFormat = PixelFormat::RGBA8Unorm;
-    const UPLOADED: [u32; 2] = [500, 123];
     b.row("three-rounds", |b| {
-        let mut large = Large::new(b)?;
-        let colors = [Some(ColorState::new(COLORS))];
-        let spec = RenderPipelineSpec::new("scd_box", "scd_color", &colors);
-        let boxes = b.pipeline(FIXTURE, &spec)?;
-        let stamps = b.kernel(FIXTURE, "scd_stamp")?;
-        let target = b.target(&TargetSpec::read(COLORS, SCREEN).written())?;
-        let other = b.target(&TargetSpec::read(COLORS, SCREEN))?;
-        let mut queued = Vec::new();
-        for round in 0..3u32 {
-            let drawn = |b: &mut Bench<'_>, onto, seed, count| {
-                let steps = Boxes::of(seed, count).steps(b, boxes)?;
-                Ok(pass(vec![onto], None, steps.into()))
-            };
-            let clear = PassColor::cleared(other, codes(1 + round, 2, 3));
-            let work = drawn(b, clear, 40 + round, 60)?;
-            large.work.push(work);
-            let onto = match round {
-                0 => PassColor::cleared(target, codes(250, 128, 5)),
-                _ => PassColor::loaded(target),
-            };
-            let work = drawn(b, onto, 30 + round, 25)?;
-            large.work.push(work);
-            large.look(b, format!("round-{round}/drawn"), target)?;
-            large.work.push(RenderWork::CopyTexture {
-                from: other,
-                from_origin: [37 + round, 11],
-                size: [700, 500],
-                into: target,
-                into_origin: [411, 203 + 60 * round],
-            });
-            large.look(b, format!("round-{round}/copied"), target)?;
-            let texels: Vec<u32> = (0..UPLOADED[0] * UPLOADED[1])
-                .map(|n| 0xff00_0000 | n.wrapping_mul(2_654_435 + round))
-                .collect();
-            large.work.push(RenderWork::WriteTextureAt {
-                from: b.words(&texels)?,
-                offset: 0,
-                row_pitch: 4 * UPLOADED[0],
-                size: UPLOADED,
-                texture: target,
-                origin: [1003, 90 * round + 5],
-            });
-            large.look(b, format!("round-{round}/uploaded"), target)?;
-            let work = drawn(b, PassColor::loaded(target), 50 + round, 4)?;
-            large.work.push(work);
-            large.work.push(RenderWork::Dispatch(Dispatch {
-                pipeline: stamps,
-                buffers: vec![(b.words(&[round])?, 0)],
-                textures: vec![target],
-                grid: [900, 700, 1],
-                threads: [16, 16, 1],
-            }));
-            large.look(b, format!("round-{round}/stamped"), target)?;
-            large = large.commit(&mut queued);
-        }
-        large.shows(b, &queued)
+        written_by_turns(b, PixelFormat::RGBA8Unorm, |b| {
+            b.target(&TargetSpec::read(PixelFormat::RGBA8Unorm, SCREEN).written())
+        })
     });
+}
+
+/// Three rounds in which a pass, a copy, an upload, a pass again and a kernel each write a part of the
+/// one target of `format` that `make` makes, and a look at it behind each.
+pub(super) fn written_by_turns(
+    b: &mut Bench<'_>,
+    format: PixelFormat,
+    make: impl FnOnce(&mut Bench<'_>) -> Result<Handle, Abort>,
+) -> Result<(), Abort> {
+    const UPLOADED: [u32; 2] = [500, 123];
+    let mut large = Large::new(b)?;
+    let colors = [Some(ColorState::new(format))];
+    let spec = RenderPipelineSpec::new("scd_box", "scd_color", &colors);
+    let boxes = b.pipeline(FIXTURE, &spec)?;
+    let stamps = b.kernel(FIXTURE, "scd_stamp")?;
+    let target = make(b)?;
+    let other = b.target(&TargetSpec::read(format, SCREEN))?;
+    let mut queued = Vec::new();
+    for round in 0..3u32 {
+        let drawn = |b: &mut Bench<'_>, onto, seed, count| {
+            let steps = Boxes::of(seed, count).steps(b, boxes)?;
+            Ok(pass(vec![onto], None, steps.into()))
+        };
+        let clear = PassColor::cleared(other, codes(1 + round, 2, 3));
+        let work = drawn(b, clear, 40 + round, 60)?;
+        large.work.push(work);
+        let onto = match round {
+            0 => PassColor::cleared(target, codes(250, 128, 5)),
+            _ => PassColor::loaded(target),
+        };
+        let work = drawn(b, onto, 30 + round, 25)?;
+        large.work.push(work);
+        large.look(b, format!("round-{round}/drawn"), target)?;
+        large.work.push(RenderWork::CopyTexture {
+            from: other,
+            from_origin: [37 + round, 11],
+            size: [700, 500],
+            into: target,
+            into_origin: [411, 203 + 60 * round],
+        });
+        large.look(b, format!("round-{round}/copied"), target)?;
+        let texels: Vec<u32> = (0..UPLOADED[0] * UPLOADED[1])
+            .map(|n| 0xff00_0000 | n.wrapping_mul(2_654_435 + round))
+            .collect();
+        large.work.push(RenderWork::WriteTextureAt {
+            from: b.words(&texels)?,
+            offset: 0,
+            row_pitch: 4 * UPLOADED[0],
+            size: UPLOADED,
+            texture: target,
+            origin: [1003, 90 * round + 5],
+        });
+        large.look(b, format!("round-{round}/uploaded"), target)?;
+        let work = drawn(b, PassColor::loaded(target), 50 + round, 4)?;
+        large.work.push(work);
+        large.work.push(RenderWork::Dispatch(Dispatch {
+            pipeline: stamps,
+            buffers: vec![(b.words(&[round])?, 0)],
+            textures: vec![target],
+            grid: [900, 700, 1],
+            threads: [16, 16, 1],
+        }));
+        large.look(b, format!("round-{round}/stamped"), target)?;
+        large = large.commit(&mut queued);
+    }
+    large.shows(b, &queued)
 }
 
 fn depths(b: &mut Bench<'_>) {
