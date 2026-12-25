@@ -1095,6 +1095,9 @@ pub struct RenderCommandEncoder {
     /// The tessellation factor scale as a draw pushes it (`tessellation_factor_scale`), 0 where a
     /// state that enables the scale draws no patch: until the encoder sets one, too.
     factor_scale: f32,
+    /// The control points of each patch the last patch draw stated, as a draw pushes them
+    /// (`count_control_points`): 0 before the first.
+    patch_control_points: u32,
     /// The addresses of the patch index buffer and the control-point index buffer the push bytes
     /// hold, each 0 where the last draw had none.
     patch_indices: [u64; 2],
@@ -1393,6 +1396,7 @@ impl CommandBuffer {
             factors: None,
             factor_stride: 0,
             factor_scale: 0.0,
+            patch_control_points: 0,
             patch_indices: [0; 2],
             renders_into: false,
             set_failed: false,
@@ -2980,6 +2984,7 @@ impl RenderCommandEncoder {
                 self.viewport_count.into(),
                 self.factor_stride as u32,
                 self.factor_scale.to_bits(),
+                self.patch_control_points,
             ],
             (
                 || [znear as f32, (zfar - znear) as f32],
@@ -5273,9 +5278,11 @@ impl RenderCommandEncoder {
     /// that patch; without one, `[[patch_id]]` is the position. Each is read through the buffer's
     /// address plus its offset, unchecked, as the factors are, and each buffer counts as a read
     /// that the command buffer keeps until it retires. A fragment function's `[[primitive_id]]` is
-    /// the position either way. `number_of_patch_control_points` does not change the draw: the
-    /// function's own `[[patch(_, N)]]` count is what Metal draws, whatever the draw names. A draw
-    /// of no patches or no instances records nothing.
+    /// the position either way. `number_of_patch_control_points` is the count of each patch of a
+    /// function that states none (`[[patch(quad)]]`), taken as 1 below 1 and as 32, Metal's most,
+    /// above it; it does not change the draw of any other: the function's own `[[patch(_, N)]]` count
+    /// is what Metal draws, whatever the draw names. A draw of no patches or no instances records
+    /// nothing.
     ///
     /// Err: as [`draw_primitives`](Self::draw_primitives); [`Refusal::PatchDraw`] for a state
     /// whose vertex function is not post-tessellation; [`Refusal::NoTessellationFactorBuffer`];
@@ -5293,7 +5300,7 @@ impl RenderCommandEncoder {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        let _ = number_of_patch_control_points;
+        self.count_control_points(number_of_patch_control_points);
         let call = Call::Patches {
             patch_start,
             patch_count,
@@ -5324,7 +5331,7 @@ impl RenderCommandEncoder {
         indirect_buffer: &Buffer,
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
-        let _ = number_of_patch_control_points;
+        self.count_control_points(number_of_patch_control_points);
         let reads = PatchReads {
             patches: patch_index_buffer,
             control_points: None,
@@ -5340,7 +5347,7 @@ impl RenderCommandEncoder {
     /// (`tessellationControlPointIndexType`) is `UInt16` or `UInt32`: a draw as
     /// [`draw_patches`](Self::draw_patches)'s, but control point `j` of the patch `[[patch_id]]`
     /// names is the vertex the index at `patch_id * N + j` of `indices.control_points` names, `N`
-    /// the function's control points per patch. The control stage reads each index through the
+    /// the function's control points per patch, or the draw's where it states none. The control stage reads each index through the
     /// buffer's address plus its offset, unchecked, as it reads the factors, and the buffer counts
     /// as a read that the command buffer keeps until it retires.
     ///
@@ -5359,7 +5366,7 @@ impl RenderCommandEncoder {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        let _ = number_of_patch_control_points;
+        self.count_control_points(number_of_patch_control_points);
         let call = Call::Patches {
             patch_start,
             patch_count,
@@ -5386,7 +5393,7 @@ impl RenderCommandEncoder {
         indirect_buffer: &Buffer,
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
-        let _ = number_of_patch_control_points;
+        self.count_control_points(number_of_patch_control_points);
         let reads = PatchReads {
             patches: indices.patches,
             control_points: Some(indices.control_points),
@@ -5394,6 +5401,17 @@ impl RenderCommandEncoder {
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, Some(reads))?;
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
         self.draw::<true>(patches, call, None)
+    }
+
+    /// The control points `count` of each patch of the draw that follows, which a function that
+    /// states no count reads: held to Metal's 1 to 32, which the elements the control stage hands
+    /// hold.
+    fn count_control_points(&mut self, count: u32) {
+        let count = count.clamp(1, 32);
+        if count != self.patch_control_points {
+            self.patch_control_points = count;
+            self.push_filled = false;
+        }
     }
 
     /// An indirect draw's call: its arguments `offset` into `arguments`, checked as
@@ -6166,6 +6184,7 @@ impl RenderCommandEncoder {
                         self.viewport_count.into(),
                         self.factor_stride as u32,
                         self.factor_scale.to_bits(),
+                        self.patch_control_points,
                     ],
                     (range, map),
                     (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
@@ -9096,7 +9115,7 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// encoder's viewport count are the encoder's; a patch draw's addresses are those of its
 /// tessellation factors, its patch indices and its control-point indices, `[factors, patches,
 /// control_points]`, each 0 where it has none, and its factors' instance stride and scale the
-/// encoder's.
+/// encoder's, with its count of control points a patch.
 ///
 /// Out of line: a draw whose push bytes are held never calls it, and pays nothing for it.
 #[inline(never)]
@@ -9107,7 +9126,7 @@ fn fill_push(
         (u64, u64, u64),
         [u64; 3],
     ),
-    [alpha_test, viewports, stride, scale]: [u32; 4],
+    [alpha_test, viewports, stride, scale, points]: [u32; 5],
     (range, map): (impl Fn() -> [f32; 2], impl Fn() -> [f32; 4]),
     (moved, shadow_slots, in_place, pass): (&[Moved], &[(usize, u32)], &InPlace, &Pass),
     state: &RenderPipelineState,
@@ -9208,6 +9227,9 @@ fn fill_push(
             }
             FieldValue::CommandFactorScale => {
                 bytes[at..at + 4].copy_from_slice(&1f32.to_le_bytes());
+            }
+            FieldValue::PatchControlPoints => {
+                bytes[at..at + 4].copy_from_slice(&points.to_le_bytes());
             }
             FieldValue::PatchIndices => bytes[at..at + 8].copy_from_slice(&patches.to_le_bytes()),
             FieldValue::ControlPointIndices => {

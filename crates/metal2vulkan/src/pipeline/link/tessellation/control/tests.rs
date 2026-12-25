@@ -215,7 +215,7 @@ fn control(domain: PatchDomain, partition: Partition, max_factor: u32) -> Contro
         scale_enabled: false,
         commands: false,
         push_offset: 0,
-        control_points: 0,
+        control_points: 3,
         index_type: IndexType::None,
         base_instance: false,
         records: false,
@@ -765,6 +765,14 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
         assert_eq!(c.fields(), fields, "a command's: {index_type:?}");
         assert_eq!(c.push_bytes(), (bytes, 8), "a command's: {index_type:?}");
     }
+    // The draw's count of control points lies past the rest where the function states none.
+    let c = Control {
+        control_points: 0,
+        ..of(Step::PerPatch, false, IndexType::UInt16, false)
+    };
+    let count = (F::PatchControlPoints, 24);
+    assert_eq!(c.fields(), [factors, points, patches, count]);
+    assert_eq!(c.push_bytes(), (COMMAND_PUSH_BYTES, 8));
     // Reading its command's record, the stage pushes where the records lie and the multi-draw's
     // first command in the addresses' place, whatever its index type.
     let records = [(F::IndirectRecords, 0), (F::IndirectLayout, 8)];
@@ -853,29 +861,37 @@ fn the_address_form_s_patch_index_is_the_word_at_the_position() {
 const CONTROL_POINT_INDICES: u64 = 0x0000_0034_5670_0000;
 
 /// The elements the address form's [`elements`] computes for patch indices `0..patches` of `n`
-/// control points under `index_type`, `indices` (bytes) at [`CONTROL_POINT_INDICES`] and that
-/// address plus `offset` pushed as the control-point indices' address: per patch, its `n`
-/// elements.
+/// control points, the function's count or the draw's (`drawn`), under `index_type`, `indices` (bytes) at [`CONTROL_POINT_INDICES`] and that
+/// address plus `offset` pushed as the control-point indices' address: per patch, the
+/// elements the stage hands.
 fn run_addressed_elements(
     index_type: IndexType,
-    n: u32,
+    (n, drawn): (u32, bool),
     indices: &[u8],
     offset: u64,
     patches: u32,
 ) -> Vec<Vec<u32>> {
     let mut c = control(PatchDomain::Triangle, Partition::Integer, 64);
-    c.control_points = n;
+    c.control_points = if drawn { 0 } else { n };
     c.index_type = index_type;
+    let handed = handed_control_points(c.control_points);
     let m = kernel(move |mb| {
         let src = declare_sources(mb, &c)?;
         let out = out_buffer(mb)?;
         Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
             let patch = global_id(fb, 0)?;
-            let count = fb.u32_value(n)?;
+            let count = fb.u32_value(handed)?;
             let first = fb.binary(BinOp::IMul, patch, count)?;
+            let drawn = match drawn {
+                true => Some(push_word(fb, src.push, src.members[6])?),
+                false => None,
+            };
             let base = fb.module().global_value(out)?;
             let zero = fb.u32_value(0)?;
-            for (k, v) in elements(fb, &c, &src, patch)?.into_iter().enumerate() {
+            for (k, v) in elements(fb, &c, &src, patch, drawn)?
+                .into_iter()
+                .enumerate()
+            {
                 let k = fb.u32_value(k as u32)?;
                 let at = fb.binary(BinOp::IAdd, first, k)?;
                 let ptr = fb.access_chain(base, &[zero, at])?;
@@ -887,12 +903,13 @@ fn run_addressed_elements(
     let mut push = vec![0u8; 8];
     push.extend((CONTROL_POINT_INDICES + offset).to_le_bytes());
     push.extend([0; 8]);
+    push.extend(n.to_le_bytes());
     let res = Resources {
         buffers: vec![
             Buffer {
                 slot: Some(out_slot()),
                 address: None,
-                bytes: vec![0; (patches * n * 4) as usize],
+                bytes: vec![0; (patches * handed * 4) as usize],
             },
             Buffer {
                 slot: None,
@@ -910,7 +927,7 @@ fn run_addressed_elements(
     };
     let o = run(&m, &cfg, res).expect("run");
     le_words(&o.buffers[0])
-        .chunks(n as usize)
+        .chunks(handed as usize)
         .map(<[u32]>::to_vec)
         .collect()
 }
@@ -921,13 +938,13 @@ fn run_addressed_elements(
 #[test]
 fn the_address_form_s_control_points_are_the_indices_at_the_address() {
     assert_eq!(
-        run_addressed_elements(IndexType::None, 3, &[], 0, 3),
+        run_addressed_elements(IndexType::None, (3, false), &[], 0, 3),
         [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
     );
     let words: Vec<u32> = (0..8).rev().collect();
     let bytes = le_bytes(&words);
     assert_eq!(
-        run_addressed_elements(IndexType::UInt32, 3, &bytes, 4, 2),
+        run_addressed_elements(IndexType::UInt32, (3, false), &bytes, 4, 2),
         [[6, 5, 4], [3, 2, 1]]
     );
     let halves: Vec<u8> = (0..8u16)
@@ -936,13 +953,34 @@ fn the_address_form_s_control_points_are_the_indices_at_the_address() {
         .flat_map(u16::to_le_bytes)
         .collect();
     assert_eq!(
-        run_addressed_elements(IndexType::UInt16, 3, &halves, 0, 2),
+        run_addressed_elements(IndexType::UInt16, (3, false), &halves, 0, 2),
         [[0x710, 0x610, 0x510], [0x410, 0x310, 0x210]]
     );
     assert_eq!(
-        run_addressed_elements(IndexType::UInt16, 3, &halves, 2, 2),
+        run_addressed_elements(IndexType::UInt16, (3, false), &halves, 2, 2),
         [[0x610, 0x510, 0x410], [0x310, 0x210, 0x110]]
     );
+}
+
+/// Of a function that states no count, the control points are those of the draw's `N`: control
+/// point `k` of patch `p` is element `p · N + k`, and the elements past the `N`th, which no patch of
+/// the draw has, are the last one's, so that no index past the patch's is read.
+#[test]
+fn a_patch_without_a_count_has_the_draw_s_control_points() {
+    let held = |first: u32, n: u32| -> Vec<u32> { (0..32).map(|k| first + k.min(n - 1)).collect() };
+    for n in [1, 4, 5, 32] {
+        assert_eq!(
+            run_addressed_elements(IndexType::None, (n, true), &[], 0, 2),
+            [held(0, n), held(n, n)],
+            "{n}"
+        );
+        let words: Vec<u32> = (100..100 + 2 * n).collect();
+        assert_eq!(
+            run_addressed_elements(IndexType::UInt32, (n, true), &le_bytes(&words), 0, 2),
+            [held(100, n), held(100 + n, n)],
+            "{n} through indices"
+        );
+    }
 }
 
 /// Every class of `half` as an edge factor and as an inside factor follows Metal's stated rules:
@@ -1116,6 +1154,7 @@ fn the_synthesized_stages_pass_l3() {
             ] {
                 for (control_points, index_type) in [
                     (0, IndexType::None),
+                    (0, IndexType::UInt16),
                     (3, IndexType::UInt16),
                     (16, IndexType::None),
                     (32, IndexType::UInt32),
@@ -1139,12 +1178,13 @@ fn the_synthesized_stages_pass_l3() {
                         base_instance: p.fields().draw_parameters,
                         records: false,
                     };
-                    for commands in [false, true] {
+                    // No state for indirect command buffers has a function without a count.
+                    for commands in [false, control_points != 0] {
                         let c = Control { commands, ..c };
                         crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
                             .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
                     }
-                    if !p.fields().draw_parameters {
+                    if !p.fields().draw_parameters || control_points == 0 {
                         continue;
                     }
                     // Reading its command's record, which the vertex stage names by the draw.

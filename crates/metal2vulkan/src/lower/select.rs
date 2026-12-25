@@ -824,6 +824,7 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         ),
         // And every one of these its arithmetic.
         A::OpenClMath(_) => Route::Refuse(invariant("a maths function survived canonicalization")),
+        A::PatchControlPoints => Route::Family(LowerFamily::Tessellation),
         // Canonicalization answers every space query of a generic pointer (`canon::generic`).
         A::PointerSpace(_) => Route::Refuse(invariant(
             "a generic pointer's space query survived canonicalization",
@@ -1768,6 +1769,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectLayout => true,
         PushField::TessellationFactorInstanceStride
         | PushField::TessellationFactorScale
+        | PushField::PatchControlPoints
         | PushField::InstanceCount(_)
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress

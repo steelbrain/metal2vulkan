@@ -173,6 +173,7 @@ fn call_observes(callee: &Callee) -> bool {
         | AirIntrinsic::Shuffle(_)
         | AirIntrinsic::OpenClMath(_)
         | AirIntrinsic::PointerSpace(_)
+        | AirIntrinsic::PatchControlPoints
         | AirIntrinsic::Texture(_)
         | AirIntrinsic::Sampler(_)
         | AirIntrinsic::FunctionConstant(_)

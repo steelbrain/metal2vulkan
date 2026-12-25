@@ -516,6 +516,10 @@ pub enum PushField {
     /// command's ([`IndirectDrawLayout::factor_scale`](crate::pipeline::IndirectDrawLayout::factor_scale)),
     /// 1 for a direct draw.
     TessellationFactorScale,
+    /// The draw's `numberOfPatchControlPoints` (`u32`), at least 1 and at most 32: a control-stage
+    /// field of a function that states no count of control points (`[[patch(quad)]]`), whose patches
+    /// are the draw's.
+    PatchControlPoints,
     /// The mipmap level count (`u32`) of the storage texture bound to the slot, 0 where the slot's
     /// resource ID is nil.
     TextureLevels(SlotRef),

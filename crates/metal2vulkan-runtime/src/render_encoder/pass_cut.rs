@@ -157,6 +157,7 @@ impl RenderCommandEncoder {
         });
         self.factor_stride = from.factor_stride;
         self.factor_scale = from.factor_scale;
+        self.patch_control_points = from.patch_control_points;
         self.past = from.past;
         self.mapped = from.mapped;
         self.tests = from.tests;

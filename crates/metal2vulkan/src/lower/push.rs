@@ -10,7 +10,7 @@
 //! the fragment function places before its eight-byte ones takes the four bytes the vertex
 //! function's end may leave). A vertex function starts at 0, and a post-tessellation one at
 //! [`TESSELLATION_BASE`] ([`COMMAND_TESSELLATION_BASE`] where it is made for indirect command
-//! buffers), past the push range link places for the pipeline's control stage at 0,
+//! buffers or states no count of control points), past the push range link places for the pipeline's control stage at 0,
 //! so the pair's fields never take its bytes: where they pass the range they spill, as any
 //! function's do, and the pipeline is made on every device.
 //! The vertex function's window there ends at `W - 8`, 8 bytes short of the range's end
@@ -54,7 +54,7 @@ use std::collections::BTreeSet;
 
 use crate::air::abi::Stage as AirStage;
 use crate::lower::select::SelectCx;
-use crate::pipeline::interface::{PlacedField, PushLoc, PushPlacement};
+use crate::pipeline::interface::{PlacedField, PushLoc, PushPlacement, TessellationStage};
 use crate::pipeline::sym::{PushField, Stage};
 
 /// The byte range `[start, end)` of `stage`'s push window on a device of window `bytes`
@@ -93,7 +93,8 @@ pub const TESSELLATION_BASE: u32 = crate::pipeline::link::tessellation::control:
 /// [`TESSELLATION_BASE`] of a function made for indirect command buffers that reads no record
 /// (`LoweringInputs::indirect_range` without `LoweringInputs::indirect_records`): its control stage
 /// pushes its command's factor scale too (`control::COMMAND_PUSH_BYTES`), and the fields start at
-/// the next multiple of 8.
+/// the next multiple of 8. A function that states no count of control points starts there too: its
+/// control stage pushes the draw's (`control::Control::fields`).
 pub const COMMAND_TESSELLATION_BASE: u32 =
     crate::pipeline::link::tessellation::control::COMMAND_PUSH_BYTES.next_multiple_of(8);
 
@@ -103,8 +104,10 @@ pub const COMMAND_TESSELLATION_BASE: u32 =
 /// the rest.
 pub fn base(cx: &SelectCx<'_>) -> u32 {
     match cx.entry.ep.stage {
-        AirStage::Vertex { patch: Some(_) } => {
-            match cx.inputs.indirect_range && !cx.inputs.indirect_records {
+        AirStage::Vertex { patch: Some(patch) } => {
+            match cx.inputs.indirect_range && !cx.inputs.indirect_records
+                || patch.control_points.is_none()
+            {
                 true => COMMAND_TESSELLATION_BASE,
                 false => TESSELLATION_BASE,
             }
@@ -114,13 +117,16 @@ pub fn base(cx: &SelectCx<'_>) -> u32 {
 }
 
 /// Where a fragment function's fields start on the floor behind vertex function placement
-/// `vertex`, of a post-tessellation function or not (`tessellated`): the vertex function's push
+/// `vertex`, of a post-tessellation function of `tessellation` or none: the vertex function's push
 /// end, or where it pushes nothing, its window's start ([`base`]; a function made for indirect
 /// command buffers pushes its execution range).
-pub fn fragment_base(vertex: &PushPlacement, tessellated: bool) -> u32 {
-    let start = match tessellated {
-        true => TESSELLATION_BASE,
-        false => 0,
+pub fn fragment_base(vertex: &PushPlacement, tessellation: Option<TessellationStage>) -> u32 {
+    let start = match tessellation {
+        Some(TessellationStage {
+            control_points: 0, ..
+        }) => COMMAND_TESSELLATION_BASE,
+        Some(_) => TESSELLATION_BASE,
+        None => 0,
     };
     (vertex.push_range).map_or(start, |(offset, size)| offset + size)
 }
@@ -246,9 +252,9 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::RenderTargetArrayLength
         | PushField::StageInStride(_) => FieldShape::U32,
         // A synthesized tessellation control stage's words: the scale is a `float`'s bits.
-        PushField::TessellationFactorInstanceStride | PushField::TessellationFactorScale => {
-            FieldShape::U32
-        }
+        PushField::TessellationFactorInstanceStride
+        | PushField::TessellationFactorScale
+        | PushField::PatchControlPoints => FieldShape::U32,
         // The floor's tail word, pushed zero.
         PushField::TailWord => FieldShape::U32,
     }
@@ -810,12 +816,15 @@ mod tests {
             &BTreeSet::new(),
         );
         assert_eq!(empty.push_range, None);
-        assert_eq!(fragment_base(&empty, true), TESSELLATION_BASE);
-        assert_eq!(fragment_base(&empty, false), 0);
+        let quad = crate::pipeline::interface::PatchDomain::Quad;
+        let patch = |points| Some(TessellationStage::new(quad, points));
+        assert_eq!(fragment_base(&empty, patch(4)), TESSELLATION_BASE);
+        assert_eq!(fragment_base(&empty, patch(0)), COMMAND_TESSELLATION_BASE);
+        assert_eq!(fragment_base(&empty, None), 0);
         let one = BTreeSet::from([PushField::ArgumentTableAddress]);
         let pushed = place(Stage::Vertex, TESSELLATION_BASE, LEAST_BYTES, &one);
         assert_eq!(pushed.push_range, Some((TESSELLATION_BASE, 8)));
-        assert_eq!(fragment_base(&pushed, true), TESSELLATION_BASE + 8);
+        assert_eq!(fragment_base(&pushed, patch(4)), TESSELLATION_BASE + 8);
     }
 
     /// On the floor a render pipeline's fields are dense by link: a fragment function placed from

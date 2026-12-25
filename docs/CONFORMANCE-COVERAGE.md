@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, a case reaching it loosens some site | 349 |
 | case modules | 363 |
 | committed recordings | 2736 |
-| of those, our side answers nothing of the case on any venue | 144 |
+| of those, our side answers nothing of the case on any venue | 143 |
 | distinct SDK items the Metal leg reaches, of any status | 995 |
 | of those, reached only where this cannot name the family | 2 |
 
@@ -675,7 +675,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shader_handles` | 6 | 6 | 0 | every field | 0 |
 | `shader_linked` | 3 | 3 | 0 | every field | 0 |
 | `shader_meshes` | 6 | 6 | 0 | every field | 0 |
-| `shader_patches` | 4 | 4 | 1 | every field | 0 |
+| `shader_patches` | 4 | 4 | 0 | every field | 0 |
 | `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 148 |
 | `shader_words` | 8 | 8 | 0 | every field | 0 |
 | `shared_creator_formats` | 2 | 2 | 0 | every field | 24 |

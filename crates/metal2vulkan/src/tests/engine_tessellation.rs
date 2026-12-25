@@ -275,6 +275,73 @@ fn control_points_and_patch_inputs_are_pulled() {
     }
 }
 
+/// A function that states no count of control points (the owned fixture
+/// `engine/patch_control_point_open`, `[[patch(quad)]]`) has the draw's: its interface states none,
+/// it reads the count and the elements the control stage hands, and its own push fields start past
+/// that stage's. Made for indirect command buffers, whose commands' records hold no count, it is
+/// refused.
+#[test]
+fn a_patch_without_a_count_has_the_draw_s() {
+    const ENTRY: &str = "patch_control_point_open";
+    let bc = llvm_assemble(&engine_dir().join(format!("{ENTRY}.ll")));
+    let mut d = descriptor();
+    d.attributes.insert(
+        0,
+        VertexAttributeDescriptor::new(VertexFormat::Float2, 0, 0),
+    );
+    d.attributes.insert(
+        1,
+        VertexAttributeDescriptor::new(VertexFormat::Float4, 8, 0),
+    );
+    let classes = BTreeMap::from([(0, IoNumeric::Float), (1, IoNumeric::Float)]);
+    let projection = patch_fetch_projection(Some(&d), &classes).expect("projection");
+    let (with, _) = profiles();
+    for (stem, p) in &with {
+        let a = compile(&bc, ENTRY, p, Some(projection.clone()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(
+            a.interface.tessellation,
+            Some(TessellationStage::new(PatchDomain::Quad, 0)),
+            "{stem}"
+        );
+        let (start, _) = a.interface.push.push_range.expect("pushed fields");
+        let base = crate::lower::push::COMMAND_TESSELLATION_BASE;
+        assert!(start >= base, "{stem}: {start}");
+        let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_evaluation(
+            &words,
+            crate::spv::ExecutionMode::Quads,
+            &[
+                TessellationStage::CONTROL_POINT_LOCATION,
+                TessellationStage::CONTROL_POINT_COUNT_LOCATION,
+            ],
+        );
+        let mut inputs = LoweringInputs::new();
+        inputs.vertex_fetch = Some(projection.clone());
+        inputs.indirect_range = true;
+        let commands = compile_bitcode(
+            &bc,
+            EntryRef::Name(ENTRY),
+            &FunctionConstantValues::defaults(),
+            p,
+            &inputs,
+            &mut meter(),
+            SPIRV_WORDS,
+        );
+        match commands {
+            Err(Error::Unsupported(u)) => assert_eq!(
+                (u.feature, u.cause),
+                (
+                    Feature::Tessellation,
+                    Some(Cause::Tessellation(TessellationCause::UncountedPatch))
+                ),
+                "{stem}"
+            ),
+            other => panic!("{stem}: {:?}", other.map(|_| ())),
+        }
+    }
+}
+
 /// An unnormalized 8- or 16-bit integer format is converted into a control point's or a patch
 /// input's `float` attribute, as into a plain vertex function's (an Apple M3 Max answers `UChar4`
 /// 129, 130, 3, 132 as those four floats for each of the three): `tess_triangle_points` with its

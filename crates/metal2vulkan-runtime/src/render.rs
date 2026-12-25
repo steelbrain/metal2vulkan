@@ -2273,6 +2273,7 @@ fn draws(
                         false => FieldValue::TessellationFactorScale,
                     }
                 }
+                PushField::PatchControlPoints => FieldValue::PatchControlPoints,
                 PushField::PatchIndexAddress => FieldValue::PatchIndices,
                 PushField::ControlPointIndexAddress => FieldValue::ControlPointIndices,
                 // The encoder's reference, which a fragment function under the private alpha test

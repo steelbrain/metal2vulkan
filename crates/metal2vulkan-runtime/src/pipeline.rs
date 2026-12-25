@@ -1269,6 +1269,9 @@ pub(crate) enum FieldValue {
     /// An `f32`: a patch command's own factor scale, as the control stage of a state made for
     /// indirect command buffers reads it: a direct draw's is 1.
     CommandFactorScale,
+    /// A `u32`: a patch draw's `numberOfPatchControlPoints`, from 1 to 32, which the control stage
+    /// of a post-tessellation vertex function that states no count of control points reads.
+    PatchControlPoints,
     /// A `u64`: the address of a patch draw's patch index buffer plus its offset
     /// (`patchIndexBuffer`, `patchIndexBufferOffset`), 0 for a draw without one, from which a
     /// post-tessellation vertex function's control stage reads each patch's `[[patch_id]]` at

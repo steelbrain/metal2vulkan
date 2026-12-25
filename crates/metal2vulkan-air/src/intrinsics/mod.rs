@@ -181,6 +181,10 @@ pub enum AirIntrinsic {
     /// `air.is_{device,thread,threadgroup}_pointer`: which address space a generic pointer points
     /// into (MSL 4.1).
     PointerSpace(PointerSpace),
+    /// `air.get_num_patch_control_points`: `i16 ()`, `patch_control_point<T>::size()` in a
+    /// post-tessellation function that states no count of control points (`[[patch(quad)]]`): the
+    /// draw's `numberOfPatchControlPoints`. Where the function states one, Metal's compiler folds it.
+    PatchControlPoints,
 }
 
 impl AirIntrinsic {
@@ -205,6 +209,9 @@ impl AirIntrinsic {
             return Atomic::parse(r).map(AirIntrinsic::Atomic);
         }
         use AirIntrinsic as A;
+        if rest == "get_num_patch_control_points" {
+            return Some(A::PatchControlPoints);
+        }
         if let Some(i) = Intersect::parse(rest) {
             return Some(A::Intersect(i));
         }
@@ -305,6 +312,9 @@ impl AirIntrinsic {
             AirIntrinsic::OpenClMath(math) => math.signature(),
             AirIntrinsic::GroupCopy(copy) => copy.signature(),
             AirIntrinsic::PointerSpace(p) => p.signature(),
+            AirIntrinsic::PatchControlPoints => {
+                Signature::new(Operand::Num(NumTy::scalar(Elem::I16)), &[])
+            }
         }
     }
 
@@ -393,8 +403,6 @@ pub const UNDECODED: &[(&str, &str, Option<Feature>)] = &[
         None,
     ),
     ("air.get_stride_private_tensor.", TENSOR_ELEMENTS, None),
-    // `patch_control_point<T>::size()` in a post-tessellation function that states no count.
-    ("air.get_num_patch_control_points", OPEN_PATCH, None),
     // MSL's `__builtin_trap`: a call, then `unreachable`.
     ("llvm.trap", TRAP, None),
 ];
@@ -402,12 +410,6 @@ pub const UNDECODED: &[(&str, &str, Option<Feature>)] = &[
 /// The reason the reads of a tensor's elements and strides are [`UNDECODED`].
 const TENSOR_ELEMENTS: &str = "a tensor is built for MetalPerformancePrimitives' matmul2d alone, \
                                whose lowering reads its elements itself";
-
-/// The reason the count of a patch's control points is [`UNDECODED`].
-const OPEN_PATCH: &str = "the control points of a patch whose function states no count \
-                          (`[[patch(quad)]]`): which count Metal answers, the draw's or the \
-                          descriptor's, is not measured; where the function states one, Metal's \
-                          compiler folds it";
 
 /// The reason `llvm.trap` is [`UNDECODED`].
 const TRAP: &str = "MSL and Metal's headers do not define a reached trap; a trap that survives \

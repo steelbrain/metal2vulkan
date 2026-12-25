@@ -951,9 +951,8 @@ pub enum TessellationCause {
     /// A post-tessellation vertex function that uses SIMD-group semantics, a SIMD-group builtin or
     /// operation of any kind, which the evaluation stage does not model.
     SimdGroup,
-    /// A patch that states no control-point count (`[[patch(kind)]]`, a patch of the draw's
-    /// count) or a count of 0: the control stage fetches each patch's control points with their
-    /// count compiled in, and no pipeline is keyed on a draw's count.
+    /// A function made for indirect command buffers whose patch states no control-point count
+    /// (`[[patch(kind)]]`, a patch of the draw's count): no command's record holds the count.
     UncountedPatch,
     /// An attribute outside the patch input of a post-tessellation vertex function: a vertex
     /// input, which is not a post-tessellation input Metal defines.

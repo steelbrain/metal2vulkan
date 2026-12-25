@@ -475,14 +475,17 @@ pub struct StageInterface {
 /// [`TessellationStage::BASE_INSTANCE_LOCATION`], and, where it writes the primitive ID's
 /// varying, the patch's position at [`TessellationStage::PATCH_POSITION_LOCATION`], and under
 /// `LoweringInputs::indirect_records` the patch's command at
-/// [`TessellationStage::COMMAND_LOCATION`], which the control stage writes.
+/// [`TessellationStage::COMMAND_LOCATION`], and, where the function states no count of control
+/// points and reads it, the draw's at [`TessellationStage::CONTROL_POINT_COUNT_LOCATION`], which the
+/// control stage writes.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TessellationStage {
     pub domain: PatchDomain,
     /// `[[patch(_, N)]]`: the control points of each patch the function reads (0 when the
-    /// function does not state it).
+    /// function does not state it: the draw's `numberOfPatchControlPoints`, which the control stage
+    /// reads at `PushField::PatchControlPoints`).
     pub control_points: u32,
 }
 
@@ -501,12 +504,16 @@ impl TessellationStage {
     pub const PATCH_POSITION_LOCATION: u32 = 3;
     /// The patch input holding the element of each of the patch's control points: a `uvec4` array
     /// of `ceil(N / 4)` elements, control point `k`'s element in component `k % 4` of element `k /
-    /// 4`, from this location on.
+    /// 4`, from this location on. `N` is Metal's most, 32, where the function states no count: the
+    /// elements past the draw's count are its last control point's.
     pub const CONTROL_POINT_LOCATION: u32 = 4;
     /// The patch input holding the indirect command the patch's draw is, its index in its buffer,
     /// under `LoweringInputs::indirect_records`: past the most control points'
     /// elements (Metal's 32).
     pub const COMMAND_LOCATION: u32 = 12;
+    /// The patch input holding the draw's count of control points a patch, of a function that
+    /// states none.
+    pub const CONTROL_POINT_COUNT_LOCATION: u32 = 13;
 
     /// The evaluation stage of a `domain` patch of `control_points` control points.
     pub fn new(domain: PatchDomain, control_points: u32) -> TessellationStage {

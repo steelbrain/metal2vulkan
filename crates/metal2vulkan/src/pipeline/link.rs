@@ -310,7 +310,7 @@ fn check_push_base(ifaces: &[&StageInterface]) -> Result<(), Error> {
     if vertex.stage != Stage::Vertex || fragment.stage != Stage::Fragment {
         return Ok(());
     }
-    let vertex_end = crate::lower::push::fragment_base(&vertex.push, vertex.tessellation.is_some());
+    let vertex_end = crate::lower::push::fragment_base(&vertex.push, vertex.tessellation);
     match fragment.push.push_range {
         Some((start, _)) if start < vertex_end => {
             Err(Error::InvalidDescriptor(DescriptorError::PushBase {

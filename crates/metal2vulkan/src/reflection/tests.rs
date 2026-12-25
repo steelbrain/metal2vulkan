@@ -14,7 +14,7 @@ use super::{
     FunctionReflection, PointerType, RenderPipelineReflection, StructType, TextureReferenceType,
 };
 use crate::budget::Budget;
-use crate::error::{Cause, DescriptorError, DiagName, Error, Feature, Needs, TessellationCause};
+use crate::error::{DescriptorError, DiagName, Error, Feature, RuntimeInput};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::{
     AttributeFormat, DataType, PixelFormat, StepFunction, TextureType, VertexFormat,
@@ -1791,8 +1791,7 @@ fn module_function_properties_match_metal() {
 
 /// A raw module's post-tessellation function whose patch states no count (`[[patch(quad)]]`,
 /// `patch_any`, `types_quad_any` word for word) answers its metallib's properties from its AIR: a
-/// quad patch of no count. Its compile refuses `Tessellation` `NotImplemented`: the control stage
-/// compiles each patch's count in, and no pipeline is keyed on the draw's.
+/// quad patch of no count, whose compile asks for the vertex descriptor.
 #[test]
 fn a_module_patch_without_a_count_answers_as_its_metallib() {
     let bc = fixture("patch_any");
@@ -1810,20 +1809,15 @@ fn a_module_patch_without_a_count_answers_as_its_metallib() {
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     assert_eq!(constants, ["functionConstants count=0"]);
     assert!(f.function_constants_dictionary().expect("none").is_empty());
+    // Its control points are the vertex descriptor's to place, as any patch's.
     let device = lavapipe();
-    match device.compile_function(
+    let compiled = device.compile_function(
         &FunctionDescriptor::new(f),
         &crate::pipeline::LoweringInputs::new(),
         &Budget::standard(),
-    ) {
-        Err(Error::Unsupported(u)) => assert_eq!(
-            (u.feature, u.needs, u.cause),
-            (
-                Feature::Tessellation,
-                Needs::NotImplemented,
-                Some(Cause::Tessellation(TessellationCause::UncountedPatch))
-            )
-        ),
+    );
+    match compiled {
+        Err(Error::NeedsInput(RuntimeInput::VertexDescriptor { .. })) => {}
         other => panic!("{:?}", other.map(|_| ())),
     }
 }

@@ -35,7 +35,10 @@
 //!   buffer's index there. An index `k` outside `[0, N)`, undefined in Metal, reads control point
 //!   `N - 1`'s element. A field whose layout has the `Constant` step function reads no element:
 //!   the attribute's offset alone, the same for every control point of every patch, as Metal
-//!   fetches it once (measured on an Apple M3 Max: each control point reads element 0). A member no
+//!   fetches it once (measured on an Apple M3 Max: each control point reads element 0). A function
+//!   that states no `N` (`[[patch(quad)]]`) has the draw's `numberOfPatchControlPoints`, which the
+//!   control stage hands it at `TessellationStage::CONTROL_POINT_COUNT_LOCATION` and
+//!   `patch_control_point<T>::size()` (`air.get_num_patch_control_points`) answers. A member no
 //!   instruction reads, and a field Metal marks `air.arg_unused`, is zero and fetches nothing.
 //! - `[[base_instance]]`, which needs `shaderDrawParameters`, is a `uint` patch input at
 //!   the fixed location `TessellationStage::BASE_INSTANCE_LOCATION`, which the control stage
@@ -66,8 +69,8 @@
 //! (`NeedsInput(VertexDescriptor)`), since an evaluation shader has no fixed-function input.
 //!
 //! Refused, `NotImplemented(Tessellation)`: other builtins, an attribute outside the patch input,
-//! a control point read from a function that does not state its
-//! control-point count, a per-instance patch input of step rate above 1, a step function the
+//! a function that does not state its control-point count made for indirect command buffers, whose
+//! commands' records hold no count, a per-instance patch input of step rate above 1, a step function the
 //! attribute's kind does not name, and simdgroup operations (their subgroup support is the
 //! evaluation stage's, which the profile does not model).
 
@@ -78,6 +81,7 @@ use crate::air::abi::{
     AbiInt, Builtin, ControlPointField, ParamBinding, ParamRole, PatchInput, PatchKind,
     Stage as AirStage,
 };
+use crate::air::intrinsics::AirIntrinsic;
 use crate::air::ir::{
     ArgIdx, Body, Callee, Inst, InstId, InstKind, Type, TypeId as AirTypeId, Value,
 };
@@ -179,6 +183,8 @@ pub enum Input {
     Elements,
     /// The indirect command the patch's draw is, a patch input ([`command`]).
     Command,
+    /// The draw's count of control points a patch, a patch input of a function that states none.
+    ControlPoints,
 }
 
 /// Where a used parameter of the evaluation entry comes from.
@@ -235,7 +241,7 @@ impl Reads {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EvalPlan {
     pub domain: PatchDomain,
-    /// `[[patch(_, N)]]` (0 when unstated).
+    /// `[[patch(_, N)]]` (0 when unstated: the draw's).
     pub control_points: u32,
     /// The inputs the module declares.
     pub inputs: BTreeSet<Input>,
@@ -261,6 +267,9 @@ pub enum TessellationStrategy {
         members: Box<[Option<PatchRead>]>,
         ty: DemoteTy,
     },
+    /// `patch_control_point<T>::size()` (`air.get_num_patch_control_points`): the control points of
+    /// each patch, in an integer of `form`.
+    ControlPointCount { form: Form },
 }
 
 impl FamilyStrategy for TessellationStrategy {
@@ -278,6 +287,9 @@ impl FamilyStrategy for TessellationStrategy {
                 })
                 .fold(BufferReach::NONE, BufferReach::union)
                 .qualify("tessellation.control_point"),
+            TessellationStrategy::ControlPointCount { .. } => {
+                "tessellation.control_point_count".into()
+            }
         }
     }
 
@@ -287,6 +299,7 @@ impl FamilyStrategy for TessellationStrategy {
                 .iter()
                 .map(|m| m.map_or(8, |r| r.words()))
                 .fold(32u32, u32::saturating_add),
+            TessellationStrategy::ControlPointCount { .. } => 16,
         }
     }
 }
@@ -438,16 +451,16 @@ pub fn attributes_read(e: &Entry) -> BTreeMap<u32, IoNumeric> {
 }
 
 /// Plan a post-tessellation vertex function: check the profile and record, for each control-point
-/// call, the members of its result the body reads. A patch that states no count
-/// (`[[patch(kind)]]`, a patch of the draw's count) is not implemented: the control stage fetches
-/// each patch's `N` control points with `N` compiled in, and no pipeline is keyed on a draw's count.
+/// call, the members of its result the body reads. A patch that states no count (`[[patch(kind)]]`)
+/// is one of the draw's (`PushField::PatchControlPoints`), which no command's record holds: a
+/// function of one is not implemented for indirect command buffers.
 pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let Some((domain, control_points)) = patch_of(cx.entry) else {
         return Ok(());
     };
-    let Some(control_points) = control_points else {
+    if control_points.is_none() && cx.inputs.indirect_range {
         return Err(not_implemented(TessellationCause::UncountedPatch));
-    };
+    }
     // Without `tessellationShader` the device has no stage to run the function in.
     if !cx.profile.fields().fragment.tessellation_shader {
         return Err(Unsupported::needs(
@@ -459,7 +472,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     let reads = control_point_reads(cx.entry, cx.body);
     cx.families.tessellation.eval = Some(EvalPlan {
         domain,
-        control_points,
+        control_points: control_points.unwrap_or(0),
         inputs: BTreeSet::new(),
         params: Vec::new(),
         reads,
@@ -490,6 +503,14 @@ fn eval<'c>(cx: &'c mut SelectCx<'_>) -> Result<&'c mut EvalPlan, Error> {
         .eval
         .as_mut()
         .ok_or_else(|| invariant("a tessellation input of an entry without a patch"))
+}
+
+/// Declare the draw's count of control points where the function states none.
+fn counted(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    match eval(cx)?.control_points {
+        0 => declares(cx, Input::ControlPoints),
+        _ => Ok(()),
+    }
 }
 
 /// The form of an interface value of AIR type `ty`: a scalar or 2-4-lane vector held in 32 bits
@@ -699,7 +720,8 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
     Ok(())
 }
 
-/// Select a call to the entry's control-point function (routed here by `select::route`).
+/// Select a call to the entry's control-point function, or of a patch's count of control points
+/// (routed here by `select::route`).
 pub fn select(
     cx: &mut SelectCx<'_>,
     at: InstId,
@@ -708,6 +730,18 @@ pub fn select(
     let InstKind::Call(call) = &inst.kind else {
         return Err(invariant("a tessellation instruction that is not a call"));
     };
+    if let Callee::Air { op, .. } = &call.callee {
+        return match (op, cx.families.tessellation.eval.is_some()) {
+            (AirIntrinsic::PatchControlPoints, true) => {
+                let form = int_scalar(form_on(cx.entry, cx.profile, inst.ty)?)?;
+                counted(cx)?;
+                Ok(TessellationStrategy::ControlPointCount { form })
+            }
+            // A function without a patch has no control points to count.
+            (AirIntrinsic::PatchControlPoints, false) => Err(not_lowered()),
+            _ => Err(invariant("an operation tessellation does not own")),
+        };
+    }
     let Callee::Direct(f) = call.callee else {
         return Err(invariant("a control-point fetch that is not a direct call"));
     };
@@ -754,9 +788,9 @@ pub fn select(
         let form = io_form(cx, member)?;
         out.push(Some(pulled_read(cx, attribute, Kind::ControlPoint, form)?));
     }
-    // The control stage hands each of `N` control points' elements: without `N` there is none.
-    if out.iter().any(Option::is_some) && eval(cx)?.control_points == 0 {
-        return Err(not_implemented(TessellationCause::UncountedPatch));
+    // A control-point index is held to the patch's last.
+    if (out.iter().flatten()).any(|r| r.element == Element::ControlPoint) {
+        counted(cx)?;
     }
     Ok(TessellationStrategy::ControlPoint {
         members: out.into_boxed_slice(),
@@ -810,15 +844,27 @@ pub fn declare(
                 mb.fixed_io(at, IoDir::Input, ty, true)?
             }
             Input::Command => flat(mb, TessellationStage::COMMAND_LOCATION)?,
+            Input::ControlPoints => flat(mb, TessellationStage::CONTROL_POINT_COUNT_LOCATION)?,
         };
         d.0.insert(input, g);
     }
     Ok(d)
 }
 
-/// The `uvec4[ceil(n / 4)]` that holds `n` control points' elements
-/// (`TessellationStage::CONTROL_POINT_LOCATION`).
+/// The control points whose elements the control stage hands a function of `[[patch(_, n)]]`: `n`,
+/// or the most a patch has, 32 (`maxTessellationPatchSize` of Metal's draws), where it states none
+/// (0).
+pub fn handed_control_points(n: u32) -> u32 {
+    match n {
+        0 => 32,
+        n => n,
+    }
+}
+
+/// The `uvec4[ceil(n / 4)]` that holds the elements of the control points handed a function of
+/// `[[patch(_, n)]]` ([`handed_control_points`], `TessellationStage::CONTROL_POINT_LOCATION`).
 pub fn element_array(mb: &mut ModuleBuilder, n: u32) -> BResult<TypeId> {
+    let n = handed_control_points(n);
     let u32_ = mb.uint_ty(32)?;
     let v4 = mb.ty(SType::Vector { elem: u32_, len: 4 })?;
     let len = mb.scalar_const(u32_, u64::from(n.div_ceil(4)))?;
@@ -945,6 +991,28 @@ pub fn param_value(
     }
 }
 
+/// The control points of each patch: the stated count, or the draw's, loaded here.
+fn control_points(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let eval = cx.plan.families.tessellation.eval.as_ref();
+    match eval.map_or(0, |e| e.control_points) {
+        0 => load(cx, fb, Input::ControlPoints),
+        n => fb.u32_value(n),
+    }
+}
+
+/// The last control point of each patch, `N - 1`.
+fn last_control_point(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let eval = cx.plan.families.tessellation.eval.as_ref();
+    match eval.map_or(0, |e| e.control_points) {
+        0 => {
+            let n = load(cx, fb, Input::ControlPoints)?;
+            let one = fb.u32_value(1)?;
+            fb.binary(BinOp::ISub, n, one)
+        }
+        n => fb.u32_value(n - 1),
+    }
+}
+
 /// Emit instruction `id` under strategy `s`.
 pub fn emit(
     cx: &mut EmitCx<'_>,
@@ -952,9 +1020,17 @@ pub fn emit(
     id: InstId,
     s: &TessellationStrategy,
 ) -> BResult<()> {
-    let TessellationStrategy::ControlPoint { members, ty } = s;
     let Some(v) = cx.plan.values.inst(id) else {
         return Err(cx.fail(format!("{id:?} is out of range")));
+    };
+    let (members, ty) = match s {
+        TessellationStrategy::ControlPoint { members, ty } => (members, ty),
+        TessellationStrategy::ControlPointCount { form } => {
+            let n = control_points(cx, fb)?;
+            let n = ops::mask(fb, *form, n)?;
+            cx.define(v, n);
+            return Ok(());
+        }
     };
     let inst = cx.body.insts.get(id);
     let index = match inst.map(|i| &i.kind) {
@@ -964,13 +1040,6 @@ pub fn emit(
     let Some(index) = index.and_then(|i| cx.plan.values.id(i)) else {
         return Err(cx.fail(format!("{id:?} is not a control-point call")));
     };
-    let n = cx
-        .plan
-        .families
-        .tessellation
-        .eval
-        .as_ref()
-        .map_or(0, |e| e.control_points);
     let DemoteTy::Composite(parts) = ty else {
         return Err(cx.fail("a control-point struct that is not a composite"));
     };
@@ -982,7 +1051,7 @@ pub fn emit(
         .any(|r| r.element == Element::ControlPoint);
     let element = if per_point {
         let k = cx.operand(fb, index)?;
-        let last = fb.u32_value(n.saturating_sub(1))?;
+        let last = last_control_point(cx, fb)?;
         let k = fb.glsl(GlslOp::UMin, &[k, last])?;
         let two = fb.u32_value(2)?;
         let quad = fb.binary(BinOp::ShiftRightLogical, k, two)?;

@@ -50,7 +50,10 @@
 //! `ControlPointIndexAddress` plus `(p · N + k) · size`, unchecked, a `ushort` from the word that
 //! holds it (Metal probes on an M4, with and without a patch index buffer, direct and indirect).
 //! The control stage hands each element to the evaluation stage, which fetches the control point's
-//! attributes there (`lower::tessellation`). Metal's validation stops a
+//! attributes there (`lower::tessellation`). Of a function that states no count, `N` is the draw's
+//! `numberOfPatchControlPoints` (an Apple M3 Max draws patches of 4 and of 5 through one state), at
+//! the pushed `PatchControlPoints`: the stage hands the elements of the most control points a patch
+//! has, 32, those past `N` the last one's, so it reads no index past the patch's, and hands `N` too. Metal's validation stops a
 //! direct draw whose `(patchStart + patchCount) · N` indices pass the buffer; a patch index
 //! buffer's patch indices are not checked against it, and an indirect draw is not checked (probe
 //! 14e).
@@ -115,7 +118,9 @@
 //! instance stride and the scale, within [`PUSH_BYTES`]; a control-point index type with a
 //! per-instance step or a scale is not implemented ([`address_fits`], [`super::control_plan`]).
 //! A state made for indirect command buffers pushes its command's scale beside the control-point
-//! indices' address too, past the rest, within [`COMMAND_PUSH_BYTES`].
+//! indices' address too, past the rest, within [`COMMAND_PUSH_BYTES`]. A function that states no
+//! count of control points has the draw's pushed at the same place, and no state of it is made for
+//! indirect command buffers (`lower::tessellation::plan_entry`).
 //! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
 //! stage binds nothing.
 //!
@@ -139,8 +144,8 @@
 //! `[[instance_id]]` does). These are A-track readings.
 
 use crate::lower::stage_io::record;
-use crate::lower::tessellation::element_array;
 use crate::lower::tessellation::factors;
+use crate::lower::tessellation::{element_array, handed_control_points};
 use crate::metal::{
     TessellationControlPointIndexType as IndexType, TessellationFactorStepFunction as Step,
     TessellationPartitionMode as Partition, Winding,
@@ -164,7 +169,8 @@ use crate::spirv::ir::{
 pub const PUSH_BYTES: u32 = 24;
 
 /// The most bytes of the push range of a control stage whose state is made for indirect command
-/// buffers and which reads no record: its command's scale past the three addresses.
+/// buffers and which reads no record: its command's scale past the three addresses. The bytes of one
+/// whose function states no count of control points: the draw's count there.
 pub const COMMAND_PUSH_BYTES: u32 = 28;
 
 /// The stage's push fields (the module docs), for step function `step`, a scale enabled
@@ -249,8 +255,7 @@ pub struct Control {
     /// The byte offset of the first push field: 0 until link places the range
     /// ([`super::push_offset`]).
     pub push_offset: u32,
-    /// The `N` of the function's `[[patch(_, N)]]` (0 when unstated: the evaluation stage then
-    /// reads no control point, and the stage hands no element).
+    /// The `N` of the function's `[[patch(_, N)]]` (0 when unstated: the draw's).
     pub control_points: u32,
     /// `tessellationControlPointIndexType`.
     pub index_type: IndexType,
@@ -273,10 +278,15 @@ impl Control {
     }
 
     /// The stage's push fields ([`address_fields`]): a command's scale among them unless the
-    /// command's record holds it.
+    /// command's record holds it, and the draw's count of control points past the rest where the
+    /// function states none.
     pub fn fields(&self) -> Vec<(PushField, u32)> {
         let scale = self.scale_enabled || (self.commands && !self.records);
-        address_fields(self.step, scale, self.index_type, self.records)
+        let mut fields = address_fields(self.step, scale, self.index_type, self.records);
+        if self.control_points == 0 {
+            fields.push((PushField::PatchControlPoints, PUSH_BYTES));
+        }
+        fields
     }
 
     /// Bytes and alignment of the stage's push range: its [`fields`](Self::fields), 8-aligned for
@@ -374,12 +384,12 @@ impl Control {
 /// Where the control stage reads what a draw pushes: the push block, with the member of each of
 /// [`address_fields`] at its field's place in `members` (the factors' address at 0, the instance
 /// stride at 1, the scale at 2, the patch indices' address at 3, the records' layout at 4 and the
-/// control-point indices' at 5; the records' address at 0 in place of the factors', and the
+/// control-point indices' at 5, the draw's count of control points at 6; the records' address at 0 in place of the factors', and the
 /// multi-draw's first command at 3 in place of the patch indices'); and, once the stage has found it, its command's record with the layout.
 #[derive(Clone, Copy, Debug)]
 pub struct Sources {
     pub push: GlobalId,
-    pub members: [u32; 6],
+    pub members: [u32; 7],
     pub record: Option<(Value, Value)>,
 }
 
@@ -406,13 +416,14 @@ pub fn declare_sources(mb: &mut ModuleBuilder, c: &Control) -> BResult<Sources> 
     let u32_ = mb.uint_ty(32)?;
     let f32_ = mb.f32_ty()?;
     let u64_ = mb.uint_ty(64)?;
-    let mut members = [0; 6];
+    let mut members = [0; 7];
     for (field, at) in c.fields() {
         let (k, ty) = match field {
             PushField::TessellationFactorInstanceStride => (1, u32_),
             PushField::TessellationFactorScale => (2, f32_),
             PushField::PatchIndexAddress => (3, u64_),
             PushField::ControlPointIndexAddress => (5, u64_),
+            PushField::PatchControlPoints => (6, u32_),
             PushField::IndirectLayout => (4, u32_),
             PushField::IndirectBase => (3, u32_),
             _ => (0, u64_),
@@ -545,28 +556,48 @@ pub fn patch_index(fb: &mut FunctionBuilder<'_>, src: &Sources, position: Value)
     Ok(merged.0[0])
 }
 
-/// The elements of the `c.control_points` control points of the patch whose index is `patch`
+/// The elements of the control points of the patch whose index is `patch`
 /// (the module docs): control point `k`'s is `patch · N + k` (wrapping `u32`), or, with a
 /// control-point index type, the index at the pushed `ControlPointIndexAddress` plus `e · size`,
-/// unchecked: a `ushort` from the word that holds it.
+/// unchecked: a `ushort` from the word that holds it. `N` is `c.control_points`, or the draw's count
+/// `drawn` where the function states none: then 32 elements, those past `N` its last one's.
 pub fn elements(
     fb: &mut FunctionBuilder<'_>,
     c: &Control,
     src: &Sources,
     patch: Value,
+    drawn: Option<Value>,
 ) -> BResult<Vec<Value>> {
-    let n = fb.u32_value(c.control_points)?;
+    let n = match drawn {
+        Some(n) => n,
+        None => fb.u32_value(c.control_points)?,
+    };
     let first = fb.binary(BinOp::IMul, patch, n)?;
+    let last = match drawn {
+        Some(n) => {
+            let one = fb.u32_value(1)?;
+            Some(fb.binary(BinOp::ISub, n, one)?)
+        }
+        None => None,
+    };
+    let count = handed_control_points(c.control_points);
+    let element = |fb: &mut FunctionBuilder<'_>, k: u32| {
+        let k = fb.u32_value(k)?;
+        let k = match last {
+            Some(last) => fb.glsl(GlslOp::UMin, &[k, last])?,
+            None => k,
+        };
+        fb.binary(BinOp::IAdd, first, k)
+    };
     if c.index_type != IndexType::None {
         let base = source_address(fb, src, 5, 16)?;
         let size = match c.index_type {
             IndexType::UInt16 => 2,
             _ => 4,
         };
-        let mut out = Vec::with_capacity(c.control_points as usize);
-        for k in 0..c.control_points {
-            let k = fb.u32_value(k)?;
-            let e = fb.binary(BinOp::IAdd, first, k)?;
+        let mut out = Vec::with_capacity(count as usize);
+        for k in 0..count {
+            let e = element(fb, k)?;
             let at = scaled_address(fb, base, e, size)?;
             if size == 4 {
                 out.push(address_word(fb, at)?);
@@ -588,12 +619,7 @@ pub fn elements(
         }
         return Ok(out);
     }
-    let mut out = Vec::with_capacity(c.control_points as usize);
-    for k in 0..c.control_points {
-        let k = fb.u32_value(k)?;
-        out.push(fb.binary(BinOp::IAdd, first, k)?);
-    }
-    Ok(out)
+    (0..count).map(|k| element(fb, k)).collect()
 }
 
 /// The tessellation levels of the patch at `position` (the draw's `patchStart` plus the patch's
@@ -874,13 +900,15 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
         u32_,
         true,
     )?;
-    let elements_out = match c.control_points {
-        0 => None,
-        n => {
-            let ty = element_array(&mut mb, n)?;
-            let at = TessellationStage::CONTROL_POINT_LOCATION;
-            Some(mb.fixed_io(at, IoDir::Output, ty, true)?)
+    let ty = element_array(&mut mb, c.control_points)?;
+    let at = TessellationStage::CONTROL_POINT_LOCATION;
+    let elements_out = mb.fixed_io(at, IoDir::Output, ty, true)?;
+    let count_out = match c.control_points {
+        0 => {
+            let at = TessellationStage::CONTROL_POINT_COUNT_LOCATION;
+            Some(mb.fixed_io(at, IoDir::Output, u32_, true)?)
         }
+        _ => None,
     };
     let outer_ty = float_array(&mut mb, 4)?;
     let inner_ty = float_array(&mut mb, 2)?;
@@ -919,24 +947,27 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
         src.record = Some((record, layout));
     }
     let patch = patch_index(&mut fb, &src, position)?;
+    let count = match count_out {
+        Some(to) => Some((to, push_word(&mut fb, src.push, src.members[6])?)),
+        None => None,
+    };
     let carried = [
         (patch_io.1, patch),
         (instance_io.1, instance),
         (position_out, position),
     ];
-    for (to, v) in carried.into_iter().chain(base).chain(command) {
+    for (to, v) in carried.into_iter().chain(base).chain(command).chain(count) {
         let dst = fb.module().global_value(to)?;
         fb.store(dst, v, MemAccess::default())?;
     }
     // Control point `k`'s element in component `k % 4` of element `k / 4`.
-    if let Some(to) = elements_out {
-        let base = fb.module().global_value(to)?;
-        for (k, v) in elements(&mut fb, c, &src, patch)?.into_iter().enumerate() {
-            let quad = fb.u32_value(k as u32 / 4)?;
-            let lane = fb.u32_value(k as u32 % 4)?;
-            let ptr = fb.access_chain(base, &[quad, lane])?;
-            fb.store(ptr, v, MemAccess::default())?;
-        }
+    let base = fb.module().global_value(elements_out)?;
+    let drawn = count.map(|(_, n)| n);
+    for (k, v) in (elements(&mut fb, c, &src, patch, drawn)?.into_iter()).enumerate() {
+        let quad = fb.u32_value(k as u32 / 4)?;
+        let lane = fb.u32_value(k as u32 % 4)?;
+        let ptr = fb.access_chain(base, &[quad, lane])?;
+        fb.store(ptr, v, MemAccess::default())?;
     }
     let (outer_levels, inner_levels) = levels(&mut fb, c, &src, position, instance)?;
     for (array, values) in [(outer, outer_levels), (inner, inner_levels)] {

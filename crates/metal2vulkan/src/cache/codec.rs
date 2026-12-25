@@ -856,7 +856,7 @@ codec_enum! {
     PushField {
         DispatchRegion,
         SlotBindOffset(f0), SlotGuestBase(f0), VertexBufferStride(f0), StageInRegion,
-        TessellationFactorInstanceStride, TessellationFactorScale,
+        TessellationFactorInstanceStride, TessellationFactorScale, PatchControlPoints,
         TextureLevels(f0), InstanceCount(f0),
         ViewportCount, RenderTargetArrayLength,
         StageInStride(f0),

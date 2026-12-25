@@ -42,7 +42,8 @@
 //!   tessellation factors' Metal address and the patch indices' (0 for the null pointer), which an
 //!   execution pushes where the pipeline's control stage reads them, each patch one control point
 //!   of a patch list as a direct patch draw's. The control-point count is not read: the function's
-//!   own `[[patch(_, N)]]` count is what Metal draws. Neither is the factors' instance stride, read
+//!   own `[[patch(_, N)]]` count is what Metal draws, and a function that states none is made for no
+//!   indirect command buffer (`TessellationCause::UncountedPatch`). Neither is the factors' instance stride, read
 //!   only under a per-instance factor step function, which the runtime refuses at the pipeline
 //!   state. The factor scale, which Metal multiplies the factors by whatever the pipeline state's
 //!   `tessellationFactorScaleEnabled`, is written as the control stage takes it

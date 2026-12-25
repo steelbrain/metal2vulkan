@@ -8129,6 +8129,10 @@ cache is answered compile-required on both.
   `Error::Translation` naming `Tessellation` of `IndexedPatchFactors`: the control stage's 24 push
   bytes hold the addresses of the factors, the patch indices and the control-point indices, and
   leave no room for the instance stride or the scale. Metal draws both.
+- A state made for indirect command buffers whose post-tessellation vertex function states no count
+  of control points (`[[patch(quad)]]`) is refused at creation on every device, an
+  `Error::Translation` naming `Tessellation` of `UncountedPatch`: no command's record holds the
+  count of its patches. Metal draws it.
 - A fragment function with imageblock data, an input or an output declared `[[imageblock_data]]`, is
   refused at creation on every device, an `Error::Translation` naming `Imageblocks`
   (`NotImplemented`): the translator has no form for it.
@@ -8788,10 +8792,9 @@ cache is answered compile-required on both.
   state or a binding as every field is, so a patch draw records what a plain draw of the same
   bindings records. The factor buffer counts among the draw's reads as an index buffer does (a
   Managed one's device copy brought up to date first), and the command buffer keeps it until it
-  retires. The draw's `numberOfPatchControlPoints` changes nothing: the function's own count is
-  what Metal draws. A function that states no count (`[[patch(quad)]]`) and reads
-  `patch_control_point<T>::size()` is the translator's refusal (`UnknownIntrinsic`, naming
-  `air.get_num_patch_control_points`). A patch draw with a state that is not post-tessellation, or a draw of
+  retires. The draw's `numberOfPatchControlPoints` is each patch's count for a function that
+  states none (`[[patch(quad)]]`), pushed with the addresses and taken as 1 below 1 and as 32 past
+  it; for any other it changes nothing: the function's own count is what Metal draws. A patch draw with a state that is not post-tessellation, or a draw of
   primitives with one that is, is `Refusal::PatchDraw`; a patch draw with no factor buffer
   `Refusal::NoTessellationFactorBuffer`; factors at an odd byte
   `Refusal::TessellationFactorOffset` (an offset 2 past a multiple of 4, which Metal's validation

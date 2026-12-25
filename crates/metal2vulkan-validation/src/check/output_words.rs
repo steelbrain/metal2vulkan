@@ -1507,6 +1507,7 @@ fn writes_through(callee: &Callee) -> bool {
                 | AirIntrinsic::Fragment(_)
                 | AirIntrinsic::Interpolate(_)
                 | AirIntrinsic::PointerSpace(_)
+                | AirIntrinsic::PatchControlPoints
         ),
         Callee::Llvm { op, .. } => matches!(
             op,
@@ -1584,7 +1585,8 @@ fn callee_families(callee: &Callee) -> Families {
             | AirIntrinsic::MaskVote(_)
             | AirIntrinsic::FunctionConstant(_)
             | AirIntrinsic::WorkItem(_)
-            | AirIntrinsic::PointerSpace(_) => Families::NONE,
+            | AirIntrinsic::PointerSpace(_)
+            | AirIntrinsic::PatchControlPoints => Families::NONE,
             _ => one(F::Unknown),
         },
         Callee::Llvm { op, .. } => match op {
