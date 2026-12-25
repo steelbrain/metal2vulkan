@@ -192,6 +192,7 @@ pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
 pub mod pass_bound_pairs;
 pub mod pass_bytes;
+pub mod pass_nil_attachments;
 pub mod pass_sequence_actions;
 pub mod pass_start_reads;
 pub mod pass_unattached_between;
@@ -539,6 +540,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         private_render_state::all(),
         render_passes::all(),
         draw_facts::all(),
+        boxed(pass_nil_attachments::all()),
         stage_in_unread::all(),
         blit_indirect_commands::all(),
         boxed([blit_draw_commands::BlitDrawCommands]),
