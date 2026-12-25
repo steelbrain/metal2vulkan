@@ -36,7 +36,11 @@
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
 //! touches the file's modification time; each write removes the entries past [`STAGE_BOUNDS`],
-//! oldest use first, and the temporary files over a minute old that writes cut short left. Nothing
+//! oldest use first, and the temporary files over a minute old that writes cut short left. An
+//! entry a consumer had filled as a guess, before the program asked for its pipeline
+//! ([`Device::fill_guessed_stage`]), is written with a time [`GUESS_AGE`] back, so every guess no
+//! make has used goes before any used entry, the oldest guess first; the first hit makes it a used
+//! entry as any other. Nothing
 //! of an entry stays in memory past the call that reads or writes it, but for a fill's data the
 //! directory did not take, as on a full disk: the device holds the last [`UNWRITTEN`] of those
 //! ([`Unwritten`]), and each make from one tries the directory again.
@@ -70,7 +74,9 @@
 //! frame back: each the magic `m2vstage`, the wire version, the payload's length and its checksum,
 //! then the payload. A reply of another wire version is [`StageFill::Version`].
 
-use crate::cache::{checksum, frame, hex, is_stale_temp, read_whole, unframe, write_whole};
+use crate::cache::{
+    checksum, frame, hex, is_stale_temp, read_whole, unframe, write_whole, write_whole_as_of,
+};
 use crate::counters::{Gauge, Metric, Origin};
 use crate::device::{Core, Device, DeviceOptions};
 use crate::error::{Error, Gap, StageGap};
@@ -86,15 +92,21 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-/// The bytes and the entries the `stages/` directory holds at most: 256 MiB and 32 entries,
-/// sixteen heavy kernels at two pipelines each at about 7.6 MB, the largest entry measured (an RTX
-/// 2080's, NVIDIA 620.70.06).
+/// The bytes and the entries the `stages/` directory holds at most: 256 MiB and 256 entries. The
+/// bytes bound the disk: 35 entries of 7,594,869 bytes of data, the largest measured (an RTX 2080's,
+/// NVIDIA 620.70.06). The count bounds the files a write lists where they are small, a breach's
+/// entry being at most 72 bytes.
 pub(crate) const STAGE_BOUNDS: StageBounds = StageBounds {
     bytes: 256 << 20,
-    entries: 32,
+    entries: 256,
 };
+
+/// How far back a guess's entry is dated as it is written ([`keep`]): 30 years, longer than
+/// any entry has gone unused, and, from any date after 2009, a time every file system can hold (FAT's
+/// begin with 1980).
+pub(crate) const GUESS_AGE: Duration = Duration::from_secs(30 * 365 * 24 * 60 * 60);
 
 /// The fills' data a device holds that its cache directory did not take: 4, about 30 MB at the
 /// largest entry measured ([`STAGE_BOUNDS`]).
@@ -116,6 +128,15 @@ impl Unwritten {
         held.drain(..past);
     }
 
+    /// Holds `data` as key `key`'s where there is room and none is held for it, as the first to go:
+    /// a guess drops no fill that was asked for.
+    pub(crate) fn hold_guess(&self, key: &[u8; 32], data: Vec<u8>) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.len() < UNWRITTEN && held.iter().all(|(of, _)| of != key) {
+            held.insert(0, (*key, data));
+        }
+    }
+
     /// Key `key`'s data, where it is held.
     pub(crate) fn get(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -130,7 +151,7 @@ impl Unwritten {
 }
 
 /// The keys of the pipelines whose entry's data the driver answered compile-required for on a
-/// device, the last 32 of them, as many as the directory holds entries: their makes there are
+/// device, the last 256 of them, as many as the directory holds entries: their makes there are
 /// refused at once (the module docs).
 #[derive(Default)]
 pub(crate) struct Unloaded(Mutex<Vec<[u8; 32]>>);
@@ -150,6 +171,15 @@ impl Unloaded {
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         kept.contains(key)
     }
+}
+
+/// Whether the program asked for the pipeline an entry is kept for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Need {
+    /// A make of the program was refused for want of the entry.
+    Asked,
+    /// The consumer guessed that one will be ([`Device::fill_guessed_stage`]).
+    Guessed,
 }
 
 /// The bounds of the `stages/` directory.
@@ -677,8 +707,43 @@ impl Device {
     pub fn fill_stage(
         &self,
         request: &StageRequest,
+        to_helper: impl Write,
+        from_helper: impl Read,
+    ) -> Result<StageSpans, StageFill> {
+        self.fill(request, to_helper, from_helper, Need::Asked)
+    }
+
+    /// No Metal counterpart: as [`fill_stage`](Self::fill_stage), for a pipeline the consumer
+    /// guesses the program will ask for and it has not. The entry, a failed compile's breach
+    /// included, counts as used longer ago than every used one until a make uses it, so where the
+    /// `stages/` directory is past its bounds the guesses no make has used go first, the oldest
+    /// first, and a guess never removes an entry a program has used: in a directory full of those
+    /// the guess itself goes, the call answers Ok all the same, and the pipeline's make is refused
+    /// with [`Error::StageUnfilled`] as without it. A consumer that ends this fill's helper, or
+    /// whose helper ends before its reply, records no breach: the program's own make asks again, and
+    /// what that fill meets is recorded. Where the pipeline has an entry already, its
+    /// cache data stays and the guess's is dropped, and a breach is replaced; either keeps its last
+    /// use. Where the directory took no entry, the device holds the data in memory only while it
+    /// holds fewer than 4 such fills, and lets it go before theirs.
+    ///
+    /// Err: as `fill_stage`.
+    pub fn fill_guessed_stage(
+        &self,
+        request: &StageRequest,
+        to_helper: impl Write,
+        from_helper: impl Read,
+    ) -> Result<StageSpans, StageFill> {
+        self.fill(request, to_helper, from_helper, Need::Guessed)
+    }
+
+    /// [`fill_stage`](Self::fill_stage) and [`fill_guessed_stage`](Self::fill_guessed_stage), by
+    /// `need`.
+    fn fill(
+        &self,
+        request: &StageRequest,
         mut to_helper: impl Write,
         mut from_helper: impl Read,
+        need: Need,
     ) -> Result<StageSpans, StageFill> {
         let request = &request.0;
         let sent = write_frame(&mut to_helper, &request_payload(request));
@@ -698,7 +763,7 @@ impl Device {
         }
         let core = self.core();
         let dir = core.caches.dir().map(|dir| dir.join(STAGES));
-        let keep = |dir: &Path, entry: &Entry| keep_entry(dir, &request.key, entry, STAGE_BOUNDS);
+        let keep = |dir: &Path, entry: &Entry| keep(dir, &request.key, entry, STAGE_BOUNDS, need);
         match status {
             DONE => {
                 let (Some(device_nanos), Some(compile_nanos), Some(data)) =
@@ -715,7 +780,10 @@ impl Device {
                 match entry {
                     Entry::Data(data) if !written => {
                         core.counters.count(Metric::StageFillsUnwritten);
-                        core.unwritten.hold(&request.key, data);
+                        match need {
+                            Need::Asked => core.unwritten.hold(&request.key, data),
+                            Need::Guessed => core.unwritten.hold_guess(&request.key, data),
+                        }
                     }
                     _ => core.unwritten.forget(&request.key),
                 }
@@ -1083,9 +1151,31 @@ fn breach_read(byte: u8, kept: &[u8], ceiling: u64, life: u64) -> Found {
     }
 }
 
-/// Keeps `entry` as key `key`'s in `dir`, made where it is missing, then removes the entries past
-/// `bounds`, oldest use first; whether it was written.
+/// Keeps `entry` as key `key`'s in `dir`, made where it is missing, as used now, then removes the
+/// entries past `bounds`, oldest use first; whether it was written.
 pub(crate) fn keep_entry(dir: &Path, key: &[u8; 32], entry: &Entry, bounds: StageBounds) -> bool {
+    keep(dir, key, entry, bounds, Need::Asked)
+}
+
+/// [`keep_entry`] or, for a guess, the same with the entry's use dated [`GUESS_AGE`] back, or left
+/// as it is where the key has an entry; one that holds the key's cache data stays whole, and counts
+/// as written.
+pub(crate) fn keep(
+    dir: &Path,
+    key: &[u8; 32],
+    entry: &Entry,
+    bounds: StageBounds,
+    need: Need,
+) -> bool {
+    let path = dir.join(hex(key));
+    let modified = match need {
+        Need::Asked => None,
+        Need::Guessed if holds_data(&path, key) => return true,
+        Need::Guessed => {
+            let used = fs::metadata(&path).and_then(|entry| entry.modified());
+            Some(used.unwrap_or_else(|_| guess_time()))
+        }
+    };
     let mut body = key.to_vec();
     match entry {
         Entry::Data(data) => {
@@ -1107,9 +1197,27 @@ pub(crate) fn keep_entry(dir: &Path, key: &[u8; 32], entry: &Entry, bounds: Stag
         }
     }
     let _ = fs::create_dir_all(dir);
-    let written = write_whole(&dir.join(hex(key)), &[&frame(&body), &body]).is_ok();
+    let parts: [&[u8]; 2] = [&frame(&body), &body];
+    let written = match modified {
+        None => write_whole(&path, &parts),
+        Some(time) => write_whole_as_of(&path, &parts, time),
+    };
     prune(dir, bounds);
-    written
+    written.is_ok()
+}
+
+/// Whether the file `path` checks and holds cache data of key `key`, whose digest holds the
+/// device's header.
+fn holds_data(path: &Path, key: &[u8; 32]) -> bool {
+    let file = read_whole(path, None).ok().flatten();
+    (file.as_deref().and_then(unframe))
+        .and_then(|body| body.strip_prefix(key))
+        .is_some_and(|entry| entry.first() == Some(&DATA))
+}
+
+/// The use a guess's entry is dated to as it is written now.
+fn guess_time() -> SystemTime {
+    (SystemTime::now().checked_sub(GUESS_AGE)).unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 /// Removes the entries of `dir` past `bounds`, keeping the most recently used while they fit, and

@@ -1,5 +1,6 @@
 //! Kernels past the stage bound: the `stages/` directory holds at most its bounds, the most
-//! recently used kept, and no temporary file a killed write left; an entry cut short, of another
+//! recently used kept, a guess no make has used going before them, and no temporary file a killed
+//! write left; an entry cut short, of another
 //! key or another driver's header is a miss and removed; a memory breach holds up to the memory
 //! ceiling it was kept under, and a helper's own end down to the helper version it was kept under;
 //! the wire reads its own version alone; and on a device, a kernel past the bound is refused until
@@ -17,7 +18,8 @@
 //! entries a device without them kept.
 
 use crate::stage::{
-    keep_entry, met, read_entry, read_frame, write_frame, Entry, Framing, Met, StageBounds,
+    keep, keep_entry, met, read_entry, read_frame, write_frame, Entry, Framing, Met, Need,
+    StageBounds,
 };
 use crate::StageBreach;
 use std::fs::{self, File};
@@ -134,6 +136,128 @@ fn the_stage_directory_keeps_its_bounds_oldest_use_out_first() {
     assert!(keep_entry(dir, &key(6), &breach, bounds));
     assert_eq!(held(dir), [5, 6]);
     assert_eq!(read_entry(dir, &key(6), &HEADER, 0, LIFE), Some(breach));
+}
+
+/// The last use of key `at`'s entry.
+fn use_of(dir: &Path, at: u8) -> SystemTime {
+    let entry = fs::metadata(dir.join(crate::cache::hex(&key(at)))).expect("the entry");
+    entry.modified().expect("its time")
+}
+
+/// The runtime's own bounds hold 33 small entries, and 256 of them, and no more.
+#[test]
+fn the_stage_directory_holds_256_small_entries() {
+    let scratch = Scratch::new("stage-count");
+    let dir = &scratch.0;
+    let bounds = crate::stage::STAGE_BOUNDS;
+    for at in 0..33 {
+        assert!(keep_entry(dir, &key(at), &Entry::Data(data(64)), bounds));
+    }
+    assert_eq!(held(dir), (0..33).collect::<Vec<u8>>());
+    for at in 33..=255 {
+        assert!(keep_entry(dir, &key(at), &Entry::Data(data(64)), bounds));
+    }
+    assert_eq!(held(dir), (0..=255).collect::<Vec<u8>>());
+    used_at(dir, 9, 1000);
+    let mut last = key(0);
+    last[31] = 1;
+    assert!(keep_entry(dir, &last, &Entry::Data(data(64)), bounds));
+    assert_eq!(fs::read_dir(dir).expect("the directory").count(), 256);
+    assert!(!held(dir).contains(&9), "the oldest use went");
+}
+
+/// A guess's entry, data or a breach, goes before an entry used a year ago: the older guess first,
+/// and the newest one itself where the used entries leave it no room. A guess a make used is a used
+/// entry, and stays while a later guess goes.
+#[test]
+fn a_guess_no_make_used_goes_before_every_used_entry() {
+    let scratch = Scratch::new("stage-guesses");
+    let dir = &scratch.0;
+    let year = Duration::from_secs(365 * 24 * 60 * 60);
+    let guess = |at: u8, entry: &Entry, bounds| keep(dir, &key(at), entry, bounds, Need::Guessed);
+    let entry = Entry::Data(data(100));
+    let roomy = StageBounds {
+        bytes: 1 << 20,
+        entries: 32,
+    };
+    assert!(keep_entry(dir, &key(1), &entry, roomy));
+    let long_ago = (SystemTime::now() - year).duration_since(SystemTime::UNIX_EPOCH);
+    used_at(dir, 1, long_ago.expect("after the epoch").as_secs());
+    let path = dir.join(crate::cache::hex(&key(1)));
+    let len = fs::metadata(path).expect("the entry").len();
+    // Two and a half entries of bytes.
+    let bounds = StageBounds {
+        bytes: len * 5 / 2,
+        entries: 32,
+    };
+    assert!(guess(2, &entry, bounds));
+    assert_eq!(held(dir), [1, 2]);
+    assert!(guess(3, &entry, bounds));
+    assert_eq!(held(dir), [1, 3], "the older guess went");
+    // A make uses guess 3, and the next guess goes as it is written.
+    let read = read_entry(dir, &key(3), &HEADER, 0, LIFE);
+    assert_eq!(read.as_ref(), Some(&entry));
+    assert!(guess(4, &entry, bounds));
+    assert_eq!(held(dir), [1, 3], "a guess goes from a full directory");
+    // An asked entry takes the place of the oldest use, the used guess staying.
+    assert!(keep_entry(dir, &key(5), &entry, bounds));
+    assert_eq!(held(dir), [3, 5]);
+    // By count, a guess's breach goes too.
+    let two = StageBounds {
+        entries: 2,
+        ..roomy
+    };
+    assert!(guess(6, &Entry::Breach(StageBreach::Compile, 0), two));
+    assert_eq!(held(dir), [3, 5], "a guess's breach goes before them");
+}
+
+/// A guess for a key that has an entry keeps that entry's last use: cache data stays whole, whether
+/// the guess brings data or a breach, and a breach gives way to the guess's entry.
+#[test]
+fn a_guess_leaves_the_last_use_of_an_entry_it_finds() {
+    let scratch = Scratch::new("stage-guess-over");
+    let dir = &scratch.0;
+    let bounds = crate::stage::STAGE_BOUNDS;
+    let guess = |at: u8, entry: &Entry| keep(dir, &key(at), entry, bounds, Need::Guessed);
+    let breach = |breach| Entry::Breach(breach, 0);
+    let read = |at: u8| {
+        let used = use_of(dir, at);
+        let read = read_entry(dir, &key(at), &HEADER, 0, LIFE);
+        let file = File::options()
+            .write(true)
+            .open(dir.join(crate::cache::hex(&key(at))));
+        file.and_then(|file| file.set_modified(used))
+            .expect("its time");
+        read
+    };
+    let seconds = 1_700_000_000;
+    let used = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    assert!(keep_entry(dir, &key(1), &Entry::Data(data(64)), bounds));
+    assert!(keep_entry(
+        dir,
+        &key(2),
+        &breach(StageBreach::Memory),
+        bounds
+    ));
+    used_at(dir, 1, seconds);
+    used_at(dir, 2, seconds);
+    for entry in [Entry::Data(data(65)), breach(StageBreach::Compile)] {
+        assert!(guess(1, &entry));
+        assert_eq!(
+            (read(1), use_of(dir, 1)),
+            (Some(Entry::Data(data(64))), used)
+        );
+    }
+    for entry in [breach(StageBreach::Compile), Entry::Data(data(66))] {
+        assert!(guess(2, &entry));
+        assert_eq!((read(2), use_of(dir, 2)), (Some(entry), used));
+    }
+    // A guess again for a guess's own key leaves its place among the guesses.
+    assert!(guess(3, &Entry::Data(data(64))));
+    let first = use_of(dir, 3);
+    assert!(first < used, "older than any used entry");
+    assert!(guess(3, &Entry::Data(data(64))));
+    assert_eq!(use_of(dir, 3), first);
 }
 
 /// A killed write's temporary file beside the entries (its process ended between the write and the
@@ -581,15 +705,41 @@ fn the_unwritten_fills_are_bounded() {
     assert_eq!(lens(&held), [none, none, len, Some(65), none, len]);
 }
 
-/// A device holds the last 32 pipelines whose entry the driver answered compile-required for, each
+/// A guess's data the directory did not take is held where there is room, and is the first to go:
+/// it drops no other fill's, nor takes its place.
+#[test]
+fn an_unwritten_guess_drops_no_fill_that_was_asked_for() {
+    let held = crate::stage::Unwritten::default();
+    let holds = |of: std::ops::Range<u8>| -> Vec<u8> {
+        of.filter(|at| held.get(&key(*at)).is_some()).collect()
+    };
+    held.hold(&key(0), data(64));
+    held.hold_guess(&key(0), data(65));
+    assert_eq!(held.get(&key(0)).map(|data| data.len()), Some(64));
+    held.hold(&key(1), data(64));
+    held.hold(&key(2), data(64));
+    held.hold_guess(&key(3), data(64));
+    assert_eq!(holds(0..4), [0, 1, 2, 3]);
+    held.hold_guess(&key(4), data(64));
+    assert_eq!(holds(0..5), [0, 1, 2, 3], "no room for a guess");
+    held.hold(&key(5), data(64));
+    assert_eq!(holds(0..6), [0, 1, 2, 5], "the guess went first");
+}
+
+/// A device holds the last 256 pipelines whose entry the driver answered compile-required for, each
 /// once.
 #[test]
 fn the_pipelines_an_entry_did_not_make_are_bounded() {
     let held = crate::stage::Unloaded::default();
-    for at in (0..34).chain([20, 2]) {
+    let key = |at: u16| {
+        let mut key = [0; 32];
+        key[..2].copy_from_slice(&at.to_le_bytes());
+        key
+    };
+    for at in (0..258).chain([20, 2]) {
         held.keep(&key(at));
     }
-    let gone = (0..34).filter(|at| !held.holds(&key(*at)));
+    let gone = (0..258).filter(|at| !held.holds(&key(*at)));
     assert_eq!(gone.collect::<Vec<_>>(), [0, 1]);
 }
 
@@ -1008,17 +1158,85 @@ pub(crate) mod on_device {
         device: &Device,
         request: &StageRequest,
     ) -> StageSpans {
+        fill_for(name, instance, device, request, false)
+    }
+
+    /// As [`fill`], or as a guess where `guessed`.
+    fn fill_for(
+        name: &str,
+        instance: &crate::Instance,
+        device: &Device,
+        request: &StageRequest,
+        guessed: bool,
+    ) -> StageSpans {
         let (helper_in, to_helper) = std::io::pipe().expect("a pipe");
         let (from_helper, helper_out) = std::io::pipe().expect("a pipe");
         let served = std::thread::scope(|scope| {
             let helper = scope.spawn(move || {
                 serve_stage(instance, DeviceOptions::default(), helper_in, helper_out)
             });
-            let filled = device.fill_stage(request, to_helper, from_helper);
+            let filled = match guessed {
+                false => device.fill_stage(request, to_helper, from_helper),
+                true => device.fill_guessed_stage(request, to_helper, from_helper),
+            };
             (filled, helper.join().expect("the helper's thread"))
         });
         served.1.expect("the helper's pipes");
         (served.0).unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"))
+    }
+
+    /// A guessed fill makes the pipeline as an asked one does: its entry is dated years back until
+    /// the make from it, which dates it now.
+    #[test]
+    fn a_guessed_fill_makes_its_pipeline_and_is_a_used_entry_from_then_on() {
+        let descriptor = tiled();
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let make = |device: &Device| {
+            device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+        };
+        // Whether each driver keeps a creation in its pipeline cache, asked while the kernel is
+        // within the bound and compiles in this process.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    let state = make(device).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
+            let scratch = Scratch::new("stage-guessed-fill");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            if !keeps || !crate::tests::keeps_parts(name, &device) {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
+                continue;
+            }
+            let stages = scratch.0.join("stages");
+            let days_old = || {
+                let mut entries = std::fs::read_dir(&stages).expect("the entries").flatten();
+                let entry = entries.next().expect("one entry");
+                assert!(entries.next().is_none(), "{name}: one entry");
+                let used = entry.metadata().and_then(|entry| entry.modified());
+                let age = used.expect("its time").elapsed().unwrap_or_default();
+                age.as_secs() / (24 * 60 * 60)
+            };
+            let request = match make(&device) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: {:?}", other.err()),
+            };
+            fill_for(name, &instance, &device, &request, true);
+            assert_eq!(device.counters().metrics().stage_fills, 1, "{name}");
+            assert!(days_old() > 10_000, "{name}: a guess no make used");
+            make(&device).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(days_old(), 0, "{name}: a used entry");
+            let made = device.counters().metrics().pipelines_from_stage_fills;
+            assert_eq!(made, 1, "{name}");
+            println!("{name}: a guessed fill made its pipeline, and its entry counts as used");
+        }
     }
 
     /// A state asks for one fill: with the stage bound below every kernel's weight, an observing

@@ -6782,7 +6782,7 @@ the lowerings from one device to the next:
   counted as lowerings are, within the cap below.
 - `stages/`: the cache data of each `VkPipeline` of a kernel past the stage bound, one file per
   pipeline, which the consumer's helper compiled (Kernels past the stage bound, below). At most
-  256 MiB and 32 files, apart from the pipeline cache's parts and the lowerings' cap.
+  256 MiB and 256 files, apart from the pipeline cache's parts and the lowerings' cap.
 
 **The pipeline cache.** One part is open: new pipelines are made through it, and it alone grows and
 is written. The others are full, at 16 MiB of data. A part lists the key of each pipeline made
@@ -7040,7 +7040,7 @@ heaviest such stage's weight.
   `StageGap::Breach`) with no helper asked again (a time or an ended breach of one device life, in
   that life alone: below). Cache data the driver answers compile-required for refuses them too
   (`StageBreach::CompileRequired`), on that device alone: its entry stays, the device remembers the
-  last 32 such pipelines and refuses them with no entry read, and a new device, as after the
+  last 256 such pipelines and refuses them with no entry read, and a new device, as after the
   program's next start, tries the entry again. No helper is asked for it. The stage key holds the
   driver's pipeline cache header, so a new driver version asks again.
 - A time breach and an ended one hold the count of the device lives that met either, 1 or 2, and
@@ -7073,8 +7073,16 @@ heaviest such stage's weight.
   asks the helper again. `Metrics::stage_fills_unwritten` counts them. Each entry holds its key again under a magic, its length and its
   checksum; one that does not check, names another key or holds data that does not begin with the
   device's header is a miss and is removed. A hit marks its file used. `stages/` holds at most
-  256 MiB and 32 entries; each write removes the entries past that, the least recently used first,
+  256 MiB and 256 entries (35 of the largest entry measured, 7,594,869 bytes of data, meet the
+  bytes first); each write removes the entries past that, the least recently used first,
   and the temporary files over a minute old that writes cut short left.
+- A consumer that fills a pipeline before the program asks for it, as a guess, does it with
+  `Device::fill_guessed_stage`, and records no breach where that helper ends: the program's own
+  make asks again. Such an entry is dated 30 years back until a make uses it,
+  so past the bounds the guesses no make has used go first, the oldest first, and none removes an
+  entry a program has used: in a directory full of those the guess itself goes. Where the pipeline
+  has an entry already, its last use stays as it was, its cache data stays whole, and a breach
+  gives way to the guess's entry.
 - A device with no cache directory, and one whose driver writes no pipeline cache header
   (lavapipe in Mesa 26.2.4), keeps no entry: the make is refused (`Gap::StageSize`,
   `StageGap::NoCacheDirectory` or `StageGap::NoPipelineCache`).

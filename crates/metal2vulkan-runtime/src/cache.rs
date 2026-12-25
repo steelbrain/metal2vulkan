@@ -496,7 +496,7 @@ impl Store {
             return false;
         };
         let new = self.generation(young).join(NEW);
-        let write = |path: &Path| write_through(&new, path, &[bytes]);
+        let write = |path: &Path| write_through(&new, path, &[bytes], None);
         if self.place(young, file, write).is_ok() {
             return true;
         }
@@ -1168,12 +1168,29 @@ pub(crate) fn is_stale_temp(rest: &str, written: SystemTime) -> bool {
 
 /// [`write_through`] a temporary file beside `path`.
 pub(crate) fn write_whole(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
-    write_through(path.parent().unwrap_or(Path::new("")), path, parts)
+    write_through(path.parent().unwrap_or(Path::new("")), path, parts, None)
+}
+
+/// As [`write_whole`], with `modified` as the file's modification time from the moment it has its
+/// name.
+pub(crate) fn write_whole_as_of(
+    path: &Path,
+    parts: &[&[u8]],
+    modified: SystemTime,
+) -> io::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new(""));
+    write_through(dir, path, parts, Some(modified))
 }
 
 /// Writes `parts`, one after another, to `path` through a temporary file in `dir`, named for
-/// `path`, this process and this write, then renamed over it.
-fn write_through(dir: &Path, path: &Path, parts: &[&[u8]]) -> io::Result<()> {
+/// `path`, this process and this write, given the modification time `modified` where there is
+/// one, then renamed over it.
+fn write_through(
+    dir: &Path,
+    path: &Path,
+    parts: &[&[u8]],
+    modified: Option<SystemTime>,
+) -> io::Result<()> {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let mut temp = path.file_name().unwrap_or_default().to_owned();
     temp.push(format!(
@@ -1185,7 +1202,8 @@ fn write_through(dir: &Path, path: &Path, parts: &[&[u8]]) -> io::Result<()> {
     let written = File::create(&temp).and_then(|mut file| {
         #[cfg(test)]
         MADE_IN.with_borrow_mut(|made| made.push(dir.to_owned()));
-        parts.iter().try_for_each(|part| file.write_all(part))
+        parts.iter().try_for_each(|part| file.write_all(part))?;
+        modified.map_or(Ok(()), |time| file.set_modified(time))
     });
     match written.and_then(|()| fs::rename(&temp, path)) {
         Ok(()) => Ok(()),

@@ -3548,8 +3548,9 @@ counted! {
     /// nothing (26.3.2, by their source).
     recorder_releases: u64 = RecorderReleases,
     /// No Metal counterpart: cache data of kernels past the stage bound that
-    /// [`Device::fill_stage`](crate::Device::fill_stage) took from the consumer's helper and kept
-    /// for the pipeline's makes: in the cache directory, one entry each, or in memory
+    /// [`Device::fill_stage`](crate::Device::fill_stage) and
+    /// [`Device::fill_guessed_stage`](crate::Device::fill_guessed_stage) took from the consumer's
+    /// helper and kept for the pipeline's makes: in the cache directory, one entry each, or in memory
     /// ([`stage_fills_unwritten`](Self::stage_fills_unwritten)).
     stage_fills: u64 = StageFills,
     /// No Metal counterpart: of [`stage_fills`](Self::stage_fills), those whose entry the cache
