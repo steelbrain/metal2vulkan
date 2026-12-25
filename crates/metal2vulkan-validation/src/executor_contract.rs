@@ -691,7 +691,7 @@ pub fn unsupported_reflection_requirements(
 /// ([`indirect_command_requirement`]).
 ///
 /// The engine's candidate: the families of the reflected interface it does not run
-/// ([`engine_source_requirements`]), an object or mesh function's threadgroup memory argument,
+/// ([`engine_source_requirements`]), a mesh function's threadgroup memory argument,
 /// whose state the runtime refuses ([`mesh::mesh_threadgroup_memory_requirement`]), a
 /// rasterization-rate map the entry maps coordinates through, which its case authors at each place
 /// whose argument the function constants keep ([`rate_map::rate_map_placement`]), and one the
@@ -816,10 +816,9 @@ pub fn engine_source_requirements(reflection: &ShaderInterface) -> BTreeSet<Tool
 /// The families of an authored case's own literals that an executor does not run: what the new
 /// engine's candidate refuses before it maps a case. The source's families are
 /// [`engine_source_requirements`]'s, each of which a case authors is also named here, so a case
-/// that was checked against an older reflection is refused all the same; and an object or mesh
+/// that was checked against an older reflection is refused all the same; and a mesh
 /// function's threadgroup memory argument ([`mesh::mesh_threadgroup_memory_requirement`]), which
-/// the source's reflection alone raises, so the authored compile census, which sets that one
-/// aside, still maps the case (`engine::prepare_compile`). A depth outside `[0, 1]` the
+/// the source's reflection alone raises. A depth outside `[0, 1]` the
 /// case gives a depth image is the runtime's limit on every device
 /// ([`depth_range::depth_range_requirement`]), and so are an indexed draw past its index buffer
 /// (its out-of-bounds target, [`ToolingRequirement::IndexBufferPastEnd`]) and a depth/stencil
@@ -2997,8 +2996,7 @@ entry:
         let mut mesh = arrays.clone();
         mesh.stage = Stage::Mesh;
         only(&mesh, ToolingRequirement::RenderDeviceBufferArray);
-        // An object case's threadgroup memory is no family of the case's literals: its function's
-        // reflection raises the runtime's refusal of it (`mesh_threadgroup_memory`).
+        // Both executors set an object case's threadgroup memory lengths.
         let mut object = kernel.clone();
         object.threadgroup_memory = vec![crate::case::ThreadgroupMemoryResource {
             binding: 0,
@@ -3299,7 +3297,7 @@ entry:
             )
         );
 
-        // A case of an object or mesh function with threadgroup memory stays Metal-qualified:
+        // A case of a mesh function with a threadgroup memory argument stays Metal-qualified:
         // the checker takes it, and the candidate refuses it. Beside a requirement that stops the
         // candidate outright, only that one is named.
         assert_eq!(evidence_gap(&set(&[R::MeshThreadgroupMemory])), None);

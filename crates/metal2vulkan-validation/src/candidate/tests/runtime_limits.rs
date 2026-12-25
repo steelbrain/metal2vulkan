@@ -43,10 +43,8 @@ fn held(requirement: ToolingRequirement) -> Option<Held> {
             "metal2vulkan-runtime/src/tests/bicubic.rs",
             "every_device_pushes_each_bicubic_slots_format_treatment",
         ),
-        R::MeshThreadgroupMemory => Held::Test(
-            "metal2vulkan-validation/src/candidate/tests/engine_mesh.rs",
-            "an_object_function_s_threadgroup_memory_is_the_runtime_s_refusal",
-        ),
+        // Metal's encoder has no such call either.
+        R::MeshThreadgroupMemory => Held::Unpublished("setmeshthreadgroupmemorylength"),
         // The limit is a static note, which the runtime publishes with the depth upload.
         R::DepthOutsideUnitRange => {
             let _note = metal2vulkan_runtime::Texture::FLOAT_DEPTH_UPLOAD_NOTE;

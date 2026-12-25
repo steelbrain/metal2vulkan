@@ -138,11 +138,10 @@ draws it through the runtime the same way: `Device::new_mesh_render_pipeline_sta
 descriptor, the own stage's resources through `set_object_*` or `set_mesh_*`, the case's color
 targets (or the oracle's 1x1 sink without rasterization), and one `draw_mesh_threadgroups` or
 `draw_mesh_threads`. An object case's `threadgroup_memory` sets its arguments' lengths through
-`setObjectThreadgroupMemoryLength:atIndex:` on Metal. The runtime refuses the state of an object
-or mesh function that declares a `[[threadgroup(n)]]` argument, so such a case requires
-`mesh_threadgroup_memory`, the runtime's limit: its Metal observation stands with its Vulkan side
-unsupported, and the authored compile census still compiles its pipeline as the translator
-compiles it.
+`setObjectThreadgroupMemoryLength:atIndex:` on Metal and
+`RenderCommandEncoder::set_object_threadgroup_memory_length` on the runtime. A mesh function that
+declares a `[[threadgroup(n)]]` argument requires `mesh_threadgroup_memory`, the runtime's limit: no
+call of Metal's sets its length, and the runtime refuses its state.
 
 Dynamic Metal `threadgroup` arguments are declared through `threadgroup_memory` binding/length
 pairs. Metal binds that exact allocation; Vulkan uses the translator's descriptor-free `Workgroup`

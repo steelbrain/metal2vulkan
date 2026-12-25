@@ -2280,11 +2280,10 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
         assert_eq!(fragment.mesh_draw, None);
     }
 
-    /// An object row whose function declares `[[threadgroup(n)]]` arguments carries the
-    /// runtime's limit alone (`mesh_threadgroup_memory`), which closes it: the runtime refuses its
-    /// state at its creation, and its draw needs no stage.
+    /// An object row whose function declares `[[threadgroup(n)]]` arguments carries no
+    /// requirement: both executors set the lengths, and its draw needs no stage.
     #[test]
-    fn an_object_row_with_threadgroup_memory_is_the_runtime_s_limit() {
+    fn an_object_row_with_threadgroup_memory_needs_nothing() {
         for (module, entry) in [
             ("engine/mesh_object_memory.ll", "mesh_object_memory_sums"),
             (
@@ -2293,12 +2292,7 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
             ),
         ] {
             let classified = classify(&entry_of(module, entry)).unwrap();
-            assert_eq!(
-                classified.tooling_requirements,
-                [ToolingRequirement::MeshThreadgroupMemory],
-                "{entry}"
-            );
-            assert!(!ToolingRequirement::MeshThreadgroupMemory.blocks_closure());
+            assert_eq!(classified.tooling_requirements, [], "{entry}");
             let draw = classified.mesh_draw.expect("a mesh draw");
             assert!(draw.missing.is_empty(), "{entry}: {:?}", draw.missing);
         }

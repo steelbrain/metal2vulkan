@@ -316,19 +316,13 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
 
 /// An object or mesh case's pipeline, its partners' stages with it, is the worker's one compile
 /// (a draw has no partial-threadgroups variant), and compiles: the identity domains lower object and mesh functions. A run's preparation takes
-/// the committed public mesh and object cases, whose draws the candidate makes through the runtime,
-/// and refuses the one whose object function declares threadgroup memory by that requirement
-/// alone (`mesh_threadgroup_memory`: the runtime refuses its state at its creation); the census's
-/// preparation takes it too, so its pipeline is still attempted.
+/// the committed public mesh and object cases, whose draws the candidate makes through the runtime.
 #[test]
 fn the_census_compiles_the_mesh_pipelines() {
     use metal2vulkan_validation::authored_compile::compile_case;
     use metal2vulkan_validation::candidate::engine::{case_compile, prepare_case, prepare_compile};
-    use metal2vulkan_validation::check::admission::{
-        admit, ExecutionRequest, ExecutorError, NotSupported,
-    };
+    use metal2vulkan_validation::check::admission::{admit, ExecutionRequest};
     use metal2vulkan_validation::gpu::DeviceType;
-    use metal2vulkan_validation::requirement::ToolingRequirement;
     let worker = {
         let program = bin_exe!("corpus-triage");
         let _ = Command::new(&program).arg("--help").output();
@@ -339,19 +333,10 @@ fn the_census_compiles_the_mesh_pipelines() {
     )
     .unwrap();
     let device = DeviceType::Cpu;
-    for (name, refused_by) in [
-        (
-            "a-mesh-grid-of-threadgroups-draws-through-its-fragment",
-            None,
-        ),
-        (
-            "an-object-function-launches-its-mesh-partner-with-a-payload",
-            None,
-        ),
-        (
-            "an-object-function-s-threadgroup-memory-takes-the-encoder-s-lengths",
-            Some(ToolingRequirement::MeshThreadgroupMemory),
-        ),
+    for name in [
+        "a-mesh-grid-of-threadgroups-draws-through-its-fragment",
+        "an-object-function-launches-its-mesh-partner-with-a-payload",
+        "an-object-function-s-threadgroup-memory-takes-the-encoder-s-lengths",
     ] {
         let (scratch, case) = corpus_with_templates(name);
         let admitted = || {
@@ -363,15 +348,7 @@ fn the_census_compiles_the_mesh_pipelines() {
             .unwrap_or_else(|error| panic!("{name}: admission: {error}"))
         };
         let run = prepare_case(device, admitted());
-        match refused_by {
-            None => assert!(run.is_ok(), "{name}: {:?}", run.err()),
-            Some(requirement) => assert!(
-                matches!(&run, Err(ExecutorError::NotSupported(NotSupported::Requirements(stops)))
-                    if stops.iter().eq([&requirement])),
-                "{name}: {:?}",
-                run.err()
-            ),
-        }
+        assert!(run.is_ok(), "{name}: {:?}", run.err());
         let prepared = prepare_compile(device, admitted())
             .unwrap_or_else(|error| panic!("{name}: preparation: {error}"));
         case_compile(&prepared).unwrap();

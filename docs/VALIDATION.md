@@ -782,9 +782,11 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   the generated stages its observation or object launch takes, its own stage's resources bound
   through `set_object_*` or `set_mesh_*`, its color targets (Shared 2D textures of one sample,
   loaded and stored by the pass) or the oracle's 1x1 `R8Unorm` sink without rasterization, and one
-  `draw_mesh_threadgroups` or `draw_mesh_threads`. An object or mesh function that declares a
-  `[[threadgroup(n)]]` argument carries `mesh_threadgroup_memory`, which the runtime refuses at the
-  state's creation (`Gap::RenderPipeline`), and runs on Metal alone. A device without the
+  `draw_mesh_threadgroups` or `draw_mesh_threads`, an object case's threadgroup memory lengths set
+  before it (`set_object_threadgroup_memory_length`). A mesh function that declares a
+  `[[threadgroup(n)]]` argument, whose length no call of Metal's sets, carries
+  `mesh_threadgroup_memory`, which the runtime refuses at the state's creation
+  (`Gap::RenderPipeline`). A device without the
   runtime's mesh set (`VK_EXT_mesh_shader` with `taskShader`, `meshShader` and
   `multiDrawIndirect`) refuses the state through the translator
   (`not_supported{device_capability_missing:MeshShading ...}`), and an object or mesh threadgroup

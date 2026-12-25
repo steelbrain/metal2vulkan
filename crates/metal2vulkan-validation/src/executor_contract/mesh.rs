@@ -4,12 +4,13 @@
 //! ([`MeshDraw`]). Classification and the case checker read the one function,
 //! [`mesh_requirements`]. Both executors draw a mesh render pipeline: the Metal oracle
 //! (`metal::platform`) and the engine's candidate through the runtime (`platform::runtime_mesh`),
-//! but for a function the runtime refuses ([`mesh_threadgroup_memory_requirement`]).
+//! an object function's threadgroup memory arguments at the lengths its case states, but for a
+//! function the runtime refuses ([`mesh_threadgroup_memory_requirement`]).
 //!
-//! - [`ToolingRequirement::MeshThreadgroupMemory`]: an object or mesh function that declares a
-//!   `[[threadgroup(n)]]` argument, whose mesh render pipeline state the runtime refuses at its
-//!   creation (`Gap::RenderPipeline`, a known gap its README states). Its cases stay
-//!   Metal-qualified.
+//! - [`ToolingRequirement::MeshThreadgroupMemory`]: a mesh function that declares a
+//!   `[[threadgroup(n)]]` argument, whose length no call of Metal's sets, and whose mesh render
+//!   pipeline state the runtime refuses at its creation (`Gap::RenderPipeline`, a known gap its
+//!   README states).
 //!
 //! - [`ToolingRequirement::MeshCompanion`]: a stage the pipeline needs that nothing supplies.
 //!   Metal links a mesh render pipeline from an object function (optional), a mesh function, and a
@@ -216,17 +217,18 @@ pub fn sets_mesh_outputs(source_ll: &str) -> bool {
 }
 
 /// [`ToolingRequirement::MeshThreadgroupMemory`] for a row or case whose entry's reflection is
-/// `reflection`, where it is an object or mesh function that declares a `[[threadgroup(n)]]`
+/// `reflection`, where it is a mesh function that declares a `[[threadgroup(n)]]`
 /// argument (a [`ResourceKind::ThreadgroupBuffer`] binding): the runtime refuses its mesh render
-/// pipeline state at its creation (`metal2vulkan_runtime::Gap::RenderPipeline`), as
-/// `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built. A partner binds no
+/// pipeline state at its creation (`metal2vulkan_runtime::Gap::RenderPipeline`), as Metal has no
+/// call that sets its length. An object function's lengths both executors set
+/// (`setObjectThreadgroupMemoryLength:atIndex:`). A partner binds no
 /// resource (the case checker refuses one that does), so the case's own function is the only one
 /// of its pipeline that can declare one. Classification and the case checker read it with the
 /// source's other requirements (`executor_contract::unsupported_source_requirements`).
 pub fn mesh_threadgroup_memory_requirement(
     reflection: &ShaderInterface,
 ) -> Option<ToolingRequirement> {
-    let mesh_stage = matches!(reflection.stage, ShaderStage::Object | ShaderStage::Mesh);
+    let mesh_stage = reflection.stage == ShaderStage::Mesh;
     let threadgroup =
         (reflection.bindings.iter()).any(|binding| binding.kind == ResourceKind::ThreadgroupBuffer);
     (mesh_stage && threadgroup).then_some(ToolingRequirement::MeshThreadgroupMemory)
@@ -234,9 +236,8 @@ pub fn mesh_threadgroup_memory_requirement(
 
 /// The mesh requirements of a row or case (`draw` `None` for a row) whose entry's reflection is
 /// `reflection`: [`ToolingRequirement::MeshCompanion`] where [`missing_stages`] names a stage.
-/// Empty for any other stage. An object function's threadgroup memory needs no stage: the Metal
-/// oracle sets its lengths (`setObjectThreadgroupMemoryLength:atIndex:`), and the runtime's refusal
-/// of it is [`mesh_threadgroup_memory_requirement`]'s.
+/// Empty for any other stage. An object function's threadgroup memory needs no stage: both
+/// executors set its lengths (`setObjectThreadgroupMemoryLength:atIndex:`).
 pub fn mesh_requirements(
     source_ll: &str,
     reflection: &ShaderInterface,
@@ -507,13 +508,12 @@ mod tests {
     }
 
     /// An object function's threadgroup memory needs no stage of a case that names its partners
-    /// (the Metal oracle sets its lengths), and stops the engine's candidate: the runtime refuses
-    /// the state of an object or mesh function that declares a `[[threadgroup(n)]]` argument. The
-    /// owned fixtures' object functions that declare one (`mesh_object_memory_sums`, two;
-    /// `icb_object_threadgroup_object`, two) carry it, and an object or mesh function that declares
-    /// none, or a kernel that does, carries none.
+    /// and stops neither executor, which set its lengths: the owned fixtures' object functions that
+    /// declare `[[threadgroup(n)]]` arguments (`mesh_object_memory_sums`, two;
+    /// `icb_object_threadgroup_object`, two) carry no requirement, nor does a kernel that does. A
+    /// mesh function that declares one, whose length no call of Metal's sets, stops the candidate.
     #[test]
-    fn an_object_function_s_threadgroup_memory_stops_only_the_candidate() {
+    fn a_mesh_function_s_threadgroup_memory_stops_the_candidate_and_an_object_function_s_none() {
         let module = fixture("mesh_draws");
         let (text, mut object) = reflected(&module, Stage::Object, "mesh_draws_object");
         let named = draw(None, Some("mesh_draws_mesh"), Some("mesh_draws_fragment"));
@@ -522,8 +522,14 @@ mod tests {
         threadgroup.kind = ResourceKind::ThreadgroupBuffer;
         object.bindings.push(threadgroup);
         assert!(mesh_requirements(&text, &object, Some(&named)).is_empty());
+        assert_eq!(mesh_threadgroup_memory_requirement(&object), None);
+        let (_, mut mesh) = reflected(&module, Stage::Mesh, "mesh_draws_grid");
+        assert_eq!(mesh_threadgroup_memory_requirement(&mesh), None);
+        let mut threadgroup = object.bindings[0].clone();
+        threadgroup.kind = ResourceKind::ThreadgroupBuffer;
+        mesh.bindings.push(threadgroup);
         assert_eq!(
-            mesh_threadgroup_memory_requirement(&object),
+            mesh_threadgroup_memory_requirement(&mesh),
             Some(ToolingRequirement::MeshThreadgroupMemory)
         );
         for (module, stage, entry, declared) in [
@@ -554,7 +560,7 @@ mod tests {
             assert_eq!(threadgroups, declared, "{entry}");
             assert_eq!(
                 mesh_threadgroup_memory_requirement(&reflection),
-                (declared > 0).then_some(ToolingRequirement::MeshThreadgroupMemory),
+                None,
                 "{entry}"
             );
         }

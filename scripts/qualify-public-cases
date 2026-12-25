@@ -102,10 +102,9 @@ cases=(
     6bcb5f4b1eff579886ef9a22e53f950a74032d334f97705a7c07515f064e0b4c
     # The committed object and mesh cases, drawn through the runtime's mesh pipeline: mesh grids
     # of threadgroups and of threads through a fragment, through the generated observer and without
-    # rasterization, payloads a generated object function writes, and object launches. Two
-    # committed cases are not here: the object function's threadgroup memory, which the runtime
-    # refuses (`mesh_threadgroup_memory`), and a mesh function that numbers its primitive from its
-    # payload, whose mesh function aborts the CPU ICD's compiler.
+    # rasterization, payloads a generated object function writes, object launches, and an object
+    # function's threadgroup memory. One committed case is not here: a mesh function that numbers
+    # its primitive from its payload, whose mesh function aborts the CPU ICD's compiler.
     1d6219e7986db282c136177a4022fefaedcc2630dcb16c4ba09bceb646dc3bd4
     5b444219174a9d7f0f3003e9870f2a475f3faf65d90f5aa299bd3a7cc64e1bde
     20d7c8968b220630ad243281ea88d59d480cb94bb45fcea685ffb490134558e4
@@ -116,6 +115,7 @@ cases=(
     c6dd013ba2c7e2ffe4948bca434b78dbd8985660e0e95a28a126443c45569eb4
     24c597f3747f6f952e6f8424698daa6f89e89dbd29041824d8c0fcb484e9a0a2
     2109b11c31dee33df2532e91067ad15df9be4476f0a19eee198a536dd7306289
+    3ff818075803e437b878bb54eb277e8a490163449f42886a5718d135209016ba
     ed1740cba08777795d5ccea38ac4c41b02cbc0cbc4da94283505073537578194
     d640cb93d7e40d9db7aec9572111a531bf19754883842db35e169f2cc7c34114
     f5e45b933e998870241592c378708306b070488a4a6f0604feadf5d7db40bcb8

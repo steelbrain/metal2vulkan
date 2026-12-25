@@ -5,10 +5,9 @@
 //! these on lavapipe, whose `VK_EXT_mesh_shader` has the task, mesh and `multiDrawIndirect`
 //! features the runtime's mesh set needs.
 
-use crate::candidate::engine::{prepare_case, prepare_compile, run_prepared};
-use crate::check::admission::{admit, ExecutionRequest, ExecutorError, NotSupported};
+use crate::candidate::engine::{prepare_case, run_prepared};
+use crate::check::admission::{admit, ExecutionRequest};
 use crate::mesh_cases::{self, MeshFixtureCase};
-use crate::requirement::ToolingRequirement;
 use crate::store::CorpusStore;
 
 /// The corpus root the owned fixtures' rows resolve under.
@@ -91,13 +90,13 @@ fn a_mesh_case_draws_the_payload_its_generated_object_function_writes() {
     }
 }
 
-/// The committed object case whose function declares `[[threadgroup(n)]]` arguments, which Metal
-/// sizes through `setObjectThreadgroupMemoryLength:atIndex:`: a run's preparation refuses it by
-/// `mesh_threadgroup_memory` alone, and drawn as the compile census prepares it, the runtime
-/// refuses its state at the creation (`Gap::RenderPipeline`), the known gap the requirement
-/// mirrors.
+/// The committed object case whose function declares two `[[threadgroup(n)]]` arguments beside a
+/// threadgroup array, drawn with the lengths its case states
+/// (`setObjectThreadgroupMemoryLength:atIndex:`): each payload word its launch draws holds a word
+/// of each argument and one of the array, as another thread of the threadgroup wrote them. The
+/// words are those of the case's observation on an M3 Max.
 #[test]
-fn an_object_function_s_threadgroup_memory_is_the_runtime_s_refusal() {
+fn an_object_case_draws_with_the_threadgroup_memory_its_encoder_gives_it() {
     let name = "an-object-function-s-threadgroup-memory-takes-the-encoder-s-lengths";
     let case = CorpusStore::new(root())
         .read_all_cases()
@@ -105,21 +104,18 @@ fn an_object_function_s_threadgroup_memory_is_the_runtime_s_refusal() {
         .into_iter()
         .find(|case| case.name == name)
         .unwrap_or_else(|| panic!("the committed public case {name}"));
-    let device = crate::gpu::TEST_DEVICE;
-    let request = ExecutionRequest::EngineCandidate { device };
-    let admitted = || admit(&root(), case.clone(), request).unwrap();
-    let refused = prepare_case(device, admitted()).err();
-    assert!(
-        matches!(&refused, Some(ExecutorError::NotSupported(NotSupported::Requirements(stops)))
-            if stops.iter().eq([&ToolingRequirement::MeshThreadgroupMemory])),
-        "{refused:?}"
-    );
-    let prepared = prepare_compile(device, admitted()).unwrap();
-    match run_prepared(&prepared).result {
-        Err(ExecutorError::Failed(error)) => assert!(
-            error.starts_with("the pipeline's make: ") && error.contains("RenderPipeline {"),
-            "{error}"
-        ),
-        other => panic!("{:?}", other.map(|run| run.output)),
-    }
+    // Thread `t`'s input word is `5 * t + 2`.
+    let word = |t: u32| {
+        let (first, x, y) = ((t + 1) & 15, (t + 5) & 15, (t + 9) & 15);
+        (6 * first + 2)
+            .wrapping_add((3 * (5 * x + 2)) << 8)
+            .wrapping_add((y + 7) << 16)
+            .wrapping_add((100 + ((t + 3) & 15)) << 24)
+    };
+    let mut words = vec![1, 1, 1, 0];
+    words.extend((0..8).map(word));
+    words.resize(8 * 8 * 4, 0);
+    let metal = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let fixture = MeshFixtureCase { case, metal };
+    assert_eq!(drawn(&fixture), fixture.metal);
 }

@@ -1357,11 +1357,7 @@ pub fn prepare_case(
 }
 
 /// [`prepare_case`] for the authored compile census (`authored_compile`): a case whose only stop
-/// is an object or mesh function's threadgroup memory argument, whose state the runtime refuses at
-/// its creation after the translator's compile ([`ToolingRequirement::MeshThreadgroupMemory`]), is
-/// prepared too, its draw mapped ([`mesh::mesh_case`]), so [`case_compile`] compiles the pipeline
-/// the translator compiles for it. A run's preparation refuses such a case before any device, its
-/// device worker's included. A case whose only stop is a handle read out of a plain buffer that
+/// is a handle read out of a plain buffer that
 /// no case places ([`ToolingRequirement::LayoutlessBufferHandle`]) is prepared too, marked
 /// ([`PreparedCase::layoutless_raised`]), so the census can probe whether the translator lowers
 /// it: the census's cell keeps the requirement's refusal.
@@ -1379,10 +1375,7 @@ fn prepare(
     compile_only: bool,
 ) -> Result<PreparedCase, ExecutorError> {
     let checked = admitted.into_checked_for(ExecutionRequest::EngineCandidate { device })?;
-    let mut requirements = checked.requirements();
-    if compile_only {
-        requirements.remove(&ToolingRequirement::MeshThreadgroupMemory);
-    }
+    let requirements = checked.requirements();
     let layoutless = BTreeSet::from([ToolingRequirement::LayoutlessBufferHandle]);
     let layoutless_raised = match crate::executor_contract::require_executor(
         &requirements,

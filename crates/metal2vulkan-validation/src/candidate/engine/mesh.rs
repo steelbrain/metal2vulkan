@@ -52,6 +52,8 @@ pub struct MeshCase {
     pub grid: MeshGrid,
     pub threads_per_object_threadgroup: [u32; 3],
     pub threads_per_mesh_threadgroup: [u32; 3],
+    /// The bytes of each threadgroup memory argument of its object function, by index.
+    pub object_threadgroup_lengths: BTreeMap<u32, u32>,
     pub output: RenderOutput,
 }
 
@@ -183,6 +185,9 @@ pub fn mesh_case(
         grid: draw.grid,
         threads_per_object_threadgroup: draw.threads_per_object_threadgroup,
         threads_per_mesh_threadgroup: draw.threads_per_mesh_threadgroup,
+        object_threadgroup_lengths: (case.threadgroup_memory.iter())
+            .map(|memory| (memory.binding, memory.length))
+            .collect(),
         output,
     })
 }

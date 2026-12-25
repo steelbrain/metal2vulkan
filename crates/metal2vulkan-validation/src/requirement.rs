@@ -186,21 +186,16 @@ requirements! {
     /// never a source's structure, so no census row carries it. The Metal oracle runs it, so a case
     /// of it stays Metal-qualified ([`Self::qualifies_on_metal`]).
     DepthOutsideUnitRange = "depth_outside_unit_range", ENGINE, Runtime;
-    /// An object or mesh function that declares a `[[threadgroup(n)]]` argument (its reflected
-    /// threadgroup buffer, `executor_contract::mesh::mesh_threadgroup_memory_requirement`), its
-    /// row or case: the runtime refuses the mesh render pipeline state of such a function at its
-    /// creation on every device (`Device::new_mesh_render_pipeline_state`'s
-    /// `metal2vulkan_runtime::Gap::RenderPipeline`), as the known gap its README states: "An
-    /// object or mesh function with a `[[threadgroup(n)]]` argument is refused at the creation
-    /// (`Gap::RenderPipeline`), as `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form
-    /// are not built". That sentence is its guard, and a lavapipe device test holds the refusal
-    /// (`candidate::tests::engine_mesh`). So the limit is the runtime's ([`Limit::Runtime`]) and
-    /// the engine's candidate does not run the case. The Metal oracle draws it, setting an object
-    /// function's lengths (`setObjectThreadgroupMemoryLength:atIndex:`), so a case of it stays
-    /// Metal-qualified ([`Self::qualifies_on_metal`]), and the authored compile census still
-    /// compiles its pipeline as the translator compiles it (`engine::prepare_compile`). Every
-    /// other object or mesh case the engine's candidate draws through the runtime
-    /// (`platform::runtime_mesh`).
+    /// A mesh function that declares a `[[threadgroup(n)]]` argument (its reflected threadgroup
+    /// buffer, `executor_contract::mesh::mesh_threadgroup_memory_requirement`), its row or case: the
+    /// runtime refuses the mesh render pipeline state of such a function at its creation on every
+    /// device (`Device::new_mesh_render_pipeline_state`'s `metal2vulkan_runtime::Gap::RenderPipeline`),
+    /// as the known gap its README states: "A mesh function with such an argument is refused at the
+    /// creation (`Gap::RenderPipeline`): no call of Metal's sets its length". That sentence is its
+    /// guard. So the limit is the runtime's ([`Limit::Runtime`]) and the engine's candidate does not
+    /// run the case. An object function's arguments both executors size
+    /// (`setObjectThreadgroupMemoryLength:atIndex:`), and it, as every other object or mesh case,
+    /// the engine's candidate draws through the runtime (`platform::runtime_mesh`).
     MeshThreadgroupMemory = "mesh_threadgroup_memory", ENGINE, Runtime;
     /// An indexed draw that reads past its index buffer: a case's out-of-bounds target of a draw's
     /// index buffer (`executor_contract::case_requirements`). The runtime refuses a draw whose
