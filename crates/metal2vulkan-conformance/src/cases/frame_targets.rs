@@ -77,14 +77,18 @@ pub fn all() -> Vec<Scene> {
 }
 
 /// The depth attachment that loads what `texture` holds.
-fn loaded(texture: Handle) -> PassDepth {
+pub(super) fn loaded(texture: Handle) -> PassDepth {
     let mut depth = PassDepth::cleared(texture, 1.0);
     depth.load = LoadAction::Load;
     depth
 }
 
 /// The pass over `colors`, and over `depth`, that draws `steps`.
-fn pass(colors: Vec<PassColor>, depth: Option<PassDepth>, steps: Vec<RenderStep>) -> RenderWork {
+pub(super) fn pass(
+    colors: Vec<PassColor>,
+    depth: Option<PassDepth>,
+    steps: Vec<RenderStep>,
+) -> RenderWork {
     let pass = RenderPass::clearing(colors);
     RenderWork::Pass(
         match depth {
@@ -96,7 +100,7 @@ fn pass(colors: Vec<PassColor>, depth: Option<PassDepth>, steps: Vec<RenderStep>
 }
 
 /// The steps that draw `texture` inside `box_` through `pipeline`, `corners` the whole target's.
-fn drawing(
+pub(super) fn drawing(
     (pipeline, corners): (Handle, Handle),
     texture: Handle,
     box_: ScissorBox,
