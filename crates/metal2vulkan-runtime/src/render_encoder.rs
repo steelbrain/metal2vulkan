@@ -4863,7 +4863,17 @@ impl RenderCommandEncoder {
             vertex_count,
         };
         let instances = Some([instance_count, base_instance]);
-        self.draw::<true>(primitives(primitive_type), call, instances)
+        self.draw::<true>(self.unindexed(primitive_type), call, instances)
+    }
+
+    /// The topology of a draw of `primitive_type` without an index buffer, and whether it records
+    /// restarts on. They act on indexed draws alone, so a strip keeps those of the indexed ones
+    /// beside it, and neither records the state again. Under the last provoking vertex they go off:
+    /// KosmicKrisp (Mesa 26.3.1) rewrites such a strip as a list there, and with restarts on it
+    /// takes its first vertex for one until the command buffer has bound an index buffer.
+    fn unindexed(&self, primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
+        let (topology, strip) = primitives(primitive_type);
+        (topology, strip && !self.raster.last)
     }
 
     /// `drawPrimitives:indirectBuffer:indirectBufferOffset:`: one `vkCmdDrawIndirect` on the
@@ -4886,7 +4896,7 @@ impl RenderCommandEncoder {
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, None)?;
-        self.draw::<true>(primitives(primitive_type), call, None)
+        self.draw::<true>(self.unindexed(primitive_type), call, None)
     }
 
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`

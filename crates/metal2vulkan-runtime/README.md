@@ -8598,7 +8598,8 @@ cache is answered compile-required on both.
   indirect command buffer read the first vertex under both modes, as there. The mode is no command:
   a draw it shows in goes through the `VkPipeline` its state has for that vertex (Render pipeline
   states), `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT` in its create info, and any
-  other draw is the same under both. `Device::supports_provoking_vertex_mode` answers whether the
+  other draw is the same under both, but that a strip drawn without an index buffer has restarts
+  off, which act on indexed draws alone. `Device::supports_provoking_vertex_mode` answers whether the
   device has the last vertex (Provoking vertex, under Floor); one without it refuses that mode
   (Known gaps of render encoders).
 - An encoder also holds where its indexed strips and lists restart (`set_primitive_restart`):
