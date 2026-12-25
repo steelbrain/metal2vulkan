@@ -682,7 +682,7 @@ pub enum ArgumentBufferCause {
     MemberOffset,
     /// The pointer a handle is loaded through is no buffer pointer whose roots are entry
     /// parameters' argument buffers: it has a root of another kind (a pointer loaded from memory
-    /// merged with an argument buffer's address), or it is a wide pointer.
+    /// merged with an argument buffer's address).
     PointerRoots,
     /// The pointer a handle is loaded through points into what an argument-buffer member that is
     /// no nested argument buffer, or a buffer argument that binds no argument buffer, points at (a

@@ -168,6 +168,19 @@ define void @k_heap_cube(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
   ret void
 }}
 
+define void @k_plain_wide(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {{
+  %o1 = getelementptr inbounds i8, ptr addrspace(1) %out, i64 8
+  %p = load ptr addrspace(1), ptr addrspace(1) %o1, align 8
+  %o2 = getelementptr inbounds i8, ptr addrspace(1) %out, i64 16
+  %odd = trunc i32 %gid to i1
+  %q = select i1 %odd, ptr addrspace(1) %o2, ptr addrspace(1) %p
+  %v = load i32, ptr addrspace(1) %q, align 4
+  %o3 = getelementptr inbounds i8, ptr addrspace(1) %out, i64 32
+  store i32 %v, ptr addrspace(1) %o3, align 4
+  %o4 = getelementptr inbounds i8, ptr addrspace(1) %out, i64 24
+  %t = load ptr addrspace(1), ptr addrspace(1) %o4, align 8
+{read}}}
+
 define void @k_slot_heap_sampler(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, ptr addrspace(1) %plain) {{
   %ps = getelementptr inbounds i8, ptr addrspace(2) %r, i64 16
   %s = load ptr addrspace(2), ptr addrspace(2) %ps, align 8
@@ -184,7 +197,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
 
-!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26}}
+!air.kernel = !{{!0, !11, !12, !13, !14, !15, !16, !17, !18, !19, !20, !25, !26, !27}}
 !air.version = !{{!9}}
 !air.language_version = !{{!10}}
 !0 = !{{ptr @k_heap_write, !1, !2}}
@@ -214,6 +227,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !24 = !{{i32 3, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"plain"}}
 !25 = !{{ptr @k_member_kind_data, !1, !31}}
 !26 = !{{ptr @k_member_phi_direct, !1, !2}}
+!27 = !{{ptr @k_plain_wide, !1, !2}}
 !28 = !{{!3, !7, !8, !29}}
 !29 = !{{i32 3, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !32, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Q", !"air.arg_name", !"q"}}
 !31 = !{{!3, !7, !8, !33}}
@@ -398,4 +412,25 @@ fn a_member_phi_of_one_heap_handle_lowers_as_its_load() {
     let direct = accesses("k_member_phi_direct");
     assert!(!direct.is_empty(), "k_member_phi_direct: no image access");
     assert_eq!(accesses("k_member_phi"), direct);
+}
+
+/// A texture's member is known in a function that merges the address of the buffer it lies in with
+/// an address loaded from memory, which makes every pointer into that buffer a device address: in
+/// an argument buffer (`sps_arguments` of `engine/self_pointing_structs`, which reads a pointer
+/// member or the same one of the struct it points to) and in a plain buffer (`k_plain_wide`). Both
+/// compile for moltenvk-m3 and pass L3, with an image access each.
+#[test]
+fn a_texture_beside_a_merged_address_is_its_member() {
+    let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
+    for (lib, entry) in [
+        (engine_fixture("self_pointing_structs"), "sps_arguments"),
+        (assemble_text(&kernels()), "k_plain_wide"),
+    ] {
+        let a = compile(&lib, entry, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let (_, words) = link_and_validate(&a, &m3).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert!(
+            !image_accesses(&words).is_empty(),
+            "{entry}: no image access"
+        );
+    }
 }
