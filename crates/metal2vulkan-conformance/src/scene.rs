@@ -17,6 +17,7 @@ use crate::case::{
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
 use crate::function_facts::ConstantValue;
+use crate::heap_query::HeapSpec;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
@@ -633,6 +634,11 @@ impl Bench<'_> {
         self.make("texture", &request.words(), Handle(0), |side| {
             side.texture(request)
         })
+    }
+
+    /// The heap `spec`.
+    pub fn heap(&mut self, spec: &HeapSpec) -> Result<Handle, Abort> {
+        self.make("heap", &spec.words(), Handle(0), |side| side.heap(spec))
     }
 
     /// The view `request` of `texture`.

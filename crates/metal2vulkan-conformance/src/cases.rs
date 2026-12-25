@@ -126,6 +126,7 @@ pub mod format_footprints;
 pub mod fragment_imageblock_reflection;
 pub mod frame_chains;
 pub mod frame_steps;
+pub mod frame_targets;
 pub mod fresh_contents;
 pub mod function_bindings;
 pub mod function_constant_setters;
@@ -594,6 +595,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(surface_composites::all()),
         boxed(texture_regions::all()),
         boxed(frame_steps::all()),
+        boxed(frame_targets::all()),
         boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),

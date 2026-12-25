@@ -68,15 +68,15 @@ pub fn all() -> Vec<Scene> {
 }
 
 /// The corners of the whole target.
-const CORNERS: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
+pub(super) const CORNERS: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
 
 /// The source added to the destination.
-fn adding(state: ColorState) -> ColorState {
+pub(super) fn adding(state: ColorState) -> ColorState {
     state.blended(Blend::added(BlendFactor::One, BlendFactor::One))
 }
 
 /// A pipeline of `tob_rect` and `fragment` over one attachment.
-fn plain(b: &mut Bench<'_>, fragment: &str, state: ColorState) -> Result<Handle, Abort> {
+pub(super) fn plain(b: &mut Bench<'_>, fragment: &str, state: ColorState) -> Result<Handle, Abort> {
     b.pipeline(
         FIXTURE,
         &RenderPipelineSpec::new("tob_rect", fragment, &[Some(state)]),
@@ -84,7 +84,11 @@ fn plain(b: &mut Bench<'_>, fragment: &str, state: ColorState) -> Result<Handle,
 }
 
 /// The steps that fill `box_` with `color`.
-fn filled(b: &mut Bench<'_>, color: [f32; 4], box_: ScissorBox) -> Result<[RenderStep; 3], Abort> {
+pub(super) fn filled(
+    b: &mut Bench<'_>,
+    color: [f32; 4],
+    box_: ScissorBox,
+) -> Result<[RenderStep; 3], Abort> {
     Ok([
         RenderStep::fragment_buffer(b.floats(&color)?, 0),
         RenderStep::Scissor(box_),
@@ -265,14 +269,18 @@ fn nested_clip(b: &mut Bench<'_>) {
 }
 
 /// The viewport whose near plane, where every rectangle lies, is at `depth`.
-fn at_depth(depth: f64) -> RenderStep {
+pub(super) fn at_depth(depth: f64) -> RenderStep {
     let mut viewport = ViewportRect::new([0.0, 0.0], SIZE.map(f64::from));
     viewport.depth = [depth, 1.0];
     RenderStep::Viewport(viewport)
 }
 
 /// The depth state of `compare`, writing or not.
-fn depth_state(b: &mut Bench<'_>, compare: CompareFunction, writes: bool) -> Result<Handle, Abort> {
+pub(super) fn depth_state(
+    b: &mut Bench<'_>,
+    compare: CompareFunction,
+    writes: bool,
+) -> Result<Handle, Abort> {
     let mut state = DepthStencilDescriptor::default();
     state.depth_compare_function = compare;
     state.depth_write_enabled = writes;
@@ -417,7 +425,7 @@ fn shadow_map(b: &mut Bench<'_>) {
 }
 
 /// The corners, in Metal's coordinates, of the rectangle of `size` pixels at `at`, from the top.
-fn corners_of(at: [u32; 2], size: [u32; 2]) -> [f32; 4] {
+pub(super) fn corners_of(at: [u32; 2], size: [u32; 2]) -> [f32; 4] {
     let across = |x: u32| x as f32 / (SIZE[0] / 2) as f32 - 1.0;
     let up = |y: u32| 1.0 - y as f32 / (SIZE[1] / 2) as f32;
     let [x, y] = at;
@@ -488,7 +496,7 @@ fn ring(b: &mut Bench<'_>) {
 }
 
 /// The dispatch of `kernel` over `words` threads.
-fn over_words(kernel: Handle, buffers: Vec<(Handle, u64)>, words: u32) -> RenderWork {
+pub(super) fn over_words(kernel: Handle, buffers: Vec<(Handle, u64)>, words: u32) -> RenderWork {
     RenderWork::Dispatch(Dispatch {
         pipeline: kernel,
         buffers,
