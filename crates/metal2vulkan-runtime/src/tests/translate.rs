@@ -6622,12 +6622,10 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i32, i
     /// threadgroup, and `data` holds every thread's word: the answers a release fence before an
     /// atomic and an acquire fence after one that reads its value promise (MSL §6.16.3, with
     /// §6.16.1.2's release-acquire visibility), computed here. Which thread is last is the
-    /// device's; the answer does not depend on it. The fences are MSL 4.1's release and acquire:
-    /// a `memory_order_seq_cst` fence, the one order `atomic_thread_fence` takes before MSL 4.1,
-    /// is refused on every device, its state `Error::Translation` of `Unsupported` not
-    /// implemented `IdentityDomains`, naming "a sequentially consistent fence" (the translator
-    /// orders it through a status word the identity domains do not reach), a known gap the
-    /// runtime's README records.
+    /// device's; the answer does not depend on it. The fences are MSL 4.1's release and acquire. The
+    /// one order `atomic_thread_fence` takes before MSL 4.1, `memory_order_seq_cst`, is those two and
+    /// an add to the device's fence word (the translator's `lower::sync::barrier`), which orders two
+    /// such fences besides.
     #[test]
     fn every_device_gathers_every_simd_groups_word_past_a_fence_and_an_atomic_count() {
         const GROUPS: u32 = 16;
