@@ -6684,8 +6684,11 @@ pub(crate) mod on_device {
         each_device(|name, _, device| {
             let queue = queue(&device);
             let counters = device.counters();
-            // The block-maker thread has made its ready blocks: the gauges hold still.
+            // The block-maker thread has made its ready blocks: the gauges hold still. The idle clock
+            // is held from here: a standby started for a handler that ran on ends a second after it,
+            // and a device quiet for that second gives the ready blocks back.
             crate::tests::blit::on_device::settled(&device);
+            let clock = stocked(device.core()).clock;
             let (gauges, submissions) = (counters.gauges(), counters.metrics().submissions);
             // Handlers run so far, and those that ran out of commit order or saw a command buffer
             // not completed or with other times.
@@ -6740,6 +6743,7 @@ pub(crate) mod on_device {
                 (10_000, 0),
                 "{name}: handlers run, and those out of order, not completed or with other times"
             );
+            drop(clock);
             drop((queue, device));
         });
     }

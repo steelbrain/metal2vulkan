@@ -5025,6 +5025,10 @@ same colour with the larger mantissas.
   queue's go on. The device's listeners are one line of their own, where Metal gives each
   `MTLSharedEventListener` its own dispatch queue: a listener that does not return holds back the
   other listeners of the device, and no handler.
+- Across queues, and among handlers and listeners, each begins in the order it came due, once the
+  one before it returned, waits in a call of the runtime's for another thread, or has run for 10 ms.
+  So the handlers of a command buffer that waited on the GPU for another queue's never overtake that
+  one's, but where one of those runs on for 10 ms.
 - A handler runs on the thread that has it due, without waking another, but for a scheduled handler
   while the leading thread waits on the GPU, which wakes the standby. Where the leading thread's own
   handler runs on for 10 to 20 ms with something else due, in flight or handed in, the standby leads

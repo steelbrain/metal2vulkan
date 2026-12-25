@@ -17,9 +17,18 @@
 //! commit order, then listeners. The lock is let go while the program's code runs, so any thread
 //! may take what is due next. What keeps a queue's handlers one at a time and in order is its line
 //! ([`Line`]): while one of them runs, whatever else of the queue comes due is put behind it, and
-//! the thread it runs on goes on with that as it returns. The device's listeners are one line too.
+//! whoever holds the rounds first once it returned goes on with that, the thread it ran on or
+//! another. The device's listeners are one line too.
 //! So a handler that does not return holds back its own line alone. A line stands only while a
 //! handler runs, and a command buffer without a handler, of a queue without a line, makes none.
+//!
+//! **The order.** All of the program's code runs from [`round`], as one numbered handler after
+//! another: a thread takes the first there is of what is due and may begin ([`Rounds::next`]), under
+//! [`Done::rounds`], and gives it the next number ([`Done::take_turn`]), once the one numbered
+//! before it began and returned, waits inside itself for another thread ([`waits_inside`]) or began
+//! [`STAYS`] ago ([`Done::settled`]). So handlers begin in the order they came due in, whichever
+//! threads run them, but behind one that stays; and where one command buffer waited on the GPU for
+//! another queue's, its handlers never overtake that one's.
 //!
 //! **A handler that stays.** The thread that leads runs handlers itself, so none waits for another
 //! thread to wake; while it is inside one it neither waits on the GPU nor takes what is due. Where
@@ -150,6 +159,12 @@ pub(crate) struct Done {
     /// that leads makes it odd, and whoever makes it even again leads: that thread as its handler
     /// returns, or the standby that takes its place, one exchange either way.
     lead: AtomicU64,
+    /// The handlers taken that have not returned, the last of which the next one waits for
+    /// ([`settled`](Self::settled)). Locked under `rounds`, and alone as a handler begins and
+    /// returns.
+    turns: Mutex<Turns>,
+    /// Wakes the thread that waits for the last of `turns`.
+    turned: Condvar,
     /// The standbys asleep, written under `state`.
     standing: AtomicU32,
     /// The completion side's threads.
@@ -184,6 +199,30 @@ pub(crate) struct Done {
     /// under which it took the events left for the last time.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) last_take: Mutex<Option<crate::encoded::Hook>>,
+}
+
+/// The handlers taken under [`Done::rounds`], numbered from 1.
+#[derive(Default)]
+struct Turns {
+    /// The number of the last one, and how far it is.
+    last: u64,
+    ahead: Ahead,
+    /// A thread waits for it.
+    waited: bool,
+    /// The numbers of those that have not returned.
+    inside: Vec<u64>,
+}
+
+/// How far the handler taken last is, for the one after it.
+#[derive(Clone, Copy, Default)]
+enum Ahead {
+    /// It returned, or waits inside itself for another thread.
+    #[default]
+    Past,
+    /// It has not begun: its thread is on the way to it.
+    Taken,
+    /// It began then.
+    Began(Instant),
 }
 
 struct DoneState {
@@ -459,6 +498,8 @@ impl Done {
             changed: Condvar::new(),
             asked: Condvar::new(),
             lead: AtomicU64::new(0),
+            turns: Mutex::new(Turns::default()),
+            turned: Condvar::new(),
             standing: AtomicU32::new(0),
             threads: AtomicU32::new(0),
             watch: AtomicBool::new(false),
@@ -763,13 +804,69 @@ impl Done {
         }
     }
 
-    /// Runs `run`, the program's code, with no lock held; `leads` says whether this thread leads,
-    /// and is answered again as `run` returned: a standby may lead in its place by then. Where
-    /// something may be held back meanwhile (`wary`), a standby watches.
+    /// The turns, once the handler taken last returned, waits inside itself for another thread or
+    /// began [`STAYS`] ago. Called with `rounds` held, so none is taken meanwhile.
+    fn settled(&self) -> MutexGuard<'_, Turns> {
+        let mut turns = lock(&self.turns);
+        loop {
+            let left = match turns.ahead {
+                Ahead::Past => return turns,
+                // Its thread needs no lock this one holds to get there.
+                Ahead::Taken => None,
+                Ahead::Began(at) => Some(STAYS.saturating_sub(at.elapsed())),
+            };
+            if left == Some(Duration::ZERO) {
+                return turns;
+            }
+            turns.waited = true;
+            turns = match left {
+                None => (self.turned.wait(turns)).unwrap_or_else(PoisonError::into_inner),
+                Some(left) => {
+                    let woken = self.turned.wait_timeout(turns, left);
+                    woken.unwrap_or_else(PoisonError::into_inner).0
+                }
+            };
+        }
+    }
+
+    /// The number of a handler just taken, once the one before it lets it begin
+    /// ([`settled`](Self::settled)). Called with `rounds` held.
+    fn take_turn(&self) -> u64 {
+        let mut turns = self.settled();
+        turns.last += 1;
+        turns.ahead = Ahead::Taken;
+        turns.waited = false;
+        let turn = turns.last;
+        turns.inside.push(turn);
+        turn
+    }
+
+    /// The handler of the number `turn` is as far as `ahead`: where it is the last one taken, the
+    /// thread that waits for it looks again.
+    fn turn_at(&self, turns: &mut Turns, turn: u64, ahead: Ahead) {
+        if turns.last == turn {
+            turns.ahead = ahead;
+            if turns.waited {
+                self.turned.notify_one();
+            }
+        }
+    }
+
+    /// The handler of the number `turn` returned.
+    fn end_turn(&self, turn: u64) {
+        let mut turns = lock(&self.turns);
+        turns.inside.retain(|&inside| inside != turn);
+        self.turn_at(&mut turns, turn, Ahead::Past);
+    }
+
+    /// Runs `run`, the program's code of the number `turn` ([`take_turn`](Self::take_turn)), with no
+    /// lock held; `leads` says whether this thread leads, and is answered again as `run` returned: a
+    /// standby may lead in its place by then. Where something may be held back meanwhile (`wary`), a
+    /// standby watches.
     fn inside(
         &self,
         core: &Arc<Core>,
-        of: Of,
+        (of, turn): (Of, u64),
         leads: bool,
         wary: Wary,
         run: impl FnOnce(),
@@ -794,9 +891,17 @@ impl Done {
             drop(state);
         }
         let core = Arc::as_ptr(core);
-        INSIDE.set(Some(Inside { core, of, at }));
+        INSIDE.set(Some(Inside { core, of, turn, at }));
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        // SAFETY: the caller's `Arc` keeps the core until this returns.
+        (unsafe { &*core }.pool).meet(|at| matches!(at, crate::memory::GateAt::Taken));
+        self.turn_at(&mut lock(&self.turns), turn, Ahead::Began(Instant::now()));
         run();
         INSIDE.set(None);
+        self.end_turn(turn);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        // SAFETY: the caller's `Arc` keeps the core until this returns.
+        (unsafe { &*core }.pool).meet(|at| matches!(at, crate::memory::GateAt::Returned));
         leads
             && (self.lead)
                 .compare_exchange(at, at + 1, Ordering::SeqCst, Ordering::SeqCst)
@@ -1412,6 +1517,8 @@ struct Inside {
     /// The device whose completion side this thread is of, live until the handler returned.
     core: *const Core,
     of: Of,
+    /// Its number ([`Done::take_turn`]).
+    turn: u64,
     /// [`Done::lead`] as the handler began, odd, where this thread leads; else 0.
     at: u64,
 }
@@ -1428,24 +1535,35 @@ pub(crate) fn inside_one_of(queue: &Arc<QueueInner>) -> bool {
         .is_some_and(|inside| inside.of == Of::Queue(Arc::as_ptr(queue) as usize))
 }
 
-/// Before a wait of the program's for what another thread does. Inside a handler of the thread that
-/// leads, whoever stands by leads from now, not [`STAYS`] later: what the wait is for may be the
-/// completion side's to do. Called with no lock of the runtime's held.
+/// Before a wait of the program's for what another thread does. Inside a handler, the next handler
+/// begins from now, not [`STAYS`] later, and where the handler's thread leads, whoever stands by
+/// leads: what the wait is for may be the completion side's to do. Called with no lock of the
+/// runtime's held.
 pub(crate) fn waits_inside() {
-    let Some(inside) = INSIDE.get().filter(|inside| inside.at != 0) else {
+    let Some(inside) = INSIDE.get() else {
         return;
     };
     INSIDE.set(Some(Inside { at: 0, ..inside }));
     // SAFETY: `Done::inside`, further up this thread's stack, borrows the core until the handler
     // returned, and clears `INSIDE` then.
-    unsafe { &*inside.core }.done.give_lead(inside.at);
+    let done = &unsafe { &*inside.core }.done;
+    done.turn_at(&mut lock(&done.turns), inside.turn, Ahead::Past);
+    if inside.at != 0 {
+        done.give_lead(inside.at);
+    }
 }
 
 /// A queue one of whose handlers runs, or the listeners as one of them does, and what came due of
 /// it meanwhile, in its order.
 struct Line {
     of: Of,
-    behind: VecDeque<Due>,
+    /// The queue; None for the listeners.
+    queue: Option<Arc<QueueInner>>,
+    /// The number of the handler that runs, or that returned and whose thread has not come back to
+    /// the rounds.
+    turn: u64,
+    /// Each with its number among all that went behind a line, which orders them across lines.
+    behind: VecDeque<(u64, Due)>,
 }
 
 /// What waits in a line.
@@ -1526,8 +1644,9 @@ pub(crate) struct Rounds {
     told: VecDeque<Told>,
     retiring: VecDeque<Retiring>,
     hearing: VecDeque<Hears>,
-    /// The lines that stand.
+    /// The lines that stand, and how many things went behind one.
     lines: Vec<Line>,
+    lined_up: u64,
     /// Work was in flight as the state was last read, and [`Done::handed`] then.
     flying: bool,
     heard: u64,
@@ -1561,6 +1680,7 @@ impl Rounds {
             retiring: VecDeque::new(),
             hearing: VecDeque::new(),
             lines: Vec::new(),
+            lined_up: 0,
             flying: false,
             heard: 0,
             recycles: Vec::new(),
@@ -1588,56 +1708,130 @@ impl Rounds {
             || of != Of::Listeners && !self.hearing.is_empty()
     }
 
-    /// The line `of`, where it stands.
-    fn line(&mut self, of: Of) -> Option<&mut Line> {
-        self.lines.iter_mut().find(|line| line.of == of)
-    }
-
     /// Does what is due in its order up to the program's next code, which it answers with its line;
-    /// what has its place in a line that stands goes there.
+    /// what has its place in a line that stands goes there, and is the first due once the line's
+    /// handler returned.
     fn next(&mut self, core: &Core) -> Option<(Of, Hand)> {
-        while let Some(told) = self.told.pop_front() {
-            let of = told.of();
-            if let Some(line) = self.line(of) {
-                line.behind.push_back(Due::Told(told));
-            } else if let Some(hand) = self.tell(told) {
-                return Some((of, hand));
+        loop {
+            if let Some((of, turn, due)) = self.left(&core.done) {
+                let hand = match due {
+                    Due::Told(told) => self.tell(told),
+                    Due::Retiring(retiring) => self.retire(core, *retiring),
+                    Due::Hears(hears) => Some(self.hear(core, hears)),
+                };
+                if let Some(hand) = hand {
+                    return Some((of, hand));
+                }
+                self.end(of, turn);
+                continue;
             }
-        }
-        while let Some(retiring) = self.retiring.pop_front() {
-            let of = retiring.of();
-            if let Some(line) = of.and_then(|of| self.line(of)) {
-                line.behind.push_back(Due::Retiring(Box::new(retiring)));
-            } else if let (Some(hand), Some(of)) = (self.retire(core, retiring), of) {
-                return Some((of, hand));
+            let of = match (self.told.front(), self.retiring.front()) {
+                (Some(told), _) => Some(told.of()),
+                (None, Some(retiring)) => retiring.of(),
+                (None, None) if self.hearing.is_empty() => return None,
+                (None, None) => Some(Of::Listeners),
+            };
+            if let (false, Some(of)) = (self.lines.is_empty(), of) {
+                if self.line_up(&core.done, of) || self.waited_out(&core.done) {
+                    continue;
+                }
             }
-        }
-        while let Some(hears) = self.hearing.pop_front() {
-            if let Some(line) = self.line(Of::Listeners) {
-                line.behind.push_back(Due::Hears(hears));
+            let hand = if let Some(told) = self.told.pop_front() {
+                self.tell(told)
+            } else if let Some(retiring) = self.retiring.pop_front() {
+                self.retire(core, retiring)
             } else {
-                return Some((Of::Listeners, self.hear(core, hears)));
+                let hears = self.hearing.pop_front()?;
+                Some(self.hear(core, hears))
+            };
+            if let (Some(hand), Some(of)) = (hand, of) {
+                return Some((of, hand));
             }
         }
-        None
     }
 
-    /// The next of the line `of`, once what ran of it returned: does what comes before the program's
-    /// code, and ends the line where nothing more is in it.
-    fn next_in(&mut self, of: Of, core: &Core) -> Option<Hand> {
-        loop {
-            let at = self.lines.iter().position(|line| line.of == of)?;
-            let Some(due) = self.lines[at].behind.pop_front() else {
-                self.lines.swap_remove(at);
-                return None;
-            };
-            let hand = match due {
-                Due::Told(told) => self.tell(told),
-                Due::Retiring(retiring) => self.retire(core, *retiring),
-                Due::Hears(hears) => Some(self.hear(core, hears)),
-            };
-            if hand.is_some() {
-                return hand;
+    /// Whether a line has something behind a handler that returned.
+    fn leaves(&self, done: &Done) -> bool {
+        let turns = lock(&done.turns);
+        (self.lines.iter())
+            .any(|line| !line.behind.is_empty() && !turns.inside.contains(&line.turn))
+    }
+
+    /// Takes the first to have come due of what is behind handlers that returned, with its line and
+    /// the number of the handler that returned. The thread that one ran on may not be back.
+    fn left(&mut self, done: &Done) -> Option<(Of, u64, Due)> {
+        if self.lines.iter().all(|line| line.behind.is_empty()) {
+            return None;
+        }
+        let turns = lock(&done.turns);
+        let first = (self.lines.iter_mut())
+            .filter(|line| !turns.inside.contains(&line.turn))
+            .filter_map(|line| Some((line.behind.front()?.0, line)))
+            .min_by_key(|(at, _)| *at);
+        let (_, line) = first?;
+        let (_, due) = line.behind.pop_front()?;
+        Some((line.of, line.turn, due))
+    }
+
+    /// Puts the first thing due, which is of the line `of`, behind what runs of it or waits there,
+    /// where something does.
+    fn line_up(&mut self, done: &Done, of: Of) -> bool {
+        let Some(at) = self.lines.iter().position(|line| line.of == of) else {
+            return false;
+        };
+        let line = &self.lines[at];
+        if line.behind.is_empty() && !lock(&done.turns).inside.contains(&line.turn) {
+            return false;
+        }
+        let due = if let Some(told) = self.told.pop_front() {
+            Due::Told(told)
+        } else if let Some(retiring) = self.retiring.pop_front() {
+            Due::Retiring(Box::new(retiring))
+        } else if let Some(hears) = self.hearing.pop_front() {
+            Due::Hears(hears)
+        } else {
+            return false;
+        };
+        self.lined_up += 1;
+        self.lines[at].behind.push_back((self.lined_up, due));
+        true
+    }
+
+    /// Where something came due before what is due first, and is behind a handler that runs, waits
+    /// for that one as the next handler does ([`Done::settled`]). Whether it returned.
+    fn waited_out(&self, done: &Done) -> bool {
+        if self.lines.iter().all(|line| line.behind.is_empty()) {
+            return false;
+        }
+        drop(done.settled());
+        self.leaves(done)
+    }
+
+    /// The handler of the number `turn` is the one that runs in the line `of`, which stands from
+    /// here where it did not.
+    fn stand(&mut self, of: Of, queue: Option<Arc<QueueInner>>, turn: u64) {
+        if let Some(line) = self.lines.iter_mut().find(|line| line.of == of) {
+            line.turn = turn;
+            return;
+        }
+        if let Some(queue) = &queue {
+            queue.in_line.store(true, Ordering::Release);
+        }
+        self.lines.push(Line {
+            of,
+            queue,
+            turn,
+            behind: VecDeque::new(),
+        });
+    }
+
+    /// Ends the line `of`, whose handler of the number `turn` returned, where nothing is behind it
+    /// and no later handler runs in it.
+    fn end(&mut self, of: Of, turn: u64) {
+        let ends = |line: &Line| line.of == of && line.turn == turn && line.behind.is_empty();
+        if let Some(at) = self.lines.iter().position(ends) {
+            if let Some(queue) = self.lines.swap_remove(at).queue {
+                queue.in_line.store(false, Ordering::Release);
             }
         }
     }
@@ -1944,35 +2138,22 @@ fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
             return Turn::Idle(state, !rounds.lines.is_empty());
         }
     }
-    while let Some((of, mut hand)) = rounds.next(core) {
-        let queue = hand.queue();
-        if let Some(queue) = &queue {
-            queue.in_line.store(true, Ordering::Release);
-        }
-        rounds.lines.push(Line {
-            of,
-            behind: VecDeque::new(),
-        });
-        loop {
-            let wary = Wary {
-                more: rounds.flying || !rounds.done(),
-                left: rounds.beside(of),
-                heard: rounds.heard,
-            };
-            drop(rounds);
-            let mut recycle = Recycle::default();
-            leads = done.inside(core, of, leads, wary, || recycle = hand.run(core));
-            rounds = lock(&done.rounds);
-            rounds.recycles.push(recycle);
-            match rounds.next_in(of, core) {
-                Some(next) => hand = next,
-                None => break,
-            }
-        }
-        if let Some(queue) = &queue {
-            queue.in_line.store(false, Ordering::Release);
-        }
-        if led && !leads {
+    while let Some((of, hand)) = rounds.next(core) {
+        let turn = done.take_turn();
+        rounds.stand(of, hand.queue(), turn);
+        let wary = Wary {
+            more: rounds.flying || !rounds.done(),
+            left: rounds.beside(of),
+            heard: rounds.heard,
+        };
+        drop(rounds);
+        let mut recycle = Recycle::default();
+        leads = done.inside(core, (of, turn), leads, wary, || recycle = hand.run(core));
+        rounds = lock(&done.rounds);
+        rounds.recycles.push(recycle);
+        rounds.end(of, turn);
+        // What is due is the thread's that leads by now; what is behind a line may have no other.
+        if led && !leads && !rounds.leaves(done) {
             break;
         }
     }

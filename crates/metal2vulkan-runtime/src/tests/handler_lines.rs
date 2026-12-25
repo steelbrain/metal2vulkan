@@ -5,8 +5,9 @@
 //! returns; the device's last handle dropped while a handler stays waits for it; handlers of several
 //! queues that block at random run each queue's in order, one at a time; one handed over as its
 //! queue's line ends is not lost; a program with nothing to hold back wakes no thread to watch its
-//! handlers; a wait inside a handler for what the completion side does has a standby lead at once;
-//! and one for the GPU alone needs no round.
+//! handlers; handlers of two queues begin in the order they came due in, wherever the threads that
+//! run them are held; a wait inside a handler for what the completion side does has a standby lead
+//! at once; and one for the GPU alone needs no round.
 
 use crate::complete::{COMPLETION_THREADS, STAYS};
 use crate::memory::GateAt;
@@ -52,6 +53,13 @@ fn add(
         Kind::Completed => command_buffer.add_completed_handler(handler),
     }
     .expect("a handler");
+}
+
+/// A gate at `at` ([`GateAt`]): what tells that a thread arrived, and what lets it go.
+fn gate(device: &Device, at: GateAt) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel());
+    device.core().pool.gate(at, (arrived, goes));
+    (arrives, go)
 }
 
 /// A handler that stays until it is let go, or [`PATIENCE`] is over.
@@ -415,6 +423,92 @@ fn a_handler_with_nothing_behind_it_is_not_watched() {
             within("the handler's end", || !device.core().done.inside_one());
         }
         assert_eq!(device.core().done.watches(), 0, "{name}");
+    });
+}
+
+/// The handlers of four command buffers of two queues, scheduled ones in the order the command
+/// buffers were committed and completed ones in that the GPU ran them in, each waiting for the one
+/// before it. No handler begins before those due before it returned, and once they did it begins,
+/// with up to two of the threads that run them held on the way to the handler
+/// (`GateAt::Taken`), for longer than one that began holds the next one back ([`STAYS`]), or on the
+/// way back (`GateAt::Returned`), until the last one returned, or the next one is its own queue's.
+#[test]
+fn two_queues_handlers_begin_in_the_order_they_came_due_wherever_a_thread_is_held() {
+    /// Where the thread of a handler is held.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Held {
+        No,
+        Before,
+        Behind,
+    }
+    let one = [Held::Before, Held::Behind];
+    let mut holds = vec![[Held::No; 4]];
+    for (at, held) in (0..4).flat_map(|at| one.map(|held| (at, held))) {
+        let mut hold = [Held::No; 4];
+        hold[at] = held;
+        holds.push(hold);
+        for (beside, held) in (at + 1..4).flat_map(|at| one.map(|held| (at, held))) {
+            let mut hold = hold;
+            hold[beside] = held;
+            holds.push(hold);
+        }
+    }
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queues = [(); 2].map(|()| queue(&device));
+        for kind in [Kind::Scheduled, Kind::Completed] {
+            for order in [[0, 0, 1, 1], [0, 1, 0, 1], [0, 1, 1, 0]] {
+                for hold in &holds {
+                    let case = format!("{name}: {kind:?} {order:?} {hold:?}");
+                    let log = Arc::new(Mutex::new(Vec::new()));
+                    let event = shared_event(&device);
+                    let taken = [(); 4].map(|()| gate(&device, GateAt::Taken));
+                    let returned = [(); 4].map(|()| gate(&device, GateAt::Returned));
+                    let command_buffers = [0, 1, 2, 3].map(|at| {
+                        let command_buffer =
+                            (queues[order[at]].command_buffer()).expect("a command buffer");
+                        (command_buffer.encode_wait_for_event(event.as_event(), at as u64))
+                            .expect("a wait");
+                        fill(&command_buffer, &target, at as u32);
+                        (command_buffer.encode_signal_event(event.as_event(), at as u64 + 1))
+                            .expect("a signal");
+                        let log = log.clone();
+                        add(&command_buffer, kind, move |_| {
+                            log.lock().expect("the log").push(at);
+                        });
+                        command_buffer.commit().expect("a commit");
+                        command_buffer
+                    });
+                    let mut held = Vec::new();
+                    for (at, (arrived, goes)) in returned.into_iter().enumerate() {
+                        let ran = || log.lock().expect("the log").clone();
+                        // Where nothing else comes due, the thread on the way back is the one
+                        // that goes on with its queue's next handler.
+                        if at > 0 && hold[at - 1] == Held::Behind && order[at - 1] == order[at] {
+                            held.pop();
+                        }
+                        (taken[at].0.recv_timeout(PATIENCE)).expect(&case);
+                        if hold[at] == Held::Before {
+                            std::thread::sleep(2 * STAYS);
+                            let next = taken.get(at + 1).map(|next| next.0.try_recv());
+                            assert_ne!(next, Some(Ok(())), "{case}: the one behind {at} is there");
+                        }
+                        taken[at].1.send(()).expect(&case);
+                        (arrived.recv_timeout(PATIENCE)).expect(&case);
+                        assert_eq!(ran(), (0..=at).collect::<Vec<_>>(), "{case}: after {at}");
+                        match hold[at] {
+                            Held::Behind => held.push(goes),
+                            _ => goes.send(()).expect(&case),
+                        }
+                    }
+                    drop(held);
+                    for command_buffer in &command_buffers {
+                        finished(&case, command_buffer);
+                    }
+                }
+            }
+        }
     });
 }
 
