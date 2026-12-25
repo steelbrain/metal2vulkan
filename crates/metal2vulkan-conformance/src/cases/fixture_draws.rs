@@ -282,6 +282,8 @@ const NOTICES: &[(Degradation, &[&str])] = &[
             "drawn-air-2-2-texture-status",
             "drawn-handles",
             "drawn-pdc-compare-clamp",
+            "drawn-psc-sample-coverage",
+            "drawn-rfb-viewports",
         ],
     ),
     (Degradation::SharedExponentKept, &["drawn-half-word-shapes"]),
@@ -1725,5 +1727,31 @@ mod tests {
                 assert!(cases.contains(case), "{}: {case} is no case", kind.code());
             }
         }
+    }
+
+    /// The cases that upload 32-bit float depths, and no others, declare the upload's notice, which
+    /// a device without an unrestricted depth range alone announces.
+    #[test]
+    fn a_case_that_uploads_a_float_depth_declares_its_notice() {
+        fn uploads(value: &Value) -> bool {
+            match value {
+                Value::Object(of) => {
+                    let depth = of.get("format").and_then(Value::as_str);
+                    depth.is_some_and(|f| f.starts_with("depth32_float")) && of.contains_key("f32")
+                        || of.values().any(uploads)
+                }
+                Value::Array(of) => of.iter().any(uploads),
+                _ => false,
+            }
+        }
+        let uploading: BTreeSet<String> = (LIST.lines())
+            .map(|line| serde_json::from_str::<Value>(line).expect("a line of JSON"))
+            .filter(uploads)
+            .map(|line| line["case"].as_str().expect("a case").to_owned())
+            .collect();
+        let declared = (NOTICES.iter())
+            .find(|(kind, _)| *kind == Degradation::RestrictedDepthUpload)
+            .map(|(_, cases)| cases.iter().map(|&case| case.to_owned()).collect());
+        assert_eq!(declared, Some(uploading));
     }
 }
