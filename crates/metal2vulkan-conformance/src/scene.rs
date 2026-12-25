@@ -1225,6 +1225,7 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             Released::DepthState(_) => b"depth-state",
             Released::Pipeline { .. } => b"pipeline",
         }),
+        RenderWork::MakePipelines(new) => words.extend(new.words()),
         RenderWork::ComputeCommands { first, count, .. }
         | RenderWork::ResetCommands { first, count, .. }
         | RenderWork::OptimizeCommands { first, count, .. } => {

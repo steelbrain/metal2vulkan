@@ -3030,6 +3030,82 @@ pub enum Released {
     Pipeline { released: Handle, other: Handle },
 }
 
+/// Pipelines a program makes between the commands of a command buffer
+/// ([`RenderWork::MakePipelines`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewPipelines {
+    /// Each made on a thread of its own, all of them at once; else one behind the other.
+    pub at_once: bool,
+    pub pipelines: Vec<NewPipeline>,
+}
+
+/// One pipeline of [`NewPipelines`]. Its handle names it from then on, and the program lets go of the
+/// pipeline the handle named before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewPipeline {
+    /// One of the case's pipelines of the same kind.
+    pub into: Handle,
+    pub library: Handle,
+    /// The functions but a vertex one are made with this as their constant 0, a `uint`.
+    pub constant: u32,
+    pub functions: NewFunctions,
+}
+
+/// The functions of a [`NewPipeline`], which declare no sampler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewFunctions {
+    Render {
+        vertex: &'static str,
+        fragment: &'static str,
+        color: ColorState,
+    },
+    Kernel(&'static str),
+}
+
+impl NewPipelines {
+    /// The words a case's input fingerprint covers.
+    pub fn words(&self) -> Vec<u8> {
+        let mut words = vec![u8::from(self.at_once)];
+        for new in &self.pipelines {
+            words.extend(new.constant.to_le_bytes());
+            match &new.functions {
+                NewFunctions::Render {
+                    vertex,
+                    fragment,
+                    color,
+                } => {
+                    for entry in [vertex, fragment] {
+                        words.extend(entry.as_bytes());
+                        words.push(0);
+                    }
+                    words.extend(color.words());
+                }
+                NewFunctions::Kernel(entry) => words.extend(entry.as_bytes()),
+            }
+        }
+        words
+    }
+}
+
+/// What each of `makers` answers: each on a thread of its own where `at_once`, else in order.
+pub(crate) fn all_made<T: Send>(
+    at_once: bool,
+    makers: Vec<impl FnOnce() -> Answer<T> + Send>,
+) -> Answer<Vec<T>> {
+    if !at_once {
+        return makers.into_iter().map(|make| make()).collect();
+    }
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (makers.into_iter()).map(|make| scope.spawn(make)).collect();
+        (threads.into_iter())
+            .map(|thread| {
+                (thread.join())
+                    .unwrap_or_else(|_| Err(Failure::named("ThreadPanicked", String::new())))
+            })
+            .collect()
+    })
+}
+
 /// The object `handle` names in `pool`, whose last object takes its place and its handle.
 pub(crate) fn let_go<T>(pool: &mut Vec<T>, handle: Handle) -> Answer<T> {
     let at = handle.0 as usize;
@@ -3183,6 +3259,9 @@ pub enum RenderWork {
     /// The program lets go of its one reference to an object the pieces before this one encoded,
     /// before the command buffer is committed ([`Released`]).
     Release(value: Released) => "release",
+    /// The program makes pipelines here, behind the commands before this one and ahead of those
+    /// that use them ([`NewPipelines`]).
+    MakePipelines(value: NewPipelines) => "newRenderPipelineState",
     /// One compute encoder that makes every buffer of `used` resident (`useResource:usage:`) and
     /// then runs `count` of an indirect command buffer's commands from `first`
     /// (`executeCommandsInBuffer:withRange:`).

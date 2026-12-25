@@ -9,10 +9,11 @@
 use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
+use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
-    let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, Queued, Released, RenderPass,
-    RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, StepResource,
-    TargetSpec, ViewportRect,
+    let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, NewFunctions, NewPipelines, Queued,
+    Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction,
+    StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -20,7 +21,7 @@ use crate::values::{
     StoreActionOptions, VisibilityResultMode, VisibilityResultType,
 };
 use crate::work::Plane;
-use metal2vulkan::metal::{PrimitiveType, TriangleFillMode};
+use metal2vulkan::metal::{DataType, PrimitiveType, TriangleFillMode};
 use metal2vulkan_runtime as rt;
 
 /// A typed error of the runtime as the failure it records.
@@ -147,6 +148,12 @@ fn scissor(rect: &ScissorBox) -> rt::ScissorRect {
     }
 }
 
+/// The indices of the samplers of functions that declare none ([`crate::render::NewPipeline`]): those of their reads
+/// and writes, which take nothing at their index.
+fn no_samplers(samplers: &[rt::NumberedSampler]) -> Result<Vec<u32>, rt::Error> {
+    Ok(vec![0; samplers.len()])
+}
+
 impl RtSide<'_> {
     /// Lets go of the object `released` names and makes the one its handle names from then on.
     fn release(&mut self, released: Released) -> Answer<()> {
@@ -184,6 +191,76 @@ impl RtSide<'_> {
                     })?;
                 keep(&mut self.render_pipelines, state);
                 let_go(&mut self.render_pipelines, released)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the pipelines of `new` and lets go of those their handles named.
+    fn make_pipelines(&mut self, new: &NewPipelines) -> Answer<()> {
+        enum Made {
+            Render(rt::RenderPipelineState),
+            Kernel(rt::ComputePipelineState),
+        }
+        let device = &self.on.device;
+        let mut makers = Vec::new();
+        for of in &new.pipelines {
+            let library = self.held_library(of.library)?;
+            makers.push(move || {
+                let function = |entry: &str, constant: Option<u32>| {
+                    let function = library.function(entry).map_err(|error| {
+                        Failure::named("NewFunctionWithName", format!("{error:?}"))
+                    })?;
+                    let mut function = rt::FunctionDescriptor::new(function);
+                    if let Some(constant) = constant {
+                        function.constants =
+                            crate::function_facts::constant_values(&[ConstantValue {
+                                at: ConstantAt::Index(0),
+                                data_type: DataType::UInt,
+                                bytes: constant.to_le_bytes().to_vec(),
+                            }]);
+                        function.specialized = true;
+                    }
+                    Ok::<_, Failure>(rt::StageSource::Function(function))
+                };
+                match of.functions {
+                    NewFunctions::Render {
+                        vertex,
+                        fragment,
+                        color,
+                    } => {
+                        let mut descriptor =
+                            rt::RenderPipelineDescriptor::new(function(vertex, None)?);
+                        descriptor.fragment = Some(function(fragment, Some(of.constant))?);
+                        descriptor.color_attachments[0] =
+                            Some(super::fields::color_descriptor(&color));
+                        device
+                            .new_render_pipeline_state(&descriptor, no_samplers)
+                            .map(Made::Render)
+                            .map_err(of_rt)
+                    }
+                    NewFunctions::Kernel(entry) => {
+                        let descriptor =
+                            rt::ComputePipelineDescriptor::new(function(entry, Some(of.constant))?);
+                        device
+                            .new_compute_pipeline_state(&descriptor, no_samplers)
+                            .map(Made::Kernel)
+                            .map_err(of_rt)
+                    }
+                }
+            });
+        }
+        let made = crate::render::all_made(new.at_once, makers)?;
+        for (of, made) in new.pipelines.iter().zip(made) {
+            match made {
+                Made::Render(state) => {
+                    keep(&mut self.render_pipelines, state);
+                    let_go(&mut self.render_pipelines, of.into)?;
+                }
+                Made::Kernel(state) => {
+                    keep(&mut self.pipelines, state);
+                    let_go(&mut self.pipelines, of.into)?;
+                }
             }
         }
         Ok(())
@@ -542,6 +619,7 @@ impl RtSide<'_> {
                     encoded.into_iter().flatten().next().map_or(Ok(()), Err)
                 }
                 RenderWork::Release(released) => self.release(*released),
+                RenderWork::MakePipelines(new) => self.make_pipelines(new),
                 RenderWork::WriteTexture {
                     from,
                     offset,

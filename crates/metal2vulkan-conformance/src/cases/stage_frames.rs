@@ -100,14 +100,14 @@ fn captures(b: &mut Bench<'_>) -> Result<Handle, Abort> {
 
 /// The command buffers so far and what each copies out.
 #[derive(Default)]
-struct Frames {
+pub(super) struct Frames {
     queued: Vec<Queued>,
     left: Vec<(String, Handle, usize, Element, u32)>,
 }
 
 impl Frames {
-    /// The copy of the whole of `texture`.
-    fn copy(
+    /// The copy of the whole of `texture`, of four bytes a texel.
+    pub(super) fn copy(
         &mut self,
         b: &mut Bench<'_>,
         name: String,
@@ -134,11 +134,23 @@ impl Frames {
         name: String,
         counts: Handle,
     ) -> Result<RenderWork, Abort> {
-        let length = 4 * TILES as usize;
+        self.words(b, name, counts, TILES)
+    }
+
+    /// The copy of `count` words of `buffer`.
+    pub(super) fn words(
+        &mut self,
+        b: &mut Bench<'_>,
+        name: String,
+        buffer: Handle,
+        count: u32,
+    ) -> Result<RenderWork, Abort> {
+        let length = 4 * count as usize;
         let into = b.zeroed(length)?;
-        self.left.push((name, into, length, Element::U32, ACROSS));
+        let across = count.min(ACROSS);
+        self.left.push((name, into, length, Element::U32, across));
         Ok(RenderWork::CopyBuffer {
-            from: counts,
+            from: buffer,
             from_offset: 0,
             into,
             into_offset: 0,
@@ -146,12 +158,27 @@ impl Frames {
         })
     }
 
-    fn push(&mut self, work: Vec<RenderWork>) {
-        self.queued.push(Queued { other: false, work });
+    pub(super) fn push(&mut self, work: Vec<RenderWork>) {
+        self.push_on(false, work);
+    }
+
+    /// [`Frames::push`], on the device's other queue where `other`.
+    pub(super) fn push_on(&mut self, other: bool, work: Vec<RenderWork>) {
+        self.queued.push(Queued { other, work });
     }
 
     fn run(self, b: &mut Bench<'_>) -> Result<(), Abort> {
         b.render_on_queues(&self.queued)?;
+        self.show(b)
+    }
+
+    /// [`Frames::run`], each frame committed as soon as it is encoded.
+    pub(super) fn run_as_encoded(self, b: &mut Bench<'_>) -> Result<(), Abort> {
+        b.render_as_encoded(&self.queued)?;
+        self.show(b)
+    }
+
+    fn show(self, b: &mut Bench<'_>) -> Result<(), Abort> {
         for (name, buffer, length, element, across) in self.left {
             let bytes = b.read(buffer, length)?;
             b.shows(&name, bytes, element, across);

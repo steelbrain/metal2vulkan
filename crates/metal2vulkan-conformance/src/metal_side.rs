@@ -89,9 +89,9 @@ use crate::queue_orders::{
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    let_go, Blend, ColorState, CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, Released,
-    RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource,
-    TargetSpec, VertexStride,
+    let_go, Blend, ColorState, CommitsAt, Dispatch, MeshPipelineSpec, NewFunctions, NewPipelines,
+    Plane, Queued, Released, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction,
+    StepResource, TargetSpec, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -120,8 +120,8 @@ use crate::visible_tables::{
 use metal2vulkan::library::LibraryType;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{
-    ArgumentBuffersTier, BindingAccess, BindingType, FunctionOptions, FunctionType, PatchType,
-    PixelFormat, ReadWriteTextureTier, RenderStages,
+    ArgumentBuffersTier, BindingAccess, BindingType, DataType, FunctionOptions, FunctionType,
+    PatchType, PixelFormat, ReadWriteTextureTier, RenderStages,
 };
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -938,6 +938,75 @@ impl MetalSide {
                     })?;
                 keep(&mut self.render_pipelines, state);
                 let_go(&mut self.render_pipelines, released)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the pipelines of `new` and lets go of those their handles named.
+    fn make_pipelines(&mut self, new: &NewPipelines) -> Answer<()> {
+        use order_probes::Handed;
+        enum Made {
+            Render(Retained<ProtocolObject<dyn MTLRenderPipelineState>>),
+            Kernel(Retained<ProtocolObject<dyn MTLComputePipelineState>>),
+        }
+        let mut makers = Vec::new();
+        for of in &new.pipelines {
+            let given = Handed((self.device.clone(), self.held_library(of.library)?));
+            let of = *of;
+            makers.push(move || {
+                let (device, library) = given.take();
+                let constant = [ConstantValue {
+                    at: ConstantAt::Index(0),
+                    data_type: DataType::UInt,
+                    bytes: of.constant.to_le_bytes().to_vec(),
+                }];
+                match of.functions {
+                    NewFunctions::Render {
+                        vertex,
+                        fragment,
+                        color,
+                    } => {
+                        let descriptor = MTLRenderPipelineDescriptor::new();
+                        let vertex = made_function(&library, vertex, None)?;
+                        let fragment = made_function(&library, fragment, Some(&constant))?;
+                        descriptor.setVertexFunction(Some(&vertex));
+                        descriptor.setFragmentFunction(Some(&fragment));
+                        // SAFETY: every descriptor has an attachment 0.
+                        let attachment =
+                            unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+                        state_color(&attachment, &color);
+                        device
+                            .newRenderPipelineStateWithDescriptor_error(&descriptor)
+                            .map(|state| Handed(Made::Render(state)))
+                            .map_err(|error| {
+                                Failure::named("NewRenderPipelineState", error.to_string())
+                            })
+                    }
+                    NewFunctions::Kernel(entry) => {
+                        let function = made_function(&library, entry, Some(&constant))?;
+                        device
+                            .newComputePipelineStateWithFunction_error(&function)
+                            .map(|state| Handed(Made::Kernel(state)))
+                            .map_err(|error| {
+                                Failure::named("NewComputePipelineState", error.to_string())
+                            })
+                    }
+                }
+            });
+        }
+        let made = crate::render::all_made(new.at_once, makers)?;
+        for (of, made) in new.pipelines.iter().zip(made) {
+            match made.take() {
+                Made::Render(state) => {
+                    let state = RenderPipeline::unreflected(state);
+                    keep(&mut self.render_pipelines, state);
+                    let_go(&mut self.render_pipelines, of.into)?;
+                }
+                Made::Kernel(state) => {
+                    keep(&mut self.pipelines, state);
+                    let_go(&mut self.pipelines, of.into)?;
+                }
             }
         }
         Ok(())
@@ -10649,6 +10718,7 @@ impl MetalSide {
                     encoded?;
                 }
                 RenderWork::Release(released) => self.release(*released)?,
+                RenderWork::MakePipelines(new) => self.make_pipelines(new)?,
                 RenderWork::ComputeCommands {
                     commands,
                     first,

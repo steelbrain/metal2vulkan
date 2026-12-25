@@ -152,6 +152,7 @@ pub mod frame_rounds;
 pub mod frame_steps;
 pub mod frame_targets;
 pub mod fresh_contents;
+pub mod fresh_pipelines;
 pub mod function_bindings;
 pub mod function_constant_setters;
 pub mod function_constants_half3;
@@ -695,6 +696,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(decoder_outputs::all()),
         boxed(host_rings::all()),
         boxed(stage_frames::all()),
+        boxed(fresh_pipelines::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
