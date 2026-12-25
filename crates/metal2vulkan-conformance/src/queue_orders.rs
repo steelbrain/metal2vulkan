@@ -12,7 +12,6 @@
 //! - [`EncodersTime`]: whether a command buffer's GPU times lie around a moment the host held it
 //!   between two of its encoders, and after one the host paused at while it encoded them.
 
-use crate::case::Answer;
 use crate::event_orders::Status;
 use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
 use std::time::Duration;
