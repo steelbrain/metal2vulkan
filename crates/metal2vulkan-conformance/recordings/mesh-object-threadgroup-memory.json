@@ -1,0 +1,606 @@
+{
+  "format": 1,
+  "case": "mesh-object-threadgroup-memory",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_object_lengths.ll",
+      "entry": "mol_object",
+      "source_sha256": "e01994f6d60819f236685f67f7cb05bb496b858db53260ccccae69782c07f50b"
+    },
+    {
+      "fixture": "mesh_object_lengths.air.ll",
+      "entry": "mol_object",
+      "source_sha256": "261d31cef94b2f1f13dde5816d1870381b85b250531d9da679fb5454d35a2f97"
+    },
+    {
+      "fixture": "mesh_object_lengths.ll",
+      "entry": "mol_mesh",
+      "source_sha256": "e01994f6d60819f236685f67f7cb05bb496b858db53260ccccae69782c07f50b"
+    },
+    {
+      "fixture": "mesh_object_lengths.air.ll",
+      "entry": "mol_mesh",
+      "source_sha256": "261d31cef94b2f1f13dde5816d1870381b85b250531d9da679fb5454d35a2f97"
+    },
+    {
+      "fixture": "mesh_object_lengths.ll",
+      "entry": "mol_fragment",
+      "source_sha256": "e01994f6d60819f236685f67f7cb05bb496b858db53260ccccae69782c07f50b"
+    },
+    {
+      "fixture": "mesh_object_lengths.air.ll",
+      "entry": "mol_fragment",
+      "source_sha256": "261d31cef94b2f1f13dde5816d1870381b85b250531d9da679fb5454d35a2f97"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e01994f6d60819f236685f67f7cb05bb496b858db53260ccccae69782c07f50b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "261d31cef94b2f1f13dde5816d1870381b85b250531d9da679fb5454d35a2f97"
+                        }
+                      }
+                    },
+                    {
+                      "name": "draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c95ef7e4fbc3e4c91b1462fa5894275dc96aa4fefd8d1c9c3d6e6514f343a95"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other-pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "records",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "arguments",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-setObjectBuffer",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "4-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "5-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "6-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "7-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "8-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "9-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "10-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "11-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "12-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "13-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "14-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "15-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "16-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "17-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "18-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "19-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "20-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "21-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "22-drawMeshThreadgroupsWithIndirectBuffer",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "23-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "24-setObjectThreadgroupMemoryLength",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "25-setObjectBytes",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "26-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "records-read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "records-words",
+                  "observed": {
+                    "value": {
+                      "bytes": "oFQpCOhRqAC4AQEAxAABAMBUSRCQUlABuwECAMUAAgCgVGkYOFP4AboBAwDGAAMAwFWJIOBToAK9AQQAxwAEAACtqheIVEgD/A0FAMgABQAArqoYMFXwA/8NBgDJAAYAAK2qGdhVmAT+DQcAygAHAACWqhqAVkAF8Q0IAMsACAAAlaobwji+v/ANCQAwDQkAAJaqHFS/UEbzDQoAMQ0KAACVqh3mRePM8g0LADINCwAAnqoeeMx1U/UNDAAzDQwAoFOpaYoC6gC0AQ0ANAANAMBTyXGcAvwAtwEOADUADgCgU+l5rgIOAbYBDwA2AA8AwFAJgsACIAGpARAANwAQAKBQKYrSAjIBqAERADgAEQDAUEmS5AJEAasBEgA5ABIAoFBpmvYCVgGqARMAOgATAMBRiaIIA2gBrQEUADsAFADSRjoRAMSLVJAAFQAIaBUA3EYMEgDYq2iTABYACWgWANJG3hIA7Mt8kgAXAApoFwAAAAAAAAAAAAAAAAAAAAAAAKhTHQAUDKXgbxkADGgZAACwUyUAKCy5428aAA1oGgAAqFMtADxMzeJvGwAOaBsAAPBTNQBQbOHlbxwAD2gcAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 448
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 112,
+                        "row_pitch": 448,
+                        "rows": 1,
+                        "image_pitch": 448,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target-read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target-words",
+                  "observed": {
+                    "value": {
+                      "bytes": "oFQpCOhRqAC4AQEAxAABAMBUSRCQUlABuwECAMUAAgCgVGkYOFP4AboBAwDGAAMAwFWJIOBToAK9AQQAxwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAraoXiFRIA/wNBQDIAAUAAK6qGDBV8AP/DQYAyQAGAACtqhnYVZgE/g0HAMoABwAAlqoagFZABfENCADLAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACVqhvCOL6/8A0JADANCQAAlqocVL9QRvMNCgAxDQoAAJWqHeZF48zyDQsAMg0LAACeqh54zHVT9Q0MADMNDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoFOpaYoC6gC0AQ0ANAANAMBTyXGcAvwAtwEOADUADgCgU+l5rgIOAbYBDwA2AA8AwFAJgsACIAGpARAANwAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgUCmK0gIyAagBEQA4ABEAwFBJkuQCRAGrARIAOQASAKBQaZr2AlYBqgETADoAEwDAUYmiCANoAa0BFAA7ABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANJGOhEAxItUkAAVAAhoFQDcRgwSANiraJMAFgAJaBYA0kbeEgDsy3ySABcACmgXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKhTHQAUDKXgbxkADGgZAACwUyUAKCy5428aAA1oGgAAqFMtADxMzeJvGwAOaBsAAPBTNQBQbOHlbxwAD2gcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              8,
+                              8,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 128,
+                        "rows": 8,
+                        "image_pitch": 1024,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "mesh_pass",
+          "message": "redundant setting of (null)."
+        }
+      }
+    }
+  ]
+}

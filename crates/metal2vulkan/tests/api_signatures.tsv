@@ -6503,6 +6503,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_object_bytes	pub fn set_o
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state	pub fn set_object_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state_with_lod_clamps	pub fn set_object_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_texture	pub fn set_object_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_threadgroup_memory_length	pub fn set_object_threadgroup_memory_length(&mut self, length: u32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_primitive_restart	pub fn set_primitive_restart(&mut self, restart: PrimitiveRestart) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_provoking_vertex_mode	pub fn set_provoking_vertex_mode(&mut self, mode: ProvokingVertexMode) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_render_pipeline_state	pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error>

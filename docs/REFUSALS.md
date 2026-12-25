@@ -337,7 +337,7 @@ Each refusal a Metal program can reach and Metal does not make itself has a line
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
 | `BlockLen` | A block longer than one allocation and one buffer hold on the device (`Device::take_block` past `maxMemoryAllocationSize` or `maxBufferSize`) | at the device's limit | `device`: the device's `maxMemoryAllocationSize` and `maxBufferSize` | 5: `crates/metal2vulkan-runtime/src/import.rs (check_len)`, `crates/metal2vulkan-runtime/src/memory.rs (round)` (+3) | `-` |
-| `ThreadgroupMemory` | A dispatch whose threadgroup memory, the kernel's own and the lengths set (each rounded up to 16 bytes), is past the device's... | at the device's limit | `device`: the device's `maxComputeSharedMemorySize` | 1: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)` | `-` |
+| `ThreadgroupMemory` | A dispatch whose threadgroup memory, the kernel's own and the lengths set (each rounded up to 16 bytes), is past the device's... | at the device's limit | `device`: the device's `maxComputeSharedMemorySize` | 2: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`, `crates/metal2vulkan-runtime/src/render.rs (lengths)` | `-` |
 | `ThreadgroupThreads` | A dispatch whose threadgroup is within Metal's `maxTotalThreadsPerThreadgroup` for the kernel and past the state's on this device | at the device's limit | `device`: the device's compute work-group and shared-memory limits | 1: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)` | `-` |
 | `MeshThreadgroupThreads` | A mesh draw whose object or mesh threadgroup is within Metal's maximum for its stage and past the mesh render pipeline state's on this device... | at the device's limit | `device`: the device's task and mesh work-group limits | 1: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)` | `-` |
 | `MeshOutputLayers` | A mesh draw whose mesh function writes `[[render_target_array_index]]`, in a pass of more layers (`renderTargetArrayLength`) than a mesh function... | at the device's limit | `device`: the device's `maxMeshOutputLayers` | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)` | `-` |
@@ -653,7 +653,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::VisibilityResultOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Refusal::VisibilityResultOffsetTaken`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`
 - `rt:Limit::BlockLen`: `crates/metal2vulkan-runtime/src/import.rs (check_len)`; `crates/metal2vulkan-runtime/src/memory.rs (round)`; `crates/metal2vulkan-runtime/src/ring.rs (write_own)`; `crates/metal2vulkan-runtime/src/surface.rs (copy_form)`; `crates/metal2vulkan-runtime/src/surface.rs (dma_buf_in_place)`
-- `rt:Limit::ThreadgroupMemory`: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`
+- `rt:Limit::ThreadgroupMemory`: `crates/metal2vulkan-runtime/src/encoder.rs (threadgroup_memory)`; `crates/metal2vulkan-runtime/src/render.rs (lengths)`
 - `rt:Limit::ThreadgroupThreads`: `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`
 - `rt:Limit::MeshThreadgroupThreads`: `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`
 - `rt:Limit::MeshOutputLayers`: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)`

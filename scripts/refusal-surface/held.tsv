@@ -234,7 +234,7 @@ rt:Gap	RenderPipeline:SynthesizedStages	none	The runtime's floor requires `brese
 rt:Gap	RenderPipeline:Specialization	none	The translator specializes a stage only by the constants a draw sets
 rt:Gap	RenderPipeline:DynamicState	none	The translator asks only for state a draw sets
 rt:Gap	RenderPipeline:DeviceFeature	none	The translator requires only what the device was made with
-rt:Gap	RenderPipeline:DrawInput	case indirect-mesh-commands-object-threadgroup-lengths
+rt:Gap	RenderPipeline:DrawInput	case pipelines-of-a-function-table
 rt:Gap	SwizzledReadWrite	case swizzled-storage-atomics
 rt:Gap	OpenClLineTexture	no-oracle
 rt:Gap	StorageElement	case read-write-tier-round-trip-float

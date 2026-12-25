@@ -8232,8 +8232,10 @@ cache is answered compile-required on both.
   other than the sample and
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
   stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
-  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection function table, a visible function table at an object or mesh
-  function's index or in a state made for indirect command buffers (no command binds one), a pointer or handle translation table,
+  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection
+  function table, a visible function table at an object or mesh function's index, whose state Metal
+  makes, with no call that binds the table (the conformance case `pipelines-of-a-function-table`), or in a state made for indirect
+  command buffers (no command binds one), a pointer or handle translation table,
   a parameter block past the push range, a push field or bind-time fact the encoder does not
   fill). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
@@ -8436,11 +8438,12 @@ cache is answered compile-required on both.
   or live session has used a mesh
   state. Each creation compiles its content: the translator gives no key of a mesh descriptor before
   its compile, so neither the device's map of contents nor the cache directory holds one, and a
-  guest that makes one state many times compiles it each time. An object or mesh function with a
-  `[[threadgroup(n)]]` argument is refused at the creation (`Gap::RenderPipeline`), as
-  `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built; they are built when
-  the first replay stream, consumer walk or guest makes a mesh state whose object or mesh function
-  declares one. Each stage's thread maximum is Metal's (the descriptor's required size, else its
+  guest that makes one state many times compiles it each time. An object function's
+  `[[threadgroup(n)]]` arguments take the lengths `setObjectThreadgroupMemoryLength:atIndex:` sets
+  as constants of the `VkPipeline`, so a state's first draw with lengths it has not drawn with waits
+  for the driver's create, and the state keeps the last 8 sets it drew with; Metal's waits for
+  nothing. A mesh function with such an argument is refused at the creation (`Gap::RenderPipeline`):
+  no call of Metal's sets its length, and its compiler takes no such argument. Each stage's thread maximum is Metal's (the descriptor's required size, else its
   maximum, else the function's, else 1024), capped by the stage's Vulkan limit
   (`maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device
   whose limit is below Metal's answers less than an M3 Max. The conformance suite's 44 cases of mesh
@@ -8472,8 +8475,7 @@ cache is answered compile-required on both.
   alternated runs); no guest workload has been measured with it. Harvested guest functions declare
   object and mesh functions. Validation's
   engine candidate draws its committed object and mesh cases through these calls and compares
-  them with Metal's, but for the case whose object function declares threadgroup memory, which
-  qualifies on Metal alone (its `mesh_threadgroup_memory` requirement).
+  them with Metal's.
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is

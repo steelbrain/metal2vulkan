@@ -58,9 +58,11 @@ use crate::constants::Constants;
 use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
-use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
+use crate::encoder::{
+    stepped_lengths, threadgroup_length, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+};
 use crate::error::{
-    DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
+    DrawInputCause, Error, Gap, Limit, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::fault::{Held, PipelinePart};
 use crate::hazard::Access;
@@ -826,6 +828,9 @@ pub(crate) struct RenderCompiled {
     indirect: bool,
     /// A mesh render pipeline state's threadgroups; `None` for a vertex function's content.
     pub(crate) mesh: Option<MeshThreads>,
+    /// What a mesh state whose object function takes threadgroup memory from the encoder draws
+    /// through; `None` for any other, and for the states it makes.
+    pub(crate) object_memory: Option<Box<ObjectMemory>>,
     /// The content's number, which no other content of the process takes: the key of its
     /// executions' shapes (`crate::indirect`), which outlive no content they name.
     pub(crate) id: u64,
@@ -885,6 +890,96 @@ pub(crate) struct MeshThreads {
     /// `maxMeshOutputLayers`, where the mesh function writes `[[render_target_array_index]]`: the
     /// most layers of a pass it draws in (`Limit::MeshOutputLayers`).
     pub(crate) layers: Option<u32>,
+}
+
+/// The threadgroup memory a mesh state's object function takes from the encoder
+/// (`setObjectThreadgroupMemoryLength:atIndex:`, `RuntimeFact::ObjectThreadgroupArena`), and the
+/// states it draws through: its translation again, with the lengths in its modules.
+pub(crate) struct ObjectMemory {
+    /// The state's translation, and what its descriptor states beside it.
+    pipeline: RenderPipeline,
+    content: Content,
+    /// The bytes of the object stage's workgroup memory beside the lengths: the function's own
+    /// threadgroup variables, and the words its entry keeps its mesh grid in.
+    own: u32,
+    /// The most bytes of it the device takes, those included: `maxTaskSharedMemorySize`, or what
+    /// `maxTaskPayloadAndSharedMemorySize` leaves the function's payload where that is less.
+    max: u32,
+    /// The states of the last [`MEMORY_ENTRIES`] sets of lengths drawn with.
+    made: Mutex<LastUsed<Vec<(u32, u32)>, RenderPipelineState>>,
+}
+
+/// How many sets of object threadgroup memory lengths a mesh state keeps the `VkPipeline`s of. A
+/// draw of another makes one, as a first-use wait, and the state lets go the set drawn with least
+/// recently.
+const MEMORY_ENTRIES: usize = 8;
+
+impl ObjectMemory {
+    /// What `pipeline`, of `content`, takes on a device of `limits`: `None` where its object
+    /// function has no threadgroup memory argument.
+    fn of(
+        pipeline: RenderPipeline,
+        content: Content,
+        limits: &metal2vulkan::device::MeshLimits,
+    ) -> Option<Box<ObjectMemory>> {
+        let (own, payload) = object_arena(&pipeline)?;
+        let shared = limits.max_task_payload_and_shared_memory_size;
+        Some(Box::new(ObjectMemory {
+            pipeline,
+            content,
+            own,
+            max: (limits.max_task_shared_memory_size).min(shared.saturating_sub(payload)),
+            made: Mutex::new(LastUsed::new(MEMORY_ENTRIES)),
+        }))
+    }
+
+    /// For the device tests: how many states it holds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn held(&self) -> usize {
+        lock(&self.made).each().count()
+    }
+
+    /// The lengths of the function's arguments, each by its index, of the encoder's `set` (0 for
+    /// one it did not set), rounded up as a dispatch rounds a kernel's
+    /// (`encoder::stepped_lengths`).
+    ///
+    /// Err: [`Limit::ThreadgroupMemory`] for more than the device's object stage takes.
+    fn lengths(&self, set: &[(u32, u32)]) -> Result<Vec<(u32, u32)>, Error> {
+        let indices = (self.content.object_lengths.iter()).map(|&(index, _)| index);
+        let mut lengths: Vec<u32> = (indices.clone())
+            .map(|index| threadgroup_length(set, index))
+            .collect();
+        let bytes = |lengths: &[u32]| {
+            u64::from(self.own) + lengths.iter().map(|&length| u64::from(length)).sum::<u64>()
+        };
+        stepped_lengths(&mut lengths, bytes, self.max).map_err(|length| {
+            Error::Limit(Limit::ThreadgroupMemory {
+                length,
+                max: self.max,
+                static_length: self.own,
+            })
+        })?;
+        Ok(indices.zip(lengths).collect())
+    }
+}
+
+/// The bytes an object function's entry keeps its mesh grid in, a `uvec3` of workgroup memory.
+const OBJECT_GRID: u32 = 12;
+
+/// The bytes a translated object function's workgroup memory takes beside its threadgroup memory
+/// arguments, and those of its payload, whole words and 32 at least, which share a limit; `None` where
+/// it has no such argument.
+fn object_arena(pipeline: &RenderPipeline) -> Option<(u32, u32)> {
+    (pipeline.dependencies.iter()).find_map(|dependency| match dependency.fact {
+        RuntimeFact::ObjectThreadgroupArena {
+            static_bytes,
+            payload,
+        } => Some((
+            static_bytes.saturating_add(OBJECT_GRID),
+            payload.map_or(0, |bytes| bytes.max(32).next_multiple_of(4)),
+        )),
+        _ => None,
+    })
 }
 
 impl MeshThreads {
@@ -1289,7 +1384,7 @@ impl FormSets {
         if !agree {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let set = |words| Modules::of(core, &bare.stages, (content.samples, mesh), words);
+        let set = |words| Modules::of(core, &bare.stages, content.specialized(), words);
         Ok(FormSets {
             pass: Some(pass),
             plain: Set::of(set(false)?),
@@ -1509,7 +1604,7 @@ impl Modules {
     fn of(
         core: &Arc<Core>,
         stages: &[metal2vulkan::pipeline::StageModule],
-        made: (u32, Option<MeshThreads>),
+        made: Specialized<'_>,
         words: bool,
     ) -> Result<Arc<Modules>, Error> {
         let mut modules = Modules {
@@ -1793,7 +1888,7 @@ impl crate::Device {
     /// [`Refusal::PointSizeTopology`] for a vertex function that writes `[[point_size]]` under
     /// the line or the triangle class; [`Refusal::SamplerIds`] where `sampler_ids` answers another
     /// count; [`Refusal::IndicesNotGranted`] for a constexpr sampler's index;
-    /// [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers); [`Error::Vulkan`] where a shader
+    /// [`Limit::DeviceSamplers`]; [`Error::Vulkan`] where a shader
     /// module cannot be made.
     pub fn new_render_pipeline_state(
         &self,
@@ -1835,13 +1930,11 @@ impl crate::Device {
     /// on a device without the mesh set) or a descriptor Metal refuses, naming the object, mesh
     /// and fragment functions; [`Gap::RenderPipeline`] of [`RenderPipelineKind::SampleCount`] for
     /// a raster sample count other than a power of two up to 64, of
-    /// [`RenderPipelineKind::DrawInput`] or [`RenderPipelineKind::Specialization`] for an object or
-    /// mesh function's threadgroup memory argument (`setObjectThreadgroupMemoryLength:atIndex:`
-    /// and its mesh form are not built), of [`RenderPipelineKind::Specialization`] for a stage
-    /// whose device limit holds no multiple of its subgroup size, and of the other kinds as
+    /// [`RenderPipelineKind::Specialization`] for a mesh function's threadgroup memory argument,
+    /// whose length no call of Metal's sets, and for a stage whose device limit holds no multiple of its subgroup size, and of the other kinds as
     /// [`new_render_pipeline_state`](Self::new_render_pipeline_state);
     /// [`Refusal::SamplerIds`]; [`Refusal::IndicesNotGranted`];
-    /// [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers); [`Error::Vulkan`] where a shader
+    /// [`Limit::DeviceSamplers`]; [`Error::Vulkan`] where a shader
     /// module cannot be made.
     pub fn new_mesh_render_pipeline_state(
         &self,
@@ -2142,10 +2235,12 @@ fn draws(
             RuntimeFact::LocalSizeConstraint { .. } if mesh => {}
             // An object or mesh function's predicated walk votes in a workgroup word beside its
             // arena, which the translator counted against the stage's workgroup memory at the
-            // creation (refusing a function whose word does not fit). A mesh state answers no
-            // threadgroup memory length and takes no length a draw sets, so nothing is left for
-            // the runtime to supply.
+            // creation (refusing a function whose word does not fit), and in the arena an object
+            // function's threadgroup memory arguments share.
             RuntimeFact::PredicationVote if mesh => {}
+            // An object function's threadgroup memory arguments, whose lengths the encoder sets
+            // and a draw's state specializes ([`ObjectMemory`]).
+            RuntimeFact::ObjectThreadgroupArena { .. } if mesh => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
             // not supply, and the refusal names it.
             fact => {
@@ -2961,6 +3056,7 @@ fn recorded(
 
 /// What a content's compile reads of its descriptor beside its translated pipeline
 /// ([`RenderCompiled::compiled`]).
+#[derive(Clone)]
 struct Content {
     /// The descriptor's `rasterSampleCount`.
     samples: u32,
@@ -2982,7 +3078,22 @@ struct Content {
     open_gl: bool,
     /// A mesh descriptor's threadgroups; `None` for a render pipeline descriptor's.
     mesh: Option<MeshThreads>,
+    /// The lengths of its object function's threadgroup memory arguments, each by its index
+    /// ([`ObjectMemory`]); empty where it has none.
+    object_lengths: Vec<(u32, u32)>,
 }
+
+impl Content {
+    /// What its shader modules are specialized on.
+    fn specialized(&self) -> Specialized<'_> {
+        (self.samples, self.mesh, &self.object_lengths)
+    }
+}
+
+/// What a content specializes its shader modules on: the raster sample count, a mesh state's
+/// threadgroups, and the lengths of its object function's threadgroup memory arguments, each by its
+/// index.
+type Specialized<'a> = (u32, Option<MeshThreads>, &'a [(u32, u32)]);
 
 /// A blend implemented by the fragment function needs the value the previous fragment
 /// stored at this pixel. Neither a shadow sampled between draws nor a bare pass suffices.
@@ -3064,6 +3175,7 @@ impl RenderCompiled {
                 Some(StageSource::Function(_)) => true,
             },
             mesh: None,
+            object_lengths: Vec::new(),
         };
         Self::compiled(core, &pipeline, bare.as_ref(), plane_input, content)
     }
@@ -3078,7 +3190,19 @@ impl RenderCompiled {
             translator.compile_mesh_pipeline(d, budget)
         })
         .map_err(Error::translation)?;
-        let mesh = MeshThreads::of(&pipeline, d, &translator.profile().limits().mesh)?;
+        let limits = &translator.profile().limits().mesh;
+        let mesh = MeshThreads::of(&pipeline, d, limits)?;
+        // The arguments, none of which an encoder has set.
+        let object_lengths = match object_arena(&pipeline) {
+            Some(_) => (pipeline.stages.iter())
+                .flat_map(|stage| &stage.specialization.constants)
+                .filter_map(|constant| match constant.key {
+                    SpecKey::TgLength(index) => Some((index, 0)),
+                    _ => None,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         let content = Content {
             samples: d.raster_sample_count,
             colors: (d.color_attachments).map(|color| color.map(|c| c.pixel_format)),
@@ -3095,8 +3219,11 @@ impl RenderCompiled {
                 Some(StageSource::Function(_)) => true,
             },
             mesh: Some(mesh),
+            object_lengths,
         };
-        Self::compiled(core, &pipeline, None, false, content)
+        let mut compiled = Self::compiled(core, &pipeline, None, false, content.clone())?;
+        compiled.object_memory = ObjectMemory::of(pipeline, content, limits);
+        Ok(compiled)
     }
 
     /// The content of translated `pipeline`, of what its descriptor states beside it (`content`):
@@ -3150,8 +3277,7 @@ impl RenderCompiled {
         if draws.planes && core.planes_layout.is_none() {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let samples = content.samples;
-        let modules = |words| Modules::of(core, &pipeline.stages, (samples, mesh), words);
+        let modules = |words| Modules::of(core, &pipeline.stages, content.specialized(), words);
         let plain = Set::of(modules(false)?);
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
         // Where a stage declares `SpecKey::TexelBufferWords`, whether one reaches a texture buffer
@@ -3260,6 +3386,7 @@ impl RenderCompiled {
             imageblock_sample,
             indirect: content.indirect,
             mesh,
+            object_memory: None,
             id: crate::pipeline::CONTENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3274,6 +3401,10 @@ impl RenderCompiled {
     /// named class's, each counted as made, both tried where the first fails. Err: the first
     /// make's error, the call counted as failed.
     fn finish(&self) -> Result<(), Error> {
+        // The state a draw goes through holds the lengths its encoder set, which none has yet.
+        if self.object_memory.is_some() {
+            return Ok(());
+        }
         let cells = &self.own.plain.cells;
         let primary = (
             self.class(vk::PrimitiveTopology::TRIANGLE_LIST),
@@ -4222,11 +4353,11 @@ impl RenderCompiled {
 /// triangle's vertices drawn as points are one pixel wide.
 ///
 /// Err: [`RenderPipelineKind::Specialization`] for a constant a draw does not set, a
-/// threadgroup memory length of an object or mesh function among them; the translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
+/// threadgroup memory length of a mesh function among them; the translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
 fn stage_module(
     core: &Core,
     stage: &metal2vulkan::pipeline::StageModule,
-    (samples, mesh): (u32, Option<MeshThreads>),
+    (samples, mesh, object_lengths): Specialized<'_>,
     words: bool,
 ) -> Result<Module, Error> {
     let [object, threads] = mesh.map_or([0; 2], |mesh| mesh.workgroups);
@@ -4249,6 +4380,11 @@ fn stage_module(
             (SpecKey::LocalSize(Axis::X) | SpecKey::FlatLocalSize, 4) if threads > 0 => threads,
             (SpecKey::LocalSize(_), 4) if threads > 0 => 1,
             (SpecKey::MultiRegion, 4) if threads > 0 => 0,
+            // An object function's threadgroup memory argument. Metal has no call that sets a mesh
+            // function's.
+            (SpecKey::TgLength(index), 4) if object > 0 && threads_of_objects(stage) => {
+                threadgroup_length(object_lengths, index)
+            }
             _ => {
                 return Err(Error::Unsupported(Gap::RenderPipeline {
                     kind: RenderPipelineKind::Specialization,
@@ -4299,6 +4435,11 @@ fn stage_module(
     }
     made.key = key.map_or(made.key, |key| key.and(states));
     Ok(made)
+}
+
+/// Whether `stage` runs a mesh state's object threadgroups.
+fn threads_of_objects(stage: &metal2vulkan::pipeline::StageModule) -> bool {
+    stage.stage == metal2vulkan::vk::ShaderStage::TASK_EXT
 }
 
 #[cfg(test)]
@@ -4454,6 +4595,38 @@ impl RenderPipelineState {
             true => Ok(state),
             false => Err(refused()),
         }
+    }
+
+    /// The state a draw goes through under the object threadgroup memory lengths `set`, each by
+    /// its index: this one where its object function takes none, else the state of its translation
+    /// with those lengths in its modules, one of the last [`MEMORY_ENTRIES`] it drew with or made
+    /// now, its `VkPipeline` by the draw. Its samplers are numbered as this state's.
+    ///
+    /// Err: [`Limit::ThreadgroupMemory`] for lengths past what the device's object stage takes;
+    /// [`Error::Vulkan`] where a shader module cannot be made.
+    pub(crate) fn with_object_memory(
+        &self,
+        set: &[(u32, u32)],
+    ) -> Result<RenderPipelineState, Error> {
+        let compiled = &self.inner.compiled;
+        let Some(memory) = &compiled.object_memory else {
+            return Ok(self.clone());
+        };
+        let lengths = memory.lengths(set)?;
+        let found = lock(&memory.made).find(|held| *held == lengths);
+        if let Some(state) = found {
+            return Ok(state);
+        }
+        let content = Content {
+            object_lengths: lengths.clone(),
+            ..memory.content.clone()
+        };
+        let made = RenderCompiled::compiled(&compiled.core, &memory.pipeline, None, false, content);
+        let state = state_of(&compiled.core, Arc::new(made?), (None, None), |_| {
+            Ok(self.inner.numbered.ids.clone())
+        })?;
+        let (state, _gone) = lock(&memory.made).keep(lengths, state);
+        Ok(state)
     }
 
     /// The state of this state's content for draws that need `fold`
@@ -4712,6 +4885,10 @@ impl RenderPipelineState {
     /// ([`Metrics::first_use_unfinished_waits`](crate::Metrics::first_use_unfinished_waits)),
     /// after which it records what it records with the pipeline made here. So a state this is
     /// never called for draws as one it was called for, its first draw making the pipeline.
+    ///
+    /// A mesh state whose object function takes threadgroup memory from the encoder has none to
+    /// make: its `VkPipeline`s hold the lengths, each made at the first draw with it
+    /// ([`set_object_threadgroup_memory_length`](crate::RenderCommandEncoder::set_object_threadgroup_memory_length)).
     ///
     /// Counted as [`Metrics::finished_pipelines`](crate::Metrics::finished_pipelines), with their
     /// time.

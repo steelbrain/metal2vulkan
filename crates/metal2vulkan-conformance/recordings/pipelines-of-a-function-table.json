@@ -1,0 +1,272 @@
+{
+  "format": 1,
+  "case": "pipelines-of-a-function-table",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_vertex_table",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_vertex_table",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_float4",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_float4",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_vertex",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_vertex",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_fragment_table",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_fragment_table",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_object_table",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_object_table",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_mesh",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_mesh",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_object",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_object",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.ll",
+      "entry": "ra_mesh_table",
+      "source_sha256": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+    },
+    {
+      "fixture": "shader_programs/table_arguments.air.ll",
+      "entry": "ra_mesh_table",
+      "source_sha256": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/table_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d7c65a5a5817e1aeac83bcbb11e978d974f89f21450412dc83b254fc1ed1d21d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/table_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5e970756d05ce9731c38970ea0a67f2450c161d84c5fd7c6648cd0e6706da47a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "vertex/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d959e4dc0f4e7839d434281457ae471004a8f3b143c1d28b25d2d2fc64d944d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "fragment/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7172246d65b64a523e6ee50384dbfb2d327c7dfcf6d30c415758c4c497a1751c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "object/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cf2e153295b5de3d439bff3e5b17c75d50bcdacb0e619f4603e4a0fb437c8a84"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d23a33e8a528f28cfcc189c41be2c1a5bbe2028222c350aaf810ba67e1de0ca7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "vertex",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "object",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "mesh",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -3614,6 +3614,8 @@ pub enum MeshStep {
     },
     /// `setObjectBytes:length:atIndex:`.
     ObjectBytes { bytes: Vec<u8>, index: u32 },
+    /// `setObjectThreadgroupMemoryLength:atIndex:`.
+    ObjectThreadgroupMemoryLength { length: u32, index: u32 },
     /// `setMeshBuffer:offset:atIndex:`.
     MeshBuffer {
         buffer: Handle,
@@ -3699,6 +3701,7 @@ impl MeshStep {
             MeshStep::Pipeline(_) => "setRenderPipelineState",
             MeshStep::ObjectBuffer { .. } => "setObjectBuffer",
             MeshStep::ObjectBytes { .. } => "setObjectBytes",
+            MeshStep::ObjectThreadgroupMemoryLength { .. } => "setObjectThreadgroupMemoryLength",
             MeshStep::MeshBuffer { .. } => "setMeshBuffer",
             MeshStep::FragmentBuffer { .. } => "setFragmentBuffer",
             MeshStep::MeshBytes { .. } => "setMeshBytes",

@@ -158,6 +158,7 @@ impl RenderCommandEncoder {
         self.factor_stride = from.factor_stride;
         self.factor_scale = from.factor_scale;
         self.patch_control_points = from.patch_control_points;
+        self.object_lengths = from.object_lengths.clone();
         self.past = from.past;
         self.past_open_gl = from.past_open_gl;
         self.mapped = from.mapped;

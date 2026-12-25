@@ -11328,6 +11328,15 @@ impl MetalSide {
                     encoder.setObjectBytes_length_atIndex(pointer, bytes.len(), *index as usize)
                 };
             }
+            MeshStep::ObjectThreadgroupMemoryLength { length, index } => {
+                // SAFETY: the length is the case's own, inside the device's threadgroup memory.
+                unsafe {
+                    encoder.setObjectThreadgroupMemoryLength_atIndex(
+                        *length as usize,
+                        *index as usize,
+                    );
+                }
+            }
             MeshStep::MeshBuffer {
                 buffer,
                 offset,

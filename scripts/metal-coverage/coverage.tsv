@@ -1616,7 +1616,7 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:a
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:withRange:		I	runtime	RenderCommandEncoder::set_object_sampler_state	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:		I	runtime	RenderCommandEncoder::set_object_sampler_state_with_lod_clamps			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:		I	runtime	RenderCommandEncoder::set_object_sampler_state_with_lod_clamps	a loop of it		
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectThreadgroupMemoryLength:atIndex:		M			an object or mesh function's threadgroup memory argument is not built; such a mesh pipeline is refused (`Gap::RenderPipeline`)	M	mesh
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setObjectThreadgroupMemoryLength:atIndex:		I	runtime	RenderCommandEncoder::set_object_threadgroup_memory_length			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBytes:length:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_bytes			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBuffer:offset:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_buffer			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setMeshBufferOffset:atIndex:		I	runtime	RenderCommandEncoder::set_mesh_buffer_offset			

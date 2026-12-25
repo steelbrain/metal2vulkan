@@ -223,6 +223,7 @@ pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
 pub mod mesh_members;
 pub mod mesh_narrower_inputs;
+pub mod mesh_object_lengths;
 pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
@@ -579,6 +580,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([mesh_point_sizes::MeshPointSizes]),
         boxed(mesh_resources::all()),
         boxed([mesh_simd_groups::MeshSimdGroups]),
+        boxed([mesh_object_lengths::MeshObjectLengths]),
         boxed([mesh_clip_distances::MeshClipDistances]),
         boxed([mesh_ids_and_indices::MeshIdsAndIndices]),
         boxed([mesh_narrower_inputs::MeshNarrowerInputs]),

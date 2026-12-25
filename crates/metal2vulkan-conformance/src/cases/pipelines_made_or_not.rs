@@ -9,6 +9,9 @@
 //! - `compute-pipelines-made-or-not`: a kernel's stage input with no descriptor, more threadgroup
 //!   memory than 32 KiB and more threads than Metal's 1,024.
 //!
+//! - `pipelines-of-a-function-table`: a vertex, a fragment, an object and a mesh function that call
+//!   through a visible function table at a buffer index. Metal makes a state of each.
+//!
 //! A row holds whether the state is made and nothing of the error, whose words are each
 //! implementation's. The descriptors that end the process of plain Metal are left out, since no
 //! program can hold their answer: no function or one of another stage, a depth format as a color, a
@@ -21,16 +24,18 @@
 //! It makes pipelines and runs nothing.
 
 use crate::render::{
-    ColorState, RenderPipelineSpec, StageFunction, VertexAttribute, VertexBufferLayout,
-    VertexLayout,
+    ColorState, MeshPipelineSpec, RenderPipelineSpec, StageFunction, VertexAttribute,
+    VertexBufferLayout, VertexLayout,
 };
 use crate::scene::{Bench, Scene};
+use crate::transcript::Value;
 use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveTopologyClass, VertexFormat};
 
 /// Every case of the family.
 pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("render-pipelines-made-or-not", render),
+        Scene::new("pipelines-of-a-function-table", tables),
         Scene::new("compute-pipelines-made-or-not", |b| {
             for kernel in [
                 "pf_kernel",
@@ -337,6 +342,37 @@ const FETCHED: &[Fetched] = &[
         Some((VertexFormat::Float2, Some(12), 16)),
     ),
 ];
+
+/// Each row's state, which Metal makes: a side that makes none answers its refusal.
+fn tables(b: &mut Bench<'_>) {
+    const TABLES: &str = "shader_programs/table_arguments";
+    let colors = [ColorState::new(UNORM)];
+    for (name, vertex, fragment) in [
+        ("vertex", "ra_vertex_table", "ra_float4"),
+        ("fragment", "ra_vertex", "ra_fragment_table"),
+    ] {
+        b.row(name, |b| {
+            b.pipeline(
+                TABLES,
+                &RenderPipelineSpec::new(vertex, fragment, &colors.map(Some)),
+            )?;
+            b.shows_value("made", Value::Bool(true));
+            Ok(())
+        });
+    }
+    for (name, object, mesh) in [
+        ("object", "ra_object_table", "ra_mesh"),
+        ("mesh", "ra_object", "ra_mesh_table"),
+    ] {
+        b.row(name, |b| {
+            let of = StageFunction::named;
+            let spec = MeshPipelineSpec::new(of(mesh), of("ra_float4"), &colors);
+            b.mesh_pipeline_of(TABLES, &spec.launched_by(of(object)))?;
+            b.shows_value("made", Value::Bool(true));
+            Ok(())
+        });
+    }
+}
 
 fn render(b: &mut Bench<'_>) {
     for &(name, vertex, fragment, formats, change) in OUTPUTS {

@@ -2435,32 +2435,50 @@ pub(crate) fn threadgroup_memory(
         None => 0,
     };
     let threads = local.iter().map(|&axis| u64::from(axis)).product::<u64>();
-    let bytes = |lengths: &Lengths| {
-        (kernel.interface.memory).bytes(lengths.as_slice(), imageblock, threads)
-    };
-    let length = bytes(&lengths);
-    if length > u64::from(max) {
-        return Err(Error::Limit(Limit::ThreadgroupMemory {
+    let count = usize::from(lengths.count);
+    let bytes = |lengths: &[u32]| (kernel.interface.memory).bytes(lengths, imageblock, threads);
+    stepped_lengths(&mut lengths.words[..count], bytes, max).map_err(|length| {
+        Error::Limit(Limit::ThreadgroupMemory {
             length,
             max,
             static_length,
-        }));
+        })
+    })?;
+    Ok(lengths)
+}
+
+/// `lengths`, a threadgroup's memory arguments as the encoder set them (at most [`BUFFER_SLOTS`]),
+/// each rounded up to a multiple of 16 bytes, as Metal takes one (`u32::MAX` past the largest,
+/// which no device takes), then to a multiple of [`THREADGROUP_STEP`] where `bytes`, what the
+/// threadgroup's memory takes with them, is within `max` with those too.
+///
+/// Err: `bytes` of the multiples of 16, past `max`.
+pub(crate) fn stepped_lengths(
+    lengths: &mut [u32],
+    bytes: impl Fn(&[u32]) -> u64,
+    max: u32,
+) -> Result<(), u64> {
+    let up = |length: u32, step| length.checked_next_multiple_of(step).unwrap_or(u32::MAX);
+    for length in &mut *lengths {
+        *length = up(*length, 16);
     }
-    if lengths.count == 0 {
-        return Ok(lengths);
+    let least = bytes(lengths);
+    if least > u64::from(max) {
+        return Err(least);
     }
-    let mut stepped = lengths;
-    for word in &mut stepped.words[..usize::from(lengths.count)] {
-        *word = (word.checked_next_multiple_of(THREADGROUP_STEP)).unwrap_or(u32::MAX);
+    let mut stepped = [0; BUFFER_SLOTS as usize];
+    let stepped = &mut stepped[..lengths.len()];
+    for (stepped, length) in stepped.iter_mut().zip(&*lengths) {
+        *stepped = up(*length, THREADGROUP_STEP);
     }
-    match bytes(&stepped) <= u64::from(max) {
-        true => Ok(stepped),
-        false => Ok(lengths),
+    if !lengths.is_empty() && bytes(stepped) <= u64::from(max) {
+        lengths.copy_from_slice(stepped);
     }
+    Ok(())
 }
 
 /// The length `set` gives threadgroup memory index `index`, 0 where it gives none.
-fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {
+pub(crate) fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {
     (set.iter())
         .find(|(at, _)| *at == index)
         .map_or(0, |(_, length)| *length)

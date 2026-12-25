@@ -411,6 +411,7 @@ one.
 | `resolve_read_only` | Every byte of the buffer under a shader-read-only texture that a pass resolved four samples into, directly and through a view of it, and a blit's read of the texture in the same command buffer | run on Metal |
 | `two_plane_copies` | What a blit or a fill moved across a two-plane surface's rows | run on Metal where the case fills nothing; carried where it does (`fillTexture:` is Apple SPI) |
 | `mesh_draws` | The texels each mesh threadgroup's primitive drew, and the grids Metal draws nothing for | run on Metal |
+| `mesh_object_lengths` | What an object function finds in the threadgroup memory its encoder gives it, between draws that change its lengths and in an indirect draw | run on Metal |
 | `mesh_barriers` | Whether a reader draw sees a writer draw's words across a memory barrier | run on Metal |
 | `mesh_commands` | What an indirect command buffer's own-state mesh commands drew, and what two commands with no barrier between them determine | run on Metal |
 | `surface_fills` | Which bytes one private texture fill changed over a surface's plane or a buffer | carried; `fillTexture:` is Apple SPI |

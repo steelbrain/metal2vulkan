@@ -18,6 +18,9 @@
 //! `[[render_target_array_index]]`, in a pass of more layers than the device's
 //! `maxMeshOutputLayers`.
 //!
+//! An object function's threadgroup memory holds the lengths the encoder sets, one state for each
+//! of the last sets of lengths a state drew with, and lengths past the device's are refused.
+//!
 //! A mesh function whose outputs fill the device's output memory (`mesh_memory/mesh_memory`) draws
 //! what it writes, its small outputs in locations they share.
 
@@ -25,8 +28,8 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, stage, state, target,
-        texels_of, Buffers, SIDE,
+        descriptor, examples, first_words, floats, library, pass, read, readable, stage, state,
+        target, texels_of, Buffers, SIDE,
     };
     use crate::tests::layouts::{global_barriers, Recording};
     use crate::tests::skips::skipped;
@@ -568,6 +571,89 @@ mod on_device {
             let count = unsafe { contents.cast::<u64>().as_ptr().read() };
             assert_eq!(count, 6 + 2 + 16, "{name}: the samples of the three draws");
             println!("{name}: two mesh draws around an interruption, then a plain draw");
+        });
+    }
+
+    /// An object function's threadgroup memory arguments hold the lengths the encoder sets
+    /// (`set_object_threadgroup_memory_length`): `mesh_object_lengths`' function fills the first,
+    /// longer in each draw than in the one before and past the threadgroup step each time, and
+    /// answers its last word. The state keeps the states of its last eight sets of lengths, whatever
+    /// the draws before them; a second round draws the same. Lengths past what the device's object
+    /// stage holds are refused at the draw, and the next draw at good ones draws.
+    #[test]
+    fn an_object_function_s_threadgroup_memory_holds_the_lengths_set() {
+        let lengths = library(&engine_dir().join("mesh_object_lengths.ll"));
+        const SETS: u32 = 12;
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(stage(&lengths, "mol_mesh"));
+            d.object = Some(stage(&lengths, "mol_object"));
+            d.fragment = Some(stage(&lengths, "mol_fragment"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            let Some(state) = made(name, &device, &d, listed) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let memory = state.inner.compiled.object_memory.as_ref();
+            let memory = memory.expect("the function's threadgroup memory");
+            assert_eq!(memory.held(), 0, "{name}: no draw has set a length");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            let out = buffers.of(&device, &[0; 2 * SETS as usize * 16]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            ok(encoder.set_render_pipeline_state(&state));
+            ok(encoder.set_object_buffer(Some(&out), 0, 1));
+            ok(encoder.set_object_threadgroup_memory_length(16, 1));
+            for draw in 0..2 * SETS {
+                let words = 128 * (draw % SETS + 1);
+                ok(encoder.set_object_threadgroup_memory_length(4 * words, 0));
+                let use_of = [words, 4, draw, 0].map(u32::to_le_bytes).concat();
+                ok(encoder.set_object_bytes(&use_of, 0));
+                ok(encoder.draw_mesh_threadgroups([1; 3], [16, 1, 1], [1; 3]));
+            }
+            let past = 1 << 30;
+            ok(encoder.set_object_threadgroup_memory_length(past, 0));
+            let refused = encoder.draw_mesh_threadgroups([1; 3], [16, 1, 1], [1; 3]);
+            assert!(
+                matches!(
+                    refused,
+                    Err(Error::Limit(Limit::ThreadgroupMemory { length, max, .. }))
+                        if length > u64::from(past) && u64::from(max) < length
+                ),
+                "{name}: {past} bytes of object threadgroup memory: {refused:?}"
+            );
+            assert!(
+                matches!(
+                    encoder.set_object_threadgroup_memory_length(16, 31),
+                    Err(Error::Refused(Refusal::BufferIndex { index: 31 }))
+                ),
+                "{name}: an index past Metal's"
+            );
+            ok(encoder.set_object_threadgroup_memory_length(512, 0));
+            let use_of = [128u32, 4, 0, 0].map(u32::to_le_bytes).concat();
+            ok(encoder.set_object_bytes(&use_of, 0));
+            ok(encoder.draw_mesh_threadgroups([1; 3], [16, 1, 1], [1; 3]));
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            assert_eq!(memory.held(), 8, "{name}: the states the state keeps");
+            let records = first_words(&out, 2 * SETS as usize * 4);
+            for (record, draw) in records.as_chunks::<4>().0.iter().zip(0..) {
+                let words = 128 * (draw % SETS + 1);
+                let seed = (draw + 1) * 0x10001;
+                let last = [seed ^ ((words - 1) * 7), seed + 3 * 13];
+                assert_eq!(record[2..], last, "{name}: draw {draw} of {words} words");
+            }
         });
     }
 

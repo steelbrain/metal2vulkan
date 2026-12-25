@@ -1345,6 +1345,12 @@ pub struct RenderCommandEncoder {
     /// The twin whose state `pipeline` is ([`RenderPipelineState::folded`]), none where it folds
     /// nothing.
     folded: Fold,
+    /// The lengths set for the object function's threadgroup memory arguments, each by its index
+    /// (`setObjectThreadgroupMemoryLength:atIndex:`), whatever state is set.
+    object_lengths: Vec<(u32, u32)>,
+    /// The state set takes threadgroup memory from the encoder, and `pipeline` is not yet its state
+    /// for `object_lengths` ([`RenderPipelineState::with_object_memory`]).
+    unsized_memory: bool,
     /// The tessellation factor buffer and its offset, borrowed likewise.
     factors: Option<(Lent<Buffer>, u64)>,
     /// The instance stride the tessellation factor buffer was bound with.
@@ -1662,6 +1668,8 @@ impl CommandBuffer {
             aliases: Aliases::default(),
             chroma: Chroma::default(),
             folded: Fold::default(),
+            object_lengths: Vec::new(),
+            unsized_memory: false,
             factors: None,
             factor_stride: 0,
             factor_scale: 0.0,
@@ -2535,6 +2543,7 @@ impl RenderCommandEncoder {
     /// `state` drawn through, its draws' buffers to be looked at again.
     fn set_base(&mut self, state: Lent<RenderPipelineState>) {
         let extended = state.extended();
+        self.unsized_memory = state.inner.compiled.object_memory.is_some();
         self.pipeline = Some(state.clone());
         self.building().last_draw.pipeline = None;
         self.base = Some(state);
@@ -2681,9 +2690,12 @@ impl RenderCommandEncoder {
     /// An execution whose commands bind their own buffer slots (`binds`) holds none of the
     /// encoder's to 4; its textures are the encoder's. Where the depth range shows
     /// ([`fold`](Self::fold)), or a bind set a stride Vulkan's vertex input does not fetch at, the
-    /// draw goes through that content's twin for it ([`RenderPipelineState::folded`]).
+    /// draw goes through that content's twin for it ([`RenderPipelineState::folded`]). A mesh state
+    /// whose object function takes threadgroup memory draws through its state for the lengths set
+    /// ([`RenderPipelineState::with_object_memory`]).
     ///
-    /// Err: as [`RenderPipelineState::for_draws`] and [`RenderPipelineState::folded`].
+    /// Err: as [`RenderPipelineState::for_draws`], [`RenderPipelineState::folded`] and
+    /// [`RenderPipelineState::with_object_memory`].
     fn bind_content(&mut self, binds: bool) -> Result<(), Error> {
         let Some(base) = self.base.clone() else {
             return Ok(());
@@ -2815,6 +2827,7 @@ impl RenderCommandEncoder {
             });
         let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
         if (words, &aliases, chroma, fold) == (self.words, &self.aliases, self.chroma, self.folded)
+            && !self.unsized_memory
         {
             return Ok(());
         }
@@ -2836,6 +2849,16 @@ impl RenderCommandEncoder {
                 unsafe { self.building().lend_render_pipeline(&folded) }
             }
         };
+        // An object function's threadgroup memory: the state for the lengths set.
+        let drawn = match drawn.inner.compiled.object_memory {
+            None => drawn,
+            Some(_) => {
+                let sized = drawn.with_object_memory(&self.object_lengths)?;
+                // SAFETY: as above.
+                unsafe { self.building().lend_render_pipeline(&sized) }
+            }
+        };
+        self.unsized_memory = false;
         self.pipeline = Some(drawn);
         self.building().last_draw.pipeline = None;
         self.words = words;
@@ -3459,6 +3482,38 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let clamps = Some((lod_min_clamp, lod_max_clamp));
         self.set_sampler_state(OBJECT, sampler, clamps, index)
+    }
+
+    /// `setObjectThreadgroupMemoryLength:atIndex:`: the bytes of a mesh render pipeline state's
+    /// object function's `[[threadgroup(index)]]` argument, for each later draw of the encoder,
+    /// whatever state it sets. The length is a specialization constant of the pipeline, as a
+    /// kernel's is ([`set_threadgroup_memory_length`](crate::ComputeCommandEncoder::set_threadgroup_memory_length)),
+    /// and is rounded up the same way: to a multiple of 16 bytes, then of 512 where the device's
+    /// object stage has room for every length so rounded. The first draw of a state with lengths
+    /// it has not drawn with makes its shader modules and its `VkPipeline` and waits for them
+    /// ([`Metrics::first_use_unfinished_waits`](crate::Metrics::first_use_unfinished_waits)),
+    /// where Metal's makes nothing; the state keeps the last 8 sets it drew with. An argument
+    /// whose length the encoder never set has 0 bytes. A draw whose lengths, with the function's
+    /// own threadgroup memory, the device's object stage does not hold is refused
+    /// ([`Limit::ThreadgroupMemory`]).
+    ///
+    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more.
+    pub fn set_object_threadgroup_memory_length(
+        &mut self,
+        length: u32,
+        index: u32,
+    ) -> Result<(), Error> {
+        slot(index)?;
+        match (self.object_lengths.iter_mut()).find(|(set, _)| *set == index) {
+            Some((_, set)) if *set == length => return Ok(()),
+            Some((_, set)) => *set = length,
+            None => self.object_lengths.push((index, length)),
+        }
+        if (self.base.as_ref()).is_some_and(|state| state.inner.compiled.object_memory.is_some()) {
+            self.unsized_memory = true;
+            self.changed();
+        }
+        Ok(())
     }
 
     /// `setMeshBuffer:offset:atIndex:` (`setMeshBuffers:offsets:withRange:` is a loop of it),
@@ -5447,7 +5502,9 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a state of a vertex function;
     /// [`Refusal::ThreadgroupSize`] for a threadgroup of no threads or past Metal's maximum for its
     /// stage; [`Limit::MeshThreadgroupThreads`] for one within it and past the state's on this
-    /// device; [`Limit::MeshOutputLayers`] for a mesh function that writes
+    /// device; [`Limit::ThreadgroupMemory`] for object threadgroup memory lengths
+    /// ([`set_object_threadgroup_memory_length`](Self::set_object_threadgroup_memory_length)) past
+    /// what the device's object stage holds; [`Limit::MeshOutputLayers`] for a mesh function that writes
     /// `[[render_target_array_index]]` in a pass of more layers than the device's mesh stage
     /// chooses among; [`Limit::ObjectThreadgroups`] for an object grid past the pieces one draw
     /// launches; as [`draw_primitives`](Self::draw_primitives) for the rest.
@@ -7069,6 +7126,9 @@ impl RenderCommandEncoder {
             factor_scale: _,
             patch_indices: _,
             patch_control_points: _,
+            // A mesh draw's, which does too.
+            object_lengths: _,
+            unsized_memory: _,
             blocks: _,
         } = self;
         !chroma.any()

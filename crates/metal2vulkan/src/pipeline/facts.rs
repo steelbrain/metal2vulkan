@@ -85,8 +85,10 @@ pub enum RuntimeFact {
     /// (`setObjectThreadgroupMemoryLength:atIndex:`), each a `SpecKey::TgLength`: the
     /// static part of its threadgroup arena (`memory::arena::TgShape::static_bytes`) and its
     /// payload's bytes (`lower::mesh::payload_extent`), beside which the consumer places the
-    /// lengths, each rounded up to 16, and is to check the total against the object stage's
-    /// workgroup memory limit (`lower::mesh::stage_workgroup_limit`).
+    /// lengths, each rounded up to 16, and is to check the total, with the 12 bytes the entry keeps
+    /// its mesh grid in, against `maxTaskSharedMemorySize`, and with the payload's too, whole words
+    /// and 32 at least, against `maxTaskPayloadAndSharedMemorySize`
+    /// (`lower::mesh::stage_workgroup_limit`).
     ObjectThreadgroupArena {
         static_bytes: u32,
         payload: Option<u32>,

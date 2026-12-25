@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 741 | 30 |
-| missing | 964 | 33 |
+| implemented | 742 | 30 |
+| missing | 963 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 374; by the translator's values: 367. Missing by size: S 176, M 183, L 229, XL 376.
+Implemented by the runtime: 375; by the translator's values: 367. Missing by size: S 176, M 182, L 229, XL 376.
 
 ## Missing, in build order
 
@@ -55,7 +55,6 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | indirect command buffers | L | 40 | `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:`, `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:`, `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:`, ... |
 | tile functions' function tables, binary functions and dynamic libraries | L | 6 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLRenderCommandEncoder.setTileVisibleFunctionTable:atBufferIndex:`, ... |
 | render passes through a rasterization rate map | L | 1 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:` |
-| mesh render pipelines and their encoder calls | M | 1 | `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` |
 | tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
 | counter sample buffers | M | 54 | `MTLBlitCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:`, `MTLBlitCommandEncoder.resolveCounters:inRange:destinationBuffer:destinationOffset:`, `MTLBlitPassSampleBufferAttachmentDescriptor`, ... |
 | residency sets | M | 25 | `MTLCommandBuffer.useResidencySet:`, `MTLCommandBuffer.useResidencySets:count:`, `MTLCommandQueue.addResidencySet:`, ... |
@@ -2071,7 +2070,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setObjectSamplerStates:withRange:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state_with_lod_clamps` (runtime) |
 | `MTLRenderCommandEncoder.setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_object_sampler_state_with_lod_clamps` (runtime): a loop of it |
-| `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` | method | missing | M: an object or mesh function's threadgroup memory argument is not built; such a mesh pipeline is refused (`Gap::RenderPipeline`) |
+| `MTLRenderCommandEncoder.setObjectThreadgroupMemoryLength:atIndex:` | method | implemented | `RenderCommandEncoder::set_object_threadgroup_memory_length` (runtime) |
 | `MTLRenderCommandEncoder.setMeshBytes:length:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_bytes` (runtime) |
 | `MTLRenderCommandEncoder.setMeshBuffer:offset:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_buffer` (runtime) |
 | `MTLRenderCommandEncoder.setMeshBufferOffset:atIndex:` | method | implemented | `RenderCommandEncoder::set_mesh_buffer_offset` (runtime) |
