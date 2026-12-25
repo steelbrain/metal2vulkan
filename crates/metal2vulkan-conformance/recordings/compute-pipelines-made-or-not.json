@@ -1,0 +1,232 @@
+{
+  "format": 1,
+  "case": "compute-pipelines-made-or-not",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/pipeline_forms.ll",
+      "entry": "pf_kernel",
+      "source_sha256": "0b78c47ac3bea332f5498185afc561fdf7fb13fd75734061b8371f94d1ffb39b"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.air.ll",
+      "entry": "pf_kernel",
+      "source_sha256": "a364df31277a7f6f14724d8968c621d90bd8da4aa38abbec5653aaba5ec4a73c"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.ll",
+      "entry": "pf_kernel_floats",
+      "source_sha256": "0b78c47ac3bea332f5498185afc561fdf7fb13fd75734061b8371f94d1ffb39b"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.air.ll",
+      "entry": "pf_kernel_floats",
+      "source_sha256": "a364df31277a7f6f14724d8968c621d90bd8da4aa38abbec5653aaba5ec4a73c"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.ll",
+      "entry": "pf_kernel_long",
+      "source_sha256": "0b78c47ac3bea332f5498185afc561fdf7fb13fd75734061b8371f94d1ffb39b"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.air.ll",
+      "entry": "pf_kernel_long",
+      "source_sha256": "a364df31277a7f6f14724d8968c621d90bd8da4aa38abbec5653aaba5ec4a73c"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.ll",
+      "entry": "pf_kernel_many",
+      "source_sha256": "0b78c47ac3bea332f5498185afc561fdf7fb13fd75734061b8371f94d1ffb39b"
+    },
+    {
+      "fixture": "shader_programs/pipeline_forms.air.ll",
+      "entry": "pf_kernel_many",
+      "source_sha256": "a364df31277a7f6f14724d8968c621d90bd8da4aa38abbec5653aaba5ec4a73c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/pipeline_forms",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0b78c47ac3bea332f5498185afc561fdf7fb13fd75734061b8371f94d1ffb39b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/pipeline_forms",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a364df31277a7f6f14724d8968c621d90bd8da4aa38abbec5653aaba5ec4a73c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pf_kernel/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ccc8d8e563392d6f17a52af18507fb9d9e62603c5e62edf18dd9deb01876f4c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pf_kernel_floats/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f141c6238dae9209559a47a1a2dc098e6b1deae0f79bbb982611886d0032b708"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pf_kernel_long/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a1bcd8e27c70e95a2f40791de618f37c252832cb1cca4935941f6a319b67816e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pf_kernel_many/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8347e18d4513e7dbe9f3b9b26c63975de66bb1e29d5eadba94e7b80a35647d0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pf_kernel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pf_kernel_floats",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pf_kernel_long",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "pf_kernel_many",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

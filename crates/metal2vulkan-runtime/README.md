@@ -7218,6 +7218,13 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- The runtime makes a state of a kernel whose text asks for more than 1,024 threads
+  (`[[max_total_threads_per_threadgroup(2048)]]`), whose `maxTotalThreadsPerThreadgroup` is then
+  1,024; Metal answers nil (`compute-pipelines-made-or-not`).
+- It makes one of a kernel whose own threadgroup memory is past Metal's 32,768 bytes and within the
+  device's `maxComputeSharedMemorySize` (65,536 bytes on the AMD GPUs measured, 49,152 on NVIDIA's
+  and on the Iris Xe), and its dispatches run. `Device::max_threadgroup_memory_length` tells a
+  program 32,768 at most, and Metal answers nil for such a state (the same case).
 - Before the process's first pipeline that takes a shader, the runtime makes and destroys a small
   kernel of its own, alone (the pipeline cache, above). Metal makes none. It costs one small
   creation's time, once for a process, and pipelines begun meanwhile on other threads wait for it.
@@ -8116,6 +8123,12 @@ cache is answered compile-required on both.
 
 ### Known gaps of render pipeline states
 
+- The runtime makes four render pipeline states an Apple M3 Max (macOS 27.0.1) answers nil for: one
+  whose fragment function returns `uint4` into a signed integer attachment or `int4` into an unsigned
+  one, whose bits it stores; one whose function writes a depth the descriptor names no format for,
+  which goes nowhere; and one whose vertex function writes `[[render_target_array_index]]` with no
+  `inputPrimitiveTopology`. A program Metal gives no state has none to draw with
+  (`render-pipelines-made-or-not`).
 - A render pipeline state can name `R10Unorm_PACKED` or `RG10Unorm_PACKED` as a colour
   output, with or without blending. The state can be made ahead of any texture. The runtime
   cannot render into or sample either packed code stream. It refuses a memoryless texture of

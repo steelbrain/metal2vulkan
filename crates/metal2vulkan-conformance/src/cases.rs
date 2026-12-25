@@ -255,6 +255,7 @@ pub mod pipeline_limits;
 pub mod pipeline_option_reflection;
 pub mod pipeline_options;
 pub mod pipeline_reflection;
+pub mod pipelines_made_or_not;
 pub mod pixel_downscales;
 pub mod pixel_samplers;
 pub mod place_actions;
@@ -818,6 +819,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
         boxed(written_buffers::all()),
         boxed(argument_turns::all()),
+        boxed(pipelines_made_or_not::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),
         boxed(asked_once::all()),
