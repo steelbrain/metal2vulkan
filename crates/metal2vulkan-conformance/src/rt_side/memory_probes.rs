@@ -1,8 +1,8 @@
 //! The rt side of [`crate::case::Side::memory_probe`] ([`crate::memory_probes`]): the runtime's
 //! imports of host memory, whose release is Metal's deallocator, and its textures' host calls.
 //!
-//! The runtime's consumer holds a no-copy buffer's block beside the buffer, so a program's release
-//! of the buffer is the drop of both.
+//! The program that uses metal2vulkan-runtime holds a no-copy buffer's block beside the buffer, so
+//! its release of the buffer is the drop of both.
 
 use super::api_probes::{compute, run, words_dispatch, words_of, write_bytes, write_words};
 use super::events::{fill, of_rt, settled, status, Raise};
@@ -111,7 +111,8 @@ fn copy_words(
     Ok(())
 }
 
-/// A no-copy buffer as the runtime's consumer holds it: the buffer and its block.
+/// A no-copy buffer as the program that uses metal2vulkan-runtime holds it: the buffer and its
+/// block.
 struct NoCopy {
     buffer: rt::Buffer,
     _block: rt::Block,
