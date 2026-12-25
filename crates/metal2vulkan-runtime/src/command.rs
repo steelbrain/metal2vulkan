@@ -863,6 +863,10 @@ pub(crate) struct Segment {
     /// The calls recorded in it with their function's plain pipeline and its words twin: staged,
     /// each is left the one to run (`crate::either`).
     pub(crate) either: Vec<Either>,
+    /// One of its commands copies into a texture with a depth aspect
+    /// ([`Building::copies_into`]): it shares no submit info with a command buffer before it
+    /// (`crate::submit::infos`).
+    pub(crate) depth_copied: bool,
 }
 
 #[derive(Default)]
@@ -2075,6 +2079,11 @@ impl Building {
         } else {
             Err(Error::Refused(Refusal::OtherDevice))
         }
+    }
+
+    /// The current segment's next command copies into `texture`, whose image is its own.
+    pub(crate) fn copies_into(&mut self, texture: &Texture) {
+        self.last().depth_copied |= TextureObject::object(texture).holds_depth();
     }
 
     pub(crate) fn last(&mut self) -> &mut Segment {

@@ -1082,6 +1082,8 @@ pub(crate) struct Staged {
     pub(crate) command: Option<vk::CommandBufferSubmitInfo<'static>>,
     /// The segment's copies that go ahead of `command` (`crate::joined`), with it or not at all.
     pub(crate) ahead: Option<vk::CommandBufferSubmitInfo<'static>>,
+    /// The segment copies into a texture with a depth aspect (`Segment::depth_copied`).
+    pub(crate) depth_copied: bool,
     pub(crate) signals: Vec<vk::SemaphoreSubmitInfo<'static>>,
     pub(crate) segment: Option<(u64, usize)>,
     pub(crate) counted: Vec<(Arc<EventInner>, u64)>,
@@ -1145,14 +1147,27 @@ impl Info<'_> {
 /// The submit infos of a submission's segments, in order: a segment that waits on nothing joins
 /// the info before it where that one signals nothing, so only a signal, or a wait (a sparse
 /// bind's, or an `acquire_drawable` binary semaphore wait), starts a
-/// new one. The GPU runs the command buffers of one info in order, as it runs those
-/// of consecutive infos, and a driver may pay for each info: the UHD 630's paid about 160 us
+/// new one, and a segment that copies into a texture with a depth aspect where a command buffer
+/// goes before it in the info. The GPU runs the command buffers of one info in order, as it runs
+/// those of consecutive infos, and a driver may pay for each info: the UHD 630's paid about 160 us
 /// apiece, measured with a probe build of the runtime.
+///
+/// NVIDIA's driver (620.85.02 on an RTX 3090, 615.71.09 on an RTX 5080 Laptop GPU) tests a draw
+/// against the coarse depth an earlier command buffer of the same info left, by a clear, a load
+/// operation's clear or a draw, where the draw's own command buffer copied over that depth first:
+/// the draw loses the pixels the copied depths pass, and the depths read back right. No barrier,
+/// layout or image flag cures it. Right are the copy in the earlier writer's command buffer, a
+/// draw in a command buffer after the copy's, so that an upload, which draws nothing, needs no
+/// info of its own, and the copy in a later info of the same call.
 pub(crate) fn infos(segments: &[Staged]) -> Vec<Info<'_>> {
     let mut infos: Vec<Info<'_>> = Vec::with_capacity(1);
     for staged in segments {
         match infos.last_mut() {
-            Some(last) if staged.waits.is_empty() && last.signals.is_empty() => {
+            Some(last)
+                if staged.waits.is_empty()
+                    && last.signals.is_empty()
+                    && !(staged.depth_copied && !last.commands.is_empty()) =>
+            {
                 last.commands.extend(staged.commands());
                 last.signals = &staged.signals;
             }
@@ -3972,6 +3987,7 @@ pub(crate) fn stage(
     let mut staged = Staged {
         command: segment.command.map(info),
         ahead: segment.ahead.map(info),
+        depth_copied: segment.depth_copied,
         segment: Some(at),
         ..Staged::default()
     };

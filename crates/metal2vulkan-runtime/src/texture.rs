@@ -8190,6 +8190,11 @@ impl TextureInner {
         held != 0
     }
 
+    /// Whether its image has a depth aspect.
+    pub(crate) fn holds_depth(&self) -> bool {
+        self.imaged().aspects.contains(vk::ImageAspectFlags::DEPTH)
+    }
+
     /// Whether its depth may still hold its making's clear to 0
     /// ([`clears_depth_apart`](Self::clears_depth_apart)).
     pub(crate) fn depth_zeroed(&self) -> bool {

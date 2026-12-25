@@ -1959,7 +1959,8 @@ counted! {
     /// `vkQueueSubmit2` calls.
     submissions: u64 = Submissions,
     /// The `VkSubmitInfo2`s those calls passed: the command buffers of a submission that no event
-    /// signal separates share one, and the upload shares the first.
+    /// signal separates share one, but for one that copies into a texture with a depth aspect behind
+    /// another, which begins one; the upload shares the first.
     submit_infos: u64 = SubmitInfos,
     /// `vkFlushMappedMemoryRanges` calls over Shared memory: one before each submission whose
     /// command buffers or copy-ins reach Shared memory, one before each invalidate

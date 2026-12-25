@@ -4848,15 +4848,17 @@ same colour with the larger mantissas.
   first call after it begins the next upload, and the submission ends the last upload it carries
   with the one barrier that makes their writes visible and records the moves home of every texture
   they keep in one barrier, off the work lock. Consecutive command buffers that no event signal
-  separates share one submit info, the
-  uploads with the first: the GPU runs them in order either way, and a driver may pay for each info
-  (the UHD 630's paid about 160 us apiece). `Metrics::submit_infos` counts them. The uploads not yet
-  submitted record at most 4,096 calls and keep at most 64 MiB on their own account: the textures
-  and blocks released while they held them. A call that finds them past either submits them and
-  waits for them to complete before recording, so nothing grows without a commit. The release of a
-  texture or a block they hold
-  submits them at once, with no wait, so its memory goes back once they complete, with no later
-  call, as Metal frees a released resource once no work uses it: at most one submission more for
+  separates share one submit info, the uploads with the first: the GPU runs them in order either
+  way, and a driver may pay for each info (the UHD 630's paid about 160 us apiece). A command buffer
+  that copies into a texture with a depth aspect begins an info of its own where another goes before
+  it: NVIDIA's driver tests its draws against the depth an earlier command buffer of the same info
+  left, not the copied one (`crate::submit::infos`). `Metrics::submit_infos` counts the infos. The
+  uploads not yet submitted record at most 4,096 calls and keep at most 64 MiB on their own account:
+  the textures and blocks released while they held them. A call that finds them past either submits
+  them and waits for them to complete before recording, so nothing grows without a commit. The
+  release of a texture or a block they hold submits them at once, with no wait, so its memory goes
+  back once they complete, with no later call, as Metal frees a released resource once no work uses
+  it: at most one submission more for
   each upload that holds a released object. A block they hold for a Managed buffer's device copy
   goes so where that buffer is gone at the block's release; where it lives, the release submits
   nothing, the block goes back with a later submission, and its bytes count against the 64 MiB.

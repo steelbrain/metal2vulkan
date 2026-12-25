@@ -472,6 +472,7 @@ impl BlitCommandEncoder {
             ),
             (Touched::Texture(destination, into), Access::Write),
         ])?;
+        building.copies_into(destination);
         let (away, back) = (moves.away(), moves.back());
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
@@ -1248,6 +1249,9 @@ impl BlitCommandEncoder {
             _ => Reached::Texture(texture.object()),
         };
         let command = building.touch(&sides((texture, reached), buffer, into_image))?;
+        if into_image {
+            building.copies_into(texture);
+        }
         let (layout, access) = match into_image {
             true => (
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
