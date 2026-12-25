@@ -13,8 +13,8 @@
 use crate::allowance::Allowance;
 use crate::buffer_texture::BufferTextureRequest;
 use crate::case::{
-    Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec,
-    Side, SurfaceTexture,
+    Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, PlaneTexture,
+    SamplerSpec, Side, SurfaceTexture, TargetUsage,
 };
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::degradation::Degradation;
@@ -683,6 +683,35 @@ impl Bench<'_> {
         })
     }
 
+    /// A texture over the planes of the surface that `buffer` stands for, which a pass attaches and
+    /// shaders read ([`Side::plane_target`](crate::case::Side::plane_target)).
+    pub fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Result<Handle, Abort> {
+        let mut words = over.ostype.unwrap_or_default().to_vec();
+        for word in [over.format, over.size[0], over.size[1], over.plane] {
+            words.extend(word.to_le_bytes());
+        }
+        for (offset, bytes_per_row) in over.planes {
+            words.extend(offset.to_le_bytes());
+            words.extend(bytes_per_row.to_le_bytes());
+        }
+        words.extend(format!("{:?}", over.conversion).bytes());
+        self.make("plane-target", &words, Handle(0), |side| {
+            side.plane_target(buffer, over, TargetUsage::RenderTarget)
+        })
+    }
+
+    /// Emit at `name` every byte of the surface `target` lies over
+    /// ([`Side::read_plane`](crate::case::Side::read_plane)), `across` a row.
+    pub fn shows_surface(&mut self, name: &str, target: Handle, across: u32) -> Result<(), Abort> {
+        let bytes = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.read_plane(target),
+        };
+        let bytes = bytes.map_err(|failure| self.stopped(name, failure))?;
+        self.shows(name, bytes, Element::U8, across);
+        Ok(())
+    }
+
     /// The heap `spec`.
     pub fn heap(&mut self, spec: &HeapSpec) -> Result<Handle, Abort> {
         self.make("heap", &spec.words(), Handle(0), |side| side.heap(spec))
@@ -733,6 +762,17 @@ impl Bench<'_> {
                 None => Ok(made.commands),
             }
         })
+    }
+
+    /// Emit at `name` the `size` of an indirect command buffer: the commands it holds.
+    pub fn shows_command_count(&mut self, name: &str, commands: Handle) -> Result<(), Abort> {
+        let size = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.indirect_commands_size(commands),
+        };
+        let size = size.map_err(|failure| self.stopped(name, failure))?;
+        self.shows_value(name, Value::Uint(size));
+        Ok(())
     }
 
     /// One command buffer of `work`, committed and waited for: a piece the side refused ends the
@@ -1125,6 +1165,14 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
                 words.extend(number.to_le_bytes());
             }
             words.extend(bytes);
+        }
+        RenderWork::EncodeCommand {
+            commands: _,
+            index,
+            steps,
+        } => {
+            words.extend(index.to_le_bytes());
+            words.extend(EncodedCommand::Render(steps.clone()).words());
         }
         RenderWork::ReplaceRegion {
             texture: _,

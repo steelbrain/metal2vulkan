@@ -476,6 +476,15 @@ impl RtSide<'_> {
                     super::work::write_at(buffer, *offset, bytes)?;
                     (buffer.did_modify_range(*offset, bytes.len() as u64)).map_err(of_rt)
                 })(),
+                RenderWork::EncodeCommand {
+                    commands,
+                    index,
+                    steps,
+                } => (|| {
+                    let made = self.held_commands(*commands)?;
+                    let encoded = made.indirect_render_command(*index).map_err(of_rt)?;
+                    (steps.iter()).try_for_each(|step| self.encode_render_command(&encoded, step))
+                })(),
                 RenderWork::ReplaceRegion {
                     texture,
                     origin,

@@ -62,6 +62,7 @@ pub mod buffer_sibling_reads;
 pub mod buffer_tails;
 pub mod buffer_target_clears;
 pub mod buffer_texture_blits;
+pub mod buffer_texture_turns;
 pub mod buffer_textures;
 pub mod chain_probes;
 pub mod chroma_pairs;
@@ -96,6 +97,7 @@ pub mod denormal_word_fetches;
 pub mod depth_clear_codes;
 pub mod depth_colour_reads;
 pub mod depth_hand_overs;
+pub mod depth_layers;
 pub mod depth_past_range;
 pub mod depth_past_unit;
 pub mod depth_qualifiers;
@@ -792,6 +794,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(written_buffers::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),
+        boxed(depth_layers::all()),
+        boxed(buffer_texture_turns::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];

@@ -5477,7 +5477,7 @@ impl Side for MetalSide {
                 max_object_threadgroup_memory_bind_count as usize,
             );
         }
-        let count = commands.len().max(1);
+        let count = commands.len();
         // SAFETY: the count is the commands the case encodes, and every command below is inside
         // it.
         let made = unsafe {
@@ -9459,7 +9459,7 @@ impl MetalSide {
         };
         descriptor.setUsage(target_usage(spec));
         // A texture over a buffer holds the buffer's own bytes, so its storage is the buffer's.
-        descriptor.setStorageMode(MTLStorageMode::Shared);
+        descriptor.setStorageMode(buffer.storageMode());
         let texture = buffer
             .newTextureWithDescriptor_offset_bytesPerRow(
                 &descriptor,
@@ -10575,6 +10575,20 @@ impl MetalSide {
                         std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
                     }
                     buffer.didModifyRange(range);
+                }
+                RenderWork::EncodeCommand {
+                    commands,
+                    index,
+                    steps,
+                } => {
+                    let icb = self.held_commands(*commands)?;
+                    let range = commands_range(&icb, u64::from(*index), 1, "the buffer")?;
+                    // SAFETY: the command lies inside the buffer, checked just above, and no command
+                    // buffer that reads it is committed.
+                    let encoded = unsafe { icb.indirectRenderCommandAtIndex(range.location) };
+                    for step in steps {
+                        self.encode_render_command(&encoded, step)?;
+                    }
                 }
                 RenderWork::ReplaceRegion {
                     texture,

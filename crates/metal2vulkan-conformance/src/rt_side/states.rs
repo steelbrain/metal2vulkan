@@ -524,7 +524,7 @@ impl RtSide<'_> {
         descriptor.max_kernel_buffer_bind_count = max_kernel_buffer_bind_count;
         descriptor.support_dynamic_attribute_stride = support_dynamic_attribute_stride;
         let made = (self.on.device)
-            .new_indirect_command_buffer(&descriptor, commands.len().max(1) as u32)
+            .new_indirect_command_buffer(&descriptor, commands.len() as u32)
             .map_err(of_rt)?;
         let mut refused = Vec::with_capacity(commands.len());
         for (at, command) in (0..).zip(commands) {
@@ -556,7 +556,7 @@ impl RtSide<'_> {
 
     /// One call on `encoder`, a command the CPU encodes; a call the runtime's command does not have
     /// answers `Unavailable` with its Metal selector.
-    fn encode_render_command(
+    pub(super) fn encode_render_command(
         &self,
         encoder: &rt::IndirectRenderCommand,
         step: &RenderCommandStep,

@@ -10,6 +10,8 @@
 //!   the whole blended over.
 //! - `color-written-in-one-level-or-slice-then-used`: the second of three levels or slices written
 //!   over, read by a draw, blended over, and all three copied out.
+//! - `color-written-in-one-plane-or-face-then-used`: the same of one of three planes of a 3D
+//!   texture, and of one of a cube's faces.
 //! - `color-used-by-turns`: one texture drawn, read, written by a kernel, copied, blended over and
 //!   written by a blit, in one command buffer, and in a command buffer for each step.
 //! - `color-handed-over-at-each-size`: targets from one texel to 256 by 128.
@@ -52,12 +54,16 @@ pub fn all() -> Vec<Scene> {
             "color-written-in-one-level-or-slice-then-used",
             in_one_level_or_slice,
         ),
+        Scene::new(
+            "color-written-in-one-plane-or-face-then-used",
+            in_one_plane_or_face,
+        ),
         Scene::new("color-used-by-turns", by_turns),
         Scene::new("color-handed-over-at-each-size", at_each_size),
     ]
 }
 
-const SIZE: [u32; 2] = [32, 16];
+pub(super) const SIZE: [u32; 2] = [32, 16];
 /// The fixture of the kernels that read and write a texel a thread, as four floats.
 const KERNELS: &str = "examples/texel_rows";
 /// What a blend adds.
@@ -65,14 +71,14 @@ const ADDED: [f32; 4] = [1.0, 0.0, 1.0, 0.0];
 
 /// A format, and how its texels are copied out.
 #[derive(Clone, Copy)]
-struct Form {
-    name: &'static str,
-    format: PixelFormat,
-    texel: u32,
+pub(super) struct Form {
+    pub(super) name: &'static str,
+    pub(super) format: PixelFormat,
+    pub(super) texel: u32,
     element: Element,
 }
 
-const FORMS: [Form; 5] = [
+pub(super) const FORMS: [Form; 5] = [
     RGBA8,
     Form {
         name: "rgba16float",
@@ -137,19 +143,19 @@ impl Form {
 
 /// One colour, and a rectangle of another.
 #[derive(Clone, Copy)]
-struct Picture {
+pub(super) struct Picture {
     ground: [f32; 4],
     over: [u32; 4],
     ink: [f32; 4],
 }
 
 /// What a texture holds before a writer of the family, and what the writer writes.
-const BEFORE: Picture = Picture {
+pub(super) const BEFORE: Picture = Picture {
     ground: [1.0, 0.0, 1.0, 1.0],
     over: [3, 2, 9, 7],
     ink: [0.0, 0.0, 1.0, 1.0],
 };
-const AFTER: Picture = Picture {
+pub(super) const AFTER: Picture = Picture {
     ground: [0.0, 1.0, 0.0, 1.0],
     over: [14, 5, 11, 8],
     ink: [1.0, 1.0, 0.0, 0.0],
@@ -189,7 +195,7 @@ fn cut([left, top, width, height]: [u32; 4], size: [u32; 2]) -> Option<ScissorBo
 
 /// What writes a texture.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Writer {
+pub(super) enum Writer {
     /// A pass that clears, and draws nothing.
     Clear,
     /// A pass that clears and draws a rectangle.
@@ -217,7 +223,7 @@ impl Writer {
 
 /// What takes the texels behind a writer.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Use {
+pub(super) enum Use {
     /// A fragment function reads them.
     Read,
     /// A kernel reads them.
@@ -242,7 +248,7 @@ impl Use {
 
 /// What a use leaves for the host.
 #[derive(Clone, Copy)]
-enum Left {
+pub(super) enum Left {
     Texture(Handle),
     /// The texels as they were copied out.
     Texels(Handle),
@@ -252,12 +258,12 @@ enum Left {
 
 /// A texture the commands hand from one to the next.
 #[derive(Clone, Copy)]
-struct Held {
-    form: Form,
-    size: [u32; 2],
-    texture: Handle,
+pub(super) struct Held {
+    pub(super) form: Form,
+    pub(super) size: [u32; 2],
+    pub(super) texture: Handle,
     /// The level and slice the commands write.
-    place: AttachmentPlace,
+    pub(super) place: AttachmentPlace,
 }
 
 impl Held {
@@ -273,7 +279,7 @@ impl Held {
         })
     }
 
-    fn row(&self) -> u32 {
+    pub(super) fn row(&self) -> u32 {
         self.size[0] * self.form.texel
     }
 
@@ -282,10 +288,14 @@ impl Held {
     }
 
     fn at(&self) -> ReadAt {
-        ReadAt::new(self.place.level, self.place.slice)
+        ReadAt {
+            level: self.place.level,
+            slice: self.place.slice,
+            depth_plane: self.place.depth_plane,
+        }
     }
 
-    fn encoded(&self, picture: &Picture) -> Vec<u8> {
+    pub(super) fn encoded(&self, picture: &Picture) -> Vec<u8> {
         (picture.texels(self.size))
             .flat_map(|texel| self.form.encoded(texel))
             .collect()
@@ -341,7 +351,7 @@ impl Held {
     }
 
     /// What `writer` does to write `picture`: a clear, its ground alone.
-    fn written(
+    pub(super) fn written(
         &self,
         b: &mut Bench<'_>,
         writer: Writer,
@@ -357,8 +367,12 @@ impl Held {
             Writer::Resolve => {
                 let spec = TargetSpec::plain(self.form.format, self.size).multisampled(4);
                 let samples = b.target(&spec)?;
-                let place =
-                    AttachmentPlace::BASE.resolving_into(self.place.level, self.place.slice);
+                let place = AttachmentPlace {
+                    resolve_level: self.place.level,
+                    resolve_slice: self.place.slice,
+                    resolve_depth_plane: self.place.depth_plane,
+                    ..AttachmentPlace::BASE
+                };
                 let color = PassColor::cleared(samples, ground)
                     .resolving(self.texture)
                     .placed(place)
@@ -405,7 +419,7 @@ impl Held {
     }
 
     /// The pass that adds [`ADDED`] to a part of what the texture holds.
-    fn blended(&self, b: &mut Bench<'_>) -> Result<RenderWork, Abort> {
+    pub(super) fn blended(&self, b: &mut Bench<'_>) -> Result<RenderWork, Abort> {
         let colors = [Some(adding(ColorState::new(self.form.format)))];
         let spec = RenderPipelineSpec::new("tob_rect", "tob_solid", &colors);
         let mut steps = vec![
@@ -455,7 +469,7 @@ impl Held {
         Ok((work, into))
     }
 
-    fn used(&self, b: &mut Bench<'_>, use_: Use) -> Result<(RenderWork, Left), Abort> {
+    pub(super) fn used(&self, b: &mut Bench<'_>, use_: Use) -> Result<(RenderWork, Left), Abort> {
         Ok(match use_ {
             Use::Read => {
                 let (work, into) = self.read_by_a_draw(b, self.texture)?;
@@ -479,7 +493,7 @@ impl Held {
         })
     }
 
-    fn shows(&self, b: &mut Bench<'_>, name: &str, left: Left) -> Result<(), Abort> {
+    pub(super) fn shows(&self, b: &mut Bench<'_>, name: &str, left: Left) -> Result<(), Abort> {
         let (element, across) = (self.form.element, self.row() / self.form.element.size());
         match left {
             Left::Texture(texture) => {
@@ -517,7 +531,7 @@ fn over_texels(
 }
 
 /// `pieces`, a command buffer each, with none waited for.
-fn apart(b: &mut Bench<'_>, pieces: Vec<Vec<RenderWork>>) -> Result<(), Abort> {
+pub(super) fn apart(b: &mut Bench<'_>, pieces: Vec<Vec<RenderWork>>) -> Result<(), Abort> {
     let queued: Vec<Queued> = (pieces.into_iter())
         .map(|work| Queued { other: false, work })
         .collect();
@@ -689,6 +703,82 @@ fn in_one_level_or_slice(b: &mut Bench<'_>) {
                         .zip(left)
                     {
                         held.shows(b, name, Left::Texels(into))?;
+                    }
+                    Ok(())
+                });
+            }
+        }
+    }
+}
+
+fn in_one_plane_or_face(b: &mut Bench<'_>) {
+    const SIDE: [u32; 2] = [16, 16];
+    /// The plane or face that is written again.
+    const AGAIN: usize = 1;
+    let cube = TargetShape {
+        texture_type: TextureType::Cube,
+        ..TargetShape::array(1)
+    };
+    for form in &FORMS[..2] {
+        for (shape_name, shape, count) in [("plane", TargetShape::volume(3), 3), ("face", cube, 6)]
+        {
+            for (name, writer) in Writer::EVERY {
+                if matches!(writer, Writer::Copy | Writer::Kernel) {
+                    continue;
+                }
+                b.row(&format!("{}/{shape_name}/{name}", form.name), |b| {
+                    let texture = b.target(&TargetSpec::read(form.format, SIDE).shaped(shape))?;
+                    let every: Vec<Held> = (0..count)
+                        .map(|at| Held {
+                            form: *form,
+                            size: SIDE,
+                            texture,
+                            place: match shape_name {
+                                "plane" => AttachmentPlace {
+                                    depth_plane: at,
+                                    ..AttachmentPlace::BASE
+                                },
+                                _ => AttachmentPlace::slice(at),
+                            },
+                        })
+                        .collect();
+                    let held = every[AGAIN];
+                    let mut work = Vec::new();
+                    for held in &every {
+                        work.extend(held.written(b, Writer::Draw, &BEFORE)?);
+                    }
+                    work.extend(held.written(b, writer, &AFTER)?);
+                    // A face is read through a view of it alone.
+                    let mut seen = None;
+                    if shape_name == "face" {
+                        let of_one = ViewRequest {
+                            call: ViewCall::LevelsSlices,
+                            format: form.format,
+                            texture_type: TextureType::Type2D,
+                            first_level: 0,
+                            level_count: 1,
+                            first_slice: held.place.slice.into(),
+                            slice_count: 1,
+                            swizzle: TextureSwizzleChannels::DEFAULT,
+                        };
+                        let view = b.view(texture, &of_one)?;
+                        let (reads, into) = held.read_by_a_draw(b, view)?;
+                        work.push(reads);
+                        seen = Some(into);
+                    }
+                    work.push(held.blended(b)?);
+                    let mut left = Vec::new();
+                    for held in &every {
+                        let (copies, into) = held.copied_out(b)?;
+                        work.push(copies);
+                        left.push(into);
+                    }
+                    b.render(&work)?;
+                    if let Some(seen) = seen {
+                        held.shows(b, "read", Left::Texture(seen))?;
+                    }
+                    for (at, (held, into)) in every.iter().zip(left).enumerate() {
+                        held.shows(b, &format!("{shape_name}-{at}"), Left::Texels(into))?;
                     }
                     Ok(())
                 });

@@ -59,6 +59,7 @@
 
 use crate::case::{Answer, Failure, Handle};
 use crate::function_facts::ConstantValue;
+use crate::indirect_commands::RenderCommandStep;
 use crate::steps::{calls, steps};
 use crate::values::{
     LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, SamplePosition,
@@ -3234,6 +3235,14 @@ pub enum RenderWork {
         first: u64,
         count: u64,
     } => "optimizeIndirectCommandBuffer",
+    /// `indirectRenderCommandAtIndex:` of command `index`, and `steps` made on it by the host at
+    /// this place of the list: after the pieces before it are encoded and before the command buffer
+    /// is committed.
+    EncodeCommand {
+        commands: Handle,
+        index: u32,
+        steps: Vec<RenderCommandStep>,
+    } => "indirectRenderCommandAtIndex",
 }
 }
 
