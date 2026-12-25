@@ -20,8 +20,10 @@
 //! The copy into the depth is where a device may differ: RADV's and ANV's hold the nearest value of 0
 //! to 1, or 0 for a NaN, and NVIDIA's driver holds what Metal does. So each element of a column whose
 //! value lies outside 0 to 1 takes the answer that value alone gives beside Metal's, and no other
-//! (`otherwise`), and every element of the other columns is Metal's. A denormal and the sign of a zero
-//! are left out too: a device may drop either in a copy (`metal2vulkan-degrade-depth-denormals`).
+//! (`otherwise`), and every element of the other columns is Metal's. A denormal is left out too, and
+//! -0.0 where the bits are shown: a device may drop either in a copy
+//! (`metal2vulkan-degrade-depth-denormals`). A test takes -0.0 as 0 either way, so the second case
+//! holds it.
 //!
 //! # Why this family is safe
 //!
@@ -98,6 +100,12 @@ const DRAWN: [u32; 16] = [
     0x7f7f_ffff,
     0x7f80_0000,
 ];
+/// Those the tests meet: `DRAWN`, with -0.0 in the place of 3.
+const TESTED: [u32; 16] = {
+    let mut values = DRAWN;
+    values[12] = 0x8000_0000;
+    values
+};
 const COMPARES: [CompareFunction; 8] = [
     CompareFunction::Never,
     CompareFunction::Less,
@@ -238,7 +246,7 @@ fn read_back(b: &mut Bench<'_>) {
 
 fn tested(b: &mut Bench<'_>) {
     b.row("each-value", |b| {
-        let (held, upload) = Held::new(b, DRAWN)?;
+        let (held, upload) = Held::new(b, TESTED)?;
         let mut steps = ahead(b)?;
         for (row, (compare, depth)) in tests().enumerate() {
             steps.push(RenderStep::DepthStencilState(depth_state(
@@ -369,7 +377,7 @@ fn read_back_otherwise() -> Vec<Allowance> {
 fn tested_otherwise() -> Vec<Allowance> {
     let mut every = Vec::new();
     for (row, test) in tests().enumerate() {
-        for (column, held) in DRAWN.into_iter().enumerate() {
+        for (column, held) in TESTED.into_iter().enumerate() {
             every.extend(passed_otherwise(
                 "each-value/passed",
                 (column, row),
