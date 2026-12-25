@@ -684,5 +684,6 @@ xrb_computed.ll c15c776d38d3156f
 xrb_dual.ll 7d5a8301d7bea879
 xrf_fetch.ll e2d048953996e903
 ycg_sample_gather.ll e547df1af491ec64
+zero_signs.ll d9cf524adc583a7d
 zwd_shapes.ll 5ec9103929701b4e
 zws_compositor.ll ed1c51242f457459
