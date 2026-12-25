@@ -205,6 +205,7 @@ pub mod made_patches;
 pub mod managed_draws;
 pub mod managed_first_bytes;
 pub mod managed_naming;
+pub mod many_command_buffers;
 pub mod many_draws;
 pub mod math_routines;
 pub mod memory_probes;
@@ -711,6 +712,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(linked_frames::all()),
         boxed(screen_video::all()),
         boxed(volume_frames::all()),
+        boxed(many_command_buffers::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
