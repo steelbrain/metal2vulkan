@@ -10,7 +10,8 @@
 //! holds no such bytes.
 
 use crate::api_probes::Facts;
-use crate::case::Answer;
+use crate::case::{Answer, Failure};
+use crate::event_orders::Status;
 
 /// The texels along each side of a surface.
 pub const SIDE: u32 = 8;
@@ -267,6 +268,14 @@ pub fn without_padding(bytes: &[u8]) -> Vec<u8> {
     (bytes.chunks(ROW).flat_map(|row| &row[..TEXELS]).copied()).collect()
 }
 
+/// A command buffer waited for: it completed, or its status is the program's answer.
+pub fn completed(status: &Status) -> Answer<()> {
+    match status {
+        Status::Read(word) if word == "Completed" => Ok(()),
+        _ => Err(Failure::named("CommandBuffer", format!("{status:?}"))),
+    }
+}
+
 /// One side's own calls, a step each.
 pub trait Turning {
     fn make(&mut self, through: usize, surface: usize) -> Answer<()>;
@@ -409,6 +418,14 @@ mod tests {
                 assert!(seen, "{turns:?} step {at}");
             }
         }
+    }
+
+    /// The status word both sides read of a completed command buffer lets a program go on.
+    #[test]
+    fn a_completed_command_buffer_is_no_failure() {
+        assert!(completed(&Status::read("Completed")).is_ok());
+        assert!(completed(&Status::read("Error")).is_err());
+        assert!(completed(&Status::NeverSettled).is_err());
     }
 
     /// Every rectangle lies inside a surface, and a drawn one starts and ends on whole texels.

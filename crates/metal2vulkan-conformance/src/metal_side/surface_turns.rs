@@ -7,10 +7,9 @@ use super::{
 };
 use crate::api_probes::Facts;
 use crate::case::{Answer, Failure, Handle};
-use crate::event_orders::{Status, COMPLETED};
 use crate::metal_surface::Surface;
 use crate::surface_turns::{
-    run, Rect, Turning, Turns, BYTES, QUEUES, ROW, SIDE, SURFACES, TEXTURES,
+    completed, run, Rect, Turning, Turns, BYTES, QUEUES, ROW, SIDE, SURFACES, TEXTURES,
 };
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
@@ -79,10 +78,7 @@ impl Turning for Metal<'_> {
 
     fn settle(&mut self) -> Answer<()> {
         for (command_buffer, done) in self.committed.drain(..) {
-            let status = settled(&done, &command_buffer);
-            if status != Status::read(COMPLETED) {
-                return Err(Failure::named("CommandBuffer", format!("{status:?}")));
-            }
+            completed(&settled(&done, &command_buffer))?;
         }
         Ok(())
     }

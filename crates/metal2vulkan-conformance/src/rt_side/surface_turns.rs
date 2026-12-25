@@ -9,9 +9,9 @@ use super::events::{of_rt, read, settled};
 use super::RtSide;
 use crate::api_probes::Facts;
 use crate::case::{Answer, Failure, Handle};
-use crate::event_orders::{Status, COMPLETED, COMPLETION};
+use crate::event_orders::COMPLETION;
 use crate::surface_turns::{
-    run, Rect, Turning, Turns, BYTES, QUEUES, ROW, SIDE, SURFACES, TEXTURES,
+    completed, run, Rect, Turning, Turns, BYTES, QUEUES, ROW, SIDE, SURFACES, TEXTURES,
 };
 use metal2vulkan_runtime as rt;
 use std::collections::BTreeMap;
@@ -63,10 +63,7 @@ impl Turning for Rt<'_> {
 
     fn settle(&mut self) -> Answer<()> {
         for command_buffer in self.committed.drain(..) {
-            let status = settled(&command_buffer, COMPLETION);
-            if status != Status::read(COMPLETED) {
-                return Err(Failure::named("CommandBuffer", format!("{status:?}")));
-            }
+            completed(&settled(&command_buffer, COMPLETION))?;
         }
         Ok(())
     }
