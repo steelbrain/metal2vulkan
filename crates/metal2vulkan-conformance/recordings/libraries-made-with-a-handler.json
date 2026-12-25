@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "case": "libraries-made-with-a-handler",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "682634ab2b258ae98224e8452c2f88e2021416be578571ba800700a06eff461a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7fd82e84ba4a348f1aa904511912be7f99c4477736c6ffdc448822bd193be28"
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "621006a862712cd964f3062ca34e790feb30606865084eacb61d90bddb7cc735"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source/called-again",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "source/functions",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc_added",
+                            "cc_scaled",
+                            "cc_through"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "source/an-error",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-with-a-warning/called-again",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-with-a-warning/functions",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc_warned"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-with-a-warning/an-error",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-refused/called-again",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-refused/functions",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-refused/an-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-refused/domain",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "MTLLibraryErrorDomain"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "source-refused/code",
+                      "observed": {
+                        "value": {
+                          "uint": 3
+                        }
+                      }
+                    },
+                    {
+                      "name": "stitched/called-again",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "stitched/functions",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc_graph"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "stitched/an-error",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

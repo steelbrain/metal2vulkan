@@ -32,7 +32,7 @@ type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 
 /// How the graph of [`MetalSide::stitched_in_archive`] differs from the archived one.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Other {
+pub(super) enum Other {
     Nothing,
     Name,
     Arguments,
@@ -41,7 +41,7 @@ enum Other {
 
 /// The graph of a function of two words: `(a + b) * 3 + b`, or `b + (a + b) * 3` for
 /// [`Other::Arguments`], which is the same number by another graph.
-fn graph(other: Other) -> Graph {
+pub(super) fn graph(other: Other) -> Graph {
     let input = |at: usize| {
         // SAFETY: the graph's function takes two arguments.
         unsafe {
@@ -95,13 +95,13 @@ fn graph(other: Other) -> Graph {
 }
 
 /// What `function` answers for `name`.
-fn named(library: &ProtocolObject<dyn MTLLibrary>, name: &str) -> Option<Function> {
+pub(super) fn named(library: &ProtocolObject<dyn MTLLibrary>, name: &str) -> Option<Function> {
     library.newFunctionWithName(&NSString::from_str(name))
 }
 
 /// The names of a library's functions, in the order of their names: the order Metal lists them in
 /// is its own.
-fn names(library: &ProtocolObject<dyn MTLLibrary>) -> Value {
+pub(super) fn names(library: &ProtocolObject<dyn MTLLibrary>) -> Value {
     let mut names: Vec<String> = (library.functionNames().iter())
         .map(|name| name.to_string())
         .collect();
@@ -115,7 +115,7 @@ fn same(a: &Function, b: &Function) -> bool {
 }
 
 /// The descriptor of a 2D texture.
-fn flat(format: MTLPixelFormat, extent: [usize; 2]) -> Retained<MTLTextureDescriptor> {
+pub(super) fn flat(format: MTLPixelFormat, extent: [usize; 2]) -> Retained<MTLTextureDescriptor> {
     // SAFETY: the constructor reads only the format and the size it is given.
     unsafe {
         MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(

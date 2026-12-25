@@ -26,6 +26,12 @@
 //! | [`SURFACE_ORDER`] | private: once `commitAndWaitUntilSubmitted` of a queue's command buffer returned, another queue's command buffer reads through another texture of the same surface what the first one wrote |
 //! | [`DESCRIPTORS`] | function constants set, reset and set again, by what a kernel tells of them; a stage-in descriptor's attribute, layout and index fields, and a pipeline's buffer, as made, set by a whole object, with that object changed after, set to nil and reset; and the data type each type of a reflection answers |
 //! | [`NAMES`] | the device and the label of a fence and of a depth-stencil state, as made and named; and `programmableSamplePositionsSupported` |
+//! | [`SURFACE_CELLS`] | which textures an Apple GPU makes over a surface and which it answers nil: compressed formats, two-plane formats of an odd side read, drawn into and written, over a surface of one plane and either plane of two; the shapes that end a process are left out |
+//! | [`PLACES`] | `bufferOffset`, `bufferBytesPerRow`, `iosurfacePlane`, `buffer` and `rootResource` of a texture over a buffer, one over a surface's second plane, one of its own memory, and a view of each; private: `numFaces`, and `isCompressed` of the two over memory of another object |
+//! | [`DESCRIBED`] | `commandBufferWithDescriptor:`: what a descriptor answers as made, and what a buffer answers of its `retainedReferences` and `errorOptions`, whatever the descriptor is set to later; and `blitCommandEncoderWithDescriptor:`, by the words it copies |
+//! | [`BY_HANDLER`] | `newLibraryWithSource:options:completionHandler:` and `newLibraryWithStitchedDescriptor:completionHandler:` call their handler once, with a library or an error; a source that compiles with a warning gives no error |
+//! | [`LIBRARY_PLACES`] | `newLibraryWithFile:error:` and `newDefaultLibraryWithBundle:error:`, of a file and a bundle that are there and that are not; and `newArgumentEncoderWithBufferBinding:`, which encodes as the function's own encoder does |
+//! | [`DRAWABLES`] | a `CAMetalLayer` in no window: its drawables' textures, numbers and texels, presented by each of three calls of a command buffer and by the drawable itself; and three held at once, of another size |
 //!
 //! A residency set's label is not told: Metal's documentation gives it the descriptor's, and an
 //! Apple GPU's set answers nil. The order of `allAllocations` is each run's own.
@@ -57,6 +63,12 @@ pub const ARCHITECTURE: &str = "private-target-architecture";
 pub const SURFACE_ORDER: &str = "private-surface-of-two-queues";
 pub const DESCRIPTORS: &str = "descriptors-set-by-object-and-reset";
 pub const NAMES: &str = "fence-and-depth-state-names";
+pub const SURFACE_CELLS: &str = "textures-an-apple-gpu-makes-over-a-surface";
+pub const PLACES: &str = "what-a-texture-says-of-its-memory";
+pub const DESCRIBED: &str = "command-buffers-of-a-descriptor";
+pub const BY_HANDLER: &str = "libraries-made-with-a-handler";
+pub const LIBRARY_PLACES: &str = "libraries-of-a-file-and-a-bundle";
+pub const DRAWABLES: &str = "drawables-of-a-layer-in-no-window";
 
 /// The site every case's node sits at.
 const AT: &str = "call";
@@ -68,7 +80,7 @@ pub struct ConsumersCalls {
 }
 
 /// The family.
-pub fn all() -> [ConsumersCalls; 22] {
+pub fn all() -> [ConsumersCalls; 28] {
     [
         (FAMILIES, ConsumersCall::FamiliesAndLimits),
         (RESIDENCY, ConsumersCall::ResidencySet),
@@ -92,6 +104,12 @@ pub fn all() -> [ConsumersCalls; 22] {
         (SURFACE_ORDER, ConsumersCall::SurfaceOfTwoQueues),
         (DESCRIPTORS, ConsumersCall::DescriptorObjects),
         (NAMES, ConsumersCall::ObjectNames),
+        (SURFACE_CELLS, ConsumersCall::SurfaceCells),
+        (PLACES, ConsumersCall::TexturePlaces),
+        (DESCRIBED, ConsumersCall::DescribedCommandBuffers),
+        (BY_HANDLER, ConsumersCall::LibrariesByHandler),
+        (LIBRARY_PLACES, ConsumersCall::LibraryPlaces),
+        (DRAWABLES, ConsumersCall::LayerDrawables),
     ]
     .map(|(name, call)| ConsumersCalls { name, call })
 }

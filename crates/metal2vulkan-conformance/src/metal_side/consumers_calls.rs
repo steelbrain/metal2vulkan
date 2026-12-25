@@ -117,6 +117,12 @@ impl MetalSide {
             ConsumersCall::SurfaceOfTwoQueues => self.surface_of_two_queues(),
             ConsumersCall::DescriptorObjects => self.descriptor_objects(),
             ConsumersCall::ObjectNames => self.object_names(),
+            ConsumersCall::SurfaceCells => self.surface_cells(),
+            ConsumersCall::TexturePlaces => self.texture_places(),
+            ConsumersCall::DescribedCommandBuffers => self.described_command_buffers(),
+            ConsumersCall::LibrariesByHandler => self.libraries_by_handler(),
+            ConsumersCall::LibraryPlaces => self.library_places(),
+            ConsumersCall::LayerDrawables => self.layer_drawables(),
         }
     }
 

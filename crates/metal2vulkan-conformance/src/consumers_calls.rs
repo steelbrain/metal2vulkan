@@ -59,6 +59,18 @@ pub enum ConsumersCall {
     DescriptorObjects,
     /// The device and the label of a fence and of a depth-stencil state.
     ObjectNames,
+    /// Which textures an Apple GPU makes over a surface, by format, plane, extent and usage.
+    SurfaceCells,
+    /// What a texture answers of the memory it lies in: a buffer's, a surface's, another's.
+    TexturePlaces,
+    /// Command buffers and blit passes made of a descriptor.
+    DescribedCommandBuffers,
+    /// Libraries a handler is given.
+    LibrariesByHandler,
+    /// Libraries of a file and of a bundle, and an argument encoder of a reflected binding.
+    LibraryPlaces,
+    /// The drawables of a layer that lies in no window.
+    LayerDrawables,
 }
 
 impl ConsumersCall {
@@ -142,6 +154,29 @@ impl ConsumersCall {
                     "metal2vulkan-runtime labels no fence and no depth-stencil state: the program \
                      that uses metal2vulkan-runtime keeps their names"
                 }
+                Self::SurfaceCells => {
+                    "metal2vulkan-runtime makes no texture of an IOSurface by its planes' numbers: \
+                     the program that uses metal2vulkan-runtime decides which it makes"
+                }
+                Self::TexturePlaces => {
+                    "metal2vulkan-runtime's texture answers no bufferOffset, bufferBytesPerRow, \
+                     iosurfacePlane or rootResource"
+                }
+                Self::DescribedCommandBuffers => {
+                    "metal2vulkan-runtime makes no command buffer or blit encoder of a descriptor"
+                }
+                Self::LibrariesByHandler => {
+                    "metal2vulkan-runtime compiles no Metal source and stitches no functions, with \
+                     a handler or without"
+                }
+                Self::LibraryPlaces => {
+                    "metal2vulkan-runtime opens no file or bundle, and makes no argument encoder \
+                     of a binding"
+                }
+                Self::LayerDrawables => {
+                    "metal2vulkan-runtime makes no layer and no drawable: the program that uses \
+                     metal2vulkan-runtime presents"
+                }
             },
         )
     }
@@ -158,12 +193,17 @@ impl ConsumersCall {
             | Self::LinearArray
             | Self::TargetArchitecture
             | Self::SurfaceOfTwoQueues
-            | Self::ObjectNames => &[],
+            | Self::ObjectNames
+            | Self::SurfaceCells
+            | Self::TexturePlaces
+            | Self::DescribedCommandBuffers
+            | Self::LayerDrawables => &[],
             Self::WriteRounding => &[STORES_ITS_TEXEL],
-            Self::ResidencySet | Self::LibraryUrls => &[READS_BY_ADDRESS],
+            Self::ResidencySet | Self::LibraryUrls | Self::LibraryPlaces => &[READS_BY_ADDRESS],
             Self::Errors => &[REFUSED, REFUSABLE],
             Self::SourceOptions => &[TELLS_ITS_OPTIONS, DOUBLES, CALLS_THE_DOUBLER],
             Self::StitchedFunction | Self::StitchedInArchive | Self::FunctionArray => &[STITCHABLE],
+            Self::LibrariesByHandler => &[STITCHABLE, WARNED, REFUSED],
             Self::CounterSamples => &[REFUSABLE],
             Self::ProgressAndRelief => &[REFUSABLE],
             Self::DepthStencilMember => &[STATE_AND_WORDS],
@@ -200,6 +240,18 @@ using namespace metal;
 kernel void cc_refused(device uint *out [[buffer(0)]])
 {
     out[0] = cc_declared_nowhere;
+}
+";
+
+/// A kernel Metal's compiler takes with a warning: it keeps a value nothing reads.
+pub const WARNED: &str = "\
+#include <metal_stdlib>
+using namespace metal;
+
+kernel void cc_warned(device uint *out [[buffer(0)]])
+{
+    uint cc_kept_for_nothing = 3;
+    out[0] = 1;
 }
 ";
 
