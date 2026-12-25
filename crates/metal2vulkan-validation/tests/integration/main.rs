@@ -26,6 +26,7 @@ mod bins;
 mod committed_public_cases_check;
 mod committed_shards_keep_the_store_layout;
 mod compile_worker;
+mod device_cfgs;
 mod device_worker;
 mod engine_linked_cases;
 mod fixtures_assemble_with_the_pinned_llvm;

@@ -15,8 +15,9 @@
 # new clones SEED_DIR into NEW_TARGET, which must not exist. When WORKTREE has no Cargo.lock, it
 # copies in the seed's.
 #
-# Keep one seed per set of build flags (RUSTFLAGS, such as `--cfg m2v_gpu`): different flags
-# rebuild every crate. cargo runs under the caller's toolchain (RUSTUP_TOOLCHAIN picks one).
+# Keep one seed per set of build flags (RUSTFLAGS): different flags rebuild every crate. The device
+# cfgs reach no third-party crate (.cargo/config.toml), so they share the plain build's seed. cargo
+# runs under the caller's toolchain (RUSTUP_TOOLCHAIN picks one).
 set -euo pipefail
 
 die() {

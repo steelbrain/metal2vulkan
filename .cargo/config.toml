@@ -11,9 +11,17 @@ rustc-wrapper = "scripts/rustc-wrapper"
 profile-rustflags = true
 
 # rustc's parallel front end on every compile, with as many threads as the machine has cores
-# (`0`). Profile rustflags are added to `RUSTFLAGS` rather than replaced by it, so the GPU lanes'
-# `--cfg m2v_gpu` and CI's `-Dwarnings` keep it. `test`, `bench` and `debugger` inherit it from
-# `dev` and `release`.
+# (`0`). Profile rustflags are added to `RUSTFLAGS` rather than replaced by it, so CI's
+# `-Dwarnings` keeps it. `test`, `bench` and `debugger` inherit it from `dev` and `release`.
+#
+# The device cfgs (docs/VALIDATION.md, "Device tests and GPU safety") are asked for on these same
+# lists: Cargo appends the words of `CARGO_PROFILE_DEV_RUSTFLAGS` (`CARGO_PROFILE_RELEASE_RUSTFLAGS`
+# for `--release` and `budgets`) to the profile's list. A crate named below has a list of its own,
+# equal to its profile's here, which the variable does not reach, so the crates.io crates (`"*"`)
+# and the members that hold no device test compile once for every cfg and one target directory holds
+# all the builds. Every member not named takes the cfg, so a new crate with device tests needs no
+# line here and one without them a line in each table (`device_cfgs` in validation's integration
+# tests holds the tables to the manifests).
 #
 # Dev and test builds take sync unwind tables (`-Zuse-sync-unwind`), which hold every rule an
 # unwind from a call needs (a panic's, a backtrace's). The async ones add each function's epilogue
@@ -25,8 +33,20 @@ profile-rustflags = true
 [profile.dev]
 rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"]
 
+[profile.dev.package]
+"*" = { rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"] }
+metal2vulkan = { rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"] }
+metal2vulkan-air = { rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"] }
+metal2vulkan-devtools = { rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"] }
+
 [profile.release]
 rustflags = ["-Zthreads=0"]
+
+[profile.release.package]
+"*" = { rustflags = ["-Zthreads=0"] }
+metal2vulkan = { rustflags = ["-Zthreads=0"] }
+metal2vulkan-air = { rustflags = ["-Zthreads=0"] }
+metal2vulkan-devtools = { rustflags = ["-Zthreads=0"] }
 
 # The build lavapipe's instruction budgets are counted in (`scripts/instruction-budgets`): release,
 # with the runtime in one codegen unit. In the default units a change that touches no function of a

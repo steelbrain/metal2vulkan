@@ -7,9 +7,9 @@
 # It runs `cargo-nextest nextest run --release -p metal2vulkan-runtime --all-features` over the
 # budget tests with their output shown: nextest's own command, which needs no cargo for an
 # archive, as in the lavapipe image, where the gate runs on lavapipe (`lavapipe-image budgets`).
-# The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu` on a card), its target
-# directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and VK_DRIVER_FILES, as for
-# the other device tests. NEXTEST_ARGS, where given, replace
+# The device cfg (`--cfg m2v_cpu_icd` on lavapipe, `--cfg m2v_gpu` on a card) and the Vulkan ICD
+# come from CARGO_PROFILE_RELEASE_RUSTFLAGS and VK_DRIVER_FILES, as for the other device tests of an
+# optimised build. NEXTEST_ARGS, where given, replace
 # `--release -p metal2vulkan-runtime --all-features`: for one, `--archive-file X --workspace-remap
 # DIR` for an archive of an optimised build, on lavapipe one of the profile `budgets`
 # (`.cargo/config.toml`). The lock budget's tests (`--cfg m2v_gpu` alone) count the

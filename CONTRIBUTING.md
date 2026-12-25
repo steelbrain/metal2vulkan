@@ -68,8 +68,10 @@ the case unrecorded and say so: the recording is made here. Commits that change 
 `Conformance: unchanged` (AGENTS.md, "Validation coverage").
 
 None of these opens a device. Device tests compile only under `--cfg m2v_gpu` or
-`--cfg m2v_cpu_icd`, and on a GPU the tests that fault it, hold it for long or allocate toward its
-limits only with `--cfg m2v_gpu_hazards` too ([docs/VALIDATION.md](docs/VALIDATION.md)).
+`--cfg m2v_cpu_icd`, asked for as `CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu'`
+(`CARGO_PROFILE_RELEASE_RUSTFLAGS` for an optimised build), and on a GPU the tests that fault it,
+hold it for long or allocate toward its limits only with `--cfg m2v_gpu_hazards` too
+([docs/VALIDATION.md](docs/VALIDATION.md)).
 `metal2vulkan-runtime`'s device tests run under the Khronos validation layer and fail without it: point
 `VK_LAYER_PATH` at the layer's directory (`scripts/validation-layer`; docs/VALIDATION.md, "The
 validation layer under `metal2vulkan-runtime`'s device tests"). On a machine that has no layer,
@@ -83,7 +85,7 @@ counters are Linux's, so the budgets are measured on Linux alone, with the scrip
 tests with `--release` and fails unless each one measured. On a Linux card:
 
 ```sh
-RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg scripts/instruction-budgets
+CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_gpu' scripts/instruction-budgets
 ```
 
 On lavapipe the bars are counts of the lavapipe image's packages (below) on an AMD Zen 4 CPU, so
@@ -91,11 +93,11 @@ the script runs there, on such a CPU alone, over an archive of the `budgets` pro
 (docs/VALIDATION.md, "The instruction budgets"):
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive \
+CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest archive \
   --cargo-profile budgets -p metal2vulkan-runtime --lib --all-features \
-  --archive-file target/cpuicd/budgets.tar.zst
+  --archive-file target/budgets.tar.zst
 scripts/lavapipe-image/lavapipe-image ensure
-scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
+scripts/lavapipe-image/lavapipe-image budgets target/budgets.tar.zst
 ```
 
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
@@ -125,7 +127,8 @@ Parallel worktrees and one-shot builds write a lot to disk. Three scripts keep t
   `--with-observations` for one that runs validation).
 - `scripts/seed-target new TARGET SEED WORKTREE` starts a target directory as a copy-on-write clone
   of a seed, so only the workspace's crates compile. `scripts/seed-target save TARGET SEED WORKTREE`
-  makes the seed from an idle warm target. Keep one seed per set of `RUSTFLAGS`.
+  makes the seed from an idle warm target. Keep one seed per set of `RUSTFLAGS`; the device cfgs,
+  which are not in them, need no seed of their own.
 - `scripts/xctrace-run TRACE ARGS...` records with Instruments and removes the raw
   `instruments*.ktrace` files a recording leaves in the temp dir, an aborted one included.
 
@@ -134,11 +137,13 @@ Builds are incremental. Every compile goes through `scripts/rustc-wrapper`, whic
 otherwise; kache restores matching compiles from its local store and imports incremental state
 between worktrees. `RUSTC_WRAPPER=` (empty) builds without it.
 
-Keep each worktree's target directories inside it: Cargo's default `target/`, and
-`target/gpucfg` for `RUSTFLAGS='--cfg m2v_gpu'` (a target of its own, since `RUSTFLAGS` is in the
-build fingerprint). kache imports incremental state only between targets inside their worktrees;
-a `CARGO_TARGET_DIR` outside the worktree neither gives nor takes it. `seed-target new` takes such
-a path too (`scripts/seed-target new WORKTREE/target SEED WORKTREE`).
+Keep each worktree's target directory inside it: Cargo's default `target/` holds the plain build and
+each device cfg's side by side, and what no device cfg reaches (`.cargo/config.toml`: the crates.io
+crates, the translator, the AIR front end and devtools) once for all of them. A cfg in `RUSTFLAGS`
+reaches every crate instead, and compiles them all once more. kache imports incremental state only
+between targets inside their worktrees; a `CARGO_TARGET_DIR` outside the worktree neither gives nor
+takes it. `seed-target new` takes such a path too (`scripts/seed-target new WORKTREE/target SEED
+WORKTREE`).
 
 ## Where tests go
 

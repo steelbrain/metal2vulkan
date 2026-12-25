@@ -53,6 +53,15 @@ hang the host. So everything that opens a device is explicit, bounded and refusa
 `m2v_cpu_icd` and `m2v_gpu` are mutually exclusive; `m2v_gpu_hazards` adds to `m2v_gpu` and means
 nothing alone.
 
+Ask for a cfg through the rustflags of the profile the command builds:
+`CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu'` for a dev or test build, and
+`CARGO_PROFILE_RELEASE_RUSTFLAGS` for `--release` and the profile `budgets`; the other profile's
+variable changes nothing, and the build then holds no device test. `.cargo/config.toml` keeps the
+cfg from the crates that hold no device test, so they compile once for the plain build and every
+device build, in one target directory. No product code reads either variable: they are Cargo's own,
+and the cfg is a compiler argument, as it is from `RUSTFLAGS`, which works too and compiles every
+crate again.
+
 Shared memory's coherence needs no cfg. Its flushes and invalidates (the runtime README, "Shared
 memory's coherence") run only on a device whose Shared type is cached and not coherent, which none
 of ours is, and a test run reaches them on a real GPU through devtools' driver shim
@@ -154,11 +163,11 @@ shows every count agreeing. The gate runs there, over an archive made on the hos
 default units a change that touches no function of a draw moves a draw's count:
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive \
+CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_cpu_icd' cargo nextest archive \
   --cargo-profile budgets -p metal2vulkan-runtime --lib --all-features \
-  --archive-file target/cpuicd/budgets.tar.zst
+  --archive-file target/budgets.tar.zst
 scripts/lavapipe-image/lavapipe-image ensure
-scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
+scripts/lavapipe-image/lavapipe-image budgets target/budgets.tar.zst
 ```
 
 The container runtime's default seccomp profile refuses `perf_event_open` to a container without
@@ -171,12 +180,12 @@ of them. The budgets are held by `scripts/instruction-budgets` in the lab's chec
 that lands on `development`: on lavapipe in the image on an AMD Zen 4, and on each Linux GPU in
 the round (the matrix's `budgets` suite).
 
-Lint the gated code without running it, in its own target directory:
+Lint the gated code without running it:
 
 ```sh
-CARGO_TARGET_DIR=target/gpucfg RUSTFLAGS='-Dwarnings --cfg m2v_gpu' \
+CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu' \
   cargo clippy -p metal2vulkan-validation --all-targets --all-features -- -D warnings
-CARGO_TARGET_DIR=target/gpuhazards RUSTFLAGS='-Dwarnings --cfg m2v_gpu --cfg m2v_gpu_hazards' \
+CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazards' \
   cargo clippy -p metal2vulkan-validation --all-targets --all-features -- -D warnings
 ```
 
@@ -243,7 +252,7 @@ any device test, since a CPU ICD cannot take a GPU down. Its doc comment says wh
 Run one only to test that feature, by name, alone:
 
 ```sh
-CARGO_TARGET_DIR=target/gpuhazards RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazards' \
+CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazards' \
   cargo nextest run -p metal2vulkan-validation --all-features -E 'test(=<the test>)'
 ```
 
@@ -279,8 +288,8 @@ METAL2VULKAN_TEST_FUZZ_SOAK='--seeds N [--first S] [--profile P] [--threads 32|6
 Their device variants run under `--cfg m2v_gpu`:
 
 ```sh
-RUSTFLAGS='-Dwarnings --cfg m2v_gpu' cargo nextest run --release -p metal2vulkan-validation \
-  --all-features -j 1 -E 'test(/_fuzz::.*_on_the_device/)'
+CARGO_PROFILE_RELEASE_RUSTFLAGS='--cfg m2v_gpu' cargo nextest run --release \
+  -p metal2vulkan-validation --all-features -j 1 -E 'test(/_fuzz::.*_on_the_device/)'
 ```
 
 **Copied pages** (`crates/metal2vulkan-runtime/src/tests/page_places.rs`): threads that share one
@@ -294,7 +303,7 @@ row `floor::DriverBug::WrongPages` makes each submission wait for the one before
 the soak is the check of the runtime under it:
 
 ```sh
-RUSTFLAGS='--cfg m2v_gpu' cargo nextest run -p metal2vulkan-runtime --all-features \
+CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_gpu' cargo nextest run -p metal2vulkan-runtime --all-features \
   --run-ignored only -E 'test(/::page_places::.*::soak_/)'
 ```
 

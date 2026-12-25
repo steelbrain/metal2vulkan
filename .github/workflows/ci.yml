@@ -109,12 +109,11 @@ jobs:
       # Validation's device tests, and the helpers only they call, compile only under `--cfg m2v_gpu`
       # or `--cfg m2v_cpu_icd` (docs/VALIDATION.md). Clippy under `m2v_gpu` checks that code on each
       # host without opening a device: on macOS with the Metal tests, and on Linux without them,
-      # where a helper compiled without its callers is dead code. Its own target directory keeps the
-      # ordinary build's warm.
+      # where a helper compiled without its callers is dead code. The cfg reaches only the crates
+      # that name it (.cargo/config.toml), so the others are the build above's.
       - name: Clippy under --cfg m2v_gpu (warnings denied)
         env:
-          RUSTFLAGS: -Dwarnings --cfg m2v_gpu
-          CARGO_TARGET_DIR: target/gpucfg
+          CARGO_PROFILE_DEV_RUSTFLAGS: --cfg m2v_gpu
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       # The published crates (and devtools, which their tests use) and the conformance suite, which
@@ -289,7 +288,7 @@ jobs:
           mkdir -p "$out"
           cargo nextest list -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features --message-format json > "$out/plain-1.json"
           cargo nextest list -p metal2vulkan-validation --all-features --message-format json > "$out/plain-2.json"
-          export RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd'
+          export CARGO_PROFILE_DEV_RUSTFLAGS='--cfg m2v_cpu_icd'
           cargo nextest list -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --message-format json > "$out/cpu-icd.json"
           cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --archive-file "$out/cpu-icd.tar.zst"
           python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" "$out/plain-2.json" > "$out/device-tests"
