@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 383 |
 | of those exercised, a case reaching it loosens some site | 349 |
-| case modules | 361 |
-| committed recordings | 2722 |
+| case modules | 362 |
+| committed recordings | 2724 |
 | of those, our side answers nothing of the case on any venue | 144 |
 | distinct SDK items the Metal leg reaches, of any status | 995 |
 | of those, reached only where this cannot name the family | 2 |
@@ -385,13 +385,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 361 |
-| committed recordings | 2722 |
+| case modules | 362 |
+| committed recordings | 2724 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2166 |
-| cases whose Metal answer is `metal_run` | 2608 |
+| cases running a committed shader fixture | 2168 |
+| cases whose Metal answer is `metal_run` | 2610 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -407,7 +407,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 3466 |
 | distinct selectors the leg sends | 843 |
 | of those, resolved to an item of the coverage map | 791 |
-| oracles the recordings name | `apple-m3-max` ×2722 |
+| oracles the recordings name | `apple-m3-max` ×2724 |
 
 ## By family
 
@@ -537,6 +537,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `handler_probes` | 6 | 6 | 0 | every field | 103 |
 | `handler_waits` | 3 | 0 | 0 | every field | 0 |
 | `heap_facts` | 5 | 5 | 1 | every field | 90 |
+| `heap_first_uses` | 2 | 2 | 0 | every field | 0 |
 | `heap_metal_sizes` | 7 | 7 | 4 | 1 tolerance(s): `AcceptedDifference` | 14 |
 | `heap_places` | 5 | 5 | 0 | every field | 0 |
 | `heap_plane_targets` | 1 | 1 | 0 | every field | 131 |

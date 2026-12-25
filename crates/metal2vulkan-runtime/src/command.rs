@@ -2443,6 +2443,9 @@ impl Building {
         self.last().overs = overs;
         self.open()?;
         self.start_primary(next);
+        // The rendering's draws are commands nothing lists: a copy between two buffers may not go
+        // ahead of them (`crate::joined::Uses`).
+        self.uses.counted();
         // An attachment still unlinked can gain an alias after the resumed draws.
         self.heap_uses_moved(crate::render_encoder::attachment_places(pass));
         ended

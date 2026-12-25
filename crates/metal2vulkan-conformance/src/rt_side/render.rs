@@ -146,16 +146,6 @@ fn scissor(rect: &ScissorBox) -> rt::ScissorRect {
     }
 }
 
-/// The step's variant, which names the Metal call a refusal is of.
-fn step_name(step: &RenderStep) -> String {
-    let debug = format!("{step:?}");
-    let name = debug
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .next()
-        .unwrap_or("step");
-    format!("render step {name}")
-}
-
 impl RtSide<'_> {
     /// Lets go of the object `released` names and makes the one its handle names from then on.
     fn release(&mut self, released: Released) -> Answer<()> {
@@ -1449,7 +1439,15 @@ impl RtSide<'_> {
                 *offset,
             ))
             .map_err(of_rt),
-            other => Err(Failure::unavailable(&step_name(other))),
+            RenderStep::UseHeap(heap) | RenderStep::UseHeapInStages { heap, .. } => {
+                (encoder.use_heap(self.held_heap(*heap)?.block.id)).map_err(of_rt)
+            }
+            RenderStep::UseHeaps(heaps) | RenderStep::UseHeapsInStages { heaps, .. } => {
+                for heap in heaps {
+                    (encoder.use_heap(self.held_heap(*heap)?.block.id)).map_err(of_rt)?;
+                }
+                Ok(())
+            }
         }
     }
 }

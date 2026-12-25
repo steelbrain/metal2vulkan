@@ -16,11 +16,12 @@
 mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{
-        each_device, finished, private_heap, ran, within, Arena,
+        each_device, each_device_in_both_forms, finished, private_heap, ran, within, Arena,
     };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, kernel_state, library, pass, read as texels, state, target,
+        SIDE as TARGET,
     };
     use crate::tests::failed_records::exported;
     use crate::tests::heap_alias::on_device::{
@@ -35,9 +36,9 @@ mod on_device {
         ComputeCommandEncoder, CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap,
         HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, PixelFormat,
         PrimitiveType, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, VisibilityResultMode,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, ScissorRect,
+        StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
     use metal2vulkan::metal::{DataType, VertexFormat};
@@ -2335,6 +2336,172 @@ mod on_device {
                 device.release_block(block).unwrap();
             }
             device.release_block(depth_block).unwrap();
+        });
+    }
+    /// The state of a draw over its target whose fragment reads the texture at its slot, with
+    /// `samples` samples.
+    fn reading(name: &str, device: &Device, draws: &Library, samples: u32) -> RenderPipelineState {
+        let function =
+            |f| StageSource::Function(FunctionDescriptor::new(draws.function(f).expect(f)));
+        let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
+        d.fragment = Some(function("read_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.raster_sample_count = samples;
+        state(name, device, &d)
+    }
+
+    /// P at offset 0 of `heap`, red, and Q placed over its bytes, which no command used.
+    fn red_under_unused(
+        name: &str,
+        device: &Device,
+        queue: &CommandQueue,
+        kernels: &Kernels,
+        (heap, buffers): (HeapRange, &mut Buffers),
+    ) -> [Placed; 2] {
+        let shape = (0, PixelFormat::RGBA16Float, 64, 64);
+        let p = place(name, device, heap, shape, FIRST);
+        let red = buffers.of(name, device, &[1.0, 0.0, 0.0, 1.0].repeat(64 * 64));
+        let cb = queue.command_buffer().expect("a command buffer");
+        write(name, &cb, kernels, &p, &red);
+        ran(name, &cb);
+        [p, place(name, device, heap, shape, FIRST + 2)]
+    }
+
+    /// Two draws of `e`, or of `e` and the encoder `next` makes behind it: P over the whole target,
+    /// then Q over its right half, `between` before that one.
+    fn read_both(
+        name: &str,
+        mut e: RenderCommandEncoder,
+        [p, q]: &[Placed; 2],
+        between: impl FnOnce(RenderCommandEncoder) -> RenderCommandEncoder,
+    ) {
+        done(name, e.set_fragment_texture(Some(&p.texture), 0));
+        done(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+        let mut e = between(e);
+        e.set_scissor_rect(ScissorRect {
+            x: u64::from(TARGET / 2),
+            y: 0,
+            width: u64::from(TARGET / 2),
+            height: u64::from(TARGET),
+        });
+        done(name, e.set_fragment_texture(Some(&q.texture), 0));
+        done(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+        e.end_encoding();
+    }
+
+    /// The left half of `target`, which P's draw alone covered, holds P's red.
+    #[track_caller]
+    fn holds_red(what: &str, target: &Texture) {
+        let held = texels(target, 4);
+        for (at, texel) in held.as_chunks::<4>().0.iter().enumerate() {
+            if at % (TARGET as usize) < (TARGET / 2) as usize {
+                assert_eq!(*texel, [255, 0, 0, 255], "{what}: texel {at}");
+            }
+        }
+    }
+
+    /// What a pass holds over the segment's end a draw's first use of a heap texture makes in it:
+    ///
+    /// - `counted`: a visibility result mode's count, of draws on both sides of it;
+    /// - `resolved`: four `Memoryless` samples, resolved at the pass's end;
+    /// - `joined`: the draw of an earlier encoder, whose rendering this one goes on in;
+    /// - `copied`: a buffer bound to a draw behind it, which a copy behind the pass writes: the copy
+    ///   goes in its place, and not ahead of the segment.
+    #[test]
+    fn every_device_keeps_a_pass_whole_over_a_first_heap_use() {
+        let draws = library(&fixtures_dir().join("examples/heap_draws.ll"));
+        let libraries = libraries();
+        each_device_in_both_forms(|name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let format = PixelFormat::RGBA8Unorm;
+            let states = [1, 4].map(|samples| reading(name, &device, &draws, samples));
+            for mode in ["counted", "resolved", "joined", "copied"] {
+                let what = format!("{name}: {mode}");
+                let (block, heap) = private_heap(name, &device);
+                let mut buffers = Buffers::new(name, &device, 3);
+                let read = red_under_unused(name, &device, &queue, &kernels, (heap, &mut buffers));
+                let words = buffers.of(name, &device, &[0.0; 2]);
+                let sevens = buffers.of(name, &device, &[7.0; 2]);
+                let color = target(&device, format, TextureUsage::RENDER_TARGET);
+                let mut d = pass(&color, None);
+                if mode == "counted" {
+                    d.visibility_result_buffer = Some(words.clone());
+                }
+                if mode == "resolved" {
+                    let mut held = TextureDescriptor::new(
+                        TextureType::Type2DMultisample,
+                        format,
+                        TARGET,
+                        TARGET,
+                    );
+                    held.sample_count = 4;
+                    held.usage = TextureUsage::RENDER_TARGET;
+                    held.storage_mode = StorageMode::Memoryless;
+                    let held = device.new_texture_for_views(&held).expect("four samples");
+                    let attached = &mut d.color_attachments[0];
+                    attached.texture = Some(held);
+                    attached.store_action = StoreAction::MultisampleResolve;
+                    attached.resolve_texture = Some(color.clone());
+                }
+                let before = device.counters().metrics();
+                let cb = queue.command_buffer().expect("a command buffer");
+                let encoder = |d: &RenderPassDescriptor| {
+                    let mut e = cb.render_command_encoder(d).expect("a render encoder");
+                    let drawn = &states[usize::from(mode == "resolved")];
+                    done(name, e.set_render_pipeline_state(drawn));
+                    e.set_cull_mode(CullMode::None);
+                    e
+                };
+                let mut first = encoder(&d);
+                if mode == "counted" {
+                    let counting = VisibilityResultMode::Counting;
+                    done(name, first.set_visibility_result_mode(counting, 0));
+                }
+                read_both(name, first, &read, |mut e| match mode {
+                    "joined" => {
+                        e.end_encoding();
+                        d.color_attachments[0].load_action = LoadAction::Load;
+                        encoder(&d)
+                    }
+                    "copied" => {
+                        done(name, e.set_fragment_buffer(Some(&words), 0, 0));
+                        e
+                    }
+                    _ => e,
+                });
+                assert_eq!(cb.alias_checks_for_test(), [0, 1], "{what}: the checks");
+                if mode == "copied" {
+                    let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                    done(
+                        name,
+                        blit.copy_from_buffer_to_buffer(&sevens, 0, &words, 0, 8),
+                    );
+                    blit.end_encoding();
+                }
+                ran(name, &cb);
+                let after = device.counters().metrics();
+                assert_eq!(
+                    [
+                        after.rendering_interrupts - before.rendering_interrupts,
+                        after.renderings_joined - before.renderings_joined,
+                        after.copies_ahead - before.copies_ahead,
+                    ],
+                    [1, u64::from(mode == "joined"), 0],
+                    "{what}: interruptions, renderings joined and copies ahead"
+                );
+                holds_red(&what, &color);
+                let words = floats(&words);
+                match mode {
+                    // The whole target, and half of it.
+                    "counted" => assert_eq!(words[0].to_bits(), 3 * TARGET * TARGET / 2, "{what}"),
+                    "copied" => assert_eq!(words, [7.0; 2], "{what}"),
+                    _ => assert_eq!(words, [0.0; 2], "{what}"),
+                }
+                drop((cb, d, read, buffers));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{what}: {error}"));
+            }
         });
     }
 }

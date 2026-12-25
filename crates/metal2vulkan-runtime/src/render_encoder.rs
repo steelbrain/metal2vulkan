@@ -8105,6 +8105,8 @@ impl RenderCommandEncoder {
         if self.command == next {
             self.reset_draw_state();
             self.took_back = true;
+            // The bytes its draws read are listed for the segment it began in alone.
+            self.listed = None;
         }
         result
     }

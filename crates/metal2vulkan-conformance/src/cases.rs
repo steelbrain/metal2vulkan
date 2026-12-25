@@ -157,6 +157,7 @@ pub mod half_write_nans;
 pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_facts;
+pub mod heap_first_uses;
 pub mod heap_metal_sizes;
 pub mod heap_places;
 pub mod heap_plane_targets;
@@ -554,6 +555,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(tile_threadgroups::all()),
         boxed(format_footprints::all()),
         boxed(heap_metal_sizes::all()),
+        boxed(heap_first_uses::all()),
         boxed(heap_facts::all()),
         texture_descriptor_pairs::all(),
         boxed(resource_facts::all()),
