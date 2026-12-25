@@ -84,6 +84,7 @@ argument_buffer_elements.ll 6e961bdbf18d27a9
 argument_buffer_indices.ll c1ac5e25dc8761cc
 argument_buffer_locals.ll 62b2e41e896f1b07
 argument_buffer_or_bound.ll 09abfa74619410bd
+argument_slices.ll eab276787c4e4d67
 attached_depth_reads.ll d6c2e615827cc302
 barrier_memory_scopes.ll 1f298fe7536a1a7a
 bary_weights.ll f70c9db828cdbbaa
@@ -116,6 +117,7 @@ cof_offsets.ll 7c1c89e639359fa9
 coherent_texture_handoff.ll 9a0b1f95bcc450c6
 color_groups.ll 59288181faacc06f
 color_groups_fetch.ll c5d2b63fbd2422c7
+command_feeds.ll 3b38e1a84fa98099
 compute_orders.ll 904e8e360567eb44
 compute_thread_limit.ll 4eb2e5183000b3f7
 con_fetch_coverage.ll 500131645335df7b
@@ -200,6 +202,7 @@ fmx_fma_precise.ll 34de307dd99d0d37
 fold_config_direct.ll fad3d0af493c571a
 fold_config_kernel.ll 759822858c219a39
 fold_config_struct.ll fb64eb2534974b6d
+fold_feeds.ll e7d333ee34016a52
 fold_loop_extract.ll f43df915977279ae
 fold_loop_extract_baked.ll 63a5ec093d58248e
 fold_static_init_widen.ll 689f095e47a7b3be
@@ -380,6 +383,7 @@ mesh_clip_distances.ll f7b4acb3bd05f710
 mesh_commands.ll 2f11801f338131e5
 mesh_depth_bias.ll 27952abdbb4fa4ab
 mesh_draws.ll 4fde6d3053279c92
+mesh_feeds.ll d595a95775363131
 mesh_gated.ll 0bfb675db1dacaa2
 mesh_ids_and_indices.ll 8479d10e285a8877
 mesh_layers.ll 0a067703f40f835c
@@ -436,6 +440,7 @@ nan_to_int.ll 3c9a8a34a0474985
 nan_to_int_fast.ll 79cb747394919a17
 ncw_constant_colors.ll d3a40976e646a834
 nextafter_steps.ll 03e1c0121d5c8cfc
+nil_layers.ll 530bb2d5ac8e7f5d
 nil_slots.ll f9e16a3913c8a315
 not_mipmapped_anisotropic.ll 8edfc2c1955c9af4
 nullable_private.ll c8b0edc06b1d0c5a
@@ -454,14 +459,17 @@ ob3_index_buffer.ll ce805166c1e73b68
 ob3_stage_input.ll bd996ad528a634da
 ob3_texture_array.ll e6726241c578db9d
 ob3_vertex_input.ll 48686240377a38b2
+offset_samples.ll ecc68613194c3d2a
 oor_texture_reads.ll 579881ef6c84eb3d
 opengl_restart.ll 43558d4a1469aa41
 overlapping_slots.ll ef9a6f93a12e7738
+own_color_types.ll cc697bbe25ca01ec
 pab_present_buffers_merged.ll 309ed4a5f87b42fd
 pad_simd_shape.ll 3a761127931c6c48
 parked_heap_handles.ll a0024aadd3ebe50f
 pass_company.ll c004ebd07846cdf8
 patch_control_point_open.ll 237b1f3c2cb38855
+patch_feeds.ll 4c3b37f6644eab33
 pdc_compare_clamp.ll 14b76d8080745fb1
 pdc_post_depth_coverage.ll 68b01af8b5532da2
 pfx_fetch.ll 4981a0921bbfdbeb
@@ -592,6 +600,7 @@ stated_alignments.ll a130cff8981b60c5
 stitched_caller.ll 835d73302b10ffe0
 storage_texture_write.ll 81fb25b7277e4a76
 store_const.ll 2b3c69e58de119ae
+stream_feeds.ll af4446fc248fc9a7
 struct_call_caller.ll a682c13aa38fed10
 struct_call_functions.ll 2b8a95c71d69ceaf
 stx_stencil.ll d3a3f0d3ffaf4be7
@@ -640,6 +649,7 @@ tns_mm_int.ll e201afb5df767c04
 tns_mm_left.ll a59e83bdb359cab4
 tns_mm_v2.ll 05ab018f6b13c7ae
 tob_renders.ll 48b3a8d9092ca504
+translate_feeds.ll a8c3e0363a5bf6bd
 trh_forward.ll 854cbe030ac11521
 trh_texture_atomic.ll 4c750e36120acc86
 trn_half_fast.ll 99d6715610a5bf0e
@@ -693,6 +703,7 @@ vft_tile_caller.ll 6d23376cd2d7c047
 vft_vertex_caller.ll fbc7aa237db95fa3
 visible_table_caller.ll 9323ba289c5eb72d
 visible_table_functions.ll 9069e60dd506758a
+volume_feeds.ll 2e0fee6632b4d8a1
 vv1_sixteen_byte_units.ll cf42cf360829dfe0
 width_metal24.ll cb8ee93f8026126b
 wlk_readers.ll 909903d6f8fe1c1b
