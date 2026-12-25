@@ -1602,6 +1602,63 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A depth plane of a 3D texture is no input attachment, which Vulkan forbids
+    /// (`VUID-VkDescriptorImageInfo-imageView-07795`): a fetch of one is `Gap::Draw {
+    /// FetchedAttachment }`, with the feedback loop and without it, and exact where the device
+    /// reads coherent tile images, which take no descriptor of the plane.
+    #[test]
+    fn every_device_takes_no_depth_plane_as_an_input_attachment() {
+        let d = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        );
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut t =
+                TextureDescriptor::new(TextureType::Type3D, PixelFormat::RGBA32Uint, SIDE, SIDE);
+            t.depth = 2;
+            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            t.storage_mode = crate::StorageMode::Shared;
+            let color = (device.new_texture(&t, Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let clear = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            let draws = DRAWS[1];
+            let (drew, _) = pass_of((name, &device, &queue), &state, &color, clear, draws);
+            let tiles = device.core().capabilities.tile_image_color_read;
+            if tiles {
+                drew.unwrap_or_else(|error| panic!("{name}: a plane's tile image: {error}"));
+                assert_eq!(
+                    texels_of(&color, 0, 0, (SIDE * SIDE * 16) as usize),
+                    counted_texels(draws),
+                    "{name}: {draws} draws, every texel of the plane"
+                );
+            } else {
+                assert!(
+                    matches!(
+                        drew,
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::FetchedAttachment
+                        }))
+                    ),
+                    "{name}: a plane fetched: {drew:?}"
+                );
+            }
+            println!(
+                "fetch-plane: {name}: {}",
+                if tiles { "exact" } else { "refused" }
+            );
+        });
+    }
+
     /// A target over a Shared buffer laid in place, a linear image on the buffer's memory, is
     /// fetched as a texture of an image of its own is: `exf_fetch_count` over N draws, exact in the
     /// buffer at its pitch, through the feedback loop where its linear image took the feedback

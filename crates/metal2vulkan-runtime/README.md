@@ -9168,7 +9168,8 @@ cache is answered compile-required on both.
   These attachments use the general layout. The subpass has two by-region self-dependencies, from
   colour attachment writes to input attachment reads and from the fragment shader to the colour
   attachment output, the second with no access. A pass takes this form when each
-  attachment below that count has the input attachment usage and the pass renders it in place.
+  attachment below that count has the input attachment usage, is no depth plane of a 3D texture
+  (which Vulkan takes as no input attachment), and the pass renders it in place.
   Every other pass takes the no inputs form, with no input attachment or self-dependency.
   Its draws read attachments by the copy form above where one exists.
   Where `floor::DriverBug::InputAttachmentReads` applies, a single-sample pass with a colour

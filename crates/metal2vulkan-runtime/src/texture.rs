@@ -994,9 +994,11 @@ pub(crate) struct Attachment {
 
 impl Attachment {
     /// The view takes the input attachment usage: a render pass object's subpass takes it as its
-    /// own input attachment (`crate::render_pass`).
+    /// own input attachment (`crate::render_pass`). Never a view of a 3D image's depth planes,
+    /// which Vulkan writes to no input attachment descriptor
+    /// (`VUID-VkDescriptorImageInfo-imageView-07795`, `-06712`).
     pub(crate) fn input(&self) -> bool {
-        (self.view_usage).contains(vk::ImageUsageFlags::INPUT_ATTACHMENT)
+        (self.view_usage).contains(vk::ImageUsageFlags::INPUT_ATTACHMENT) && !self.volume
     }
 }
 
