@@ -608,7 +608,7 @@ impl Device {
                 }
                 // The copy's writes change the block's bytes unseen by the copies over buffers
                 // (`crate::over::PrivateOvers`).
-                (copy_block.unseen_writers).store(true, Ordering::Relaxed);
+                copy_block.unseen_writer(copy_offset, copy_offset + length);
                 Some((copy_block, copy_offset))
             }
         };

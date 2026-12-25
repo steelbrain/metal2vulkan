@@ -860,13 +860,10 @@ pub(crate) struct Block {
     /// (`crate::over::PrivateOvers`). `None` for every other block, a block of the pool among
     /// them, whose handle states its address from the take ([`BlockInfo::gpu_address`]).
     pub(crate) addressed: Option<Arc<AtomicBool>>,
-    /// A heap texture's image or a Managed buffer's device copy was placed in it: their writes
-    /// change its bytes unseen by the copies over buffers, which track a write by the bytes of
-    /// the buffer named (a heap texture's texels lie as the device lays them, and a write of a
-    /// Managed buffer names its own block, not its device copy's). Never cleared. The textures
-    /// over its buffers in images of their own take the Shared rules from then on
-    /// (`crate::over::PrivateOvers`).
-    pub(crate) unseen_writers: AtomicBool,
+    /// The bytes of it that a heap texture's image or a Managed buffer's device copy was placed at
+    /// ([`unseen_writer`](Self::unseen_writer)), in order, no two meeting: at most
+    /// [`UNSEEN_SPANS`] spans.
+    unseen_writers: Mutex<Vec<(u64, u64)>>,
     /// Of the import beneath a block of one dma-buf (`crate::Device::import_dma_buf`) on a device
     /// that may lay a texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign
     /// queue family and the modifier extension): a duplicate of the dma-buf's fd, the runtime's
@@ -887,6 +884,10 @@ struct Beneath {
     imports: Vec<Arc<Block>>,
 }
 
+/// The most spans a block keeps of the bytes unseen writers were placed at
+/// ([`Block::unseen_writer`]).
+const UNSEEN_SPANS: usize = 16;
+
 /// An import's release, which the block and the imports made with it hold: it runs once the last
 /// of them is freed ([`free_own`]). Behind a lock, as a block is shared between threads and the
 /// release is only `Send`.
@@ -899,11 +900,47 @@ impl Ending {
 }
 
 impl Block {
+    /// A heap texture's image or a Managed buffer's device copy is placed at its bytes `start` to
+    /// `end`: from here on their writes change those bytes unseen by the copies over buffers, which
+    /// track a write by the bytes of the buffer named (a heap texture's texels lie as the device
+    /// lays them, and a write of a Managed buffer names its own block, not its device copy's). The
+    /// textures over buffers there in images of their own take the Shared rules
+    /// (`crate::over::PrivateOvers`). The span counts out to whole pages of the device's
+    /// `bufferImageGranularity`, and no span is taken back: past [`UNSEEN_SPANS`] of them the two
+    /// nearest are one with what lies between.
+    pub(crate) fn unseen_writer(&self, start: u64, end: u64) {
+        let page = self.core.granularity.max(crate::places::IMAGE_UNIT);
+        let mut start = start / page * page;
+        let mut end = end.saturating_add(page - 1) / page * page;
+        let mut spans = lock(&self.unseen_writers);
+        spans.retain(|&(from, to)| {
+            let apart = to < start || end < from;
+            if !apart {
+                (start, end) = (start.min(from), end.max(to));
+            }
+            apart
+        });
+        let at = spans.partition_point(|&(from, _)| from < start);
+        spans.insert(at, (start, end));
+        if spans.len() > UNSEEN_SPANS {
+            let gap = |at: usize| spans[at + 1].0 - spans[at].1;
+            let nearest = (0..UNSEEN_SPANS).min_by_key(|&at| gap(at)).unwrap_or(0);
+            spans[nearest].1 = spans[nearest + 1].1;
+            spans.remove(nearest + 1);
+        }
+    }
+
+    /// Whether an unseen writer was placed at any of its bytes `bytes`
+    /// ([`unseen_writer`](Self::unseen_writer)).
+    pub(crate) fn written_unseen(&self, bytes: (u64, u64)) -> bool {
+        (lock(&self.unseen_writers).iter()).any(|&span| crate::over::meets(span, bytes))
+    }
+
     pub(crate) fn new(memory: Memory, core: Arc<Core>) -> Block {
         note(&core, &memory);
         Block {
             addressed: memory.exported().then(Arc::default),
-            unseen_writers: AtomicBool::new(false),
+            unseen_writers: Mutex::default(),
             memory,
             core,
             release: None,

@@ -18,8 +18,8 @@
 //! The Shared rules stay where the runtime cannot see every write: a texture over a Shared buffer
 //! is copied in by every command buffer that reads it, and a texture over a Private buffer is too
 //! once a heap texture's image, or (on a device that keeps one, the two-copy view's run on a
-//! device that keeps none) a Managed buffer's device copy, is placed in its block, whose writes
-//! the copies do not track by the bytes they land in.
+//! device that keeps none) a Managed buffer's device copy, is placed over its bytes, whose writes
+//! the copies do not track. One placed elsewhere in its block changes nothing.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -358,7 +358,7 @@ pub(crate) mod on_device {
         each_device_in_both_forms(|name, _, device| {
             let pitch = pitch(&device);
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let out = out(name, &device);
             let queue = device.new_command_queue(4).expect("a queue");
             let at = At {
@@ -377,7 +377,8 @@ pub(crate) mod on_device {
             assert_eq!(reads, [1, 1, 1], "{name}: over a Shared buffer");
             drop((texture, buffer));
 
-            // Over a Private buffer whose block then takes a heap texture's image.
+            // Over a Private buffer whose block then takes a heap texture's image, beside the
+            // buffer and then over its bytes.
             let block = (device.take_block(MemoryClass::Private, 2 * LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, 0, LEN, Some(0)))
@@ -390,18 +391,32 @@ pub(crate) mod on_device {
             d.storage_mode = StorageMode::Private;
             let heap = HeapRange {
                 block: block.id,
-                offset: LEN,
-                len: LEN,
+                offset: 0,
+                len: 2 * LEN,
             };
-            let _placed = (device.new_heap_texture(&d, Some(first + 3), heap, 0))
-                .unwrap_or_else(|error| panic!("{name}: a heap texture: {error}"));
+            // A page of the device's `bufferImageGranularity` past the buffer's end, or more.
+            let placed = |index, offset| {
+                (device.new_heap_texture(&d, Some(index), heap, offset))
+                    .unwrap_or_else(|error| panic!("{name}: a heap texture: {error}"))
+            };
+            let earlier = placed(first + 3, LEN);
+            let beside = at.reads(name, &texture, 2, &[0; TEXELS]);
+            // It goes, and one takes its place at another offset, over the buffer.
+            drop(earlier);
+            let later = placed(first + 4, 0);
             let after = at.reads(name, &texture, 2, &[0; TEXELS]);
+            // What it wrote stays unseen once it is gone, by a texture made since too.
+            drop((later, texture));
+            let texture = over(name, &buffer, first + 5, pitch);
+            let gone = at.reads(name, &texture, 2, &[0; TEXELS]);
             println!(
                 "private overs: {name}: copies in before a heap texture in the block {before:?}, \
-                 after {after:?}"
+                 with one beside the buffer {beside:?}, with one over it {after:?}, of a texture                  made after it went {gone:?}"
             );
             assert_eq!(before, [1, 0], "{name}: before the heap texture");
-            assert_eq!(after, [1, 1], "{name}: after the heap texture");
+            assert_eq!(beside, [0, 0], "{name}: with one beside the buffer");
+            assert_eq!(after, [1, 1], "{name}: with one over the buffer");
+            assert_eq!(gone, [1, 1], "{name}: after the one over the buffer went");
 
             // Over a Private buffer whose block then takes a Managed buffer's device copy.
             if device.has_unified_memory() {
@@ -416,9 +431,8 @@ pub(crate) mod on_device {
             let before = at.reads(name, &texture, 2, &[0; TEXELS]);
             let bytes = (device.take_block(MemoryClass::Shared, 256))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let _managed =
-                (device.new_managed_buffer((bytes.id, 0), Some((block.id, LEN)), 256, 0))
-                    .unwrap_or_else(|error| panic!("{name}: a Managed buffer: {error}"));
+            let _managed = (device.new_managed_buffer((bytes.id, 0), Some((block.id, 0)), 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: a Managed buffer: {error}"));
             let after = at.reads(name, &texture, 2, &[0; TEXELS]);
             println!(
                 "private overs: {name}: copies in before a device copy in the block {before:?}, \

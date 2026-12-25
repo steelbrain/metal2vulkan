@@ -2367,9 +2367,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   changes its bytes (Textures over a buffer), where Metal copies nothing. A write through an
   address outside a command's bound slots and declared resources may reach any Private block the
   consumer took, whose address its `BlockInfo` states, so each submission that makes one owes
-  every such texture its copy in, written or not. A Private block that holds a heap texture's image
-  or a Managed buffer's device copy keeps the Shared rule for its textures, a copy in each
-  submission that uses one, since those writes are not tracked by the bytes they land in.
+  every such texture its copy in, written or not. One whose bytes meet those a heap texture's image
+  or a Managed buffer's device copy was placed at keeps the Shared rule, a copy in each submission
+  that uses it, since those writes are not tracked.
 - A driver may hold every other thread's submits for the length of a make or free of memory.
   NVIDIA's Linux driver does (620.70.06, an RTX 3090 and an RTX 2080): a submit made while another
   thread is inside `vkAllocateMemory` or `vkFreeMemory` waits until that call returns, device-local
@@ -3239,11 +3239,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     runtime maps no Private allocation and hands out no handle of its memory (`BlockInfo::contents`,
     `AllocationInfo::contents` and `Buffer::contents` are `None` there), and the other API's writes
     are the consumer's to announce by the acquire. Once a heap texture's image
-    (`Device::new_heap_texture`) or a Managed buffer's device copy is placed in a Private block the
-    consumer took, the textures over its buffers take the Shared rule above for the block's life,
-    each submission that uses one copying it in: those write the block's bytes unseen by the
+    (`Device::new_heap_texture`) or a Managed buffer's device copy is placed over a texture's bytes
+    in a Private block the consumer took, the texture takes the Shared rule above for the block's
+    life, each submission that uses it copying it in: those write their bytes unseen by the
     events, which track a write by the bytes of the buffer it names (a heap texture's texels lie as
-    the device lays them, and a write of a Managed buffer names the block of its own bytes). An
+    the device lays them, and a write of a Managed buffer names the block of its own bytes). The
+    block keeps 16 spans of such bytes, each out to whole pages of the device's
+    `bufferImageGranularity`; past them the two nearest count as one with what lies between. An
     exported block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
   - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture, and each
     plane of a texture over a surface's two, keeping one flag of each kind, a resource declared

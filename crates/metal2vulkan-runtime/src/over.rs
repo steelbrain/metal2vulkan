@@ -987,8 +987,8 @@ struct Kept {
     texture: Weak<TextureInner>,
     id: u32,
     memory: Span,
-    /// The block its texels lie in: once an unseen writer is placed there
-    /// (`crate::memory::Block::unseen_writers`), the texture takes the Shared rules. The texture
+    /// The block its texels lie in: once an unseen writer is placed over them
+    /// (`crate::memory::Block::unseen_writer`), the texture takes the Shared rules. The texture
     /// holds its buffer, and so the block, while it lives.
     block: Weak<Block>,
     /// Of an exported block: whether a public call handed out an address of its memory
@@ -1023,10 +1023,10 @@ struct Kept {
 /// are no event. Within a segment the Shared rules stand.
 ///
 /// A heap texture's image or a Managed buffer's device copy placed in a block of the pool writes
-/// its bytes unseen by these events (`crate::memory::Block::unseen_writers`): from its placing
-/// on, each texture over the block takes the Shared rules, copied in by every submission that
-/// leans on the leading copy for it, read as the submission goes. An exported block takes
-/// neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
+/// its bytes unseen by these events (`crate::memory::Block::unseen_writer`): from its placing
+/// on, each texture whose texels' bytes meet its own takes the Shared rules, copied in by every
+/// submission that leans on the leading copy for it, read as the submission goes. An exported
+/// block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
 #[derive(Default)]
 pub(crate) struct PrivateOvers {
     /// By image.
@@ -1066,7 +1066,7 @@ impl PrivateOvers {
 
     /// Whether the submission whose last command buffer is numbered `through` copies `copy` in:
     /// where an event owes it, settled where every such event runs ahead of that command buffer,
-    /// and always once an unseen writer was placed in its block. A texture this does not keep
+    /// and always once an unseen writer was placed over its bytes. A texture this does not keep
     /// takes its copy, as the Shared rules have it.
     pub(crate) fn takes(&mut self, copy: &OverCopy, through: u64) -> bool {
         let found = (self.kept.get_mut(&copy.image)).filter(|kept| kept.texture.strong_count() > 0);
@@ -1074,7 +1074,8 @@ impl PrivateOvers {
             return true;
         };
         // The submission holds the texture, which holds its block: never the block's last hold.
-        let unseen = (kept.block.upgrade()).is_none_or(|block| block.unseen_writers.load(Relaxed));
+        let bytes = (kept.memory.start, kept.memory.end);
+        let unseen = (kept.block.upgrade()).is_none_or(|block| block.written_unseen(bytes));
         if unseen {
             return true;
         }

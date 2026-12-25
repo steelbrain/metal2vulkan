@@ -3370,9 +3370,6 @@ impl Device {
         let (bind, mut block) = match (source, laid.zip(found.as_ref())) {
             (Source::Plain, _) => (Bind::Pooled, None),
             (Source::Heap(block, heap, offset), _) => {
-                // Its writes change the block's bytes unseen by the copies over buffers
-                // (`crate::over::PrivateOvers`).
-                block.unseen_writers.store(true, Ordering::Relaxed);
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
                     class: block.memory.class,
@@ -3536,8 +3533,13 @@ impl Device {
                     aspects: plane.aspects,
                 }),
             };
-            let end = planed_end.unwrap_or(bytes).max(bytes);
-            Placement::new(heap, at, at.saturating_add(end), Some(moved))
+            let end = at.saturating_add(planed_end.unwrap_or(bytes).max(bytes));
+            // Its writes change the block's bytes unseen by the copies over buffers
+            // (`crate::over::PrivateOvers`).
+            if let Some(Under::Heap { block, .. }) = &block {
+                block.unseen_writer(at, end);
+            }
+            Placement::new(heap, at, end, Some(moved))
         });
         let unmoved = place.as_ref().is_some_and(|place| place.unmoved());
         if let Some(plane) = plane.as_ref().filter(|_| unmoved) {
