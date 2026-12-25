@@ -30,19 +30,19 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 735 |
+| implemented Metal items | 740 |
 | of those, unreachable: `objc2-metal` binds no name for them | 1 |
-| so reachable by some case | 734 |
-| of the reachable, exercised by the suite's Metal leg | 722 |
+| so reachable by some case | 739 |
+| of the reachable, exercised by the suite's Metal leg | 727 |
 | of the reachable, not exercised | 12 |
 | share of the reachable exercised | 98% |
-| of those exercised, compared: our side answers some case of a family that reaches it | 713 |
+| of those exercised, compared: our side answers some case of a family that reaches it | 718 |
 | of those exercised, recorded and refused by our side in every such case | 9 |
-| of those exercised, no case reaching it loosens anything | 378 |
+| of those exercised, no case reaching it loosens anything | 383 |
 | of those exercised, a case reaching it loosens some site | 344 |
 | case modules | 337 |
 | committed recordings | 2582 |
-| of those, our side answers nothing of the case on any venue | 144 |
+| of those, our side answers nothing of the case on any venue | 142 |
 | distinct SDK items the Metal leg reaches, of any status | 987 |
 | of those, reached only where this cannot name the family | 2 |
 
@@ -251,7 +251,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts`, `reflection_answers`, `stitched_functions` |
 | `MTLAttributeDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
 | `MTLBinding` | 7 | 0 | 7 | 0 | `api_probes`, `binary_archives`, `consumers_calls`, `dynamic_libraries`… |
-| `MTLBlitCommandEncoder` | 17 | 0 | 17 | 0 | `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`, `blend_interactions`… |
+| `MTLBlitCommandEncoder` | 22 | 0 | 22 | 0 | `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`, `blend_interactions`… |
 | `MTLBuffer` | 6 | 0 | 6 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… |
 | `MTLBufferBinding` | 6 | 0 | 6 | 0 | `api_probes`, `binary_archives`, `consumers_calls`, `dynamic_libraries`… |
 | `MTLBufferLayoutDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
@@ -342,7 +342,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLTexture.h` | 39 | 38 | 1 |
 | `MTLTypes.h` | 1 | 0 | 1 |
 | `MTLAllocation.h` | 1 | 1 | 0 |
-| `MTLBlitCommandEncoder.h` | 17 | 17 | 0 |
+| `MTLBlitCommandEncoder.h` | 22 | 22 | 0 |
 | `MTLBuffer.h` | 6 | 6 | 0 |
 | `MTLCommandBuffer.h` | 20 | 20 | 0 |
 | `MTLCommandEncoder.h` | 3 | 3 | 0 |
@@ -429,7 +429,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `blend_interactions` | 4 | 4 | 0 | every field | 131 |
 | `blend_sweeps` | 12 | 12 | 0 | every field | 131 |
 | `blit_draw_commands` | 1 | 1 | 0 | every field | 150 |
-| `blit_encoder_commands` | 14 | 14 | 2 | every field | 56 |
+| `blit_encoder_commands` | 14 | 14 | 0 | every field | 61 |
 | `blit_indirect_commands` | 3 | 3 | 0 | every field | 62 |
 | `block_writes_only` | 1 | 1 | 0 | every field | 44 |
 | `border_swizzles` | 8 | 8 | 0 | every field | 64 |
@@ -868,6 +868,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 |---|---|---|---|
 | `MTLBlitCommandEncoder` | yes | 126: `alpha_to_one_formats`, `api_probes`, `attached_depth_reads`, `blend_interactions`… | 1115 |
 | `synchronizeResource:` | yes | `blit_encoder_commands`, `memory_probes`, `texture_programs` | 38 |
+| `synchronizeTexture:slice:level:` | yes | `blit_encoder_commands` | 14 |
 | `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` | yes | 11: `buffer_tails`, `buffer_texture_blits`, `chroma_pairs`, `command_buffer_errors`… | 63 |
 | `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` | yes | `blit_encoder_commands`, `fixture_draws`, `memory_probes`, `sparse_mappings`, `texture_uses` | 210 |
 | `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:options:` | yes | 20: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_tails`, `chroma_pairs`… | 209 |
@@ -880,6 +881,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:` | yes | 13: `api_probes`, `blit_encoder_commands`, `buffer_blits`, `fence_orders`… | 196 |
 | `updateFence:` | yes | `blit_encoder_commands`, `fence_orders`, `texture_programs` | 35 |
 | `waitForFence:` | yes | `api_probes`, `blit_encoder_commands`, `fence_orders`, `texture_programs` | 49 |
+| `optimizeContentsForGPUAccess:` | yes | `blit_encoder_commands` | 14 |
+| `optimizeContentsForGPUAccess:slice:level:` | yes | `blit_encoder_commands` | 14 |
+| `optimizeContentsForCPUAccess:` | yes | `blit_encoder_commands` | 14 |
+| `optimizeContentsForCPUAccess:slice:level:` | yes | `blit_encoder_commands` | 14 |
 | `resetCommandsInBuffer:withRange:` | yes | `blit_draw_commands`, `blit_indirect_commands` | 4 |
 | `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` | yes | `blit_draw_commands`, `blit_indirect_commands`, `indirect_ranges` | 32 |
 | `optimizeIndirectCommandBuffer:withRange:` | yes | `blit_draw_commands`, `blit_indirect_commands` | 4 |
@@ -1982,12 +1987,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLBinaryArchive` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
 | `MTLBinaryArchive` `serializeToURL:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
 | `MTLBinaryArchiveDescriptor` `url` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `consumers_calls` |
-| `MTLBlitCommandEncoder` `optimizeContentsForCPUAccess:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
-| `MTLBlitCommandEncoder` `optimizeContentsForCPUAccess:slice:level:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
-| `MTLBlitCommandEncoder` `optimizeContentsForGPUAccess:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
-| `MTLBlitCommandEncoder` `optimizeContentsForGPUAccess:slice:level:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
 | `MTLBlitCommandEncoder` `resolveCounters:inRange:destinationBuffer:destinationOffset:` | missing | counter sample buffers | `consumers_calls` |
-| `MTLBlitCommandEncoder` `synchronizeTexture:slice:level:` | missing | one slice and level of `BlitCommandEncoder::synchronize_resource` | `blit_encoder_commands` |
 | `MTLCommandBuffer` `commandQueue` | missing | a query metal2vulkan-runtime does not answer | `command_buffer_facts` |
 | `MTLCommandBuffer` `device` | missing | a query metal2vulkan-runtime does not answer | `command_buffer_facts` |
 | `MTLCommandBuffer` `resourceStateCommandEncoder` | missing | the resource state encoder (sparse textures' mappings) | `command_buffer_facts`, `sparse_mappings` |

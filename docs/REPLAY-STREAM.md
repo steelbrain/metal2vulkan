@@ -895,8 +895,7 @@ contract (below) where the surface is made, and each check matches where the sta
     off a multiple of 8, or one the encoder took before), whose mode stays as it was
     (`skipped_render_commands`, and a line for each gap, or `Refused(KIND)` for each kind of
     refusal, with its first frame and call);
-  - blit commands that name a skipped object (`skipped_blits`), and by kind:
-    `synchronizeTexture:slice:level:` (`skipped_texture_syncs`), and the pieces of a copy from
+  - blit commands that name a skipped object (`skipped_blits`), and the pieces of a copy from
     the guest's RAM that are not whole 4-byte words at a 4-byte offset, into a buffer with no
     mapping (`skipped_guest_ram_writes`). `optimizeContentsForGPUAccess:`, a layout hint, plays
     as nothing, and `generateMipmapsForTexture:` as the runtime's `generate_mipmaps`.

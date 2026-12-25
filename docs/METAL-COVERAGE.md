@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 736 | 29 |
-| missing | 969 | 34 |
+| implemented | 741 | 30 |
+| missing | 964 | 33 |
 | out of scope | 430 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 369; by the translator's values: 367. Missing by size: S 181, M 183, L 229, XL 376.
+Implemented by the runtime: 374; by the translator's values: 367. Missing by size: S 176, M 183, L 229, XL 376.
 
 ## Missing, in build order
 
@@ -32,7 +32,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 7 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
 | render pass descriptor fields | S/M/L | 4 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
-| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 10 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:slice:level:`, ... |
+| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 5 | `MTLRenderCommandEncoder.setVertexAmplificationCount:viewMappings:`, `MTLRenderCommandEncoder.setColorStoreActionOptions:atIndex:`, `MTLRenderCommandEncoder.setDepthStoreActionOptions:`, ... |
 | `textureBarrier` | S | 1 | `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
 | more values of a rasterization rate map | S | 3 | `MTLRasterizationRateMap.physicalGranularity`, `MTLRasterizationRateMap.parameterBufferSizeAndAlign`, `MTLRasterizationRateMap.mapPhysicalToScreenCoordinates:forLayer:` |
@@ -1037,7 +1037,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 |---|---|---|---|
 | `MTLBlitCommandEncoder` | protocol | implemented | `BlitCommandEncoder` (runtime) |
 | `MTLBlitCommandEncoder.synchronizeResource:` (deprecated) | method | implemented | `BlitCommandEncoder::synchronize_resource` (runtime) |
-| `MTLBlitCommandEncoder.synchronizeTexture:slice:level:` (deprecated) | method | missing | S: one slice and level of `BlitCommandEncoder::synchronize_resource` |
+| `MTLBlitCommandEncoder.synchronizeTexture:slice:level:` (deprecated) | method | implemented | `BlitCommandEncoder::synchronize_texture` (runtime) |
 | `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` | method | implemented | `BlitCommandEncoder::copy_from_texture` (runtime) |
 | `MTLBlitCommandEncoder.copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` | method | implemented | `BlitCommandEncoder::copy_from_buffer` (runtime) |
 | `MTLBlitCommandEncoder.copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:options:` | method | implemented | `BlitCommandEncoder::copy_from_buffer_with_options` (runtime): but for `MTLBlitOptionRowLinearPVRTC` |
@@ -1052,10 +1052,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLBlitCommandEncoder.waitForFence:` | method | implemented | `BlitCommandEncoder::wait_for_fence` (runtime) |
 | `MTLBlitCommandEncoder.getTextureAccessCounters:region:mipLevel:slice:resetCounters:countersBuffer:countersBufferOffset:` (deprecated) | method | missing | L: not scheduled: Metal's counts are its texture hardware's units, nondeterministic, and differ between an M3 Max and an M4, so no exact answer exists |
 | `MTLBlitCommandEncoder.resetTextureAccessCounters:region:mipLevel:slice:` (deprecated) | method | missing | L: as `getTextureAccessCounters:...` |
-| `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
-| `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:slice:level:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
-| `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
-| `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:slice:level:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
+| `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:` | method | implemented | `BlitCommandEncoder::optimize_contents_for_gpu_access` (runtime) |
+| `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:slice:level:` | method | implemented | `BlitCommandEncoder::optimize_contents_for_gpu_access_of_level` (runtime) |
+| `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:` | method | implemented | `BlitCommandEncoder::optimize_contents_for_cpu_access` (runtime) |
+| `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:slice:level:` | method | implemented | `BlitCommandEncoder::optimize_contents_for_cpu_access_of_level` (runtime) |
 | `MTLBlitCommandEncoder.resetCommandsInBuffer:withRange:` | method | implemented | `BlitCommandEncoder::reset_commands_in_buffer` (runtime) |
 | `MTLBlitCommandEncoder.copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` | method | implemented | `BlitCommandEncoder::copy_indirect_command_buffer` (runtime) |
 | `MTLBlitCommandEncoder.optimizeIndirectCommandBuffer:withRange:` | method | implemented | `BlitCommandEncoder::optimize_indirect_command_buffer` (runtime): records nothing |

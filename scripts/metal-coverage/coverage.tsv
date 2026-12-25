@@ -767,7 +767,7 @@ MTLBinaryArchive.h	MTLBinaryArchive	method	serializeToURL:error:		O			the consum
 MTLBinaryArchive.h	MTLBinaryArchive	method	addFunctionWithDescriptor:library:error:		M			one function in a binary archive	S	archive
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	protocol	MTLBlitCommandEncoder		I	runtime	BlitCommandEncoder			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	synchronizeResource:	yes	I	runtime	BlitCommandEncoder::synchronize_resource			
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	synchronizeTexture:slice:level:	yes	M			one slice and level of `BlitCommandEncoder::synchronize_resource`	S	encoder-calls
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	synchronizeTexture:slice:level:	yes	I	runtime	BlitCommandEncoder::synchronize_texture			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:		I	runtime	BlitCommandEncoder::copy_from_texture			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:		I	runtime	BlitCommandEncoder::copy_from_buffer			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:options:		I	runtime	BlitCommandEncoder::copy_from_buffer_with_options	but for `MTLBlitOptionRowLinearPVRTC`		
@@ -782,10 +782,10 @@ MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	updateFence:		I	runtime	Bli
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	waitForFence:		I	runtime	BlitCommandEncoder::wait_for_fence			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	getTextureAccessCounters:region:mipLevel:slice:resetCounters:countersBuffer:countersBufferOffset:	yes	M			not scheduled: Metal's counts are its texture hardware's units, nondeterministic, and differ between an M3 Max and an M4, so no exact answer exists	L	access-counters
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	resetTextureAccessCounters:region:mipLevel:slice:	yes	M			as `getTextureAccessCounters:...`	L	access-counters
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForGPUAccess:		M			an encoder call metal2vulkan-runtime does not build	S	encoder-calls
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForGPUAccess:slice:level:		M			an encoder call metal2vulkan-runtime does not build	S	encoder-calls
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForCPUAccess:		M			an encoder call metal2vulkan-runtime does not build	S	encoder-calls
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForCPUAccess:slice:level:		M			an encoder call metal2vulkan-runtime does not build	S	encoder-calls
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForGPUAccess:		I	runtime	BlitCommandEncoder::optimize_contents_for_gpu_access			
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForGPUAccess:slice:level:		I	runtime	BlitCommandEncoder::optimize_contents_for_gpu_access_of_level			
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForCPUAccess:		I	runtime	BlitCommandEncoder::optimize_contents_for_cpu_access			
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeContentsForCPUAccess:slice:level:		I	runtime	BlitCommandEncoder::optimize_contents_for_cpu_access_of_level			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	resetCommandsInBuffer:withRange:		I	runtime	BlitCommandEncoder::reset_commands_in_buffer			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:		I	runtime	BlitCommandEncoder::copy_indirect_command_buffer			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	optimizeIndirectCommandBuffer:withRange:		I	runtime	BlitCommandEncoder::optimize_indirect_command_buffer	records nothing		

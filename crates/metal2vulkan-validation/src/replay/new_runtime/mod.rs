@@ -162,8 +162,6 @@ struct Skips {
     /// Pieces of the host's copies from the guest's RAM that the play cannot copy: a piece not of
     /// whole 4-byte words at a 4-byte offset into a buffer with no mapping to fill the rest from.
     guest_ram_writes: u64,
-    /// `synchronizeTexture:slice:level:`, which the runtime does not build yet.
-    texture_syncs: u64,
     /// Every other call on a skipped object or naming one, a skipped encoder's among them.
     calls: u64,
     /// The skipped objects whose `gpuResourceID` the player asked: nothing in the play reads
@@ -346,7 +344,6 @@ impl Skips {
             render_commands: _,
             blits,
             guest_ram_writes,
-            texture_syncs,
             calls,
             resource_ids,
             roots: _,
@@ -360,7 +357,6 @@ impl Skips {
             draws,
             blits,
             guest_ram_writes,
-            texture_syncs,
             calls,
             resource_ids,
         ];
@@ -3382,7 +3378,6 @@ impl Backend for NewRuntime {
             ("skipped_render_commands", self.skips.render_command_count()),
             ("skipped_blits", self.skips.blits),
             ("skipped_guest_ram_writes", self.skips.guest_ram_writes),
-            ("skipped_texture_syncs", self.skips.texture_syncs),
             ("substituted_gap_textures", self.substitutes.gaps),
             ("substitutes_read", self.substitutes.read),
             (

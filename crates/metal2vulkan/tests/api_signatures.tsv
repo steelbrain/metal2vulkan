@@ -6140,9 +6140,14 @@ method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_commands_to_buffe
 method	metal2vulkan-runtime::BlitCommandEncoder::end_encoding	pub fn end_encoding(mut self)
 method	metal2vulkan-runtime::BlitCommandEncoder::fill_buffer	pub fn fill_buffer(&mut self, buffer: &Buffer, range: Range<u64>, value: u8) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::generate_mipmaps	pub fn generate_mipmaps(&mut self, texture: &Texture) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::optimize_contents_for_cpu_access	pub fn optimize_contents_for_cpu_access(&mut self, texture: &Texture) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::optimize_contents_for_cpu_access_of_level	pub fn optimize_contents_for_cpu_access_of_level(&mut self, texture: &Texture, slice: u32, level: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::optimize_contents_for_gpu_access	pub fn optimize_contents_for_gpu_access(&mut self, texture: &Texture) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::optimize_contents_for_gpu_access_of_level	pub fn optimize_contents_for_gpu_access_of_level(&mut self, texture: &Texture, slice: u32, level: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::optimize_indirect_command_buffer	pub fn optimize_indirect_command_buffer(&mut self, buffer: &IndirectCommandBuffer, range: Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::reset_commands_in_buffer	pub fn reset_commands_in_buffer(&mut self, buffer: &IndirectCommandBuffer, range: Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::synchronize_resource	pub fn synchronize_resource(&mut self, resource: Resource<'_>) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::synchronize_texture	pub fn synchronize_texture(&mut self, texture: &Texture, slice: u32, level: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::update_fence	pub fn update_fence(&mut self, fence: &Fence) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::wait_for_fence	pub fn wait_for_fence(&mut self, fence: &Fence) -> Result<(), Error>
 method	metal2vulkan-runtime::Block::capture_info	pub fn capture_info(&self) -> Result<memory::BlockCaptureInfo, Error>

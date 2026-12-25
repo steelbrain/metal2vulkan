@@ -71,9 +71,9 @@ pub(crate) mod on_device {
         Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
         Event, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        Resource, ResourceUsage, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        PixelFormat, PrimitiveType, Refusal, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, Resource, ResourceUsage, ScissorRect, StageSource, StorageMode,
+        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::opencl_arguments::{arguments, module, THREADS};
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
@@ -2219,7 +2219,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// `didModifyRange:`, which the writer's commit copies in ahead of its commands. The writer is
     /// a blit with the synchronize in the same encoder, or a kernel in one command buffer with the
     /// synchronize in the next, as a program that writes and then reads back does; what is
-    /// synchronized is the texture or its buffer. The texture's synchronize copies its own bytes
+    /// synchronized is the texture or its buffer, the texture by its one slice and level in the
+    /// blit's encoder, where a slice or a level it lacks is refused. The texture's synchronize copies its own bytes
     /// alone: after the kernel, the consumer's bytes past its last texel, written by the host once
     /// the kernel completed and not announced, stay as the host wrote them. The buffer's copies
     /// the whole device copy: the bytes around the texels are those the copy-in took.
@@ -2288,7 +2289,22 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                                 let size = [WIDTH, HEIGHT, 1];
                                 (encoder.copy_from_texture(&source, at, size, &texture, at))
                                     .expect("a copy");
-                                (encoder.synchronize_resource(resource)).expect("a synchronize");
+                                match of_texture {
+                                    true => encoder.synchronize_texture(&texture, 0, 0),
+                                    false => encoder.synchronize_resource(resource),
+                                }
+                                .expect("a synchronize");
+                                for (slice, level) in [(1, 0), (0, 1)] {
+                                    let refused =
+                                        encoder.synchronize_texture(&texture, slice, level);
+                                    assert!(
+                                        matches!(
+                                            refused,
+                                            Err(Error::Refused(Refusal::TextureRegion { .. }))
+                                        ),
+                                        "{what}: slice {slice}, level {level}: {refused:?}"
+                                    );
+                                }
                                 encoder.end_encoding();
                             });
                             texels(0x6B)

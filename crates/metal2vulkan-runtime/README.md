@@ -6218,7 +6218,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   command buffer completes or it sees an event signaled after it. Of any other buffer, which the host reads where shaders
   write it, of a texture over one, and of a texture over no buffer, which has no bytes the host
   reads apart from its image, it records nothing. Metal's validation stops it on a resource
-  that is not Managed; the runtime does not refuse it.
+  that is not Managed; the runtime does not refuse it. `synchronize_texture` is
+  `synchronizeTexture:slice:level:`, the same of one slice of one level.
+- `optimize_contents_for_gpu_access`, `optimize_contents_for_cpu_access` and the form of each for
+  one slice of one level (`..._of_level`) are Metal's four layout hints. They change no texel and
+  record nothing.
 - `generate_mipmaps` is `generateMipmapsForTexture:`: each level below the texture's first made
   from the level above it, over each slice, by one `vkCmdBlitImage` a level with the linear
   filter, the device's filter under the static note `PrecisionNote::DeviceFilteredMipmaps`
@@ -6240,8 +6244,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   has a 2D texture or 2D array whose format the device renders but does not filter in a blit (Known
   gaps of blit encoders names the rest). An Apple M3 Max averages the values of such an sRGB view
   too (the conformance recording `blit-generated-mipmaps-srgb-view`).
-- The blit commands that are not built, `synchronizeTexture:slice:level:` among them, are those
-  marked missing in [docs/METAL-COVERAGE.md](../../docs/METAL-COVERAGE.md), under
+- The blit commands that are not built are those marked missing in [docs/METAL-COVERAGE.md](../../docs/METAL-COVERAGE.md), under
   `MTLBlitCommandEncoder.h`.
 
 ### Known gaps of blit encoders

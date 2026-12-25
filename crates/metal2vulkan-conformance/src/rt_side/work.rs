@@ -9,8 +9,7 @@
 //!
 //! A step the runtime has no counterpart of answers `Unavailable` with its Metal call: the two
 //! fills (Apple SPI, whose Metal answers are carried), the whole-texture and slice copies,
-//! the two optimize calls, `synchronizeTexture:slice:level:`, and a
-//! copy with a depth, stencil or PVRTC blit option. A heap other than Private or Shared, and a
+//! and a copy with a depth, stencil or PVRTC blit option. A heap other than Private or Shared, and a
 //! buffer of Memoryless storage, which Metal makes no buffer of, are unavailable too.
 
 use super::{gpu_times, waited_for, RtDevice, WAIT};
@@ -546,6 +545,12 @@ impl Run<'_> {
         })
     }
 
+    /// The slice and the level a step names, where it names them.
+    fn level(at: Option<(u64, u64)>) -> Answer<Option<(u32, u32)>> {
+        at.map(|(slice, level)| Ok((narrow(slice, "a slice")?, narrow(level, "a level")?)))
+            .transpose()
+    }
+
     /// The runtime's option for a copy of `plane`; `None` for `MTLBlitOptionRowLinearPVRTC`, which
     /// the runtime does not offer.
     fn option(plane: Plane) -> Option<rt::BlitOption> {
@@ -746,11 +751,29 @@ impl Run<'_> {
                 let texture = self.texture(*texture)?;
                 (self.encoder()?.generate_mipmaps(&texture)).map_err(of_rt)
             }
-            Step::OptimizeForGpuAccess { .. } => {
-                Err(Failure::unavailable("optimizeContentsForGPUAccess:"))
+            Step::OptimizeForGpuAccess { texture, at } => {
+                let texture = self.texture(*texture)?;
+                let at = Self::level(*at)?;
+                let encoder = self.encoder()?;
+                match at {
+                    None => encoder.optimize_contents_for_gpu_access(&texture),
+                    Some((slice, level)) => {
+                        encoder.optimize_contents_for_gpu_access_of_level(&texture, slice, level)
+                    }
+                }
+                .map_err(of_rt)
             }
-            Step::OptimizeForCpuAccess { .. } => {
-                Err(Failure::unavailable("optimizeContentsForCPUAccess:"))
+            Step::OptimizeForCpuAccess { texture, at } => {
+                let texture = self.texture(*texture)?;
+                let at = Self::level(*at)?;
+                let encoder = self.encoder()?;
+                match at {
+                    None => encoder.optimize_contents_for_cpu_access(&texture),
+                    Some((slice, level)) => {
+                        encoder.optimize_contents_for_cpu_access_of_level(&texture, slice, level)
+                    }
+                }
+                .map_err(of_rt)
             }
             Step::SynchronizeResource { resource } => {
                 let held = match self.made.get(*resource) {
@@ -774,8 +797,14 @@ impl Run<'_> {
                 }
                 .map_err(of_rt)
             }
-            Step::SynchronizeTexture { .. } => {
-                Err(Failure::unavailable("synchronizeTexture:slice:level:"))
+            Step::SynchronizeTexture {
+                texture,
+                slice,
+                level,
+            } => {
+                let texture = self.texture(*texture)?;
+                let (slice, level) = (narrow(*slice, "a slice")?, narrow(*level, "a level")?);
+                (self.encoder()?.synchronize_texture(&texture, slice, level)).map_err(of_rt)
             }
             Step::CopyBufferToBuffer {
                 from,

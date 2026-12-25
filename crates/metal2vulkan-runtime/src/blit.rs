@@ -1829,6 +1829,84 @@ impl BlitCommandEncoder {
         Ok(())
     }
 
+    /// `synchronizeTexture:slice:level:`: [`synchronize_resource`](Self::synchronize_resource) of
+    /// one slice of one level of `texture`. A texture over a Managed buffer has one of each, so
+    /// its synchronize is the whole texture's; of a texture over no buffer, whose texels the host
+    /// reads out of its image, the call records nothing.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for a
+    /// slice or a level the texture lacks; [`Error::Vulkan`] where the command buffer cannot
+    /// record.
+    pub fn synchronize_texture(
+        &mut self,
+        texture: &Texture,
+        slice: u32,
+        level: u32,
+    ) -> Result<(), Error> {
+        self.holds_level(texture, slice, level)?;
+        self.synchronize_resource(Resource::Texture(texture))
+    }
+
+    /// `optimizeContentsForGPUAccess:`: a hint, which changes no texel. An image lies in the
+    /// device's own layout from its making, so the call records nothing.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture.
+    pub fn optimize_contents_for_gpu_access(&mut self, texture: &Texture) -> Result<(), Error> {
+        self.holds_level(texture, 0, 0)
+    }
+
+    /// `optimizeContentsForGPUAccess:slice:level:`:
+    /// [`optimize_contents_for_gpu_access`](Self::optimize_contents_for_gpu_access) of one slice
+    /// of one level.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for a
+    /// slice or a level the texture lacks.
+    pub fn optimize_contents_for_gpu_access_of_level(
+        &mut self,
+        texture: &Texture,
+        slice: u32,
+        level: u32,
+    ) -> Result<(), Error> {
+        self.holds_level(texture, slice, level)
+    }
+
+    /// `optimizeContentsForCPUAccess:`: a hint, which changes no texel. The host reads a texture
+    /// through [`Texture::get_bytes`](crate::Texture::get_bytes) and writes it through
+    /// [`Texture::replace_region`](crate::Texture::replace_region) whatever its layout, so the call
+    /// records nothing.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture.
+    pub fn optimize_contents_for_cpu_access(&mut self, texture: &Texture) -> Result<(), Error> {
+        self.holds_level(texture, 0, 0)
+    }
+
+    /// `optimizeContentsForCPUAccess:slice:level:`:
+    /// [`optimize_contents_for_cpu_access`](Self::optimize_contents_for_cpu_access) of one slice
+    /// of one level.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for a
+    /// slice or a level the texture lacks.
+    pub fn optimize_contents_for_cpu_access_of_level(
+        &mut self,
+        texture: &Texture,
+        slice: u32,
+        level: u32,
+    ) -> Result<(), Error> {
+        self.holds_level(texture, slice, level)
+    }
+
+    /// Err unless `texture` is this device's and has `slice` and `level`.
+    fn holds_level(&self, texture: &Texture, slice: u32, level: u32) -> Result<(), Error> {
+        if !texture.is_of(&self.core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let d = texture.descriptor();
+        if slice >= slices(d) || level >= d.mipmap_level_count {
+            return Err(Error::Refused(Refusal::TextureRegion { level, slice }));
+        }
+        Ok(())
+    }
+
     /// A texture's synchronize: where it lies over a Managed buffer's device copy, that buffer's
     /// over the bytes its texels lie in, in place or through an image of its own that goes back to
     /// the copy first, as Metal's synchronize of a texture over a buffer is the buffer's. Of a

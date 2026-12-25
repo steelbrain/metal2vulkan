@@ -659,7 +659,6 @@ impl NewRuntime {
             }
             // A layout hint: the contents stay as they are.
             "optimizeContentsForGPUAccess:" => Ok(()),
-            // Not built yet: each skipped and counted by its kind.
             "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:" => {
                 let (from, to) = (
                     self.buffer_of(call, Self::id(call, 0)?)?,
@@ -677,8 +676,9 @@ impl NewRuntime {
             "m2v.copyFromGuestRam" | "m2v.copyFromGuestRamAt" => return self.guest_ram_copy(call),
             "m2v.copyToGuestRam" => return self.copy_back(call),
             "synchronizeTexture:slice:level:" => {
-                self.skips.texture_syncs += 1;
-                Ok(())
+                let texture = self.texture_of(call, Self::id(call, 0)?)?;
+                let (slice, level) = (index(call, 1)?, index(call, 2)?);
+                self.blit(id).synchronize_texture(&texture, slice, level)
             }
             "generateMipmapsForTexture:" => {
                 let texture = self.texture_of(call, Self::id(call, 0)?)?;
