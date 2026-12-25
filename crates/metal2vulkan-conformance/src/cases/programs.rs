@@ -133,7 +133,6 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     (
         Degradation::PixelSamplerScaling,
         &[
-            "a2-clamp-to-zero",
             "a4-sample-grad",
             "handles",
             "mip-level-sampling",
