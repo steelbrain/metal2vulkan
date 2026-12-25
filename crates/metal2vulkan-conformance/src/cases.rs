@@ -314,6 +314,7 @@ pub mod vertex_unread_attributes;
 pub mod viewport_cuts;
 pub mod viewport_maps;
 pub mod visibility;
+pub mod visibility_counts;
 pub mod visibility_fetches;
 pub mod visibility_targets;
 pub mod visible_tables;
@@ -489,6 +490,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(blend_sweeps::all()),
         boxed(blend_interactions::all()),
         boxed(visibility::all()),
+        boxed(visibility_counts::all()),
         boxed(visibility_fetches::all()),
         boxed(visibility_targets::all()),
         boxed(textures::all()),

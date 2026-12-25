@@ -41,8 +41,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 403 |
 | of those exercised, a case reaching it loosens some site | 310 |
-| case modules | 294 |
-| committed recordings | 2108 |
+| case modules | 295 |
+| committed recordings | 2113 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 916 |
 | of those, reached only where this cannot name the family | 3 |
@@ -384,13 +384,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 294 |
-| committed recordings | 2108 |
+| case modules | 295 |
+| committed recordings | 2113 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1594 |
-| cases whose Metal answer is `metal_run` | 1994 |
+| cases running a committed shader fixture | 1599 |
+| cases whose Metal answer is `metal_run` | 1999 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
@@ -406,7 +406,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 2298 |
 | distinct selectors the leg sends | 758 |
 | of those, resolved to an item of the coverage map | 727 |
-| oracles the recordings name | `apple-m3-max` ×2108 |
+| oracles the recordings name | `apple-m3-max` ×2113 |
 
 ## By family
 
@@ -693,6 +693,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `viewport_cuts` | 2 | 2 | 0 | every field | 131 |
 | `viewport_maps` | 2 | 2 | 0 | every field | 77 |
 | `visibility` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 141 |
+| `visibility_counts` | 5 | 5 | 0 | every field | 0 |
 | `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 126 |
 | `visibility_targets` | 1 | 1 | 0 | every field | 140 |
 | `visible_tables` | 27 | 27 | 0 | every field | 91 |
