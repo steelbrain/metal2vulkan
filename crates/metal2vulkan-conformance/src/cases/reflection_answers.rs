@@ -28,6 +28,7 @@
 //! | `reflection-function-kinds` | required and optional constants, and the attributes and patch of triangle and quad patches of 3, 16 and 32 points |
 //! | `reflection-leftovers` | explicit imageblocks of a tile function and a kernel, a fragment function's imageblock, pipeline states in an argument buffer, and indices a constant shifts or computes |
 //! | `reflection-linked-functions` | a visible and an intersection function, no stages of a pipeline, with a user annotation and without |
+//! | `reflection-more-types` | the texture types of layers, faces and samples together, integer and `half` texels of each access, textures and buffers in raster order groups, and a structure five pointers below its argument buffer |
 //! | `reflection-open-patch` | a quad patch whose function states no count of control points |
 //! | `reflection-render` | a vertex descriptor's buffers beside the functions' own: undeclared attributes, shared buffers, buffer order, a dynamic stride, an instance step |
 //! | `reflection-specialized-inputs`, `-reads` | what a false constant leaves unread: a stage input, a patch's fields, control points, and a binding of each kind |
@@ -479,6 +480,25 @@ pub fn all() -> Vec<ReflectionAnswersCase> {
                 ));
                 held
             },
+        },
+        ReflectionAnswersCase {
+            pipelines: || {
+                let mut held = kernels(&["rty_layers", "rty_texels", "rty_deep"]);
+                let drawn = ReflectedProgram::drawing(["rty_vertex", "rty_ordered"], None);
+                held.push(("rty_ordered", drawn));
+                held
+            },
+            ..of_functions(
+                "reflection-more-types",
+                "reflected_types",
+                &[
+                    "rty_layers",
+                    "rty_texels",
+                    "rty_deep",
+                    "rty_vertex",
+                    "rty_ordered",
+                ],
+            )
         },
         ReflectionAnswersCase {
             pipelines: || {
