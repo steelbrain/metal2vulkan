@@ -2072,6 +2072,15 @@ impl Side for RtSide<'_> {
                     self.held(buffer)?.gpu_address() + offset
                 }
                 ArgumentSlot::Plain(word) => word,
+                ArgumentSlot::Commands(handle) => self.held_commands(handle)?.gpu_resource_id(),
+                ArgumentSlot::RenderPipeline(_) => {
+                    return Err(Failure::unavailable("MTLRenderPipelineState.gpuResourceID"));
+                }
+                ArgumentSlot::ComputePipeline(_) => {
+                    return Err(Failure::unavailable(
+                        "MTLComputePipelineState.gpuResourceID",
+                    ));
+                }
             };
             words.extend(word.to_le_bytes());
         }

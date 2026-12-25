@@ -169,6 +169,14 @@ pub enum ArgumentSlot {
     Address { buffer: Handle, offset: u64 },
     /// Eight bytes of the struct's plain members, or its padding.
     Plain(u64),
+    /// An indirect command buffer's `gpuResourceID`, a `command_buffer` member's value. A dispatch
+    /// that binds the buffer makes the commands resident for writing; a render pass states it
+    /// ([`crate::render::StepResource::Commands`]).
+    Commands(Handle),
+    /// A render pipeline state's `gpuResourceID`, a `render_pipeline_state` member's value.
+    RenderPipeline(Handle),
+    /// A compute pipeline state's `gpuResourceID`, a `compute_pipeline_state` member's value.
+    ComputePipeline(Handle),
 }
 
 /// A sampler state a case makes: `MTLSamplerDescriptor`'s facts a sampled case states.

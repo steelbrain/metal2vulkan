@@ -191,6 +191,9 @@ pub struct MetalSide {
     /// kernel reaches through an argument buffer resident only where the encoder was told so, so
     /// binding the buffer makes them resident. Not a pool — the buffer itself lives in `buffers`.
     argument_residents: Vec<(Handle, Vec<Handle>)>,
+    /// The indirect command buffers each argument buffer of this side names, which a kernel writes
+    /// through it only where its encoder was told so ([`MetalSide::encode_dispatch`]).
+    argument_commands: Vec<(Handle, Handle)>,
     /// The depth and stencil states the case has made. Its own pool: an `MTLDepthStencilState` is
     /// its own Metal object, not another name for one of the pools above.
     depth_stencil_states: Vec<Retained<ProtocolObject<dyn MTLDepthStencilState>>>,
@@ -839,6 +842,7 @@ impl MetalSide {
             command_buffers_indirect: Vec::new(),
             rate_maps: Vec::new(),
             argument_residents: Vec::new(),
+            argument_commands: Vec::new(),
             depth_stencil_states: Vec::new(),
             heaps: Vec::new(),
             argument_encoders: Vec::new(),
@@ -3738,12 +3742,32 @@ impl Side for MetalSide {
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();
+        let mut commands = Vec::new();
         for slot in slots {
             let word = match *slot {
                 ArgumentSlot::Texture(handle) => {
                     named.push(handle);
                     self.held_texture(handle)?.gpuResourceID().to_raw()
                 }
+                ArgumentSlot::Commands(handle) => {
+                    commands.push(handle);
+                    self.held_commands(handle)?.gpuResourceID().to_raw()
+                }
+                ArgumentSlot::RenderPipeline(handle) => (self.render_pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("render pipeline {}", handle.0))
+                    })?
+                    .state
+                    .gpuResourceID()
+                    .to_raw(),
+                ArgumentSlot::ComputePipeline(handle) => (self.pipelines)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("compute pipeline {}", handle.0))
+                    })?
+                    .gpuResourceID()
+                    .to_raw(),
                 ArgumentSlot::Sampler(handle) => {
                     self.held_sampler(handle)?.gpuResourceID().to_raw()
                 }
@@ -3756,6 +3780,7 @@ impl Side for MetalSide {
         }
         let buffer = self.buffer(&words)?;
         self.argument_residents.push((buffer, named));
+        (self.argument_commands).extend(commands.into_iter().map(|icb| (buffer, icb)));
         Ok(buffer)
     }
 
@@ -6634,6 +6659,38 @@ impl Side for MetalSide {
                     used,
                 } => {
                     self.encode_compute_commands(&command_buffer, *commands, *first, *count, used)?;
+                }
+                RenderWork::InheritedComputeCommands {
+                    pipeline,
+                    buffers,
+                    commands,
+                    first,
+                    count,
+                } => {
+                    let state = (self.pipelines.get(pipeline.0 as usize))
+                        .ok_or_else(|| {
+                            Failure::named(
+                                "NoSuchHandle",
+                                format!("compute pipeline {}", pipeline.0),
+                            )
+                        })?
+                        .clone();
+                    let icb = self.held_commands(*commands)?;
+                    let range = commands_range(&icb, *first, *count, "the buffer")?;
+                    let encoder = compute_encoder(&command_buffer)?;
+                    encoder.setComputePipelineState(&state);
+                    for (at, (buffer, offset)) in buffers.iter().enumerate() {
+                        let held = self.held(*buffer)?;
+                        // SAFETY: the buffer is at least as long as the kernel's binding from that
+                        // offset, which the case states, and the encoder outlives the call.
+                        unsafe {
+                            encoder.setBuffer_offset_atIndex(Some(held), *offset as usize, at)
+                        };
+                    }
+                    // SAFETY: the range lies inside the buffer's commands, checked just above, and
+                    // the commands' kernel reaches the buffers this encoder binds alone.
+                    unsafe { encoder.executeCommandsInBuffer_withRange(&icb, range) };
+                    encoder.endEncoding();
                 }
                 RenderWork::ResetCommands {
                     commands,
@@ -11173,6 +11230,24 @@ impl MetalSide {
                 // was made resident by a step before this one.
                 unsafe { encoder.executeCommandsInBuffer_withRange(&icb, range) };
             }
+            RenderStep::ExecuteCommandsOfRange {
+                commands,
+                range,
+                offset,
+            } => {
+                let icb = self.held_commands(*commands)?;
+                let range = self.held(*range)?;
+                // SAFETY: the buffer holds the range's two 32-bit words at that offset, which name
+                // commands of the buffer alone, and every buffer the commands' functions reach was
+                // made resident by a step before this one.
+                unsafe {
+                    encoder.executeCommandsInBuffer_indirectBuffer_indirectBufferOffset(
+                        &icb,
+                        range,
+                        *offset as usize,
+                    );
+                }
+            }
             RenderStep::Scissor(rect) => encoder.setScissorRect(scissor(rect)),
             RenderStep::Scissors(rects) => {
                 let mut held: Vec<MTLScissorRect> = rects.iter().map(scissor).collect();
@@ -11795,6 +11870,14 @@ impl MetalSide {
         Ok(match resource {
             StepResource::Buffer(handle) => ProtocolObject::from_ref(self.held(handle)?),
             StepResource::Texture(handle) => ProtocolObject::from_ref(self.held_texture(handle)?),
+            StepResource::Commands(handle) => {
+                let icb = (self.command_buffers_indirect)
+                    .get(handle.0 as usize)
+                    .ok_or_else(|| {
+                        Failure::named("NoSuchHandle", format!("indirect commands {}", handle.0))
+                    })?;
+                ProtocolObject::from_ref(&**icb)
+            }
         })
     }
 
@@ -12303,6 +12386,12 @@ impl MetalSide {
             // SAFETY: the texture is of the kind and access the kernel declares at that slot, and
             // the encoder outlives the call.
             unsafe { encoder.setTexture_atIndex(Some(held), at) };
+        }
+        for (arguments, commands) in &self.argument_commands {
+            if dispatch.buffers.iter().any(|(held, _)| held == arguments) {
+                let icb = self.held_commands(*commands)?;
+                encoder.useResource_usage(ProtocolObject::from_ref(&*icb), MTLResourceUsage::Write);
+            }
         }
         encoder.dispatchThreads_threadsPerThreadgroup(size(dispatch.grid), size(dispatch.threads));
         encoder.endEncoding();

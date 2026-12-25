@@ -12,7 +12,7 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    Abort, Answer, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
+    Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
 };
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
@@ -388,6 +388,14 @@ impl Bench<'_> {
         functions: &MeshFunctions<'_>,
     ) -> Result<Handle, Abort> {
         let library = self.library(fixture)?;
+        let words = self.mesh_words(fixture, functions);
+        self.make("mesh-pipeline", &words, Handle(0), |side| {
+            side.mesh_pipeline(library, functions)
+        })
+    }
+
+    /// The words `functions` of `fixture` fingerprint as, each noted as run.
+    fn mesh_words(&mut self, fixture: &'static str, functions: &MeshFunctions<'_>) -> Vec<u8> {
         let MeshFunctions {
             object,
             mesh,
@@ -406,9 +414,7 @@ impl Bench<'_> {
         for value in constants.unwrap_or_default() {
             words.extend(value.words());
         }
-        self.make("mesh-pipeline", &words, Handle(0), |side| {
-            side.mesh_pipeline(library, functions)
-        })
+        words
     }
 
     /// Emit whether the side makes the render pipeline `spec` of `fixture`'s functions, and answer
@@ -439,6 +445,71 @@ impl Bench<'_> {
         self.runs(fixture, entry.to_owned());
         self.make("compute-pipeline", entry.as_bytes(), Handle(0), |side| {
             side.compute_pipeline(library, entry)
+        })
+    }
+
+    /// The compute pipeline of `fixture`'s kernel `entry` whose descriptor sets
+    /// `supportIndirectCommandBuffers`.
+    pub fn kernel_for_commands(
+        &mut self,
+        fixture: &'static str,
+        entry: &str,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        self.runs(fixture, entry.to_owned());
+        let what = "compute-pipeline-for-commands";
+        self.make(what, entry.as_bytes(), Handle(0), |side| {
+            side.compute_pipeline_for_commands(library, entry, None)
+        })
+    }
+
+    /// [`Bench::mesh_pipeline`] whose descriptor sets `supportIndirectCommandBuffers`.
+    pub fn mesh_pipeline_for_commands(
+        &mut self,
+        fixture: &'static str,
+        functions: &MeshFunctions<'_>,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        let words = self.mesh_words(fixture, functions);
+        let what = "mesh-pipeline-for-commands";
+        self.make(what, &words, Handle(0), |side| {
+            side.mesh_pipeline_for_commands(library, functions)
+        })
+    }
+
+    /// Emit at `name` whether the side makes the state `make` asks for: the fact alone, as
+    /// [`Bench::whether_made`] does.
+    pub fn shows_whether_made(
+        &mut self,
+        name: &str,
+        make: impl FnOnce(&mut Self) -> Result<Handle, Abort>,
+    ) -> Result<(), Abort> {
+        match make(self) {
+            Ok(_) => self.shows_value(name, Value::Bool(true)),
+            Err(why) if why.failure.lacks.is_some() => return Err(why),
+            Err(_) => self.shows_value(name, Value::Bool(false)),
+        }
+        Ok(())
+    }
+
+    /// The argument buffer of `slots`, eight bytes each.
+    pub fn arguments(&mut self, slots: &[ArgumentSlot]) -> Result<Handle, Abort> {
+        let mut words = Vec::new();
+        for slot in slots {
+            let (kind, word) = match *slot {
+                ArgumentSlot::Texture(_) => (0, 0),
+                ArgumentSlot::Sampler(_) => (1, 0),
+                ArgumentSlot::Address { buffer: _, offset } => (2, offset),
+                ArgumentSlot::Plain(word) => (3, word),
+                ArgumentSlot::Commands(_) => (4, 0),
+                ArgumentSlot::RenderPipeline(_) => (5, 0),
+                ArgumentSlot::ComputePipeline(_) => (6, 0),
+            };
+            words.push(kind);
+            words.extend(word.to_le_bytes());
+        }
+        self.make("argument-buffer", &words, Handle(0), |side| {
+            side.argument_buffer(slots)
         })
     }
 
@@ -775,6 +846,20 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
         RenderWork::ComputeCommands { first, count, .. }
         | RenderWork::ResetCommands { first, count, .. }
         | RenderWork::OptimizeCommands { first, count, .. } => {
+            for number in [first, count] {
+                words.extend(number.to_le_bytes());
+            }
+        }
+        RenderWork::InheritedComputeCommands {
+            pipeline: _,
+            buffers,
+            commands: _,
+            first,
+            count,
+        } => {
+            for (_, offset) in buffers {
+                words.extend(offset.to_le_bytes());
+            }
             for number in [first, count] {
                 words.extend(number.to_le_bytes());
             }

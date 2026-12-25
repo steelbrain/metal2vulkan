@@ -10285,6 +10285,18 @@ and the count kernel are the same in both forms.
   draws one topology, which its caller names before the function runs: that is the translator's
   refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is.
+- With `supportIndirectCommandBuffers` Metal answers nil for a render, mesh or compute pipeline state
+  whose linked functions read a direct texture or sampler argument, which no command can carry; the
+  runtime makes the state (`command-pipelines-direct-arguments` and
+  `command-pipelines-linked-arguments`, which record Metal's answer on an M3 Max). No program that
+  ran on Metal can hold such a state.
+- A patch draw a function encodes with a tessellation factor scale other than 1 draws at its
+  factors as they are. Metal scales them, in a state without `tessellationFactorScaleEnabled` too,
+  and draws no patch where the scale is 0, negative or NaN (`kernel-commands-patch-factor-scales`,
+  on an M3 Max). A command holds no scale, and the control stage's push bytes have no room for one
+  beside an indexed patch draw's three addresses.
+- A function's `set_vertex_buffer` with an attribute stride other than the pipeline's own is the
+  translator's refusal, as is its `set_render_pipeline_state`.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
   `CommandTypes`. They take a

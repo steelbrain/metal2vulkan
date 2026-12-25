@@ -67,6 +67,7 @@ pub mod chroma_pairs;
 pub mod color_write_masks;
 pub mod command_buffer_errors;
 pub mod command_buffer_facts;
+pub mod command_pipelines;
 pub mod command_queues;
 pub mod compressed_blits;
 pub mod compressed_decode;
@@ -150,6 +151,7 @@ pub mod indirect_ranges;
 pub mod int_attributes;
 pub mod integer_color_outputs;
 pub mod integer_storage_writes;
+pub mod kernel_encoded_commands;
 pub mod kernel_words;
 pub mod late_aspect_stores;
 pub mod layered_attachment_reads;
@@ -347,6 +349,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         indirect_command_depth::boxed(),
         indirect_commands::boxed(),
         indirect_ranges::boxed(),
+        kernel_encoded_commands::all(),
+        boxed(command_pipelines::all()),
         boxed(math_routines::all()),
         boxed([signed_remainders::case()]),
         boxed(kernel_words::all()),

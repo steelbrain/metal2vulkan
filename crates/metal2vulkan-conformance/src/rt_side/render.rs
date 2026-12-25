@@ -427,7 +427,8 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     optimized.map_err(of_rt)
                 })(),
-                RenderWork::ComputeCommands { .. } => Err(Failure::unavailable(
+                RenderWork::ComputeCommands { .. }
+                | RenderWork::InheritedComputeCommands { .. } => Err(Failure::unavailable(
                     "newIndirectCommandBufferWithDescriptor:",
                 )),
             };
@@ -603,6 +604,9 @@ impl RtSide<'_> {
         let resource = |held: &StepResource| match held {
             StepResource::Buffer(held) => buffer(*held).map(rt::Resource::Buffer),
             StepResource::Texture(held) => texture(*held).map(rt::Resource::Texture),
+            StepResource::Commands(held) => {
+                (self.held_commands(*held)).map(rt::Resource::IndirectCommandBuffer)
+            }
         };
         let sampler = |handle: Handle| self.held_sampler(handle);
         let indices = |held: Handle, offset: u64, index_type: rt::IndexType| {
@@ -1122,6 +1126,16 @@ impl RtSide<'_> {
                 (encoder.execute_commands_in_buffer(self.held_commands(*commands)?, range))
                     .map_err(of_rt)
             }
+            RenderStep::ExecuteCommandsOfRange {
+                commands,
+                range,
+                offset,
+            } => (encoder.execute_commands_in_buffer_with_range(
+                self.held_commands(*commands)?,
+                buffer(*range)?,
+                *offset,
+            ))
+            .map_err(of_rt),
             other => Err(Failure::unavailable(&step_name(other))),
         }
     }

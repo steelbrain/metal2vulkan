@@ -1,0 +1,247 @@
+{
+  "format": 1,
+  "case": "kernel-commands-patch-factor-scales",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "icb_render_patch_scale.ll",
+      "entry": "icb_render_patch_scale",
+      "source_sha256": "2fbd93e07d04ea2a4be77c3a67577a201dac5595c47429d67057b32f3ff8401d"
+    },
+    {
+      "fixture": "icb_render_patch_scale.air.ll",
+      "entry": "icb_render_patch_scale",
+      "source_sha256": "cfe1ef5f1dc4bd3510764974e69fddc9b6d80eba69092b0b64deb1d6eb2aaad2"
+    },
+    {
+      "fixture": "icb_render_patch_template.ll",
+      "entry": "icb_render_patch_template",
+      "source_sha256": "c44e970090b25f5b873cba8c6425b26ae135d6ba0dba314af9ec0e12887ef85d"
+    },
+    {
+      "fixture": "icb_render_patch_template.air.ll",
+      "entry": "icb_render_patch_template",
+      "source_sha256": "a7e3f78449ae36a11f8ac265908dea28063a11216930799a8cdc214845b32abb"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:icb_render_patch_scale",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fbd93e07d04ea2a4be77c3a67577a201dac5595c47429d67057b32f3ff8401d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:icb_render_patch_scale",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cfe1ef5f1dc4bd3510764974e69fddc9b6d80eba69092b0b64deb1d6eb2aaad2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/0:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "626cc8012291dea658ee311d1cbd02db283157da241ac39f8463d5aeda7c9831"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:icb_render_patch_template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c44e970090b25f5b873cba8c6425b26ae135d6ba0dba314af9ec0e12887ef85d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:icb_render_patch_template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a7e3f78449ae36a11f8ac265908dea28063a11216930799a8cdc214845b32abb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/1:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fe653df8f4a1078911832406157f38063a8b1103b0e8914d12a0b3eefb91069"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f334a616ea0a4a740f807cea30f2c5dd896d10444da331ccb3e75d33352790d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5378acf90bb522412ab7b09bf0466313a8afc31366608ab426fdf541c48a4f1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8285d24b1ca2820ef8beda7b35738ebb281870d192a06328d284dc3177f4fe31"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/5:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "205a1df1fa49f3466f62d3c5ea80e88af4d40aeed55aa37e4cdb2b7d8ed72679"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/6:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93e60f669b99ad3e3ee6284b139e57adfb419960f390858e46ea565bbf82d001"
+                        }
+                      }
+                    },
+                    {
+                      "name": "scales/7:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4dc22178eb5a478322017fa1e233b0f45968203742f8e0e38d9951c7ec5628af"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "scales",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "marks",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 6,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Set Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nSet Vertex Buffer Validation\nunused vertex binding in render encoder at Buffer index 0.\nEnd Encoding Validation\nunused vertex binding in render encoder at Buffer index 0."
+        }
+      }
+    }
+  ]
+}

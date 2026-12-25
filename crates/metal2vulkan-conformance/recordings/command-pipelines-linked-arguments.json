@@ -1,0 +1,1912 @@
+{
+  "format": 1,
+  "case": "command-pipelines-linked-arguments",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "declaring_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "declaring_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "sampled_varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "sampled_varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "select_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "select_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "merged_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "merged_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "dead_branch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "dead_branch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "branch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "branch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "trip_count_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "trip_count_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "loop_body_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "loop_body_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "storing_loop_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "storing_loop_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "inputless_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "inputless_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "branching_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "branching_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_first_color_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_first_color_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "other_varying_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "other_varying_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "first_varying_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "first_varying_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "plain_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "plain_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "position_only_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "position_only_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "point_size_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "point_size_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "point_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "point_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "discarded_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "discarded_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "guarded_store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "guarded_store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "switch_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "switch_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "texel_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "texel_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "alpha_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "alpha_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "discarding_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "discarding_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "storing_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "storing_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "second_color_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "second_color_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "dual_source_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "dual_source_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_writing_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_writing_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "mask_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "mask_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "void_store_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "void_store_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "void_plain_vertex",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "void_plain_vertex",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "plain_mesh",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "plain_mesh",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "mesh_declaring_fragment",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "mesh_declaring_fragment",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "varying_mesh",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "varying_mesh",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "depth_mesh",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "depth_mesh",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "plain_object",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "plain_object",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "payload_mesh",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "payload_mesh",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.ll",
+      "entry": "texture_object",
+      "source_sha256": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+    },
+    {
+      "fixture": "examples/icb_linked_arguments.air.ll",
+      "entry": "texture_object",
+      "source_sha256": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa0a96b91ca35caf619430a8d413f82cc7828b2b97e291f45515531f5148dfa0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/icb_linked_arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29be8ab32fbbd679c1c50b43353177c2a54638ecc0704b56e7df6df2c1d24dc0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "726256dc6ba0f19a5b6d02beab61303466c3856062c26de02705ae20e0c840a2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "226d117ed435f2502f17691eeaa86f7a019e712866b0f3710e11d90a74eed5a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampled_varying_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a858b37c9b3c4dbcc2212ad1ca47da21a4fa3015f74a4c6df9994fbb86b2c403"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampled_varying_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3d6d439d24a5287618ffe31ce34f58deb75bde486a3fe55a407b178283c0bd8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "select_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5557a6e1523f93bfb0579fef8bdcf34d14c772c5ca151cc6558b22a3022d5078"
+                        }
+                      }
+                    },
+                    {
+                      "name": "select_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7712db4bba3fb61a23f2ebc5620e48e735f97f5acffb20249fbc7009691768fd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "merged_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb83ac96b1a75838d9c7828abab3e3a783aa94cb19cc21c807425ec03afdd591"
+                        }
+                      }
+                    },
+                    {
+                      "name": "merged_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "052a868ebfb3925ba0cb21b34bfe1e9a16a3f210d89bb151c74d1840cd892421"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dead_branch_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1de0398906aac3fd9ac56a3ae4d54d551472a3fbbbe0d0ea19546f574379c4c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dead_branch_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d1f47d31a9bdf1eb04b61cac273c4b93db0a5648fe206b6de8ce95aa889e352e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "branch_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a05b30b16318069a3acf630c122327ff798208bf8aa3cd73849c4f7d940297c8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "branch_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b299ac4edb6fb515c23d4f65584522b0e597d54085bc86860b372006c35cea5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "trip_count_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b85b4d49a081007c367bc7cdadbcbe346421e7e5db42b2ec5c6557200835f9c2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "trip_count_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "727bd1585129b1c8cab1d8aa7cceb83eff69cbf017724c9cb619218a9ffc86bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "loop_body_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "630e179113f0ab8ca6326224467448a86176fe19537da36bda4c39ef479df479"
+                        }
+                      }
+                    },
+                    {
+                      "name": "loop_body_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "65625223b3fdfc64bebdd0189d672929f26370d15103c602b42b55d561d88a9f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "storing_loop_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "80fb70e408dac876bbfce7a527577e75914009c84bf24eef72c0af5b7821cc91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "storing_loop_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fdafb17a55d70700b364fd01c3b2dfa2f6ba351e01c7de32f1b7998f43aa2f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/inputless_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a1df59e97ff176a5e425a0ad68dc63f96ee942e95267a911fd72f1cfdf036e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/varying_fragment/depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "442aa57c2621d8c481eacf4ad294d1096f5012d5471ecd1b2f3ddfaff1713d7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/branching_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b708734285923b5865363a4fbb21a8d6db8dc66291bf79ec07f4f5f913ca9097"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/branching_fragment/depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9cdfd8d926096493ceb76dd006a0af5cad0add941f7728f493ee72cab1aacca7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "varying_vertex/varying_first_color_fragment/two-colors/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3203c2c7846c193fd6b3f2ae073f2e1b9e7e6279a990200d1a9e7be012d05fa4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "other_varying_vertex/first_varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6ea81b5e1cf3f03a70f506d4af0393275de32b46d985eb4d9e333b410d1050cf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/varying_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f98c706602c01add3b5652f3fcea455c0e3fb41b1d4118f4dd302a3a1b3499c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3fcb876c9ef0a2dabca25d570362b410d9f098adff1b36a95618bcd7f5ae45a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "position_only_vertex/inputless_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e85bebf30d0b99e0bd3e6a5519116141ce8f7f567cef080e14fb1322bddb56bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "point_size_vertex/point_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d70a88fc0c734841c408bf7aab7f684102c64cd9b42682e6b83358665314318"
+                        }
+                      }
+                    },
+                    {
+                      "name": "discarded_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "052ff248559866986cb71217602b9364c0b716f2997400fa6075285559aab1d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "store_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c3eff4f4feb93d2d74b505fcbc4f2cf58f796b4c173e4e8b0c17536325c9df75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "guarded_store_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6281f789ae81852b06d77382573efcd62528e587e3e248ce0d342b09bac66f6c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "switch_vertex/declaring_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb505c42e4f23bc055cc6a6fc9768136c321eb971df2e9d9f440b54ece9f2461"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/texel_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70eb14d4deefe4053ee6a7d9fdbb0560096d2e6a4a48e02f3b44497a594a5a16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/texel_fragment/depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "59271c4985e21deac42059bcee919720b9b73504fa2319bb5d872e9bd8c999c2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/texel_fragment/mask-0/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbab49d53067ee30d2dedc1f669e16f53dba18e23a926170d71c67852a96b88b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/alpha_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "16162de3e4c43cdd98aab48cbc9c669912d561a3a6265c0b3fb5dfeffdc5f333"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/alpha_fragment/mask-1/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "71437dcd190222c7eaa208b2eea6dcd7e3f56dc3770471a04f6150031513647f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/discarding_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "49ce96cd6002079b82c8c2d2fcd74c2592b99a79558fe0a1e895a62eab059403"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/discarding_fragment/depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "981201588f4d32f8e4984f90633be08de0fa7a8fae42ace7e079a297c3528b3a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/discarding_fragment/mask-0/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d369215cf1ea5e1264e2fc0781fd3bd436b7970ff1f8c028080a8c8292e4f8e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/storing_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b53e0fe6c2071ada20df069fd93a85fec74d68de5aeec670dd20a165ee70e19a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/storing_fragment/depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0df96740d078f653749fe14b14fe9552f24bb75a0178fe490c51864b62da5cf8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/second_color_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1ab0b94544fb6f78bcb838f2ba8ed3482f5078883ae81628ed783f245285ad7d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/second_color_fragment/two-colors/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2fdb4c03df841085309fb6150533750d059025ad9db0b270398fecd9ed0626b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/dual_source_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7f83fc715d66f9ad15274f56c59fc67e7ad798df5ef8b842305cdac39a86d296"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/depth_writing_fragment/color-and-depth/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70855a3108bfe814f5a1bd79a1281f71c80685566605fb20d4a2ef5c444b7b16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_vertex/mask_fragment/color/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5dabb4b11050169cd3e8ac0bde0ebfeb38bbce2ace62e36540d6df04d84bb0fa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "void_store_vertex/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc537f9dc0d79713da6a4a91744835afa0211b66ca4158081806ec0f4764052d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "void_plain_vertex/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "76e24509c8d17a9897d031b682abdb690e2dd871a6d0444648cfc77f527e917f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-object/plain_mesh/mesh_declaring_fragment/0:mesh-pipeline-for-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0413f4689b1959b2caaa8fb40a807c5278f5f0481c59839c525f1b36eb3a7be4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-object/varying_mesh/mesh_declaring_fragment/0:mesh-pipeline-for-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "19bc93e8ca8dd6afb35d939dd4617b8485d189e0932b1a1eb82a138f621356a2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-object/depth_mesh/mesh_declaring_fragment/0:mesh-pipeline-for-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1a871c41bde040dcc781075b6f2848d59456f568c5c8a64729e2ff59db63ff1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "plain_object/payload_mesh/mesh_declaring_fragment/0:mesh-pipeline-for-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8e363cbb092ec1aeb6bf702ef9c82274974d44a1599b12c49219b98d57f56d41"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture_object/payload_mesh/mesh_declaring_fragment/0:mesh-pipeline-for-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c50dd6e318dc9a88067bac95cd7d0e8d094926ba868586dda261672fb91bf26c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sampled_varying_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sampled_varying_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "select_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "select_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "merged_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "merged_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "dead_branch_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "dead_branch_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "branch_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "branch_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "trip_count_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "trip_count_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "loop_body_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "loop_body_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "storing_loop_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "storing_loop_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/inputless_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/varying_fragment/depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/branching_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/branching_fragment/depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "varying_vertex/varying_first_color_fragment/two-colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "other_varying_vertex/first_varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/varying_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "depth_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "position_only_vertex/inputless_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "point_size_vertex/point_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "discarded_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "store_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "guarded_store_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "switch_vertex/declaring_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/texel_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/texel_fragment/depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/texel_fragment/mask-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/alpha_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/alpha_fragment/mask-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/discarding_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/discarding_fragment/depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/discarding_fragment/mask-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/storing_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/storing_fragment/depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/second_color_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/second_color_fragment/two-colors",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/dual_source_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/depth_writing_fragment/color-and-depth",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_vertex/mask_fragment/color",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "void_store_vertex",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "void_plain_vertex",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no-object/plain_mesh/mesh_declaring_fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no-object/varying_mesh/mesh_declaring_fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no-object/depth_mesh/mesh_declaring_fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "plain_object/payload_mesh/mesh_declaring_fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "texture_object/payload_mesh/mesh_declaring_fragment",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1941,6 +1941,8 @@ impl LodClamp {
 pub enum StepResource {
     Buffer(Handle),
     Texture(Handle),
+    /// An indirect command buffer a function of the pass encodes.
+    Commands(Handle),
 }
 
 impl StepResource {
@@ -1950,6 +1952,7 @@ impl StepResource {
         match self {
             StepResource::Buffer(_) => 0,
             StepResource::Texture(_) => 1,
+            StepResource::Commands(_) => 2,
         }
     }
 }
@@ -2093,6 +2096,13 @@ pub enum RenderStep {
         first: u64,
         count: u64,
     } => "executeCommandsInBuffer",
+    /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` of the range `range` holds at
+    /// `offset`, an `MTLIndirectCommandBufferExecutionRange`.
+    ExecuteCommandsOfRange {
+        commands: Handle,
+        range: Handle,
+        offset: u64,
+    } => "executeCommandsInBufferWithIndirectBuffer",
     /// `setScissorRect:`.
     Scissor(value: ScissorBox) => "setScissorRect",
     /// `setScissorRects:count:`. A draw reads the rectangle its `[[viewport_array_index]]` names,
@@ -2798,6 +2808,15 @@ pub enum RenderWork {
         /// The buffers the commands' functions reach, and whether they are written.
         used: Vec<(Handle, bool)>,
     } => "executeCommandsInBuffer",
+    /// One compute encoder that sets `pipeline` and binds `buffers` from index 0, and then runs
+    /// `count` of an indirect command buffer's commands from `first`, which inherit both.
+    InheritedComputeCommands {
+        pipeline: Handle,
+        buffers: Vec<(Handle, u64)>,
+        commands: Handle,
+        first: u64,
+        count: u64,
+    } => "executeCommandsInBufferInheriting",
     /// One blit encoder holding `resetCommandsInBuffer:withRange:` over `count` of an indirect
     /// command buffer's commands from `first`, which puts them back as a fresh buffer's **as the
     /// command buffer runs**.
