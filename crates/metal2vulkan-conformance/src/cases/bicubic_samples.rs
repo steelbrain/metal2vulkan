@@ -6,14 +6,17 @@
 //!   samples a 2D array's second slice and a 1D texture.
 //! - `bicubic-samples-in-a-draw`: a fragment function's implicit sample, a quarter texel a pixel and
 //!   two texels a pixel, and a vertex function's.
+//! - `bicubic-samples-mirrored-and-held`: a 1D texture through a mirroring sampler, a sample with a
+//!   texel offset on a mirrored axis, a gather through one, and a texture an argument buffer holds,
+//!   each a kernel of `bicubic_asked`.
 //!
 //! `bicubic-texel-classes` compares the filter's own arithmetic over many points and formats. Here
 //! every texel is an integer below 4, and every point lies at a texel's center, half a texel from it
 //! on either axis, or a quarter on one. Each sum is then a number a `half` holds, which is what
 //! Metal rounds a sum of an `RGBA16Float` texture's texels to. The functions are the owned fixtures
-//! `bcu_forms`, `bcu_fragment` and `bcu_vertex`.
+//! `bcu_forms`, `bcu_fragment`, `bcu_vertex` and `bicubic_asked`.
 
-use crate::case::{Abort, Case, Handle};
+use crate::case::{Abort, ArgumentSlot, Case, Handle};
 use crate::cases::half_storage_writes::half_toward_zero;
 use crate::degradation::Degradation;
 use crate::render::{
@@ -36,6 +39,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(Scene::new("bicubic-samples-by-form", by_form).announcing(NOTICE)),
         Box::new(Scene::new("bicubic-samples-in-a-draw", in_a_draw).announcing(DRAWN)),
+        Box::new(Scene::new("bicubic-samples-mirrored-and-held", asked)),
     ]
 }
 
@@ -95,18 +99,25 @@ fn texture(
 
 // ---- The forms of a sample -----------------------------------------------------------------------
 
+/// The points in texels: inside the texture, by its corners and past its edges.
+const POINTS: [[f32; 2]; 8] = [
+    [2.5, 1.5],
+    [3.0, 2.0],
+    [4.75, 1.5],
+    [5.5, 2.75],
+    [0.25, 0.5],
+    [7.0, 3.0],
+    [-1.0, 2.0],
+    [9.0, 5.0],
+];
+
+/// [`POINTS`] as the normalized coordinates of a texture of [`SIZE`].
+fn coordinates(b: &mut Bench<'_>) -> Result<Handle, Abort> {
+    let [width, height] = SIZE.map(|side| side as f32);
+    b.floats(&POINTS.map(|[x, y]| [x / width, y / height]).concat())
+}
+
 fn by_form(b: &mut Bench<'_>) {
-    /// The points in texels: inside the texture, by its corners and past its edges.
-    const POINTS: [[f32; 2]; 8] = [
-        [2.5, 1.5],
-        [3.0, 2.0],
-        [4.75, 1.5],
-        [5.5, 2.75],
-        [0.25, 0.5],
-        [7.0, 3.0],
-        [-1.0, 2.0],
-        [9.0, 5.0],
-    ];
     /// The samples a thread stores.
     const FORMS: u32 = 10;
     for format in FORMATS {
@@ -115,8 +126,7 @@ fn by_form(b: &mut Bench<'_>) {
             let plane = texture(b, format, (TextureType::Type2D, 1), SIZE, 0)?;
             let array = texture(b, format, (TextureType::Type2DArray, 2), SIZE, 1)?;
             let line = texture(b, format, (TextureType::Type1D, 1), [SIZE[0], 1], 3)?;
-            let [width, height] = SIZE.map(|side| side as f32);
-            let coordinates = b.floats(&POINTS.map(|[x, y]| [x / width, y / height]).concat())?;
+            let coordinates = coordinates(b)?;
             let length = POINTS.len() * (FORMS * 16) as usize;
             let into = b.zeroed(length)?;
             b.render(&[RenderWork::Dispatch(Dispatch {
@@ -130,6 +140,38 @@ fn by_form(b: &mut Bench<'_>) {
             b.shows("forms", bytes, Element::F32, 4);
             Ok(())
         });
+    }
+}
+
+fn asked(b: &mut Bench<'_>) {
+    for format in FORMATS {
+        for entry in ["ba_line", "ba_offset", "ba_gather", "ba_held"] {
+            b.row(&format!("{}/{format:?}", &entry[3..]), |b| {
+                let kernel = b.kernel("shader_programs/bicubic_asked", entry)?;
+                let sampled = match entry {
+                    "ba_line" => texture(b, format, (TextureType::Type1D, 1), [SIZE[0], 1], 3)?,
+                    _ => texture(b, format, (TextureType::Type2D, 1), SIZE, 0)?,
+                };
+                let length = 16 * POINTS.len();
+                let into = b.zeroed(length)?;
+                let mut buffers = vec![(coordinates(b)?, 0), (into, 0)];
+                let mut textures = vec![sampled];
+                if entry == "ba_held" {
+                    textures.clear();
+                    buffers.push((b.arguments(&[ArgumentSlot::Texture(sampled)])?, 0));
+                }
+                b.render(&[RenderWork::Dispatch(Dispatch {
+                    pipeline: kernel,
+                    buffers,
+                    textures,
+                    grid: [POINTS.len() as u32, 1, 1],
+                    threads: [1, 1, 1],
+                })])?;
+                let bytes = b.read(into, length)?;
+                b.shows("points", bytes, Element::F32, 4);
+                Ok(())
+            });
+        }
     }
 }
 

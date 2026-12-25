@@ -90,6 +90,7 @@ pub mod compute_threadgroups;
 pub mod consumers_calls;
 pub mod copy_offsets;
 pub mod copy_out_strides;
+pub mod counted_limits;
 pub mod cube_reads;
 pub mod debug_info_library;
 pub mod decoder_outputs;
@@ -106,6 +107,7 @@ pub mod depth_stencil_copies;
 pub mod depth_stencil_space;
 pub mod depth_texel_reads;
 pub mod descriptor_array_writes;
+pub mod device_counts;
 pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
@@ -218,6 +220,7 @@ pub mod nearest_positions;
 pub mod nil_texture_slots;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
+pub mod one_pass_limits;
 pub mod open_gl_passes;
 pub mod opencl_arguments;
 pub mod opencl_functions;
@@ -804,6 +807,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(stored_fragments::all()),
         boxed(depth_layers::all()),
         boxed(buffer_texture_turns::all()),
+        boxed(one_pass_limits::all()),
+        boxed(counted_limits::all()),
+        boxed(device_counts::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];

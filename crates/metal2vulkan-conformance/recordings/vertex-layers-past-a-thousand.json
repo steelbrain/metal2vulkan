@@ -1,0 +1,468 @@
+{
+  "format": 1,
+  "case": "vertex-layers-past-a-thousand",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/device_counts.ll",
+      "entry": "dc_layer_vertex",
+      "source_sha256": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+    },
+    {
+      "fixture": "shader_programs/device_counts.air.ll",
+      "entry": "dc_layer_vertex",
+      "source_sha256": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+    },
+    {
+      "fixture": "shader_programs/device_counts.ll",
+      "entry": "dc_layer",
+      "source_sha256": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+    },
+    {
+      "fixture": "shader_programs/device_counts.air.ll",
+      "entry": "dc_layer",
+      "source_sha256": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/device_counts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/device_counts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f229516c202804d4d961f77396c285a881e22b8f195ed05a4d771d09faf21b66"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d47ffeb9cc06218f7dddc720d72ab4bfc6409d956eff72f80f6094d20cb247a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/2:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "58b93f7d3498ec33e3c798a0bc390409710579233ddfe5a75a447c9e28cb9dfe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78c30199b77c226ff84e86292339d6058fd55c6d15e61bcd09024b3ba3311ef2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/5:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/6:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5610ea28eaf935f2d74b6a2521de36181041e7149fa612d93a45ce1997ca6b1d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/7:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/8:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a17200117f713cd4d4258c18b953cec5e0ee488d3dfc041b7c2a9663fd1c552b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/9:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/10:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1edc5c0f2a964a09e685129ec37ad1129917dea7840f1afa467f51af95211e76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/11:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/12:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae5995d44a124c6bd72cb7468c5241a853911df5dc7c24e69f56a689cf6c57db"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/13:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/14:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39c3993943ef077f54f2650b5eb36d0ad4317043e95711cde7baacb6ce3d7522"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6cc16abd70eefb90dc0ba0d14fb088630873b2c6ad943f7442356735984c35a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-draw/16:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "edd76ca43cb9afe056793d2e460d714f97228c193634d318dd208b67fb9d62ae"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-draw",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "layer-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZQABAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-255",
+                      "observed": {
+                        "value": {
+                          "bytes": "YwEHAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-256",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAEAAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-1023",
+                      "observed": {
+                        "value": {
+                          "bytes": "YwQHAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-1024",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAQAAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-1099",
+                      "observed": {
+                        "value": {
+                          "bytes": "rwQDAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 8,
+                            "rows": 1,
+                            "image_pitch": 8,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,236 @@
+{
+  "format": 1,
+  "case": "states-amplified-or-stepped-for-commands",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "examples/mesh_member_reads.ll",
+      "entry": "mesh_member_reads_view",
+      "source_sha256": "711c38fd0c908f15da9b1e725001d7ec7c3f3dc4671e590d63829a42ec30904c"
+    },
+    {
+      "fixture": "examples/mesh_member_reads.air.ll",
+      "entry": "mesh_member_reads_view",
+      "source_sha256": "9457006320f710bb39645f4c7f93f57b3b45f09792c7cc5394da8b53f59922ee"
+    },
+    {
+      "fixture": "mesh_amplified.ll",
+      "entry": "mesh_amplified",
+      "source_sha256": "7628b2df71328b725a5070894d6d00379d56f00452f5bda2cd029512c3862185"
+    },
+    {
+      "fixture": "mesh_amplified.air.ll",
+      "entry": "mesh_amplified",
+      "source_sha256": "fdd3fdc866bb611d43bf60580ac50e77a0dec3213921da95d98ab6d4410dda7a"
+    },
+    {
+      "fixture": "tess_draw_bases.ll",
+      "entry": "draw_bases_after_tessellation",
+      "source_sha256": "36a884b50f911df4254ea46b1770e4d785a3b56f478fb75e85d1a4de9c40c143"
+    },
+    {
+      "fixture": "tess_draw_bases.air.ll",
+      "entry": "draw_bases_after_tessellation",
+      "source_sha256": "c40d055de6d2d8109260084ca6e8399794b93a45eafc6e1095af7c608b2dfec6"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:examples/mesh_member_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "711c38fd0c908f15da9b1e725001d7ec7c3f3dc4671e590d63829a42ec30904c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples/mesh_member_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9457006320f710bb39645f4c7f93f57b3b45f09792c7cc5394da8b53f59922ee"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:mesh_amplified",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7628b2df71328b725a5070894d6d00379d56f00452f5bda2cd029512c3862185"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:mesh_amplified",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fdd3fdc866bb611d43bf60580ac50e77a0dec3213921da95d98ab6d4410dda7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-mesh-of-two-views/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec71fda09723a83907a5cfc3c1207dcf73c1c08bdeb663123b23d81e3f8b6221"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:tess_draw_bases",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "36a884b50f911df4254ea46b1770e4d785a3b56f478fb75e85d1a4de9c40c143"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:tess_draw_bases",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c40d055de6d2d8109260084ca6e8399794b93a45eafc6e1095af7c608b2dfec6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patches-stepped-by-instance/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42f7741257c252af45e01a93a60a081047f4a6beb76ab940548bd3978fe81108"
+                        }
+                      }
+                    },
+                    {
+                      "name": "patches-stepped-by-patch-and-instance/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "95dd337d52e1047a61ceb7ffb0b32dd339741d9857e834d977534481b39dff52"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-mesh-of-two-views",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patches-stepped-by-instance",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "patches-stepped-by-patch-and-instance",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

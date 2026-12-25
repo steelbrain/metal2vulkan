@@ -1,0 +1,202 @@
+{
+  "format": 1,
+  "case": "matrices-multiplied-by-an-object-function",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/counted_forms.ll",
+      "entry": "cf_matrices",
+      "source_sha256": "a8b918adabfe0c63669cd27ac4e7d04cbe1ff46891023a7ebdb375c3c5905661"
+    },
+    {
+      "fixture": "shader_programs/counted_forms.air.ll",
+      "entry": "cf_matrices",
+      "source_sha256": "1c2ac1a4bae038f5b7856d7c8ca34a78afd3adc11ed75949ad691ae788df56ef"
+    },
+    {
+      "fixture": "shader_programs/counted_forms.ll",
+      "entry": "cf_no_mesh",
+      "source_sha256": "a8b918adabfe0c63669cd27ac4e7d04cbe1ff46891023a7ebdb375c3c5905661"
+    },
+    {
+      "fixture": "shader_programs/counted_forms.air.ll",
+      "entry": "cf_no_mesh",
+      "source_sha256": "1c2ac1a4bae038f5b7856d7c8ca34a78afd3adc11ed75949ad691ae788df56ef"
+    },
+    {
+      "fixture": "shader_programs/counted_forms.ll",
+      "entry": "cf_no_fragment",
+      "source_sha256": "a8b918adabfe0c63669cd27ac4e7d04cbe1ff46891023a7ebdb375c3c5905661"
+    },
+    {
+      "fixture": "shader_programs/counted_forms.air.ll",
+      "entry": "cf_no_fragment",
+      "source_sha256": "1c2ac1a4bae038f5b7856d7c8ca34a78afd3adc11ed75949ad691ae788df56ef"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/counted_forms",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8b918adabfe0c63669cd27ac4e7d04cbe1ff46891023a7ebdb375c3c5905661"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/counted_forms",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c2ac1a4bae038f5b7856d7c8ca34a78afd3adc11ed75949ad691ae788df56ef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-simd-group/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "091d3ec02fe482a5def92513f5287f5a4341c8c5f3688d4da213c477ceb1bebf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-simd-group/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9927356804e8f73050b7e24a8da72a5d5d245346ce58754824d50bf8811497d1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-simd-group/2:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e22fd435060cd5d3cf5e3ef39f79e198b35bd2c4af31974db36601b3a2f4c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-simd-group/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "436871c5fd4d5a1320d644482cc32f877998e3b9e12a6ce3e3c6141bc6fe263c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-simd-group/4:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "42d24ccfdedcf1cdfc11e9d6764a7c41ee5b27d77c4c80956dd55c8dac034523"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one-simd-group",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "product",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgwAAAKMIAAADAAADAwAAAIMEAAJhBAACAQAAAAAAAAOBBAAAEQgAAwMAAAABCAAAUQgAAUMEAAGBBAACYQQAAwEAAAFRCAABgQgAAcEEAAOhBAACoQQAA+MEAAIjBAACIQQAA0MEAAABBAAAAwAAAIEEAAARCAABAQQAAwEEAABxCAACAQQAATMIAACTCAAAowgAAgD8AAAAAAACAvwAA2MEAAADBAAAEwgAAmEEAANhBAAAQwQAAAEIAACBCAADYwQAACEIAAExCAADAQQAAJEIAADxCAAAQQQAA0EEAAMBAAAAIwgAAQEAAAIDAAAAAAAAA0EEAAABBAABAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

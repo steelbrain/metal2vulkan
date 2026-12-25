@@ -1,0 +1,273 @@
+//! Programs past a count this implementation bounds and Metal does not.
+//!
+//! - `functions-that-call-twice`: a kernel whose chain of functions, each calling the next twice,
+//!   is a million calls that its thread does not make, and a fragment function of sixteen thousand
+//!   that each pixel makes.
+//! - `fragment-function-of-a-million-calls`: the kernel's chain, in a fragment function whose pixels
+//!   make none of the calls.
+//! - `short-threadgroups-beside-full-memory`: threadgroups that are no whole number of SIMD groups,
+//!   of a kernel that holds all the threadgroup memory Metal gives one.
+//! - `samplers-bound-with-as-many-clamps`: a sampler bound with 4,096 pairs of clamps in one pass.
+//! - `textures-written-at-a-computed-level`: 4,100 textures of two levels, each written at the
+//!   level its kernel computes, in one command buffer.
+//! - `matrices-multiplied-by-an-object-function`: two 8 by 8 matrices of one SIMD group, outside a
+//!   kernel.
+//!
+//! # Why this family is safe
+//!
+//! No thread and no pixel makes the million calls: they lie behind a branch, because a fragment
+//! function that made them hung Metal's GPU. Every loop's rounds are the case's.
+
+use crate::case::{Abort, Handle, SamplerSpec};
+use crate::degradation::Degradation;
+use crate::render::{
+    AttachmentPlace, ColorState, Dispatch, LodClamp, MeshPipelineSpec, PassColor, Plane, ReadAt,
+    RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, TargetShape,
+    TargetSpec,
+};
+use crate::scene::{draw, Bench, Scene};
+use crate::transcript::Element;
+use metal2vulkan::metal::{PixelFormat, PrimitiveType, SamplerMipFilter};
+
+/// Every case of the family.
+pub fn all() -> Vec<Scene> {
+    vec![
+        Scene::new("functions-that-call-twice", doubled),
+        Scene::new("fragment-function-of-a-million-calls", doubled_more),
+        Scene::new("short-threadgroups-beside-full-memory", short_groups),
+        Scene::new("samplers-bound-with-as-many-clamps", clamps)
+            .announcing(&[Degradation::PixelSamplerScaling]),
+        Scene::new("textures-written-at-a-computed-level", levels),
+        Scene::new("matrices-multiplied-by-an-object-function", matrices),
+    ]
+}
+
+const FIXTURE: &str = "shader_programs/counted_forms";
+/// The vertex function of a box that `buffer(0)` places.
+const BOXES: &str = "shader_programs/attachment_texels";
+
+fn dispatched(pipeline: Handle, buffers: Vec<Handle>, grid: u32, threads: u32) -> RenderWork {
+    RenderWork::Dispatch(Dispatch {
+        pipeline,
+        buffers: buffers.into_iter().map(|buffer| (buffer, 0)).collect(),
+        textures: Vec::new(),
+        grid: [grid, 1, 1],
+        threads: [threads, 1, 1],
+    })
+}
+
+fn doubled(b: &mut Bench<'_>) {
+    b.row("a-kernel", |b| {
+        let pipeline = b.kernel(FIXTURE, "cf_doubled")?;
+        let out = b.words(&[7])?;
+        b.render(&[dispatched(pipeline, vec![out], 1, 1)])?;
+        let word = b.read(out, 4)?;
+        b.shows("word", word, Element::U32, 1);
+        Ok(())
+    });
+    let of = (FIXTURE, "cf_doubled_fragment");
+    b.row("a-fragment-function", |b| doubled_by_pixels(b, of, [4, 1]));
+}
+
+fn doubled_more(b: &mut Bench<'_>) {
+    let of = ("shader_programs/device_ends", "de_doubled");
+    b.row("a-draw", |b| doubled_by_pixels(b, of, [2, 1]));
+}
+
+/// A draw of `size` pixels of the fragment function `of` names, by its fixture and its name.
+fn doubled_by_pixels(
+    b: &mut Bench<'_>,
+    of: (&'static str, &str),
+    size: [u32; 2],
+) -> Result<(), Abort> {
+    let library = b.library(of.0)?;
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    let spec = RenderPipelineSpec::of(
+        StageFunction::named("at_box"),
+        Some(StageFunction::of(library, of.1)),
+        &colors,
+    );
+    let target = b.target(&TargetSpec::read(PixelFormat::RGBA32Uint, size))?;
+    let steps = vec![
+        RenderStep::Pipeline(b.pipeline(BOXES, &spec)?),
+        RenderStep::vertex_buffer(whole_box(b)?, 0),
+        draw(PrimitiveType::TriangleStrip, 4),
+    ];
+    let color = PassColor::cleared(target, [0.0; 4]);
+    b.render(&[RenderWork::Pass(
+        RenderPass::clearing(vec![color]).drawing(steps),
+    )])?;
+    b.shows_texels("words", target, size, Element::U32, 4)
+}
+
+/// The box's vertex function, and `fragment` of this family's fixture.
+fn functions<'a>(
+    b: &mut Bench<'_>,
+    fragment: &'a str,
+) -> Result<(StageFunction<'a>, StageFunction<'a>), Abort> {
+    let library = b.library(FIXTURE)?;
+    Ok((
+        StageFunction::named("at_box"),
+        StageFunction::of(library, fragment),
+    ))
+}
+
+fn whole_box(b: &mut Bench<'_>) -> Result<Handle, Abort> {
+    b.floats(&[-1.0, -1.0, 1.0, 1.0, 0.5, 0.5, 0.0, 0.0])
+}
+
+fn short_groups(b: &mut Bench<'_>) {
+    for threads in [20, 40, 63] {
+        b.row(&format!("{threads}-threads"), |b| {
+            let pipeline = b.kernel(FIXTURE, "cf_short_group")?;
+            let rounds = b.words(&[3])?;
+            let out = b.zeroed(4 * threads as usize)?;
+            let counted = b.zeroed(16)?;
+            b.render(&[dispatched(
+                pipeline,
+                vec![out, rounds, counted],
+                threads,
+                threads,
+            )])?;
+            let held = b.read(out, 4 * threads as usize)?;
+            b.shows("words", held, Element::U32, threads);
+            let sum = b.read(counted, 4)?;
+            b.shows("threads-counted", sum, Element::U32, 1);
+            Ok(())
+        });
+    }
+}
+
+fn clamps(b: &mut Bench<'_>) {
+    const SIZE: [u32; 2] = [64, 64];
+    const LEVELS: u32 = 4;
+    b.row("one-pass", |b| {
+        let format = PixelFormat::RGBA8Unorm;
+        let shape = TargetShape::chain(LEVELS);
+        let leveled = b.target(&TargetSpec::read(format, [8, 8]).shaped(shape))?;
+        let mut work = Vec::new();
+        for level in 0..LEVELS {
+            let color = PassColor::cleared(leveled, [f64::from(level) / 5.0, 1.0, 0.0, 1.0]);
+            let color = color.placed(AttachmentPlace::level(level));
+            work.push(RenderWork::Pass(RenderPass::clearing(vec![color])));
+        }
+        let target = b.target(&TargetSpec::read(format, SIZE))?;
+        let colors = [Some(ColorState::new(format))];
+        let (vertex, fragment) = functions(b, "cf_clamped")?;
+        let spec = RenderPipelineSpec::of(vertex, Some(fragment), &colors);
+        let mut sampler = SamplerSpec::new();
+        sampler.mip_filter = SamplerMipFilter::Nearest;
+        let sampler = b.sampler(&sampler)?;
+        let mut steps = vec![
+            RenderStep::Pipeline(b.pipeline(BOXES, &spec)?),
+            RenderStep::vertex_buffer(whole_box(b)?, 0),
+            RenderStep::FragmentTexture {
+                texture: leveled,
+                index: 0,
+            },
+        ];
+        for at in 0..SIZE[0] * SIZE[1] {
+            // Each its own, and none nearer than a quarter to the middle between two levels.
+            let level = (at % LEVELS) as f32 + (at / LEVELS) as f32 / 4096.0;
+            steps.extend([
+                RenderStep::FragmentSamplerClamped {
+                    sampler,
+                    clamp: LodClamp::new(level, level),
+                    index: 0,
+                },
+                RenderStep::Scissor(ScissorBox::new(
+                    u64::from(at % SIZE[0]),
+                    u64::from(at / SIZE[0]),
+                    1,
+                    1,
+                )),
+                draw(PrimitiveType::TriangleStrip, 4),
+            ]);
+        }
+        let color = PassColor::cleared(target, [0.0; 4]);
+        work.push(RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        ));
+        b.render(&work)?;
+        b.shows_texels("levels", target, SIZE, Element::U8, 4)
+    });
+}
+
+fn levels(b: &mut Bench<'_>) {
+    const TEXTURES: u32 = 4100;
+    const SIZE: [u32; 2] = [2, 2];
+    b.row("one-command-buffer", |b| {
+        let format = PixelFormat::R32Uint;
+        let pipeline = b.kernel(FIXTURE, "cf_level")?;
+        let spec = TargetSpec::read(format, SIZE)
+            .unrendered()
+            .written()
+            .shaped(TargetShape::chain(2));
+        // A texture's word at each 32 bytes, which every device binds a constant buffer at.
+        let words: Vec<u32> = (0..TEXTURES)
+            .flat_map(|at| [2 * at + at % 2, 0, 0, 0, 0, 0, 0, 0])
+            .collect();
+        let words = b.words(&words)?;
+        let mut made = Vec::new();
+        let mut work = Vec::new();
+        for at in 0..TEXTURES {
+            let texture = b.target(&spec)?;
+            work.push(RenderWork::Dispatch(Dispatch {
+                pipeline,
+                buffers: vec![(words, 32 * u64::from(at))],
+                textures: vec![texture],
+                grid: [2, 2, 1],
+                threads: [2, 2, 1],
+            }));
+            made.push(texture);
+        }
+        b.render(&work)?;
+        for at in [0, 1, TEXTURES / 2, TEXTURES - 2, TEXTURES - 1] {
+            let level = at % 2;
+            let size = TargetShape::level_size(SIZE, level);
+            let place = (ReadAt::new(level, 0), Plane::Whole);
+            let texels = b.texels_at(made[at as usize], place, size, Element::U32, 1)?;
+            b.shows(&format!("texture-{at}"), texels, Element::U32, size[0]);
+        }
+        Ok(())
+    });
+}
+
+fn matrices(b: &mut Bench<'_>) {
+    b.row("one-simd-group", |b| {
+        let of = StageFunction::named;
+        let colors = [ColorState::new(PixelFormat::RGBA8Unorm)];
+        let state = MeshPipelineSpec::new(of("cf_no_mesh"), of("cf_no_fragment"), &colors)
+            .launched_by(of("cf_matrices"));
+        let pipeline = b.mesh_pipeline_of(FIXTURE, &state)?;
+        let held: Vec<f32> = (0u8..128).map(|at| f32::from(at % 11) - 4.0).collect();
+        let held = b.floats(&held)?;
+        let out = b.zeroed(256)?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA8Unorm, [4, 4]))?;
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::ObjectBuffer {
+                buffer: held,
+                offset: 0,
+                index: 0,
+            },
+            RenderStep::ObjectBuffer {
+                buffer: out,
+                offset: 0,
+                index: 1,
+            },
+            RenderStep::DrawObjectThreadgroups {
+                groups: [1; 3],
+                object: [32, 1, 1],
+                mesh: [1; 3],
+            },
+        ];
+        let color = PassColor::cleared(target, [0.0; 4]);
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![color]).drawing(steps),
+        )])?;
+        let product = b.read(out, 256)?;
+        b.shows("product", product, Element::F32, 8);
+        Ok(())
+    });
+}

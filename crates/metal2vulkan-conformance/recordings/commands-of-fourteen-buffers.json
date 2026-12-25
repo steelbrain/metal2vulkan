@@ -1,0 +1,526 @@
+{
+  "format": 1,
+  "case": "commands-of-fourteen-buffers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/device_counts.ll",
+      "entry": "dc_many_buffers",
+      "source_sha256": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+    },
+    {
+      "fixture": "shader_programs/device_counts.air.ll",
+      "entry": "dc_many_buffers",
+      "source_sha256": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+    },
+    {
+      "fixture": "shader_programs/device_counts.ll",
+      "entry": "dc_layer",
+      "source_sha256": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+    },
+    {
+      "fixture": "shader_programs/device_counts.air.ll",
+      "entry": "dc_layer",
+      "source_sha256": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:shader_programs/device_counts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "738a4954e6e0bf26419fad94b302f5c95fe94389eef203f79eeb65f8f4e75869"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/device_counts",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0574bcc7803b1523728bf4fce98fda45eefe235e62e9c82be5867c2ffbbe8c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/0:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0ee1352ac34e3601ce1a8b4dd52290874578556b7a6009ad8015f652493a1be"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "11047585fe102fbb5cadb42446612a578d88c6ef5ed076bb7ac360c4f9e4373d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2afc299ae2c44dbad6b479482d2d7467d7defd66041659ed28ca5e8d83236e82"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df3cb1ae640ffe59ede40fe0ead4268c0e47b1ffd7da0d131ae66d11384bdec9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/4:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "989294c90ad95529a53f5a6e18fbc2ce503a256b098a0449692eb49d7925bf1e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7d187fa6c6f5e38ee03761a289089df58bb74b9fd355257e59e8539146c2436b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8dfbdf851a764cac6727d4aec7f70c142800c809c7c70fd8185ea0cc92936dbb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "08bbe35280acb83b2753e64981501c823730c3f1aa8ae2a65ad5cea7623b74df"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c656ce108ce0255ecbce3162a8052baebda0801b227c1c220817bb7c80a05b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8edc5ffdb4b9090a5a5bfdd2ede28814af11d78698aad90cfbfb6ba3c4d68a8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dce16e2066e54849bd7b64359c9e5924c96582db82aa4a5b3cc0c182847591b7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23c1f5451e2b0c551a066d258484e48805e546c637b7984a013cc3f11c92f1f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c128a45bdfd27fff595b7e3aa0418d2fa6b1570c7f345ef1642d0be538c886d9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52c0521dd65596dbb5e5b70824a1813e12f772a115d7547b1ac0e9458827934a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "30d843dea4a6325986c9e43fe2f5ad39afd839e1ce34be350321faf6bbba139e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/15:indirect-commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d77d8992c6d069cedce38bb2c4203e4fafdf40de6b97a24fa682c6b6b89c3e3c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/16:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "403a42f0515ef9f8d2053962937c7557a172227eb66a39d7c2cca7e638a339e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/17:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0f9f462cca261ce159ceb9af96b711823979c1b570d884c9ae13a1b35c3190b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/19:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6b1e725c21823178a4a04aa2d1b05738d80badbf6aff56a5047c33245d83ce0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/20:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/21:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "75baad64363bb2898d05137f8a03c425ab884fe3cbd2884eb93cb6002869c29b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/22:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/23:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f427c201c7849ceffb0cdca82d9db02990d255be80e562b7a8e2a9c7ec8e2530"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/24:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/25:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7d2e9d0c77a542e825e883934a2e8ac7dfadad37defdecc5debb291936cf35d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/26:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d4ac218fb54041e3a70a8e14db1ea1af9f570f4842b4702ef9323f1ad8f0ec4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command/27:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1801f5aad70606028476764e38b7d77621734316d3fe27bbb38ba2033c923a61"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one-command",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "layer-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZAAAAAEAAgBkAAAAAQACAGQAAAABAAIAZAAAAAEAAgA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "layer-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u16",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 16,
+                            "rows": 2,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

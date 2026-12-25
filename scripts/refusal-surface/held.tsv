@@ -9,7 +9,7 @@ feature	Linking	owed
 feature	SimdWidth	lacks mesh-simd-groups
 feature	PartialThreadgroups	none	The runtime answers it at the dispatch as its own `PartialThreadgroups`, which a case meets
 feature	QuadOperations	host	Every test device's subgroups hold 4 lanes or more and have the quad operations in each stage
-feature	SimdgroupMatrix	owed
+feature	SimdgroupMatrix	case matrices-multiplied-by-an-object-function
 feature	SimdgroupMatrix16x16x16	host
 feature	ArgumentBufferTextures	owed
 feature	ArgumentBufferObjects	owed
@@ -68,7 +68,7 @@ feature	SamplerAddressMode	host	The runtime's floor requires `samplerMirrorClamp
 feature	AlphaToOne	host	Every test device has `alphaToOne`
 feature	StageStoresAndAtomics	host	The runtime's floor requires `fragmentStoresAndAtomics` and `vertexPipelineStoresAndAtomics`
 feature	FunctionConstantArgument	no-oracle
-feature	SamplerBicubicFilter	owed
+feature	SamplerBicubicFilter	case bicubic-samples-mirrored-and-held
 feature	IntersectionFunctionTable	owed
 feature	IndependentBlending	host	The runtime's floor requires `independentBlend`
 feature	RasterSampleCount	lacks sample-positions-8x-default
@@ -84,7 +84,7 @@ feature	ProgramScopeSharedSlot	owed
 feature	ProgramScopeLinked	owed
 feature	GenericPointer	owed
 feature	PostDepthCoverage	case drawn-pdc-post-depth-coverage
-limit	InlinedInstructions	owed
+limit	InlinedInstructions	case fragment-function-of-a-million-calls
 limit	OutputBlocks	owed
 limit	SpirvWords	cost
 limit	WorkUnits	cost
@@ -152,14 +152,14 @@ rt:Limit	BlockLen	native	A program reads the device's own `maxBufferLength`
 rt:Limit	ThreadgroupMemory	native	A program reads the device's own `maxThreadgroupMemoryLength`, and Metal's validation stops a length past it
 rt:Limit	ThreadgroupThreads	native	A program reads the state's own `maxTotalThreadsPerThreadgroup`
 rt:Limit	MeshThreadgroupThreads	native	A program reads the state's own `maxTotalThreadsPerObjectThreadgroup` and `maxTotalThreadsPerMeshThreadgroup`
-rt:Limit	MeshOutputLayers	host ?
+rt:Limit	MeshOutputLayers	case mesh-layers-past-eight
 rt:Limit	DispatchPieces	no-oracle	The least grid past it holds 4e9 threadgroups, which no device ends
 rt:Limit	ObjectThreadgroups	no-oracle
 rt:Limit	IndexRange	consumer
-rt:Limit	TextureSize	host ?
-rt:Limit	DeviceSamplers	host ?
-rt:Limit	LodClampVariants	owed
-rt:Limit	LevelElements	owed
+rt:Limit	TextureSize	case texels-past-two-to-the-27th
+rt:Limit	DeviceSamplers	case samplers-bound-with-as-many-clamps
+rt:Limit	LodClampVariants	case samplers-bound-with-as-many-clamps
+rt:Limit	LevelElements	case textures-written-at-a-computed-level
 rt:Limit	OverlappingCopy	no-oracle
 rt:Limit	MemoryAllocations	host	Every test device holds 2^30 allocations or more
 rt:Limit	HostMemory	consumer
@@ -234,7 +234,7 @@ rt:Gap	SurfaceUsage	consumer
 rt:Gap	RenderPipeline:DepthStencilFormats	case depthstencil-depth-slot
 rt:Gap	RenderPipeline:SampleCount	metal	Metal answers no state for 3 samples (macOS 27.0.1)
 rt:Gap	RenderPipeline:VertexAmplification	owed
-rt:Gap	RenderPipeline:Tessellation	owed
+rt:Gap	RenderPipeline:Tessellation	case states-amplified-or-stepped-for-commands
 rt:Gap	RenderPipeline:SynthesizedStages	none	The runtime's floor requires `bresenhamLines`, so no line is drawn as a band
 rt:Gap	RenderPipeline:Specialization	none	The translator specializes a stage only by the constants a draw sets
 rt:Gap	RenderPipeline:DynamicState	none	The translator asks only for state a draw sets
@@ -257,37 +257,37 @@ rt:Gap	RenderPass:Resolve	no-oracle ?
 rt:Gap	RenderPass:ResolveUsage	consumer	Every kind of texture a Metal program makes has the usage or a resolve image; a texture over the consumer's dma-buf has neither
 rt:Gap	RenderPass:ResolveFilter	case depth-samples-from-each-writer-then-used
 rt:Gap	RenderPass:LateStore	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "Store action for color attachment index 0 must be one of MTLStoreActionMultisampleResolve or MTLStoreActionStoreAndMultisampleResolve"
-rt:Gap	RenderPass:SamplePositions	owed
+rt:Gap	RenderPass:SamplePositions	case depth-at-custom-positions
 rt:Gap	RenderPass:OpenGlMode	host	Every test machine's driver lists `VK_EXT_depth_clip_control` and reports its feature (RADV, ANV, NVIDIA's, lavapipe, MoltenVK, KosmicKrisp); the runtime's test `a_pass_in_opengl_mode_clips_at_minus_w_through_the_pipeline_its_state_was_made_with` meets the refusal on a device made without the extension
 rt:Gap	RenderPass:TextureType	case color-written-in-one-plane-or-face-then-used
-rt:Gap	RenderPass:StoreAction	owed
+rt:Gap	RenderPass:StoreAction	case depth-at-custom-positions
 rt:Gap	RenderPass:ClearFormat	none	Every format of which the runtime makes a target has a clear value: the others get no texture for the usage
 rt:Gap	RenderPass:NoAttachment	host	Every test device renders 16384 texels a side or more, Metal's largest
 rt:Gap	RenderPass:SecondPlane	none	`TextureView:SecondPlane` refuses the view first
-rt:Gap	RenderPass:ArrayLength	host ?
-rt:Gap	RenderPass:ColorAttachments	owed
+rt:Gap	RenderPass:ArrayLength	case vertex-layers-past-a-thousand
+rt:Gap	RenderPass:ColorAttachments	case eight-colors-one-of-two-planes
 rt:Gap	Draw:FillMode	case depth-bias-of-edges
 rt:Gap	Draw:ProvokingVertex	host	Every test device has `VK_EXT_provoking_vertex`, whose cases have no refused row
 rt:Gap	Draw:Viewports	metal	Metal's validation layer refuses none and 17: between 1 and 16 (macOS 27.0.1)
 rt:Gap	Draw:PrimitiveRestartIndex	host	Every test device has `VK_EXT_primitive_restart_index`; a GTX 1060 of the owners' reports has not
 rt:Gap	Draw:PrimitiveRestartInLists	host	Every test device has `VK_EXT_primitive_topology_list_restart`
-rt:Gap	Draw:Viewport	owed
+rt:Gap	Draw:Viewport	case depth-ranges-past-the-viewport
 rt:Gap	Draw:AttachmentFormats	case pass-pipeline-color-unattached-between
-rt:Gap	Draw:FetchedAttachment	owed
+rt:Gap	Draw:FetchedAttachment	case color-fetched-from-a-level-slice-or-plane
 rt:Gap	Draw:DividedBaseInstance	case vertex-step-rate-instances
 rt:Gap	Draw:StencilOutput	case stencil-output
-rt:Gap	Draw:SamplePositions	owed
+rt:Gap	Draw:SamplePositions	case interpolated-at-samples-of-custom-positions
 rt:Gap	Draw:IndirectObjectGrid	case mesh-barrier-indirect-object-reader
 rt:Gap	Draw:VertexStride	consumer
 rt:Gap	Draw:AttachmentRead/StandIn	owed
-rt:Gap	Draw:AttachmentRead/StoredPlane	owed
+rt:Gap	Draw:AttachmentRead/StoredPlane	case target-over-shared-bytes-read-beside-its-draws
 rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops it (macOS 27.0.1): "uses Texture binding at index 0 ... which is also the depth attachment. This may be a conflict as the depth attachment's storeAction == MTLStoreActionStore and depth writes are enabled"
-rt:Gap	Draw:AttachmentRead/ImageWithoutReads	host ?
+rt:Gap	Draw:AttachmentRead/ImageWithoutReads	case target-read-through-a-texture-buffer
 rt:Gap	Draw:AttachmentRead/NoShadowView	none	A texture a function reads has a sampled view and an index, and so a view of the shadow
 rt:Gap	Draw:AttachmentRead/Written	no-oracle	Metal orders no write of a function into a render target against the pass's store of it
-rt:Gap	Draw:AttachmentRead/ObjectRead	owed
-rt:Gap	Draw:AttachmentRead/MeshRead	owed
+rt:Gap	Draw:AttachmentRead/ObjectRead	case attachments-read-beside-their-draws
+rt:Gap	Draw:AttachmentRead/MeshRead	case attachments-read-beside-their-draws
 rt:Gap	Draw:AttachmentRead/SharedImage	case attached-slices-read
 rt:Gap	Draw:AttachmentRead/LayeredShadow	case layered-read-whole-images
-rt:Gap	Draw:AttachmentRead/DepthPlaneShadow	owed
-rt:Gap	StageSize	owed
+rt:Gap	Draw:AttachmentRead/DepthPlaneShadow	case attachments-read-beside-their-draws
+rt:Gap	StageSize	case functions-that-call-twice

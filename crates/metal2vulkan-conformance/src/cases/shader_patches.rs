@@ -8,10 +8,11 @@
 //! | [`BASES`] | `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` of draws from patch and instance bases, plain, through a patch index buffer and from an argument buffer |
 //! | [`LITERAL`] | the first of sixteen control points a quad, whose position lies in a `float3`, and an attribute of the patch |
 //! | [`INDEXED`] | three control points' values of patches drawn in order, and through control-point indices of 16 and 32 bits, each with and without a patch index buffer |
+//! | [`FACTORED`] | the same values through indices of 32 bits, of the patches whose factors, stepped by instance or by patch and instance, are not zero, and of patches whose factors are scaled |
 //!
 //! # Why this family is safe
 //!
-//! Every factor is 1 or 2 and every draw at most three patches of two instances. Each index names a
+//! Every factor is 0, 1 or 2 and every draw at most three patches of two instances. Each index names a
 //! control point the buffer holds. The one loop runs over a patch's control points.
 
 use crate::case::{Abort, Case, Handle};
@@ -23,7 +24,8 @@ use crate::render::{
 use crate::scene::{Bench, Scene};
 use crate::transcript::Element;
 use metal2vulkan::metal::{
-    PixelFormat, TessellationControlPointIndexType, VertexFormat, VertexStepFunction,
+    PixelFormat, TessellationControlPointIndexType, TessellationFactorStepFunction, VertexFormat,
+    VertexStepFunction,
 };
 
 /// The cases' names.
@@ -31,6 +33,7 @@ pub const OPEN: &str = "shader-patch-control-point-count";
 pub const BASES: &str = "shader-patch-draw-bases";
 pub const LITERAL: &str = "shader-patch-sixteen-control-points";
 pub const INDEXED: &str = "shader-patch-control-point-indices";
+pub const FACTORED: &str = "shader-patch-indices-beside-stepped-factors";
 
 /// The notices a pipeline that tessellates announces.
 const TESSELLATED: [Degradation; 3] = [
@@ -54,6 +57,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(Scene::new(BASES, draw_bases).announcing(&TESSELLATED)),
         Box::new(Scene::new(LITERAL, sixteen_control_points).announcing(&TESSELLATED)),
         Box::new(Scene::new(INDEXED, indexed).announcing(&TESSELLATED)),
+        Box::new(Scene::new(FACTORED, factored).announcing(&TESSELLATED)),
     ]
 }
 
@@ -411,5 +415,86 @@ fn indexed(b: &mut Bench<'_>) {
                 Ok(())
             });
         }
+    }
+}
+
+/// Indexed draws of patches 1 and 2 of two instances. A zero factor culls its patch, so the slots
+/// written say whose factors each patch read. No scale culls one: Metal takes only one above zero.
+fn factored(b: &mut Bench<'_>) {
+    use TessellationFactorStepFunction::{Constant, PerInstance, PerPatchAndPerInstance};
+    const FIXTURE: &str = "tess_indexed_patches";
+    /// Eight patches of two instances, four floats each.
+    const LENGTH: usize = 2 * 8 * 16;
+    /// The control points of patches 0 to 2, no two alike.
+    const POINTS: [u32; 9] = [5, 0, 7, 2, 8, 4, 1, 6, 3];
+    let stepped = |step| TessellationState::new().stepping(step);
+    let scales = [Some(1.0f32), Some(2.0)];
+    // The state, the patches the factors keep, the bytes from one instance's factors to the
+    // next's, and the scale of each of the two draws.
+    for (name, state, kept, stride, scales) in [
+        (
+            "by-instance",
+            stepped(PerInstance),
+            vec![0, 1],
+            8,
+            [None; 2],
+        ),
+        (
+            "by-patch-and-instance",
+            stepped(PerPatchAndPerInstance),
+            vec![0, 0, 1, 0, 1, 0],
+            24,
+            [None; 2],
+        ),
+        ("scaled", stepped(Constant).scaled(), vec![1], 0, scales),
+    ] {
+        b.row(name, |b| {
+            let attributes = [VertexAttribute::new(0, VertexFormat::Float, 0, 1)];
+            let layouts = [control_points(1, 4)];
+            let spec = RenderPipelineSpec::tessellating(
+                StageFunction::named(FIXTURE),
+                VertexLayout::new(&attributes, &layouts),
+                state.indexed_by(TessellationControlPointIndexType::UInt32),
+            );
+            let pipeline = b.pipeline(FIXTURE, &spec)?;
+            let out = b.zeroed(LENGTH)?;
+            let values: Vec<f32> = (0..9).map(|at| (100 + at) as f32).collect();
+            let values = b.floats(&values)?;
+            let indices = b.words(&POINTS)?;
+            let factors: Vec<u8> = (kept.iter())
+                .flat_map(|kept| [kept * ONE; 4])
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            let mut steps = vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::vertex_buffer(out, 0),
+                RenderStep::vertex_buffer(values, 1),
+                RenderStep::TessellationFactorBuffer {
+                    buffer: Some(b.buffer(&factors)?),
+                    offset: 0,
+                    instance_stride: stride,
+                },
+            ];
+            for (first, scale) in [1, 2].into_iter().zip(scales) {
+                steps.extend(scale.map(|scale| RenderStep::TessellationFactorScale {
+                    bits: scale.to_bits(),
+                }));
+                steps.push(RenderStep::DrawIndexedPatches {
+                    control_points: 3,
+                    first,
+                    count: 1,
+                    patch_indices: None,
+                    patch_index_offset: 0,
+                    control_point_indices: indices,
+                    control_point_index_offset: 0,
+                    instances: 2,
+                    base_instance: 0,
+                });
+            }
+            b.render(&[into_a_buffer(steps)])?;
+            let points = b.read(out, LENGTH)?;
+            b.shows("points", points, Element::F32, 16);
+            Ok(())
+        });
     }
 }
