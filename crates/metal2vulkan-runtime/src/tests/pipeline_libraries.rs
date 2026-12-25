@@ -33,7 +33,7 @@
 mod on_device {
     use crate::device::lock;
     use crate::floor::{ATTACHMENT_READ_EXTENSIONS, PIPELINE_LIBRARY_EXTENSIONS};
-    use crate::render::{PipelineCall, Raster};
+    use crate::render::{DepthClip, PipelineCall, Raster};
     use crate::tests::command::on_device::{each_device_with, within};
     use crate::tests::draw::on_device::{descriptor, examples, forms, state};
     use crate::tests::fetch::on_device::offers_raster_order;
@@ -380,7 +380,7 @@ mod on_device {
         let points = pipeline(vk::PrimitiveTopology::POINT_LIST, Raster::default());
         assert_eq!(since(), step(false), "{name}: the first draw of points");
         let clamped = Raster {
-            clamp: true,
+            clip: DepthClip::Clamp,
             ..Raster::default()
         };
         let triangles = pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped);

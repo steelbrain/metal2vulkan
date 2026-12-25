@@ -104,8 +104,9 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    BindingStride, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout, OffsetUse, Polygon,
-    Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
+    BindingStride, DepthClip, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout,
+    OffsetUse, Polygon, Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT,
+    TABLES, VERTEX,
 };
 use crate::restart::PrimitiveRestart;
 use crate::ring::Placed;
@@ -1362,7 +1363,7 @@ impl CommandBuffer {
             && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
         let raster = Raster {
             positions: pass.positions.is_some(),
-            open_gl: pass.open_gl,
+            clip: DepthClip::of(false, pass.open_gl),
             ..Raster::default()
         };
         let early = state.early;
@@ -1392,7 +1393,7 @@ impl CommandBuffer {
             set_failed: false,
             past: 0,
             // The first viewport's default depths, 0 to 1.
-            past_open_gl: u16::from(raster.open_gl),
+            past_open_gl: u16::from(raster.clip.open_gl()),
             mapped: 0,
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
@@ -2249,7 +2250,7 @@ impl RenderCommandEncoder {
         let differ = selects && ((depth && !one_range()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
         let mesh = compiled.mesh.is_some();
-        match (depth && self.raster.clamp) || differ || mesh {
+        match (depth && self.raster.clip.clamps()) || differ || mesh {
             true => (Some(DrawKind::Viewport), none),
             false => (None, fold),
         }
@@ -2265,28 +2266,38 @@ impl RenderCommandEncoder {
         })
     }
 
+    /// In a pass in OpenGL mode: its draws take that mode's clip volume but where a depth range of
+    /// it Vulkan takes no form of shows, where they draw as in any other pass. Found where the
+    /// viewports are set, and, while one's range is such a one, with the draws' route.
+    #[cold]
+    fn clip_open_gl(&mut self) {
+        let open_gl = !self.depth_shows(self.past_open_gl);
+        if open_gl != self.raster.clip.open_gl() {
+            self.dirty |= VIEWPORT;
+            self.set_raster(Raster {
+                clip: DepthClip::of(self.raster.clip.clamps(), open_gl),
+                ..self.raster
+            });
+        }
+    }
+
     /// The pipeline state, the viewports or the depth clip mode changed: finds what every draw is
     /// refused for and which twin draws go through ([`route`](Self::route)), the next draw binding
     /// its content again where the latter changed.
     ///
-    /// In a pass in OpenGL mode, its draws take that mode's clip volume but where a depth range of
-    /// it Vulkan takes no form of shows, where they draw as in any other pass.
+    /// In a pass in OpenGL mode it finds as well whether they take that mode's clip volume
+    /// ([`clip_open_gl`](Self::clip_open_gl)).
     fn route_draws(&mut self) {
-        if self.pass.open_gl {
-            let open_gl = !self.depth_shows(self.past_open_gl);
-            if open_gl != self.raster.open_gl {
-                self.dirty |= VIEWPORT;
-            }
-            self.set_raster(Raster {
-                open_gl,
-                ..self.raster
-            });
-        }
         // Viewports within Vulkan's bounds and depths ask for nothing.
-        let plain = self.renders_into && self.mapped | self.past == 0;
+        let plain = self.renders_into && self.mapped | self.past | self.past_open_gl == 0;
         let (refused, fold) = match plain {
             true => (None, Fold::default()),
-            false => self.route(),
+            false => {
+                if self.past_open_gl != 0 {
+                    self.clip_open_gl();
+                }
+                self.route()
+            }
         };
         self.refused = refused;
         if fold != self.fold {
@@ -3312,6 +3323,7 @@ impl RenderCommandEncoder {
         self.past = past(|v| v.znear);
         if self.pass.open_gl {
             self.past_open_gl = past(open_gl_near);
+            self.clip_open_gl();
         }
         self.mapped = mapped;
         self.route_draws();
@@ -3851,7 +3863,7 @@ impl RenderCommandEncoder {
         let profile = self.core.translator.profile();
         let clamp = state::depth_clamp_enable(mode, profile).map_err(Error::translation)?;
         self.set_raster(Raster {
-            clamp,
+            clip: DepthClip::of(clamp, self.raster.clip.open_gl()),
             ..self.raster
         });
         self.route_draws();
@@ -7717,12 +7729,12 @@ impl RenderCommandEncoder {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
                 for (i, at) in viewports[..count].iter_mut().enumerate() {
                     *at = match self.mapped >> i & 1 {
-                        0 => vk_viewport(&self.viewports[i], self.raster.open_gl),
+                        0 => vk_viewport(&self.viewports[i], self.raster.clip.open_gl()),
                         // A viewport twin's vertex function folds the map into its position.
                         _ => {
                             let sides = self.core.limits.viewport_sides();
                             let mapped = mapped(&self.viewports[i], self.pass.area, sides).0;
-                            vk_viewport(&mapped, self.raster.open_gl)
+                            vk_viewport(&mapped, self.raster.clip.open_gl())
                         }
                     };
                     // A depth range twin's folds the range.

@@ -390,7 +390,7 @@ pub(crate) mod on_device {
         CommandDraw, Commands, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::render::Raster;
+    use crate::render::{DepthClip, Raster};
     use crate::tests::allocation_retries::{holds, idle};
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, finished, open_each_device,
@@ -4358,7 +4358,7 @@ pub(crate) mod on_device {
             // A pipeline of another raster state sizes its own shape (the preprocess requirements
             // are queried with the execution's pipeline, the shape's key).
             let clamped = Raster {
-                clamp: true,
+                clip: DepthClip::Clamp,
                 ..Raster::default()
             };
             let other = ok(

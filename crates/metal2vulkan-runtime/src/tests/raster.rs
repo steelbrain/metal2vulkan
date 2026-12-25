@@ -18,8 +18,18 @@
 //! - Under the fill mode of raw value 2 a triangle draws its vertices as points of one pixel where
 //!   the device has `fillModeNonSolid`, whatever `[[point_size]]` its function writes (`psp_point`,
 //!   engine `primitive_sizes_and_positions`), and fills where it does not.
+//! - A raster state is one word, on any host.
 //! - The first draw under each raster state makes one pipeline, a first-use wait of the raster
 //!   site; a later encoder's draw under the same state makes none.
+
+/// Every set of a pipeline state and every draw under a new one compares and copies a `Raster`: in
+/// four bytes it is one word, in five it is five fields, which took
+/// `every_device_sets_and_draws_with_a_four_two_two_texture_alive_within_the_instruction_budget`
+/// over its bar.
+#[test]
+fn a_raster_state_is_one_word() {
+    assert_eq!(std::mem::size_of::<crate::render::Raster>(), 4);
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
