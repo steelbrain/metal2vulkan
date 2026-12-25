@@ -183,6 +183,18 @@ pub const SPOILT: u8 = 0xee;
 /// The rows of [`MemoryProbe::ManagedTexture`]'s texture its blit writes: the lower half.
 pub const LOWER: std::ops::Range<u32> = SIDE / 2..SIDE;
 
+/// The rounds of [`MemoryProbe::TextureAtEvents`]: in each the command buffer fills the texture's
+/// row of the round's number with [`FILL`], signals, waits and reads the texture, and the host
+/// writes the round's texels over every other row while it waits.
+pub const OVER_ROUNDS: usize = 3;
+/// The bytes from a row of that texture to the next, a multiple of every Mac's linear alignment.
+pub const OVER_ROW: usize = 256;
+
+/// The texels the host writes in `round`, the first ones before the commit.
+pub fn over_texels(round: usize) -> Vec<u8> {
+    texels(40 * round as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,16 +242,4 @@ mod tests {
         assert!(!told(FILLED.end));
         assert!(!told(COPIED - 1));
     }
-}
-
-/// The rounds of [`MemoryProbe::TextureAtEvents`]: in each the command buffer fills the texture's
-/// row of the round's number with [`FILL`], signals, waits and reads the texture, and the host
-/// writes the round's texels over every other row while it waits.
-pub const OVER_ROUNDS: usize = 3;
-/// The bytes from a row of that texture to the next, a multiple of every Mac's linear alignment.
-pub const OVER_ROW: usize = 256;
-
-/// The texels the host writes in `round`, the first ones before the commit.
-pub fn over_texels(round: usize) -> Vec<u8> {
-    texels(40 * round as u8)
 }

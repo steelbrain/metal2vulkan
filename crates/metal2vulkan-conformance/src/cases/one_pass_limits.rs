@@ -280,7 +280,8 @@ fn ranges(b: &mut Bench<'_>) {
 }
 
 fn fetched(b: &mut Bench<'_>) {
-    let places: [(_, _, fn(u32) -> AttachmentPlace); 3] = [
+    type Placed = fn(u32) -> AttachmentPlace;
+    let places: [(_, _, Placed); 3] = [
         ("level", TargetShape::chain(2), AttachmentPlace::level),
         ("slice", TargetShape::array(2), AttachmentPlace::slice),
         ("plane", TargetShape::volume(2), AttachmentPlace::plane),
@@ -505,7 +506,7 @@ fn read_shared(b: &mut Bench<'_>) {
     b.row("over-a-buffer-beside-a-depth", |b| {
         const PITCH: u32 = 256;
         let texels: Vec<u32> = (0..PITCH / 4 * SIZE[1])
-            .map(|at| 0xff00_0000 | at * 0x0003_0201)
+            .map(|at| 0xff00_0000 | (at * 0x0003_0201))
             .collect();
         let bytes = b.words(&texels)?;
         let mut request = TextureRequest::read_2d(FORMAT.as_raw(), SIZE[0], SIZE[1])

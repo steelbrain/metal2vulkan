@@ -684,7 +684,7 @@ impl Bench<'_> {
     }
 
     /// A texture over the planes of the surface that `buffer` stands for, which a pass attaches and
-    /// shaders read ([`Side::plane_target`](crate::case::Side::plane_target)).
+    /// shaders read ([`Side::plane_target`]).
     pub fn plane_target(&mut self, buffer: Handle, over: &PlaneTexture) -> Result<Handle, Abort> {
         let mut words = over.ostype.unwrap_or_default().to_vec();
         for word in [over.format, over.size[0], over.size[1], over.plane] {
@@ -701,7 +701,7 @@ impl Bench<'_> {
     }
 
     /// Emit at `name` every byte of the surface `target` lies over
-    /// ([`Side::read_plane`](crate::case::Side::read_plane)), `across` a row.
+    /// ([`Side::read_plane`]), `across` a row.
     pub fn shows_surface(&mut self, name: &str, target: Handle, across: u32) -> Result<(), Abort> {
         let bytes = match &mut self.on {
             On::Paper(_) => return Ok(()),
