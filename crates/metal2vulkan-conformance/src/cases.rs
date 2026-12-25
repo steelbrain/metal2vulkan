@@ -410,6 +410,7 @@ pub mod visibility_counts;
 pub mod visibility_fetches;
 pub mod visibility_targets;
 pub mod visible_tables;
+pub mod volume_frames;
 pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
@@ -709,6 +710,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(table_frames::all()),
         boxed(linked_frames::all()),
         boxed(screen_video::all()),
+        boxed(volume_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
