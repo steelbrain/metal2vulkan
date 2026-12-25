@@ -109,6 +109,7 @@ pub mod draw_facts;
 pub mod draw_state_changes;
 pub mod drawn_mipmaps;
 pub mod drawn_objects;
+pub mod drawn_shapes;
 pub mod drawn_textures;
 pub mod drawn_words;
 pub mod dynamic_libraries;
@@ -146,6 +147,7 @@ pub mod function_bindings;
 pub mod function_constant_setters;
 pub mod function_constants_half3;
 pub mod function_facts;
+pub mod gpu_frames;
 pub mod half_derivatives;
 pub mod half_output_blends;
 pub mod half_read_nans;
@@ -662,6 +664,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(compositor_layers::all()),
         boxed(renderer_passes::all()),
         boxed(video_frames::all()),
+        boxed(gpu_frames::all()),
+        boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
