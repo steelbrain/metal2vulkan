@@ -5,9 +5,11 @@
 //! waits for no submit call inside the driver; a take lands in a unit that joined the pool after
 //! the take found no range, the thread asleep again; and a take goes on with an allocation of its
 //! own before that thread's first pass, while it is inside a free or the cut of an idle recorder's
-//! command buffers, and where the consumer mapped no allocation of that thread's.
+//! command buffers, and where the consumer mapped no allocation of that thread's. That thread makes a
+//! unit that is due before it frees memory given back.
 
-use crate::memory::{GateAt, MakerTest, QUIET_NANOS};
+use crate::memory::{GateAt, Loose, MakerTest, QUIET_NANOS};
+use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
     each_device, each_device_with, finished, stocked, within, Arena, Release, Stocked, PATIENCE,
@@ -258,6 +260,49 @@ fn a_take_beside_a_free_of_the_block_maker_thread_allocates_itself() {
                 device.release_block(block).expect("a release");
             }
         });
+        drop(clock);
+    });
+}
+
+/// Memory given back and a unit due meet the block-maker thread in one pass (held in the one before
+/// by the test's gate, `GateAt::Window`): it makes the unit before its first free begins, so a take
+/// that comes during the free lands in the unit, allocates nothing and waits for nothing.
+#[test]
+fn a_unit_that_is_due_is_made_before_memory_given_back_is_freed() {
+    each_device(|name, _, device| {
+        let core = device.core();
+        let clock = stocked(core).clock;
+        within("a wholly free unit", || {
+            core.pool.stocked(MemoryClass::Shared)
+        });
+        let own = OwnBuffer::make(core, OwnKind::Staging, 4096).expect("a buffer");
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        core.pool.gate(GateAt::Window, (arrived, gate));
+        core.pool.nudge();
+        (at_gate.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: a pass at the gate"));
+        let frees = HeldFrees::new(&core.submit_calls);
+        // SAFETY: nothing used the buffer or its memory, and nothing will.
+        unsafe { core.pool.give_back_loose(Loose::Buffer(own, None)) };
+        let first = whole(name, &device, MemoryClass::Shared);
+        drop(go);
+        within("the block-maker thread held inside its free", || {
+            core.submit_calls.freeing()
+        });
+        let made = core.pool.stocked(MemoryClass::Shared);
+        let before = device.counters().metrics();
+        let second = whole(name, &device, MemoryClass::Shared);
+        let counted = since(&device, &before);
+        drop(frees);
+        assert_eq!(
+            (made, counted),
+            (true, (0, 0)),
+            "{name}: (the unit made before the free, (allocated on this thread, waited for the \
+             unit))"
+        );
+        for block in [first, second] {
+            device.release_block(block).expect("a release");
+        }
         drop(clock);
     });
 }

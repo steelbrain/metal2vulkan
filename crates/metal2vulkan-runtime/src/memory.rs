@@ -3559,11 +3559,12 @@ pub(crate) fn stock(core: &Core) {
 /// internal asked of it and makes it ([`Internal`]), the device's fixed-size ones ahead of the
 /// frees and the makes ahead of need, so an ask made during a make is made after it; it hands on
 /// the objects held for work whose wait is over, all of those there, and only then, or where there
-/// is none, makes or frees memory: it frees one thing given back whose wait is over, an imported or
-/// exported block (then it runs an import's release) or other memory of the device's own, in a
-/// pass that handed no object on; it makes an allocation
-/// of a class that holds no wholly free unit ([`State::whole`]), having the consumer map it before
-/// it joins the pool; and it frees an idle allocation that is due ([`idle_due`]), after the
+/// is none, makes or frees memory, the makes first, as a driver may hold a take's own allocation for
+/// the rest of a free: it makes an allocation of a class that holds no wholly free unit
+/// ([`State::whole`]), having the consumer map it before it joins the pool; it frees one thing given
+/// back whose wait is over, an imported or exported block (then it runs an import's release) or
+/// other memory of the device's own, in a pass that handed no object on; and it frees an idle
+/// allocation that is due ([`idle_due`]), after the
 /// consumer's unmap of it, or a preprocess region or parameter ring block the idle rules of their
 /// own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a further
 /// staging region that is due ([`crate::submit::Work::idle_region`]). Each pass hands on the
@@ -3710,6 +3711,20 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue 'pass;
             }
         }
+        // The units due come before every free of memory below: a driver may hold a take's own
+        // allocation for the rest of a free ([`ALLOCATION_LEN`]), and a take allocates itself where
+        // it finds no unit, so no free begins while a class holds no wholly free unit it can make.
+        // Quiet, the device keeps nothing ahead of need until its next event; and while its
+        // consumer replays it makes nothing, which could land at the addresses a replay asks for. A
+        // class whose last make the consumer's host-memory limit refused waits for the charge to
+        // fall below what that make met.
+        let charge = core.counters.live(Gauge::HostBytes);
+        let wanted =
+            (MemoryClass::ALL.into_iter()).find(|&class| !still && state.owes(class, charge));
+        if let Some(class) = wanted {
+            state = make_unit(&core, state, class);
+            continue;
+        }
         // One piece of memory given back a pass, at most, and none in a pass that handed objects
         // on: the owned blocks first, then the loose memory. The idle rule takes its turn in the
         // same pass, so idle memory goes while releases keep coming.
@@ -3751,17 +3766,6 @@ pub(crate) fn run(core: Arc<Core>) {
             (state, freed) = loose_step(&core, state);
             freed
         };
-        // Quiet, the device keeps nothing ahead of need until its next event; and while its
-        // consumer replays it makes nothing, which could land at the addresses a replay asks for. A
-        // class whose last make the consumer's host-memory limit refused waits for the charge to
-        // fall below what that make met.
-        let charge = core.counters.live(Gauge::HostBytes);
-        let wanted =
-            (MemoryClass::ALL.into_iter()).find(|&class| !still && state.owes(class, charge));
-        if let Some(class) = wanted {
-            state = make_unit(&core, state, class);
-            continue;
-        }
         // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
         // block.
         let pass = match quiet {

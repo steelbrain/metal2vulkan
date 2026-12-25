@@ -299,7 +299,9 @@ in its memory.
   the consumer's next calls. A take of up to 16 MiB that comes while that thread makes the next
   unit waits for it: an allocation of the take's own beside it would take longer, as a driver may
   hold one for the other. The thread makes a unit a take waits for before its other
-  work and beside any submit call. Where the thread is inside a free or another make, or its make
+  work and beside any submit call, and a class's next unit before it frees any memory: on an RTX
+  2080 in a Thunderbolt enclosure (620.85.02) an allocation of 16 MiB begun beside the free of one
+  took 15 to 18 ms at the median, and 3 ms alone. Where the thread is inside a free or another make, or its make
   fails, and for a longer take, the take allocates on the calling thread. A driver may hold the
   device's other calls for the whole of an allocation, longer for more bytes:
   on an RTX 3090 (NVIDIA's Linux driver) a pipeline state's creation beside a Shared allocation's
