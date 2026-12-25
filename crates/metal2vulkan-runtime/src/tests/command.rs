@@ -2080,11 +2080,11 @@ pub(crate) mod on_device {
             f.set_signaled_value(1);
             finished(name, &held);
             assert!(received.try_recv().is_err(), "{name}: 3 is not reached");
-            e.set_signaled_value(3);
+            e.set_signaled_value(4);
             assert_eq!(
                 received.recv_timeout(PATIENCE),
                 Ok((3, 3)),
-                "{name}: a host value"
+                "{name}: a host value past the one asked for"
             );
             drop((e, f, queue, device));
         });

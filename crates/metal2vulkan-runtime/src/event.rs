@@ -313,10 +313,11 @@ impl SharedEvent {
     }
 
     /// `notifyListener:atValue:block:`: runs `listener` on the completion thread once
-    /// [`signaled_value`](Self::signaled_value) reaches `value`, at once where it already has, with
-    /// the event's value then. Metal's block also receives the event; a listener captures what it
-    /// needs. A signal the GPU reaches in the middle of a command buffer runs it then, not at the
-    /// command buffer's end.
+    /// [`signaled_value`](Self::signaled_value) reaches `value`, at once where it already has. It
+    /// is handed `value`, the one asked for and not the event's then, which may have passed it, as
+    /// Metal hands its block (the conformance case `shared-event-listeners`). Metal's block also
+    /// receives the event; a listener captures what it needs. A signal the GPU reaches in the
+    /// middle of a command buffer runs it then, not at the command buffer's end.
     ///
     /// Err: [`Error::Quiesced`] after [`Device::quiesce`], when no listener runs again.
     pub fn notify_listener(
@@ -428,8 +429,8 @@ impl EventInner {
 
     /// In a round of the completion side, which a host wait told the submissions up to `progress`
     /// completed: the signals they carry are seen, and the event's value is the last one's. Wakes
-    /// the host waits it meets, and takes out the listeners the event's value now reaches, with
-    /// that value. Returns whether signals are still pending.
+    /// the host waits it meets, and takes out the listeners the event's value now reaches, each
+    /// with the value it asked for. Returns whether signals are still pending.
     pub(crate) fn observe(&self, progress: u64, fire: &mut Vec<(Listener, u64)>) -> bool {
         let mut state = lock(&self.state);
         if state.see(progress) {
@@ -488,13 +489,13 @@ impl EventState {
         last.is_some()
     }
 
-    /// Takes out the listeners the event's value reaches, each with that value.
+    /// Takes out the listeners the event's value reaches, each with the value it asked for.
     fn take_reached(&mut self, fire: &mut Vec<(Listener, u64)>) {
         let value = self.observed.max(self.floor);
         fire.extend(
             (self.listeners)
                 .extract_if(.., |(at, _)| *at <= value)
-                .map(|(_, listener)| (listener, value)),
+                .map(|(at, listener)| (listener, at)),
         );
     }
 
