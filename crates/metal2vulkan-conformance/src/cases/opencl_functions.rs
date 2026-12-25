@@ -15,7 +15,7 @@
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{Abort, Case, Failure, Input, MetalSource, ShaderSource, Side};
-use crate::opencl_arguments::{OpenClArgument, OpenClDispatch};
+use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Element, Observed, Sites, Value};
 use metal2vulkan_devtools::opencl_functions::{group_copies, Function, Kind, COPIED};
@@ -325,7 +325,8 @@ impl Case for OpenClFunctionCase {
         let dispatch = OpenClDispatch {
             entry: ENTRY,
             arguments: &given,
-            threads: THREADS,
+            range: OpenClRange::line(THREADS),
+            formats: &[],
         };
         let after = crate::case::call(
             sites,

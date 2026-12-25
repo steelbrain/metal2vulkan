@@ -1700,6 +1700,18 @@ impl Side for RtSide<'_> {
         self.reflected_open_cl(library, entry)
     }
 
+    fn open_cl_source(&mut self, _source: &str, bitcode: &[u8]) -> Answer<Handle> {
+        self.library(&ShaderSource {
+            bitcode,
+            air_text: "",
+            entry: "",
+        })
+    }
+
+    fn open_cl_max_threads(&mut self, library: Handle, entry: &str) -> Answer<u64> {
+        self.open_cl_threads(library, entry)
+    }
+
     fn open_cl_dispatch(
         &mut self,
         library: Handle,

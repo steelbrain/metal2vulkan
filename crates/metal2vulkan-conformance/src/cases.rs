@@ -182,6 +182,7 @@ pub mod norm_storage_writes;
 pub mod one_level_filters;
 pub mod opencl_arguments;
 pub mod opencl_functions;
+pub mod opencl_kernels;
 pub mod opencl_types;
 pub mod padded_blends;
 pub mod padded_plane_handles;
@@ -357,6 +358,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(function_bindings::all()),
         boxed(opencl_arguments::all()),
         boxed(opencl_functions::all()),
+        boxed(opencl_kernels::all()),
         boxed(opencl_types::all()),
         boxed(function_facts::all()),
         boxed(library_facts::all()),

@@ -15,8 +15,9 @@ use crate::case::{
     Abort, Answer, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
 };
 use crate::degradation::Degradation;
-use crate::fixture::Fixture;
+use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
+use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::render::{
     Dispatch, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
@@ -85,6 +86,10 @@ impl Case for Scene {
             let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
             shaders.extend(Fixture::new(name).shaders(&entries)?);
         }
+        for (name, entry) in &stated.open_cl {
+            let texts = [RUNTIME_TEXT, OPENCL_C_TEXT];
+            shaders.extend(Fixture::new(name).shaders_of(texts, &[entry])?);
+        }
         Ok(shaders)
     }
 
@@ -119,6 +124,8 @@ struct Stated {
     inputs: Vec<Input>,
     /// The functions each fixture's pipelines name, in the order the scene names them.
     entries: BTreeMap<&'static str, Vec<String>>,
+    /// The entry of each fixture of OpenCL C.
+    open_cl: BTreeMap<&'static str, String>,
     failed: Option<String>,
 }
 
@@ -215,6 +222,134 @@ impl Bench<'_> {
         };
         self.libraries.insert(name, library);
         Ok(library)
+    }
+
+    /// The library of the committed OpenCL C fixture `name`, made once.
+    pub fn open_cl(&mut self, name: &'static str) -> Result<Handle, Abort> {
+        if let Some(held) = self.libraries.get(name) {
+            return Ok(*held);
+        }
+        let not_read = |why: String| Abort {
+            at: name.to_owned(),
+            failure: crate::case::Failure::named("FixtureNotRead", why),
+        };
+        let fixture = Fixture::new(name);
+        let source = fixture.text(OPENCL_C_TEXT).map_err(not_read)?;
+        let library = match &mut self.on {
+            On::Paper(stated) => {
+                let module = fixture.text(RUNTIME_TEXT).map_err(not_read)?;
+                for (kind, text) in [("air", &module), ("open-cl", &source)] {
+                    let at = format!("{kind}:{name}");
+                    stated.inputs.push(Input::bytes(at, text.as_bytes()));
+                }
+                stated.open_cl.insert(name, open_cl_entry(name));
+                Handle(self.libraries.len() as u32)
+            }
+            On::Side { side, .. } => {
+                let bitcode = fixture.bitcode().map_err(not_read)?;
+                (side.open_cl_source(&source, &bitcode)).map_err(|failure| Abort {
+                    at: name.to_owned(),
+                    failure,
+                })?
+            }
+        };
+        self.libraries.insert(name, library);
+        Ok(library)
+    }
+
+    /// Emit at `name` the functions the library of the OpenCL C fixture `fixture` names.
+    pub fn shows_open_cl_functions(
+        &mut self,
+        name: &str,
+        fixture: &'static str,
+    ) -> Result<(), Abort> {
+        let library = self.open_cl(fixture)?;
+        let facts = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.library_facts(library),
+        };
+        let facts = facts.map_err(|failure| self.stopped(name, failure))?;
+        self.shows_value(name, Value::Lines(facts.function_names));
+        Ok(())
+    }
+
+    /// Emit at `name` what the reflection of `fixture`'s kernel, in a pipeline of OpenCL mode, says
+    /// of each binding.
+    pub fn shows_open_cl_bindings(
+        &mut self,
+        name: &str,
+        fixture: &'static str,
+    ) -> Result<(), Abort> {
+        let library = self.open_cl(fixture)?;
+        let bindings = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.open_cl_bindings(library, &open_cl_entry(fixture)),
+        };
+        let bindings = bindings.map_err(|failure| self.stopped(name, failure))?;
+        if let On::Side { held, .. } = &mut self.on {
+            held.push(crate::function_bindings::bindings_node(name, &bindings));
+        }
+        Ok(())
+    }
+
+    /// Emit at `name` the most threads a threadgroup of `fixture`'s kernel takes, in a pipeline of
+    /// OpenCL mode.
+    pub fn shows_open_cl_max_threads(
+        &mut self,
+        name: &str,
+        fixture: &'static str,
+    ) -> Result<(), Abort> {
+        let library = self.open_cl(fixture)?;
+        let threads = match &mut self.on {
+            On::Paper(_) => return Ok(()),
+            On::Side { side, .. } => side.open_cl_max_threads(library, &open_cl_entry(fixture)),
+        };
+        let threads = threads.map_err(|failure| self.stopped(name, failure))?;
+        self.shows_value(name, Value::Uint(threads));
+        Ok(())
+    }
+
+    /// `fixture`'s kernel over `range`, `arguments` bound in its order: the bytes each pointer's
+    /// buffer holds after. `formats` are the images' data types and orders
+    /// ([`OpenClDispatch::formats`]).
+    pub fn open_cl_run(
+        &mut self,
+        fixture: &'static str,
+        arguments: &[OpenClArgument],
+        range: OpenClRange,
+        formats: &[u32],
+    ) -> Result<Vec<Vec<u8>>, Abort> {
+        let library = self.open_cl(fixture)?;
+        let mut words = range.words();
+        words.extend(formats.iter().flat_map(|word| word.to_le_bytes()));
+        for argument in arguments {
+            words.extend(argument.words());
+        }
+        let before = (arguments.iter())
+            .filter_map(|argument| match argument {
+                OpenClArgument::Pointer(bytes) => Some(bytes.clone()),
+                _ => None,
+            })
+            .collect();
+        self.make("open-cl-dispatch", &words, before, |side| {
+            side.open_cl_dispatch(
+                library,
+                &OpenClDispatch {
+                    entry: &open_cl_entry(fixture),
+                    arguments,
+                    range,
+                    formats,
+                },
+            )
+        })
+    }
+
+    /// The end of the row at `name` for `failure`.
+    fn stopped(&self, name: &str, failure: crate::case::Failure) -> Abort {
+        Abort {
+            at: format!("{}/{name}", self.row),
+            failure,
+        }
     }
 
     /// Note that a pipeline runs `entries` of `fixture`.
@@ -536,6 +671,12 @@ impl Bench<'_> {
         })])?;
         self.read(into, length)
     }
+}
+
+/// The name Metal's compiler gives the kernel of the OpenCL C fixture `name`, which is the file's.
+fn open_cl_entry(name: &str) -> String {
+    let kernel = name.rsplit('/').next().unwrap_or(name);
+    format!("__entry_{kernel}")
 }
 
 /// The words a depth/stencil state fingerprints as.

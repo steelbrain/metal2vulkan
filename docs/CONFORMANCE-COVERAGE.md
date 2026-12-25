@@ -14,9 +14,9 @@ The suite reaches Metal through `objc2-metal`, whose Rust name for a binding is 
 
 Its limits, measured rather than asserted:
 
-- **2112 of 2224 call sites** in the Metal leg resolve to an item of the SDK. 22 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
+- **2118 of 2233 call sites** in the Metal leg resolve to an item of the SDK. 22 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
 - **3 call sites send a selector `objc2-metal` binds on no Metal type at all**, so they are an item of no Metal container and there is no count for them to cost: `alloc`, `class`, which are `NSObject`'s.
-- **26 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `detachBacking`, `fillTexture:level:slice:region:bytes:length:`, `newFunctionWithPluginData:bitcodeType:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setClipDistanceEnableMask:`, `setDepthStencilWriteDisabled:`, `setFragmentDepthCompareClampMask:`, `setFramebufferOnly:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setTwoSideEnabled:`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
+- **28 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `detachBacking`, `fillTexture:level:slice:region:bytes:length:`, `newFunctionWithPluginData:bitcodeType:`, `setAdditionalCompilerArguments:`, `setAlphaTestEnabled:`, `setAlphaTestFunction:`, `setAlphaTestReferenceValue:`, `setClipDistanceEnableMask:`, `setDepthStencilWriteDisabled:`, `setFragmentDepthCompareClampMask:`, `setFramebufferOnly:`, `setLineWidth:`, `setLogicOperation:`, `setLogicOperationEnabled:`, `setOpenCLModeEnabled:`, `setOpenGLModeEnabled:`, `setPointCoordLowerLeft:`, `setPointSizeOutputVS:`, `setPrimitiveRestartEnabled:`, `setPrimitiveRestartEnabled:index:`, `setProvokingVertexMode:`, `setRotation:`, `setSampleCoverage:`, `setSampleCoverageInvert:`, `setSampleMask:`, `setSourceLanguage:`, `setTwoSideEnabled:`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **24 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
 - **0 call sites typed to a receiver that does not bind the selector sent to it.** The generator fails rather than writing this document if any does, which is what keeps the typing from quietly counting the wrong item.
 - **87 of the map's implemented rows are a container's own**: the `class`, `protocol` and `category` rows, whose name is the container's and not a selector's. No call site can resolve to one, because `objc2-metal` binds no selector by that name, so these are credited by the suite **messaging** the type instead — a call whose receiver is the container or a subtype of it — under the same gate and the same family attribution as the selector it sends.
@@ -41,11 +41,11 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 403 |
 | of those exercised, a case reaching it loosens some site | 310 |
-| case modules | 292 |
-| committed recordings | 2096 |
+| case modules | 293 |
+| committed recordings | 2099 |
 | of those, our side answers nothing of the case on any venue | 119 |
-| distinct SDK items the Metal leg reaches, of any status | 914 |
-| of those, reached only where this cannot name the family | 1 |
+| distinct SDK items the Metal leg reaches, of any status | 916 |
+| of those, reached only where this cannot name the family | 3 |
 
 A tolerance names a **site of a transcript**, not an item, so the two rows of cases that loosen nothing and something are read as written: a case that loosens one site of its own transcript may compare every other field of it exactly, and this derivation cannot tell which of a case's fields came from which Metal call. Where the distinction matters, read the case.
 
@@ -384,13 +384,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 292 |
-| committed recordings | 2096 |
+| case modules | 293 |
+| committed recordings | 2099 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1582 |
-| cases whose Metal answer is `metal_run` | 1982 |
+| cases running a committed shader fixture | 1585 |
+| cases whose Metal answer is `metal_run` | 1985 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
@@ -399,14 +399,14 @@ An implemented container no case's Metal leg touches. These are the families of 
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute`, `Ulps` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
-| `Side` methods (the suite's whole device vocabulary) | 157 |
-| `Side` methods the Metal leg reaches an SDK item through | 149 |
+| `Side` methods (the suite's whole device vocabulary) | 159 |
+| `Side` methods the Metal leg reaches an SDK item through | 151 |
 | SDK items a case's Metal leg reaches, median | 62 |
 | the same, least and most | 0 and 215 |
-| Metal call sites in the leg | 2224 |
-| distinct selectors the leg sends | 754 |
-| of those, resolved to an item of the coverage map | 725 |
-| oracles the recordings name | `apple-m3-max` ×2096 |
+| Metal call sites in the leg | 2233 |
+| distinct selectors the leg sends | 758 |
+| of those, resolved to an item of the coverage map | 727 |
+| oracles the recordings name | `apple-m3-max` ×2099 |
 
 ## By family
 
@@ -561,6 +561,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `one_level_filters` | 2 | 2 | 0 | every field | 57 |
 | `opencl_arguments` | 8 | 8 | 0 | every field | 88 |
 | `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 88 |
+| `opencl_kernels` | 3 | 3 | 0 | every field | 0 |
 | `opencl_types` | 3 | 3 | 0 | every field | 67 |
 | `padded_blends` | 17 | 17 | 0 | every field | 128 |
 | `padded_plane_handles` | 3 | 3 | 0 | every field | 162 |
@@ -2099,6 +2100,8 @@ An item the Metal leg calls that no case module was found to reach: a `Side` met
 | item | status |
 |---|---|
 | the header's free functions `MTLCreateSystemDefaultDevice` | implemented |
+| `MTLCompileOptions` `languageVersion` | out of scope |
+| `MTLDevice` `newLibraryWithSource:options:error:` | out of scope |
 
 ## Called, not in the coverage map
 
@@ -2108,6 +2111,7 @@ The Metal leg sends these selectors to a receiver this typed, and `scripts/metal
 |---|---|
 | `MTLBinaryArchiveDescriptor` | `new` |
 | `MTLCommandQueueDescriptor` | `new` |
+| `MTLCompileOptions` | `new` |
 | `MTLComputePipelineDescriptor` | `new` |
 | `MTLDepthStencilDescriptor` | `new` |
 | `MTLFunctionConstantValues` | `new` |

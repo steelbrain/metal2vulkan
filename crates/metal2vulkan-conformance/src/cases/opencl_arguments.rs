@@ -21,7 +21,7 @@
 //! has, each bound to a buffer of its own, and the kernel reads and writes inside them.
 
 use crate::case::{call, Abort, Case, Failure, Input, MetalSource, ShaderSource, Side};
-use crate::opencl_arguments::{words, OpenClArgument, OpenClDispatch};
+use crate::opencl_arguments::{words, OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::transcript::{Sites, Value};
 use metal2vulkan_devtools::opencl_arguments::{
@@ -149,7 +149,8 @@ impl Case for OpenClArgumentsCase {
         let dispatch = OpenClDispatch {
             entry: ENTRY,
             arguments: &given,
-            threads: THREADS,
+            range: OpenClRange::line(THREADS),
+            formats: &[],
         };
         let of = |bytes: &Vec<u8>| {
             let words = words(bytes).into_iter().map(u64::from);

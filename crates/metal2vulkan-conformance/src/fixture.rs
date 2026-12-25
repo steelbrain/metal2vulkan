@@ -35,6 +35,9 @@ pub const RUNTIME_TEXT: &str = ".ll";
 /// The extension of the text Metal's own assembler reads.
 pub const METAL_TEXT: &str = ".air.ll";
 
+/// The extension of a kernel's OpenCL C, which Metal's side compiles.
+pub const OPENCL_C_TEXT: &str = ".cl";
+
 /// A committed fixture, by its name without an extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fixture {
@@ -78,8 +81,17 @@ impl Fixture {
     /// The fixture's two texts as a recording names them, for each of `entries` in turn: a case
     /// whose shaders these are is fingerprinted by them.
     pub fn shaders(&self, entries: &[&str]) -> Result<Vec<ShaderRef>, String> {
+        self.shaders_of([RUNTIME_TEXT, METAL_TEXT], entries)
+    }
+
+    /// [`Fixture::shaders`] of the texts `extensions` name.
+    pub fn shaders_of(
+        &self,
+        extensions: [&str; 2],
+        entries: &[&str],
+    ) -> Result<Vec<ShaderRef>, String> {
         let mut texts = Vec::with_capacity(2);
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
+        for extension in extensions {
             texts.push((
                 format!("{}{extension}", self.name),
                 crate::sha256_hex(self.text(extension)?.as_bytes()),

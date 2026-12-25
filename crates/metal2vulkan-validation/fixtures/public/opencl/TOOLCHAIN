@@ -1,0 +1,3 @@
+metal: Apple metal version 32023.921 (metalfe-32023.921.5)
+macos: 27.0.1
+llvm-dis: Homebrew LLVM version 21.1.8

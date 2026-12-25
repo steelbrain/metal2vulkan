@@ -4342,6 +4342,15 @@ impl Side for MetalSide {
         self.reflected_open_cl(library, entry)
     }
 
+    fn open_cl_source(&mut self, source: &str, _bitcode: &[u8]) -> Answer<Handle> {
+        self.compiled_open_cl(source)
+    }
+
+    fn open_cl_max_threads(&mut self, library: Handle, entry: &str) -> Answer<u64> {
+        let (state, _) = self.open_cl_pipeline(library, entry)?;
+        Ok(state.maxTotalThreadsPerThreadgroup() as u64)
+    }
+
     fn open_cl_dispatch(
         &mut self,
         library: Handle,

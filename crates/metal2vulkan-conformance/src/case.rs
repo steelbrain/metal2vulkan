@@ -2111,6 +2111,14 @@ side! { pub trait Side {
         entry: &str,
     ) -> Answer<Vec<crate::function_bindings::BindingFacts>>;
 
+    /// The library of `source`, OpenCL C of our own: on Metal's side what Metal's compiler makes of
+    /// the text as Apple's OpenCL has it compiled, on the runtime's of `bitcode`, the module that
+    /// compiler made of it.
+    fn open_cl_source(&mut self, source: &str, bitcode: &[u8]) -> Answer<Handle>;
+
+    /// `maxTotalThreadsPerThreadgroup` of the pipeline of OpenCL mode of `library`'s `entry`.
+    fn open_cl_max_threads(&mut self, library: Handle, entry: &str) -> Answer<u64>;
+
     /// A pipeline of OpenCL mode of `library`'s kernel ([`crate::opencl_arguments`]), its arguments
     /// bound where the side's own reflection puts them, dispatched and waited for: the bytes each
     /// pointer's buffer holds after, in the kernel's order.
