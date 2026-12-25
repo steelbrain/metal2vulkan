@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "case": "fixture-forms-level-queries",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/level_queries.ll",
+      "entry": "level_of_a_depth_texture",
+      "source_sha256": "4f7d0c09b9ac169725b97410fe3e400235172b6a9957ae4546e3bbfde6d76880"
+    },
+    {
+      "fixture": "forms/level_queries.air.ll",
+      "entry": "level_of_a_depth_texture",
+      "source_sha256": "a9933c66d26c1aa00c8dd5d5572e45b3e63e1bf4dc7f6d7073761e9d9d875696"
+    },
+    {
+      "fixture": "forms/level_queries.ll",
+      "entry": "level_through_a_biased_sampler",
+      "source_sha256": "4f7d0c09b9ac169725b97410fe3e400235172b6a9957ae4546e3bbfde6d76880"
+    },
+    {
+      "fixture": "forms/level_queries.air.ll",
+      "entry": "level_through_a_biased_sampler",
+      "source_sha256": "a9933c66d26c1aa00c8dd5d5572e45b3e63e1bf4dc7f6d7073761e9d9d875696"
+    },
+    {
+      "fixture": "forms/level_queries.ll",
+      "entry": "levels_of_every_shape",
+      "source_sha256": "4f7d0c09b9ac169725b97410fe3e400235172b6a9957ae4546e3bbfde6d76880"
+    },
+    {
+      "fixture": "forms/level_queries.air.ll",
+      "entry": "levels_of_every_shape",
+      "source_sha256": "a9933c66d26c1aa00c8dd5d5572e45b3e63e1bf4dc7f6d7073761e9d9d875696"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4f7d0c09b9ac169725b97410fe3e400235172b6a9957ae4546e3bbfde6d76880"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9933c66d26c1aa00c8dd5d5572e45b3e63e1bf4dc7f6d7073761e9d9d875696"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a depth texture's level in a kernel",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdf0264a9db205e1fc8321355d44ab810cfc3a8ea07018baa33f9d388cbe151d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a level through a sampler with a bias",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8d2b65997937bade17428c31a5881855c842826d963fc9819fdf9a9d7d70c678"
+                        }
+                      }
+                    },
+                    {
+                      "name": "every other shape's levels under a clamp, with a bias and without",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e58f6e144b4a88a8e7c8ba677c3006b751dd670e5a5d1d0fee92480df4697d78"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a depth texture's level in a kernel",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a level through a sampler with a bias",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "every other shape's levels under a clamp, with a bias and without",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADAPwAAAAAAAMA/AAAAAAAAwD8AAAAAAADAPwAAAAAAAMA/AAAAAAAAwD8AAAAAAADAPwAAAAAAAMA/AAAAAAAAwD8AAAAAAADAPwAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 112
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 28,
+                            "row_pitch": 112,
+                            "rows": 1,
+                            "image_pitch": 112,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

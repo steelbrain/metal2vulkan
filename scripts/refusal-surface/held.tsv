@@ -26,7 +26,6 @@ feature	DescriptorCount	host ?
 feature	Float64Arithmetic	host ?
 feature	Format	case argb8-targets-destination-alpha
 feature	DivergentImplicitLod	owed
-feature	ImplicitLodOutsideFragment	owed
 feature	MinLodClamp	host ?
 feature	TexelOffset	host ?
 feature	GatherExtended	host ?

@@ -5,8 +5,7 @@
 //! from the word of the resource ID its slot pushes (`PushField::SlotGuestBase`): 0 where the word
 //! states no mip filter, else the level a nearest mip filter reads at `lodMinClamp`
 //! (`SamplerWord::LEVEL_MIN`), with no specialization; a constexpr sampler's is a constant, in
-//! sixty-fourths of its `half` clamp. No query asks the device (`OpImageQueryLod`). A depth
-//! texture's query was not measured and is refused.
+//! sixty-fourths of its `half` clamp. No query asks the device (`OpImageQueryLod`).
 //!
 //! The values are checked by the fixture's authored cases on Metal; here the structure.
 
@@ -20,8 +19,9 @@ use crate::pipeline::testing::{
 use crate::spirv::testing::committed_profiles;
 
 /// The kernels, which compile on every profile.
-const KERNELS: [&str; 11] = [
+const KERNELS: [&str; 12] = [
     "lod_2d",
+    "lod_depth",
     "lod_2d_array",
     "lod_3d",
     "lod_cube",
@@ -83,10 +83,9 @@ const OP_IMAGE_QUERY_LEVELS: u16 = crate::spv::Op::ImageQueryLevels as u16;
 
 /// Every kernel compiles and passes L3 on every committed profile, and the vertex function where
 /// the profile lets a vertex function store (it writes its levels to a buffer; elsewhere it is
-/// refused for that, not for its query); the depth texture's query is refused, typed, on every
-/// profile.
+/// refused for that, not for its query).
 #[test]
-fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
+fn every_query_compiles_on_every_profile() {
     let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in KERNELS {
@@ -111,14 +110,6 @@ fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
                 "lod_vertex on {stem}"
             ),
             Err(e) => panic!("lod_vertex on {stem}: {e}"),
-        }
-        match compile(&bc, "lod_depth", &p) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (Feature::ImplicitLodOutsideFragment, Needs::NotImplemented),
-                "{stem}"
-            ),
-            other => panic!("lod_depth on {stem}: {:?}", other.map(|_| ())),
         }
     }
 }

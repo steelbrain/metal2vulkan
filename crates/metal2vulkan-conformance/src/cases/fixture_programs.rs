@@ -82,7 +82,11 @@ const NOTICES: &[(Degradation, &[&str])] = &[
     ),
     (
         Degradation::RestrictedDepthUpload,
-        &["fixture-rows", "fixture-sampling"],
+        &[
+            "fixture-forms-level-queries",
+            "fixture-rows",
+            "fixture-sampling",
+        ],
     ),
     (
         Degradation::SwizzledOpaqueBlackBorder,

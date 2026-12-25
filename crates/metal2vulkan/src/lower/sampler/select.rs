@@ -2,7 +2,7 @@
 //! operand legality per profile, and the texture's use.
 
 use crate::air::abi::{AddressMode, Coordinates, Filter, MipFilter, SamplerState};
-use crate::air::intrinsics::{ImageDim, ImageShape, LodMode, TexOp, TexRole, Texture};
+use crate::air::intrinsics::{ImageDim, LodMode, TexOp, TexRole, Texture};
 use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
@@ -231,37 +231,12 @@ pub(crate) fn argument_form(
     Ok(Some((words, super::constexpr::word(words)?)))
 }
 
-/// Refuse an LOD query outside a fragment function where Metal's answer was not measured: in a
-/// stage other than a kernel or a vertex function, or of a texture other than a 2D, 2D-array, 3D,
-/// or cube one of `float` texels.
-fn query_level_measured(cx: &SelectCx<'_>, shape: ImageShape, integer: bool) -> Result<(), Error> {
-    let stage = matches!(cx.stage, Stage::Kernel | Stage::Vertex);
-    let texture = !shape.depth
-        && !shape.ms
-        && !integer
-        && match shape.dim {
-            ImageDim::D2 | ImageDim::D3 => true,
-            ImageDim::Cube => !shape.array,
-            ImageDim::D1 | ImageDim::Buffer => false,
-        };
-    if stage && texture {
-        Ok(())
-    } else {
-        Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into())
-    }
-}
-
 /// The level a clamped LOD query outside a fragment function answers through `sampler` before the
 /// texture's last level bounds it: a constexpr sampler's from its state, a runtime slot's by the
-/// word of its pushed resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its clamp in no table the
-/// function reads, so its query is not implemented.
-fn query_min_level(
-    cx: &mut SelectCx<'_>,
-    shape: ImageShape,
-    integer: bool,
-    sampler: SamplerArg,
-) -> Result<MinLevel, Error> {
-    query_level_measured(cx, shape, integer)?;
+/// word of its pushed resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its
+/// clamp in no table the function reads: its query answers the first level, one of the answers MSL
+/// leaves open.
+fn query_min_level(cx: &SelectCx<'_>, sampler: SamplerArg) -> Result<MinLevel, Error> {
     match sampler {
         SamplerArg::Static(SamplerRef::Constexpr(words), _) => Ok(MinLevel::Const(
             super::constexpr::query_min_level(&super::state_of(words)?)?,
@@ -272,9 +247,7 @@ fn query_min_level(
                 false => Err(cx.invariant("an unplanned sampler slot")),
             }
         }
-        SamplerArg::Heap(_) => {
-            Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into())
-        }
+        SamplerArg::Heap(_) => Ok(MinLevel::Const(0)),
     }
 }
 
@@ -1736,14 +1709,12 @@ fn select_one(
         TexOp::CalculateLod { clamped } if fragment => {
             (SampleOp::Lod { clamped }, None, None, true)
         }
-        // MSL leaves `calculate_*_lod` undefined outside a fragment function (MSL 6.13); Metal's
-        // answer was measured, and is the query's own level.
+        // MSL leaves `calculate_*_lod` undefined outside a fragment function (MSL 6.13), of every
+        // texture; the answer is the one Metal gives.
         TexOp::CalculateLod { clamped } => {
-            let min = if clamped {
-                Some(query_min_level(cx, shape, integer, sampler)?)
-            } else {
-                query_level_measured(cx, shape, integer)?;
-                None
+            let min = match clamped {
+                true => Some(query_min_level(cx, sampler)?),
+                false => None,
             };
             (SampleOp::QueryLevel { min }, None, None, false)
         }

@@ -126,12 +126,10 @@ pub fn state_of(words: [u64; 2]) -> Result<SamplerState, Error> {
 /// The level, in sixty-fourths, a clamped LOD query outside a fragment function answers through
 /// constexpr sampler `s` before the texture's last level bounds it:
 /// `metal::sampler::query_min_level` of its descriptor, its `lod_clamp` minimum a `half`'s value
-/// as Metal reads it (`lod_clamp(0.3, 4)` answered 19/64). A level bias of its
-/// own is not measured.
+/// as Metal reads it (`lod_clamp(0.3, 4)` answered 19/64). A level bias of its own changes
+/// nothing: the level it is added to is that of a coordinate that does not change, below every
+/// clamp.
 pub fn query_min_level(s: &SamplerState) -> Result<u32, Error> {
-    if s.lod_bias.to_f32() != 0.0 {
-        return Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into());
-    }
     Ok(crate::metal::sampler::query_min_level(&descriptor(s)?))
 }
 

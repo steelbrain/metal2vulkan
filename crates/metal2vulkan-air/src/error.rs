@@ -778,8 +778,6 @@ pub enum Feature {
     Format,
     /// Divergent implicit-LOD sampling or LOD query through a multi-candidate handle.
     DivergentImplicitLod,
-    /// Implicit-LOD sampling outside fragment.
-    ImplicitLodOutsideFragment,
     /// `min_lod_clamp` without `shaderResourceMinLod`.
     MinLodClamp,
     /// A texel offset the device cannot apply: outside its range, dynamic without the features

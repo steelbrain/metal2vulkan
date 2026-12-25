@@ -4481,7 +4481,8 @@ named states the rule in full.
 - **A kernel's or vertex function's `calculate_clamped_lod` through a sampler argument answers
   from the sampler's resource ID word** under the identity domains (the runtime): 0 where the
   sampler has no mip filter, else the level a nearest mip filter reads at its `lodMinClamp`,
-  bounded by the texture's last level; `calculate_unclamped_lod` there answers 0. The MSL
+  bounded by the texture's last level; `calculate_unclamped_lod` there answers 0. A sampler of an
+  argument buffer states its `lodMinClamp` in no table the function reads: both answer 0. The MSL
   specification leaves both undefined outside a fragment function (section 6.13, "otherwise, the
   behavior is undefined"). An Apple M3 Max and an M4 were measured to answer the same, except
   under a linear mip filter with an `lodMinClamp` between whole levels, where they answer the

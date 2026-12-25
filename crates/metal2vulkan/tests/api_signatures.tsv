@@ -7949,7 +7949,6 @@ variant	metal2vulkan-air::error::Feature::HandleAsPointer	HandleAsPointer
 variant	metal2vulkan-air::error::Feature::IdentityDomains	IdentityDomains
 variant	metal2vulkan-air::error::Feature::ImageAtomics	ImageAtomics
 variant	metal2vulkan-air::error::Feature::Imageblocks	Imageblocks
-variant	metal2vulkan-air::error::Feature::ImplicitLodOutsideFragment	ImplicitLodOutsideFragment
 variant	metal2vulkan-air::error::Feature::IndependentBlending	IndependentBlending
 variant	metal2vulkan-air::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan-air::error::Feature::InlineAsm	InlineAsm
@@ -10097,7 +10096,6 @@ variant	metal2vulkan::error::Feature::HandleAsPointer	HandleAsPointer
 variant	metal2vulkan::error::Feature::IdentityDomains	IdentityDomains
 variant	metal2vulkan::error::Feature::ImageAtomics	ImageAtomics
 variant	metal2vulkan::error::Feature::Imageblocks	Imageblocks
-variant	metal2vulkan::error::Feature::ImplicitLodOutsideFragment	ImplicitLodOutsideFragment
 variant	metal2vulkan::error::Feature::IndependentBlending	IndependentBlending
 variant	metal2vulkan::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan::error::Feature::InlineAsm	InlineAsm
