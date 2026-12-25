@@ -595,12 +595,29 @@ impl Held {
 struct HeldList {
     list: Vec<Held>,
     first: HashMap<(u8, usize), usize>,
+    /// The places of the device copies of each block, by its address, which they keep.
+    copies: HashMap<usize, Vec<usize>>,
 }
 
 impl HeldList {
     fn push(&mut self, held: Held) {
-        self.first.entry(held.key()).or_insert(self.list.len());
+        let at = self.list.len();
+        self.first.entry(held.key()).or_insert(at);
+        if let Held::Copy(copy) = &held {
+            (self.copies.entry(copy.block_address()).or_default()).push(at);
+        }
         self.list.push(held);
+    }
+
+    /// Where a Managed buffer's device copy in `block` first came, and whether nothing else holds
+    /// any such copy, their buffers gone: None where it keeps none.
+    fn copies(&self, block: &Arc<Block>) -> Option<(usize, bool)> {
+        let copies = self.copies.get(&(Arc::as_ptr(block) as usize))?;
+        let alone = (copies.iter()).all(|&at| match &self.list[at] {
+            Held::Copy(copy) => Arc::strong_count(copy) == 1,
+            Held::Block(_) | Held::Texture(_) => false,
+        });
+        Some((*copies.first()?, alone))
     }
 
     /// Where `held` first came: None where it keeps no such object.
@@ -2068,10 +2085,21 @@ impl Work {
 
     /// The consumer released `block`: where an upload not yet submitted holds it, the release is
     /// a held one ([`release`](Self::release)), and its length counts against their
-    /// [`UPLOAD_BYTES`].
+    /// [`UPLOAD_BYTES`]. An upload holds it for a fill of its own or, where a Managed buffer's
+    /// device copy lies in it, for the zeros of that copy; while such a buffer lives, its block
+    /// stays whatever goes, so the release sends nothing and its length counts alone.
     pub(crate) fn release_block(&self, core: &Core, block: &Arc<Block>) {
         let len = block.memory.len;
-        if self.release(core, &Held::Block(Arc::clone(block)), len) {
+        let held = Held::Block(Arc::clone(block));
+        let mut lives = false;
+        let sent = self.released_at(core, len, |upload| {
+            let own = upload.position(&held);
+            let copies = upload.copies(block);
+            lives |= copies.is_some_and(|(_, alone)| !alone);
+            let alone = copies.and_then(|(at, alone)| alone.then_some(at));
+            own.into_iter().chain(alone).min()
+        });
+        if sent || lives {
             self.released(len);
         }
     }
@@ -2085,11 +2113,21 @@ impl Work {
     /// ([`flush`](Self::flush)), so what they hold is freed once they complete, with no later
     /// call.
     pub(crate) fn release(&self, core: &Core, held: &Held, bytes: u64) -> bool {
+        self.released_at(core, bytes, |upload| upload.position(held))
+    }
+
+    /// [`release`](Self::release) of what `at` finds the first place of among what an upload keeps.
+    fn released_at(
+        &self,
+        core: &Core,
+        bytes: u64,
+        mut at: impl FnMut(&HeldList) -> Option<usize>,
+    ) -> bool {
         let mut state = self.lock();
         let mut holds = false;
         let mut starts = false;
         for upload in state.unsent() {
-            if let Some(at) = upload.held.position(held) {
+            if let Some(at) = at(&upload.held) {
                 holds = true;
                 starts |= at >= upload.met;
             }

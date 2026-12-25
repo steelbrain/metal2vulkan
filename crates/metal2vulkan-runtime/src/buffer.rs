@@ -135,6 +135,11 @@ impl DeviceCopy {
         self.block.memory.range(self.offset + offset)
     }
 
+    /// The address of the copy's block, which no other block has while the copy lives.
+    pub(crate) fn block_address(&self) -> usize {
+        Arc::as_ptr(&self.block) as usize
+    }
+
     /// The copy block's memory.
     pub(crate) fn memory(&self) -> &Memory {
         &self.block.memory

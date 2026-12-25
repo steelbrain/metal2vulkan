@@ -4842,9 +4842,12 @@ same colour with the larger mantissas.
   texture or a block they hold
   submits them at once, with no wait, so its memory goes back once they complete, with no later
   call, as Metal frees a released resource once no work uses it: at most one submission more for
-  each upload that holds a released object. `Metrics::held_releases` and `held_release_bytes` count
-  every release they held, and `held_release_starts` those that were the first since they came to
-  hold the object, each a submission it started. While a queue has room on the device's `VkQueue`,
+  each upload that holds a released object. A block they hold for a Managed buffer's device copy
+  goes so where that buffer is gone at the block's release; where it lives, the release submits
+  nothing, the block goes back with a later submission, and its bytes count against the 64 MiB.
+  `Metrics::held_releases` and `held_release_bytes` count every release they held, and
+  `held_release_starts` those that were the first since they came to hold the object, each a
+  submission it started. While a queue has room on the device's `VkQueue`,
   each of its command buffers goes at once, in one submission with the command buffers of its
   queue already committed behind it whose waits are all met, each the next in commit order over
   every queue, as many as a group takes (below; no more than four while none of the queue's

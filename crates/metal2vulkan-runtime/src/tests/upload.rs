@@ -12,7 +12,8 @@
 //!   its last call's bytes; once the reads have waited for every copy, the next copy's span starts
 //!   at the first region's start;
 //! - textures released while the upload holds them for a copy, and a block released while it
-//!   holds it for a zero fill, each send it: each is freed with no later call;
+//!   holds it for a zero fill, each send it: each is freed with no later call; so does the release
+//!   of a block it holds for a Managed buffer's device copy, that buffer gone;
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
 //! - a call finds an object the upload holds in one look, however many it holds;
 //! - the staging gauge counts the first region once a copy made it, a further region for a copy
@@ -44,11 +45,12 @@ mod on_device {
     use crate::staging::{At, BAND_LEN, REGIONS, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, finished, ran, stocked, within, Busy,
-        Resume, PATIENCE,
+        behind_busy, each_device, each_device_in_both_forms, fill, finished, ran, stocked, within,
+        Arena, Busy, Resume, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::bytes_of;
+    use crate::tests::skips::other_form;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device, DeviceOptions, Error,
         Gauges, IndexClass, MemoryClass, PixelFormat, Region, StorageMode, Texture,
@@ -1219,6 +1221,85 @@ mod on_device {
             );
             drop((held, points, queue, texture, out));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A Managed buffer's device copy made of zeros, dropped with no commit after its making: its
+    /// block's release sends the upload that keeps it, one submission, and the pool has the block
+    /// back with no later call. A block released while its buffer lives, which keeps it, sends
+    /// nothing, and goes back with the submission of the next commit; what such releases leave to
+    /// the uploads is bounded as every released block's is: past [`UPLOAD_BYTES`] of them with no
+    /// commit, a call submits the uploads and waits.
+    #[test]
+    fn every_device_s_upload_gives_a_released_device_copy_back() {
+        const COPY: u64 = 1 << 20;
+        each_device_in_both_forms(|name, _, device| {
+            if device.has_unified_memory() {
+                other_form(name, "unified memory: no copy of a Managed buffer");
+                return;
+            }
+            let core = device.core();
+            let counters = device.counters();
+            let sent = || {
+                let metrics = counters.metrics();
+                [metrics.submissions, metrics.held_release_starts]
+            };
+            let other = Arena::new(&device).buffer();
+            let bytes = (device.take_block(MemoryClass::Shared, COPY)).expect("a block");
+            let made = || {
+                let block = (device.take_block(MemoryClass::Private, COPY)).expect("a block");
+                let buffer =
+                    (device.new_managed_buffer((bytes.id, 0), Some((block.id, 0)), COPY, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (block.id, block, buffer)
+            };
+            let commit = || {
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &other, 1);
+                ran(name, &command_buffer);
+            };
+            commit();
+
+            let before = sent();
+            let (id, block, buffer) = made();
+            drop(buffer);
+            assert_eq!(sent(), before, "{name}: a buffer dropped sends nothing");
+            drop(block);
+            within("the block back with no later call", || core.pool.holds(id));
+            assert_eq!(
+                sent(),
+                before.map(|count| count + 1),
+                "{name}: one submission, which the release started"
+            );
+
+            let before = sent();
+            let (id, block, buffer) = made();
+            drop(block);
+            assert_eq!(
+                (sent(), core.work.pending().1),
+                (before, COPY),
+                "{name}: a live buffer's block released"
+            );
+            drop(buffer);
+            commit();
+            within("the block back after a commit", || core.pool.holds(id));
+
+            let waits = counters.metrics().upload_waits;
+            for turn in 0..2 * UPLOAD_BYTES / COPY {
+                let (_, block, buffer) = made();
+                drop(block);
+                drop(buffer);
+                let (_, released, _) = core.work.pending();
+                assert!(
+                    released <= UPLOAD_BYTES + COPY,
+                    "{name}: turn {turn}: {released} bytes left to the uploads"
+                );
+            }
+            let waits = counters.metrics().upload_waits - waits;
+            println!("device copies released: {name}: one send, then {waits} waits at the bound");
+            assert!(waits >= 1, "{name}: no call waited at the bound");
+            drop((bytes, other));
         });
     }
 
