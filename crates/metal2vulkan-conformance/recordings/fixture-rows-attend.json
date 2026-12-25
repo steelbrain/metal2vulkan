@@ -112,22 +112,22 @@
                       }
                     },
                     {
-                      "name": "attention over rows of one score",
+                      "name": "attention over eight rows of 32",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "29de77df929bf8d30fe1373c69b4750c673d6a5f28bed245b6be87fcc92aa4b3"
+                          "hex": "0efeca5da41fbc53a62621224aa3f40f4d2151f6587cdf01d7c14daa77712d51"
                         }
                       }
                     },
                     {
-                      "name": "attention by the maximum",
+                      "name": "attention over eight rows of 32 by the maximum",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "5508f355e0f5aec1f6e416bc04b6d51670b2a90940fa0ee87b2694b54c2fab16"
+                          "hex": "b90ffdee93cf92c61a738950fb5f9c2d8a2f969c5e4ddb0656946a8a10c2dd96"
                         }
                       }
                     }
@@ -235,7 +235,7 @@
                   ]
                 },
                 {
-                  "name": "attention over rows of one score",
+                  "name": "attention over eight rows of 32",
                   "observed": {
                     "value": "absent"
                   },
@@ -255,7 +255,7 @@
                       "name": "answer",
                       "observed": {
                         "value": {
-                          "bytes": "AADgQQAA6EEAAPBBAAD4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAAAgQgAAJEIAAChCAAAsQgAAMEIAADRCAAA4QgAAPEIAAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEI="
+                          "bytes": "AAB0QQAAgkEAAIpBAACSQQAAmkEAAKJBAACqQQAAskEAALpBAADCQQAAykEAANJBAADaQQAA4kEAAOpBAADyQQAA+kEAAAFCAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUI="
                         },
                         "shape": {
                           "bytes": {
@@ -280,7 +280,7 @@
                   ]
                 },
                 {
-                  "name": "attention by the maximum",
+                  "name": "attention over eight rows of 32 by the maximum",
                   "observed": {
                     "value": "absent"
                   },
@@ -300,7 +300,7 @@
                       "name": "answer",
                       "observed": {
                         "value": {
-                          "bytes": "AADgQQAA6EEAAPBBAAD4QQAAAEIAAARCAAAIQgAADEIAABBCAAAUQgAAGEIAABxCAAAgQgAAJEIAAChCAAAsQgAAMEIAADRCAAA4QgAAPEIAAEBCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEI="
+                          "bytes": "AAB0QQAAgkEAAIpBAACSQQAAmkEAAKJBAACqQQAAskEAALpBAADCQQAAykEAANJBAADaQQAA4kEAAOpBAADyQQAA+kEAAAFCAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUI="
                         },
                         "shape": {
                           "bytes": {
