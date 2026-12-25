@@ -2818,9 +2818,8 @@ pub enum RenderPassKind {
     OpenGlMode,
     /// An attachment that is neither a level of a 2D texture, a 2D array, a cube, a cube array or a
     /// 2D multisample texture or array, nor depth planes of a 3D texture's level that a color
-    /// attachment renders: a 1D texture's; a 3D texture's as a depth or stencil attachment, or as
-    /// a resolve texture, whatever its `resolveDepthPlane`, which Metal with its validation layer
-    /// off reads of a 3D resolve texture alone.
+    /// attachment renders or resolves into: a 1D texture's; a 3D texture's as a depth or stencil
+    /// attachment.
     TextureType,
     /// `MTLStoreActionCustomSampleDepthStore`, set on the pass or by the encoder's
     /// `setColorStoreAction:atIndex:` family.

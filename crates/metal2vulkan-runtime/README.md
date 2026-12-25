@@ -8678,7 +8678,7 @@ cache is answered compile-required on both.
   Metal makes, a known gap. A resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage and that has no resolve image
   is a known gap (`RenderPassKind::ResolveUsage`): a colour texture of a format the device's optimal
-  image does not render, a texture in place over a dma-buf's import, and a view whose format is
+  image does not render, a 3D texture, a texture in place over a dma-buf's import, and a view whose format is
   unavailable for rendering into the resolve image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
@@ -9894,9 +9894,7 @@ cache is answered compile-required on both.
   one aspect alone of a texture of both as well), a store action an encoder sets that does not
   resolve an attachment whose pass left it `Unknown` with a resolve texture (`LateStore`: the
   rendering began resolving, as Vulkan fixes the resolve as it begins), a 1D texture's
-  attachment, a 3D texture's depth or stencil attachment, a 3D resolve texture whatever its
-  `resolveDepthPlane` (`TextureType`; a resolve texture of another type is resolved into as at
-  plane 0, as Metal with its validation layer off does, probe `resolve_depth_planes.m`), the
+  attachment, a 3D texture's depth or stencil attachment (`TextureType`), the
   `CustomSampleDepthStore` store action, a pass in OpenGL mode on a device without
   `VK_EXT_depth_clip_control` or its feature (`OpenGlMode`; none of the devices read), a clear of a format only a shader clears (extended
   range but `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a
@@ -9933,7 +9931,7 @@ cache is answered compile-required on both.
   at 1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length, or a 3D
-  texture's colour attachment with fewer planes from its own `depthPlane`
+  texture's colour attachment or resolve texture with fewer planes from its own depth plane
   (`Refusal::AttachmentPlace`, naming the last slice or plane the pass would render; Metal's
   validation layer stops the second, and plain Metal renders the planes in range and drops the
   layers past the depth), and a draw that needs a shadow read of a layered colour attachment

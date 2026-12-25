@@ -58,8 +58,11 @@
 //!   and draws and resolves as the target above.
 //! - Under a device cfg, on every device of the cfg's kind, as Metal with its validation layer off
 //!   resolves (probe `resolve_depth_planes.m`): a 4-sample colour, depth and stencil each resolve
-//!   into a one-sample 2D texture at `resolveDepthPlane` 3 as at 0, the same resolves and texels;
-//!   a 3D resolve texture is `TextureType` at either plane, rendered into or only read.
+//!   into a one-sample 2D texture at `resolveDepthPlane` 3 as at 0, the same resolves and texels.
+//! - Under a device cfg, on every device of the cfg's kind, with the attachment feedback loop and
+//!   without: two 4-sample colours of one pass resolve into planes 1 and 3 of a 3D texture's level
+//!   0, and another into plane 1 of its level 1; every other plane keeps its texels, and a plane
+//!   past the depth is refused, as is a texture only read (`ResolveUsage`).
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
@@ -118,10 +121,11 @@ pub(crate) mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
-        Error, Gap, IndexClass, Instance, LoadAction, MemoryClass, MultisampleDepthResolveFilter,
-        MultisampleStencilResolveFilter, PixelFormat, PrecisionNote, PrimitiveType, Refusal,
-        Region, RenderPassKind, Resource, ResourceUsage, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
+        Error, Gap, HostBytes, IndexClass, Instance, LoadAction, MemoryClass,
+        MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, PixelFormat, PrecisionNote,
+        PrimitiveType, Refusal, Region, RenderPassKind, Resource, ResourceUsage, StorageMode,
+        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        VisibilityResultMode,
     };
     use ash::vk;
 
@@ -1806,8 +1810,12 @@ pub(crate) mod on_device {
             );
             if separate {
                 let before = counters.metrics().image_view_creates.count;
-                let (a, _) = over.resolve_attachment(0, 0, 1).expect("linear attachment");
-                let (b, _) = view.resolve_attachment(0, 0, 1).expect("sRGB attachment");
+                let (a, _) = over
+                    .resolve_attachment(0, 0, None, 1)
+                    .expect("linear attachment");
+                let (b, _) = view
+                    .resolve_attachment(0, 0, None, 1)
+                    .expect("sRGB attachment");
                 assert_eq!(a.image, b.image);
                 assert_ne!(a.view, b.view);
                 assert_eq!(counters.metrics().image_view_creates.count, before);
@@ -1877,7 +1885,6 @@ pub(crate) mod on_device {
     /// cleared to `0x5a` where the device makes one, each resolved into a one-sample 2D texture,
     /// the depth and the stencil by `Sample0`: at `resolve_depth_plane` 3, each pass is made, makes
     /// as many resolves and reads the same texels as at 0, the clear (the colour within one code).
-    /// A 3D resolve texture is `TextureType` at plane 0 and at 3.
     #[test]
     fn every_device_resolves_into_a_2d_texture_at_a_depth_plane_as_at_plane_0() {
         each_device(|name, _, device| {
@@ -1961,34 +1968,126 @@ pub(crate) mod on_device {
                 }
                 println!("{name}: the {what} resolve at plane 3 reads as at 0, the clear");
             }
-
-            // A 3D resolve texture, at any plane.
-            let mut td =
-                TextureDescriptor::new(TextureType::Type3D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
-            td.depth = 4;
-            td.storage_mode = StorageMode::Private;
-            for (usage, plane) in [
-                (usage, 0),
-                (usage, 3),
-                (TextureUsage::SHADER_READ, 0),
-                (TextureUsage::SHADER_READ, 3),
-            ] {
-                td.usage = usage;
-                let volume = (device.new_texture_for_views(&td))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let mut p = pass(&color, None);
-                let c = &mut p.color_attachments[0];
-                c.store_action = StoreAction::MultisampleResolve;
-                c.resolve_texture = Some(volume.clone());
-                c.resolve_depth_plane = plane;
-                assert_eq!(
-                    refused(&device, &p).map(|e| e.to_string()),
-                    Some(gap(RenderPassKind::TextureType).to_string()),
-                    "{name}: a 3D resolve texture of {usage:?} at plane {plane}"
-                );
-            }
             drop((color, depth, stencil));
         });
+    }
+
+    /// The module's resolves into a 3D texture's planes: a `RGBA8Unorm` texture of `SIDE` by
+    /// `SIDE` by 4 and two levels, every plane written first. The colours are cleared to codes, and
+    /// every sample of a pixel holds the clear, so each resolved texel is that code. Two planes of
+    /// one level in one pass share the level's one barrier each way (`Resolve::follows`).
+    #[test]
+    fn every_device_resolves_into_the_planes_of_a_3d_texture() {
+        const PLANES: u32 = 4;
+        const CODES: [[f64; 4]; 3] = [
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let body = |name: &str, _: &Instance, device: Device| {
+            let device = &device;
+            let mut td =
+                TextureDescriptor::new(TextureType::Type3D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            td.depth = PLANES;
+            td.mipmap_level_count = 2;
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Shared;
+            let volume = (device.new_texture_for_views(&td))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let of = |level: u32| {
+                let [side, planes] = [SIDE >> level, PLANES >> level];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [side, side, planes],
+                };
+                let image = (side * side * 4) as usize;
+                (region, u64::from(side * 4), image, planes)
+            };
+            // What a plane no pass resolves into holds.
+            let before = |level: u32, plane: u32| (16 * (level * PLANES + plane) + 7) as u8;
+            for level in 0..2 {
+                let (region, row, image, planes) = of(level);
+                let bytes: Vec<u8> = (0..planes)
+                    .flat_map(|plane| vec![before(level, plane); image])
+                    .collect();
+                let bytes = HostBytes::from(&bytes[..]);
+                (volume.replace_region(region, level, 0, bytes, row, image as u64))
+                    .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+            }
+            let cleared = |level: u32, to: &[(usize, u32)]| {
+                let samples = (four_of(name, device, PixelFormat::RGBA8Unorm, SIDE >> level))
+                    .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
+                let mut p = pass(&samples, None);
+                for (at, &(color, plane)) in to.iter().enumerate() {
+                    if at > 0 {
+                        let mut more = p.color_attachments[0].clone();
+                        more.texture =
+                            four_of(name, device, PixelFormat::RGBA8Unorm, SIDE >> level).ok();
+                        p.color_attachments[at] = more;
+                    }
+                    let c = &mut p.color_attachments[at];
+                    let [red, green, blue, alpha] = CODES[color];
+                    c.clear_color = ClearColor {
+                        red,
+                        green,
+                        blue,
+                        alpha,
+                    };
+                    c.store_action = StoreAction::MultisampleResolve;
+                    c.resolve_texture = Some(volume.clone());
+                    c.resolve_level = level;
+                    c.resolve_depth_plane = plane;
+                }
+                p
+            };
+            let two = cleared(0, &[(0, 1), (1, 3)]);
+            let one = cleared(1, &[(2, 1)]);
+            passes(name, device, &[&two, &one]);
+            for (level, resolved) in [
+                (0, [None, Some(0), None, Some(1)]),
+                (1, [None, Some(2), None, None]),
+            ] {
+                let (region, row, image, planes) = of(level);
+                let mut got = vec![0xee; image * planes as usize];
+                (volume.get_bytes(&mut got, row, image as u64, region, level, 0))
+                    .expect("get_bytes");
+                for (plane, got) in got.chunks(image).enumerate() {
+                    let texel = match resolved[plane] {
+                        Some(color) => CODES[color].map(|c| (255.0 * c) as u8),
+                        None => [before(level, plane as u32); 4],
+                    };
+                    assert!(
+                        got.chunks(4).all(|t| t == texel),
+                        "{name}: level {level}, plane {plane}: {:?}, not {texel:?}",
+                        &got[..4]
+                    );
+                }
+            }
+            let past = cleared(0, &[(0, PLANES)]);
+            assert_eq!(
+                refused(device, &past).map(|e| e.to_string()),
+                Some(
+                    Error::Refused(Refusal::AttachmentPlace {
+                        level: 0,
+                        slice: PLANES
+                    })
+                    .to_string()
+                ),
+                "{name}: a plane past the depth"
+            );
+            td.usage = TextureUsage::SHADER_READ;
+            let read = (device.new_texture_for_views(&td))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut into = cleared(0, &[(0, 1)]);
+            into.color_attachments[0].resolve_texture = Some(read);
+            assert_eq!(
+                refused(device, &into).map(|e| e.to_string()),
+                Some(gap(RenderPassKind::ResolveUsage).to_string()),
+                "{name}: a 3D texture only read"
+            );
+        };
+        each_device(body);
+        each_device_with(transient_options, body);
     }
 
     /// Use render pass objects even where the device offers the attachment feedback loop.

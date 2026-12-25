@@ -10790,8 +10790,8 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// `level` and the `layers` slices from `slice` of the texture as a pass's resolve
-    /// attachment, as [`attachment`]
+    /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth planes
+    /// from `plane`, as a pass's resolve attachment, as [`attachment`]
     /// views them, of any usage, as Metal resolves into a texture of any usage: where its image
     /// has an attachment usage, which `RenderTarget` usage gives it and a one-sample colour
     /// texture takes where its format renders (`Plan::resolves`), its linear image in place over
@@ -10806,17 +10806,18 @@ pub(crate) trait TextureObject {
     ///
     /// Err: [`Gap::RenderPass`] of [`RenderPassKind::ResolveUsage`] for a texture whose image has
     /// none and that has no resolve image: a colour texture whose format the device's optimal image
-    /// does not render, a texture in place over a dma-buf's import, and a view whose format cannot
+    /// does not render, a 3D texture made without `RenderTarget` usage, a texture in place over a
+    /// dma-buf's import, and a view whose format cannot
     /// render into the resolve image; [`Refusal::AttachmentPlace`] past the texture's levels and
-    /// slices; [`Error::Vulkan`] where its resolve image cannot be made; as [`attachment`] of no
-    /// depth plane for the rest, so a 3D texture is [`Gap::RenderPass`] of
-    /// [`RenderPassKind::TextureType`].
+    /// slices, or its depth planes; [`Error::Vulkan`] where its resolve image cannot be made; as
+    /// [`attachment`] for the rest.
     ///
     /// [`attachment`]: TextureObject::attachment
     fn resolve_attachment(
         &self,
         level: u32,
         slice: u32,
+        plane: Option<u32>,
         layers: u32,
     ) -> Result<(Attachment, Option<ResolveCopy>), Error> {
         let renders =
@@ -10824,12 +10825,7 @@ pub(crate) trait TextureObject {
         let object = self.object();
         let image = object.image_of();
         if image.is_some_and(|image| image.usage.intersects(renders)) {
-            return Ok((self.attachment_view(level, slice, None, layers)?, None));
-        }
-        if object.descriptor.texture_type == TextureType::Type3D {
-            return Err(Error::Unsupported(Gap::RenderPass {
-                kind: RenderPassKind::TextureType,
-            }));
+            return Ok((self.attachment_view(level, slice, plane, layers)?, None));
         }
         let gap = || {
             Error::Unsupported(Gap::RenderPass {

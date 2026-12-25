@@ -6,7 +6,8 @@
 //!   row over one of them, what the first stores and what the second loads crossed; every place is
 //!   copied out, so an action given to a neighbour shows there.
 //! - `pass-actions-of-samples-at-each-place`: two passes over four samples, each resolving into another
-//!   place of one texture, a 3D one apart, the second loading what the first kept or clearing again.
+//!   place of one texture, the second loading what the first kept or clearing again.
+//! - `samples-resolved-into-planes`: the same over a 3D texture, into two of its planes.
 //!
 //! Each target holds whole codes and each edge lies between texels, and the samples of a texel are
 //! alike, so a resolve is exact. What a pass does not store is not compared.
@@ -31,6 +32,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("pass-actions-at-each-place", at_each_place),
         Scene::new("pass-actions-of-samples-at-each-place", of_samples),
+        Scene::new("samples-resolved-into-planes", of_planes),
     ]
 }
 
@@ -242,6 +244,13 @@ fn at_each_place(b: &mut Bench<'_>) {
 fn of_samples(b: &mut Bench<'_>) {
     let planes = |shape: &&Shape| shape.shape.texture_type == TextureType::Type3D;
     for shape in SHAPES.iter().filter(|shape| !planes(shape)) {
+        resolved(b, shape);
+    }
+}
+
+fn of_planes(b: &mut Bench<'_>) {
+    let planes = |shape: &&Shape| shape.shape.texture_type == TextureType::Type3D;
+    for shape in SHAPES.iter().filter(planes) {
         resolved(b, shape);
     }
 }
