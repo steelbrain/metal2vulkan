@@ -453,6 +453,7 @@ patch_control_point_open.ll b09ed06ef2d55c67
 pdc_compare_clamp.ll 14b76d8080745fb1
 pdc_post_depth_coverage.ll 68b01af8b5532da2
 pfx_fetch.ll 4981a0921bbfdbeb
+placed_arguments.ll 4b9a869b12ae6715
 pooled_cells.ll 02856ad3a17d3f61
 pow_constant_exponents.ll afd8e6c0beff9b65
 pph_accesses.ll d6de06048e23b012

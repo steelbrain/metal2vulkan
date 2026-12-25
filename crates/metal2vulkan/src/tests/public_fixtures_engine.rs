@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::device::DeviceProfile;
-use crate::error::{Error, Needs};
+use crate::error::{DescriptorError, Error, Needs};
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, ll_files, metal_assemble, meter,
     try_llvm_assemble, AssembleError,
@@ -65,6 +65,11 @@ pub(super) fn refusal(e: &Error) -> Option<String> {
         Error::NeedsInput(i) => format!("NeedsInput{{{i:?}}}"),
         Error::InvalidInput(i) => format!("InvalidInput{{{:?}}}", i.kind),
         Error::LimitExceeded(l) => format!("LimitExceeded{{{l:?}}}"),
+        // Two arguments at one index, which Metal refuses too: a function whose index comes from a
+        // function constant compiles here with none.
+        Error::InvalidDescriptor(d @ DescriptorError::OverlappingArgument { .. }) => {
+            format!("InvalidDescriptor{{{d:?}}}")
+        }
         _ => return None,
     })
 }
