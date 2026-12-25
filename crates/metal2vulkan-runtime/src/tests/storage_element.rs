@@ -10,7 +10,7 @@
 //!
 //! A two-plane surface declaring reads, writes and rendering also has no storage
 //! element. For both the converted and the RGB format the read returns Metal's texel
-//! and the write fails with `Gap::StorageElement`.
+//! and the write leaves the planes' bytes as they were, as Metal's does.
 //!
 //! And a texture an argument buffer reaches by its resource ID, through an owned kernel that writes
 //! an argument buffer's `texture2d<float, write>` and one that reads an argument buffer's
@@ -151,8 +151,8 @@ pub(crate) mod on_device {
     /// render target, and for shader write alone (the conformance cases `two-plane-usage-*`, an
     /// Apple M3 Max, macOS 27.0.1). Its reads answer as a read-only texture's: on an M4 Pro the
     /// same codes on a 420f surface give the converted channels in steps of 1/2048 and the RGB
-    /// channels in steps of 1/255. A shader write through a slot is refused at its dispatch, as
-    /// its planes hold no storage element; Metal's API validation stops that dispatch too.
+    /// channels in steps of 1/255. A shader write through a slot runs and changes no byte of the
+    /// surface, as on plain Metal, whose API validation stops that dispatch.
     fn plane_usages(
         name: &str,
         device: &Device,
@@ -197,19 +197,12 @@ pub(crate) mod on_device {
                 let got = unsafe { got.cast::<[f32; 4]>().as_ptr().read() };
                 assert_eq!(got, want, "{name}: {pf:?} read");
             }
-            let answer = dispatch(device, &write, &texture, out);
-            assert!(
-                matches!(
-                    answer,
-                    Err(Error::Unsupported(Gap::StorageElement {
-                        slot: Some(0),
-                        pixel_format,
-                        case: StorageElementCase::Absent,
-                        ..
-                    })) if pixel_format == pf
-                ),
-                "{name}: {pf:?} of {usage:?}: {answer:?}"
-            );
+            dispatch(device, &write, &texture, out)
+                .unwrap_or_else(|e| panic!("{name}: {pf:?} of {usage:?}: {e}"));
+            let held = surface.contents().expect("a Shared buffer");
+            // SAFETY: the 192-byte Shared buffer is alive and the dispatch finished.
+            let held = unsafe { held.cast::<[u8; 192]>().as_ptr().read() };
+            assert_eq!(held, bytes, "{name}: {pf:?} of {usage:?} written");
         }
     }
 

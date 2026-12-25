@@ -1568,7 +1568,8 @@ impl ComputeCommandEncoder {
                         // format.
                         let formatless = interface.formatless.contains(&slot);
                         let writes = formatless && access.writes();
-                        if let Some(gap) = texture.storage_gap(writes, formatless && read) {
+                        let gap = texture.storage_gap(writes, formatless && read);
+                        if let Some(gap) = gap.filter(|_| read || !texture.discards_writes()) {
                             return Err(gap.refused(Some(slot)));
                         }
                     }

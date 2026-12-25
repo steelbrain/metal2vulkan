@@ -10861,6 +10861,18 @@ pub(crate) trait TextureObject {
         (written && !self.object().stores()).then_some(d.pixel_format)
     }
 
+    /// Whether a function's write of it through a slot leaves its texels as they are: a 4:2:0
+    /// two-plane YCbCr texture held as its planes, which a kernel on an Apple M3 Max (macOS 27.0.1)
+    /// writes nothing to and completes (the conformance cases `two-plane-usage-*`). The storage
+    /// element at its index is a null descriptor, whose writes Vulkan discards. A 4:4:4 one's texels
+    /// Metal writes.
+    fn discards_writes(&self) -> bool {
+        let inner = self.object();
+        let halved = (formats::ycbcr_format(inner.descriptor.pixel_format))
+            .is_some_and(|f| f.subsampling.halved() != [false; 2]);
+        inner.held_as_planes() && halved
+    }
+
     /// Its storage alias, where it is written through one ([`Plan`]'s `alias`): a function's
     /// write, or `read_write` read, at a slot bound to it runs a variant that declares the slot
     /// as the alias and converts there (`LoweringInputs::storage_images`), which reads the
@@ -11843,8 +11855,10 @@ impl Buffer {
     /// The texture is made of any usage and answers it, as Metal's is. A render pass into one
     /// whose usage has no `RenderTarget`, into `RGB10_420_2P`, into a converted 4:2:0 one of
     /// an odd width or height or into a converted one whose planes take no store is
-    /// [`Gap::YCbCrPlanes`] at the pass's start. A shader write to any of these formats is
-    /// [`Gap::StorageElement`] at its dispatch. The texture has no storage element.
+    /// [`Gap::YCbCrPlanes`] at the pass's start. A shader's write through a slot leaves the texels
+    /// of a 4:2:0 one as they are, as Metal's does. The texture has no storage element: a write of
+    /// a 4:4:4 one, whose texels Metal writes, an `access::read_write` slot, and a write declared by
+    /// [`use_resource`](crate::ComputeCommandEncoder::use_resource), is [`Gap::StorageElement`].
     ///
     /// Of `RGB10A8_2P_XR10` (a `b3a8` surface's), a format with a second plane of its own
     /// (`metal::format::second_plane`), `range` and `matrix` unread: the texture's own image is

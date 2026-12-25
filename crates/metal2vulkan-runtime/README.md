@@ -4604,10 +4604,14 @@ same colour with the larger mantissas.
   texture is made of any usage and answers it, as Metal's is (the conformance cases
   `two-plane-usage-*`: `RGB8_420_2P` and `YCBCR8_420_2P` over a `420f` surface, made for shader
   read, write and render target, for write and render target, for render target alone and for
-  write alone, an Apple M3 Max, macOS 27.0.1). Its planes hold no storage element, so a shader
-  write through a slot is `Gap::StorageElement` at its dispatch. Metal's API validation stops that
-  dispatch ("Non-writeable texture format"), but plain Metal runs it, completes the command buffer
-  and leaves the texels as they were, where the runtime returns the error at the dispatch. An
+  write alone, `RGB8_444_2P` and `YCBCR8_444_2P` over a `444f` one likewise, and `RGB10_420_2P` and
+  `YCBCR10_420_2P` over an `xf20` one for shader read and write, an Apple M3 Max, macOS 27.0.1).
+  Its planes hold no storage element, so a shader's write of a 4:2:0 one through a slot leaves its
+  texels as they were and the command buffer completes, as on plain Metal, whose API validation
+  stops that dispatch ("Non-writeable texture format"). Metal writes the texels of a 4:4:4 one, each
+  plane's codes as a pass's store works them; here that write is `Gap::StorageElement` at its
+  dispatch, as is a slot declared `access::read_write`, and a write declared by `use_resource`, of
+  any of them. An
   `RGB8_420_2P` or `RGB10_420_2P` texture of an odd width or height is refused at its making where
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance cases

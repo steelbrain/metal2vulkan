@@ -1,11 +1,13 @@
 //! Two-plane YCbCr textures made with a usage beside or in place of a read: what Metal makes, the
 //! usage the texture answers, and what a kernel's write and a render pass through it do.
 //!
-//! The formats are the two 4:2:0 byte formats the runtime holds as their planes, over a full-range
-//! `420f` surface of 4 by 2 texels whose rows lie 64 bytes apart: `RGB8_420_2P`, whose `read()`
-//! answers the codes, and `YCBCR8_420_2P`, whose `read()` converts them (BT.601, the surface's
-//! with no matrix attachment). Each is made with four usages: `ShaderRead | ShaderWrite |
-//! RenderTarget`, `ShaderWrite | RenderTarget`, `RenderTarget` alone and `ShaderWrite` alone.
+//! The formats are the byte formats the runtime holds as their planes, over a full-range surface
+//! of 4 by 2 texels whose rows lie 64 bytes apart: `RGB8_420_2P` and `RGB8_444_2P`, whose `read()`
+//! answers the codes, and `YCBCR8_420_2P` and `YCBCR8_444_2P`, whose `read()` converts them
+//! (BT.601, the surface's with no matrix attachment), over `420f` and `444f`. Each is made with
+//! four usages: `ShaderRead | ShaderWrite | RenderTarget`, `ShaderWrite | RenderTarget`,
+//! `RenderTarget` alone and `ShaderWrite` alone. The ten-bit `RGB10_420_2P` and `YCBCR10_420_2P`,
+//! over `xf20`, are made for `ShaderRead | ShaderWrite` alone.
 //!
 //! A case records the make, then the texture's `usage`, then each step its usage declares, in one
 //! order: a `read()` of every texel where it declares `ShaderRead`; a kernel's `write()` of every
@@ -19,10 +21,10 @@
 //!
 //! # Why it cannot fault a GPU
 //!
-//! One surface of 192 bytes, dispatches of 8 threads, one full-screen triangle into a 4 by 2
+//! One surface of at most 256 bytes, dispatches of 8 threads, one full-screen triangle into a 4 by 2
 //! target, and no loop.
 
-use crate::allowance::{Allowance, Justification, Loosening};
+use crate::allowance::Allowance;
 use crate::case::{
     made, probe, Abort, Bindings, Case, Handle, Input, MetalSource, PlaneTexture, Side,
 };
@@ -51,9 +53,6 @@ const H: u32 = 2;
 const ROW: u64 = 64;
 const CHROMA_AT: u64 = ROW * H as u64;
 
-/// The surface's length: two luma rows and one chroma row.
-const LENGTH: usize = (CHROMA_AT + ROW) as usize;
-
 /// The byte every surface byte outside a texel holds, so a write that reached past its texel
 /// shows.
 const PAD: u8 = 0x5a;
@@ -61,10 +60,7 @@ const PAD: u8 = 0x5a;
 /// The bytes a `float4` read-back of the texture takes.
 const READS: usize = (W * H * 16) as usize;
 
-/// The surface's OSType: full-range 4:2:0, two planes of bytes.
-const OSTYPE: [u8; 4] = *b"420f";
-
-/// The range and matrix a consumer states beside a `420f` surface with no matrix attachment.
+/// The range and matrix a consumer states beside a full-range surface with no matrix attachment.
 const CONVERSION: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt601);
 
 /// The pass's clear colour.
@@ -73,8 +69,20 @@ const CLEAR: [f64; 4] = [0.5, 0.25, 0.75, 1.0];
 /// The luma codes the surface starts with, row by row.
 const LUMA: [u8; 8] = [16, 83, 150, 235, 40, 100, 200, 255];
 
-/// The chroma pairs it starts with, `(Cb, Cr)` of the left and the right 2 by 2 block.
+/// The chroma pairs a 4:2:0 one starts with, `(Cb, Cr)` of the left and the right 2 by 2 block.
 const CHROMA: [[u8; 2]; 2] = [[96, 160], [200, 50]];
+
+/// The chroma pairs a 4:4:4 one starts with, one a texel, row by row.
+const WHOLE_CHROMA: [[u8; 2]; 8] = [
+    [96, 160],
+    [200, 50],
+    [30, 220],
+    [128, 128],
+    [70, 180],
+    [250, 10],
+    [110, 140],
+    [60, 91],
+];
 
 /// The usages a case makes the texture with, and their names.
 const USAGES: [(&str, TextureUsage); 4] = [
@@ -92,62 +100,144 @@ const USAGES: [(&str, TextureUsage); 4] = [
     ("write", TextureUsage::SHADER_WRITE),
 ];
 
-/// The formats, and their names.
-const FORMATS: [(&str, PixelFormat); 2] = [
-    ("rgb8-420", PixelFormat::RGB84202P),
-    ("ycbcr8-420", PixelFormat::YCBCR84202P),
+/// The usage the ten-bit formats are made with, and its name.
+const TEN_BIT_USAGES: [(&str, TextureUsage); 1] = [(
+    "read-write",
+    TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE),
+)];
+
+/// A format, the OSType of the surface it is made over, and how that surface's planes lie.
+struct Format {
+    format: PixelFormat,
+    ostype: [u8; 4],
+    /// Whether the chroma plane is half as wide and as high as the luma plane.
+    halved: bool,
+    /// Whether a code is the high ten bits of a 16-bit word, else a byte.
+    ten: bool,
+}
+
+/// The formats.
+const FORMATS: [Format; 6] = [
+    Format {
+        format: PixelFormat::RGB84202P,
+        ostype: *b"420f",
+        halved: true,
+        ten: false,
+    },
+    Format {
+        format: PixelFormat::YCBCR84202P,
+        ostype: *b"420f",
+        halved: true,
+        ten: false,
+    },
+    Format {
+        format: PixelFormat::RGB84442P,
+        ostype: *b"444f",
+        halved: false,
+        ten: false,
+    },
+    Format {
+        format: PixelFormat::YCBCR84442P,
+        ostype: *b"444f",
+        halved: false,
+        ten: false,
+    },
+    Format {
+        format: PixelFormat::RGB104202P,
+        ostype: *b"xf20",
+        halved: true,
+        ten: true,
+    },
+    Format {
+        format: PixelFormat::YCBCR104202P,
+        ostype: *b"xf20",
+        halved: true,
+        ten: true,
+    },
 ];
 
 /// One case: a format made with one usage.
 pub struct TwoPlaneUsage {
     name: &'static str,
-    format: PixelFormat,
+    format: &'static Format,
     usage: TextureUsage,
 }
 
-/// Every pairing of a format with a usage, in a fixed order.
+/// Every case, in a fixed order.
 pub fn all() -> Vec<TwoPlaneUsage> {
     // Written out, so a case's recording file is named by something a reader can grep for.
-    const NAMES: [[&str; 4]; 2] = [
-        [
-            "two-plane-usage-rgb8-420-read-write-target",
-            "two-plane-usage-rgb8-420-write-target",
-            "two-plane-usage-rgb8-420-target",
-            "two-plane-usage-rgb8-420-write",
-        ],
-        [
-            "two-plane-usage-ycbcr8-420-read-write-target",
-            "two-plane-usage-ycbcr8-420-write-target",
-            "two-plane-usage-ycbcr8-420-target",
-            "two-plane-usage-ycbcr8-420-write",
-        ],
+    const NAMES: [&str; 18] = [
+        "two-plane-usage-rgb8-420-read-write-target",
+        "two-plane-usage-rgb8-420-write-target",
+        "two-plane-usage-rgb8-420-target",
+        "two-plane-usage-rgb8-420-write",
+        "two-plane-usage-ycbcr8-420-read-write-target",
+        "two-plane-usage-ycbcr8-420-write-target",
+        "two-plane-usage-ycbcr8-420-target",
+        "two-plane-usage-ycbcr8-420-write",
+        "two-plane-usage-rgb8-444-read-write-target",
+        "two-plane-usage-rgb8-444-write-target",
+        "two-plane-usage-rgb8-444-target",
+        "two-plane-usage-rgb8-444-write",
+        "two-plane-usage-ycbcr8-444-read-write-target",
+        "two-plane-usage-ycbcr8-444-write-target",
+        "two-plane-usage-ycbcr8-444-target",
+        "two-plane-usage-ycbcr8-444-write",
+        "two-plane-usage-rgb10-420-read-write",
+        "two-plane-usage-ycbcr10-420-read-write",
     ];
-    let mut cases = Vec::new();
-    for ((_, format), names) in FORMATS.iter().zip(NAMES) {
-        for ((_, usage), name) in USAGES.iter().zip(names) {
-            cases.push(TwoPlaneUsage {
-                name,
-                format: *format,
-                usage: *usage,
-            });
-        }
-    }
-    cases
+    let made = FORMATS.iter().flat_map(|format| {
+        // A pass into a ten-bit format is another family's (`ycbcr_converted_targets`).
+        let usages: &[_] = match format.ten {
+            true => &TEN_BIT_USAGES,
+            false => &USAGES,
+        };
+        usages.iter().map(move |(_, usage)| (format, *usage))
+    });
+    (NAMES.into_iter().zip(made))
+        .map(|(name, (format, usage))| TwoPlaneUsage {
+            name,
+            format,
+            usage,
+        })
+        .collect()
 }
 
-/// The surface's bytes: the luma plane's two rows, then the chroma plane's one, every other byte
-/// [`PAD`].
-fn surface_bytes() -> Vec<u8> {
-    let mut bytes = vec![PAD; LENGTH];
-    for (texel, code) in LUMA.iter().enumerate() {
-        let (x, y) = (texel as u64 % u64::from(W), texel as u64 / u64::from(W));
-        bytes[(y * ROW + x) as usize] = *code;
+impl Format {
+    /// The bytes one code takes.
+    fn code(&self) -> usize {
+        1 + usize::from(self.ten)
     }
-    for (block, pair) in CHROMA.iter().enumerate() {
-        let at = CHROMA_AT as usize + 2 * block;
-        bytes[at..at + 2].copy_from_slice(pair);
+
+    /// The surface's length: two luma rows, then the chroma plane's.
+    fn len(&self) -> usize {
+        (CHROMA_AT + ROW * if self.halved { 1 } else { u64::from(H) }) as usize
     }
-    bytes
+
+    /// The surface's bytes: the luma plane's two rows, then the chroma plane's one or two, every
+    /// other byte [`PAD`]. A ten-bit code is the 8-bit one four times over, in the high ten bits of
+    /// its word.
+    fn surface_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![PAD; self.len()];
+        let mut place = |at: u64, codes: &[u8]| {
+            for (code, held) in (codes.iter()).zip(bytes[at as usize..].chunks_mut(self.code())) {
+                held.fill(0);
+                held[self.code() - 1] = *code;
+            }
+        };
+        for (row, codes) in (0u64..).zip(LUMA.chunks(W as usize)) {
+            place(row * ROW, codes);
+        }
+        match self.halved {
+            true => place(CHROMA_AT, CHROMA.as_flattened()),
+            false => {
+                for (row, codes) in (0u64..).zip(WHOLE_CHROMA.chunks(W as usize)) {
+                    place(CHROMA_AT + row * ROW, codes.as_flattened());
+                }
+            }
+        }
+        bytes
+    }
 }
 
 /// A texel's `(r, g, b, a)` as `RGB8_420_2P`'s channels hold a texel's codes: `Cr`, `Y`, `Cb` and
@@ -184,8 +274,8 @@ impl TwoPlaneUsage {
     /// The texture the case makes over the surface.
     fn texture(&self) -> PlaneTexture {
         PlaneTexture {
-            ostype: Some(OSTYPE),
-            format: self.format.as_raw(),
+            ostype: Some(self.format.ostype),
+            format: self.format.format.as_raw(),
             size: [W, H],
             plane: 0,
             planes: [(0, ROW), (CHROMA_AT, ROW)],
@@ -274,15 +364,6 @@ impl Case for TwoPlaneUsage {
                 Degradation::HalfOutputFastMathBlend.code(),
             ));
         }
-        // Plain Metal runs the write and leaves the texels as they were; Metal's API validation
-        // stops the dispatch. The words document the runtime's refusal there; they excuse nothing.
-        if self.writes() {
-            allowances.push(Allowance::new(
-                "case/write",
-                Loosening::Unchecked,
-                Justification::metal_validation("Non-writeable texture format"),
-            ));
-        }
         allowances
     }
 
@@ -300,10 +381,10 @@ impl Case for TwoPlaneUsage {
             inputs.extend(fixture_inputs("fills", FILLS)?);
         }
         inputs.extend([
-            Input::bytes("format", &self.format.as_raw().to_le_bytes()),
+            Input::bytes("format", &self.format.format.as_raw().to_le_bytes()),
             Input::bytes("usage", &self.usage.as_raw().to_le_bytes()),
-            Input::bytes("surface:ostype", &OSTYPE),
-            Input::bytes("surface:bytes", &surface_bytes()),
+            Input::bytes("surface:ostype", &self.format.ostype),
+            Input::bytes("surface:bytes", &self.format.surface_bytes()),
             Input::bytes("buffer:written", &written()),
             Input::bytes("buffer:drawn", &drawn()),
             Input::bytes(
@@ -333,7 +414,7 @@ impl Case for TwoPlaneUsage {
             "pipeline/write",
             side.compute_pipeline(planes, WRITE_FLOAT),
         )?;
-        let surface = made(sites, "surface", side.buffer(&surface_bytes()))?;
+        let surface = made(sites, "surface", side.buffer(&self.format.surface_bytes()))?;
         let extent = made(sites, "buffer/shape", side.buffer(&shape(W, 1)))?;
         let out = made(sites, "buffer/reads", side.zeroed_buffer(READS))?;
         let Some(texture) = probe(
@@ -380,7 +461,7 @@ impl Case for TwoPlaneUsage {
                 .loaded()
                 .map_err(|why| not_read("library/fills", why))?;
             let fills = made(sites, "library/fills", side.library(&fills.source()))?;
-            let colors = [Some(ColorState::new(self.format))];
+            let colors = [Some(ColorState::new(self.format.format))];
             let Some(pipeline) = probe(
                 sites,
                 "pipeline/render",
@@ -422,37 +503,87 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
+    /// The word a case names its format by.
+    fn name(format: &Format) -> &'static str {
+        match format.format {
+            PixelFormat::RGB84202P => "rgb8-420",
+            PixelFormat::YCBCR84202P => "ycbcr8-420",
+            PixelFormat::RGB84442P => "rgb8-444",
+            PixelFormat::YCBCR84442P => "ycbcr8-444",
+            PixelFormat::RGB104202P => "rgb10-420",
+            PixelFormat::YCBCR104202P => "ycbcr10-420",
+            other => unreachable!("no case of {other:?}"),
+        }
+    }
+
+    /// **Metal's write reaches the texels of the 4:4:4 formats and of no other**: in each recording
+    /// that reads after its write, a 4:2:0 format's texels are the ones read before it, and every
+    /// texel of a 4:4:4 one is another.
+    #[test]
+    fn metal_wrote_the_whole_chroma_formats_alone() {
+        let mut checked = 0;
+        for case in all().iter().filter(|case| case.reads() && case.writes()) {
+            let recorded = crate::recording::only_outcome(case.name);
+            let texels = |at: &str| -> Vec<u8> {
+                let node = recorded.root.child(at);
+                let Some(Value::Bytes(bytes)) = node.map(|node| &node.observed.value) else {
+                    panic!("{}: no texels at {at}", case.name);
+                };
+                bytes.clone()
+            };
+            let (made, written) = (texels("reads/made"), texels("reads/written"));
+            let kept = (made.chunks(16).zip(written.chunks(16))).filter(|(a, b)| a == b);
+            let want = if case.format.halved { W * H } else { 0 };
+            assert_eq!(kept.count(), want as usize, "{}", case.name);
+            checked += 1;
+        }
+        assert_eq!(checked, 6);
+    }
+
     /// Each case has a name of its own, and the names say the format and the usage.
     #[test]
     fn the_cases_name_their_format_and_usage() {
         let cases = all();
-        assert_eq!(cases.len(), FORMATS.len() * USAGES.len());
+        assert_eq!(cases.len(), 4 * USAGES.len() + 2 * TEN_BIT_USAGES.len());
         let names: BTreeSet<_> = cases.iter().map(|case| case.name).collect();
         assert_eq!(names.len(), cases.len());
         for case in &cases {
-            let (format, _) = FORMATS
-                .iter()
-                .find(|(_, f)| *f == case.format)
-                .expect("a format");
-            let (usage, _) = USAGES
-                .iter()
+            let format = name(case.format);
+            let (usage, _) = (USAGES.iter())
+                .chain(&TEN_BIT_USAGES)
                 .find(|(_, u)| *u == case.usage)
                 .expect("a usage");
             assert_eq!(case.name, format!("two-plane-usage-{format}-{usage}"));
         }
     }
 
-    /// The surface holds each texel's luma code at its place and each block's chroma pair, and
-    /// every other byte is the pad.
+    /// The surface holds each texel's luma code and each pair's chroma at its place, and every
+    /// other byte is the pad.
     #[test]
     fn the_surface_holds_its_codes() {
-        let bytes = surface_bytes();
-        assert_eq!(bytes.len(), 192);
-        assert_eq!(&bytes[0..4], &LUMA[0..4]);
-        assert_eq!(&bytes[64..68], &LUMA[4..8]);
-        assert_eq!(&bytes[128..132], &[96, 160, 200, 50]);
-        let codes = 4 + 4 + 4;
-        assert_eq!(bytes.iter().filter(|&&b| b == PAD).count(), LENGTH - codes);
+        for format in &FORMATS {
+            let bytes = format.surface_bytes();
+            let (code, name) = (format.code(), name(format));
+            assert_eq!(bytes.len(), if format.halved { 192 } else { 256 }, "{name}");
+            let held = |at: usize, codes: usize| -> Vec<u8> {
+                (0..codes).map(|n| bytes[at + code * (n + 1) - 1]).collect()
+            };
+            assert_eq!(held(0, 4), LUMA[0..4], "{name}");
+            assert_eq!(held(64, 4), LUMA[4..8], "{name}");
+            let codes = match format.halved {
+                true => {
+                    assert_eq!(held(128, 4), CHROMA.as_flattened(), "{name}");
+                    12
+                }
+                false => {
+                    assert_eq!(held(128, 8), WHOLE_CHROMA[..4].as_flattened(), "{name}");
+                    assert_eq!(held(192, 8), WHOLE_CHROMA[4..].as_flattened(), "{name}");
+                    24
+                }
+            };
+            let pads = bytes.iter().filter(|&&byte| byte == PAD).count();
+            assert_eq!(pads, bytes.len() - codes * code, "{name}");
+        }
     }
 
     /// The write and the draw give each 2 by 2 block one chroma pair, so the four texels of a

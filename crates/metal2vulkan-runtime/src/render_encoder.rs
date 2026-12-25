@@ -474,7 +474,7 @@ impl Facts {
             // Its format's own answers, for the writes and reads declared without a format.
             let formatless = draws.formatless.contains(&(table, slot));
             let unstored = match tables[table].texture(slot) {
-                Some(texture) if stored => {
+                Some(texture) if stored && (read || !texture.discards_writes()) => {
                     texture.storage_gap(formatless && access.writes(), formatless && read)
                 }
                 _ => None,
