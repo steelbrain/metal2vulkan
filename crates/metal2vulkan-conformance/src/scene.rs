@@ -11,8 +11,10 @@
 //! fingerprint.
 
 use crate::allowance::Allowance;
+use crate::buffer_texture::BufferTextureRequest;
 use crate::case::{
-    Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
+    Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec,
+    Side, SurfaceTexture,
 };
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::degradation::Degradation;
@@ -653,6 +655,31 @@ impl Bench<'_> {
     pub fn texture(&mut self, request: &TextureRequest<'_>) -> Result<Handle, Abort> {
         self.make("texture", &request.words(), Handle(0), |side| {
             side.texture(request)
+        })
+    }
+
+    /// The texture `request` over a buffer of its own, by whether it is made: the handle names
+    /// nothing.
+    pub fn buffer_texture(&mut self, request: &BufferTextureRequest) -> Result<Handle, Abort> {
+        self.make("buffer-texture", &request.words(), Handle(0), |side| {
+            side.buffer_texture(request).map(|_| Handle(0))
+        })
+    }
+
+    /// The texture over one plane of the surface `spec` lays out.
+    pub fn surface_texture(&mut self, spec: &SurfaceTexture) -> Result<Handle, Abort> {
+        let mut words = spec.ostype.to_vec();
+        words.push(spec.planar.into());
+        for plane in &spec.planes {
+            words.extend(plane.format.as_raw().to_le_bytes());
+            words.extend(plane.size.map(u32::to_le_bytes).concat());
+            let laid = [plane.texel, plane.offset, plane.bytes_per_row];
+            words.extend(laid.map(u64::to_le_bytes).concat());
+        }
+        words.extend(spec.length.to_le_bytes());
+        words.extend(spec.plane.to_le_bytes());
+        self.make("surface-texture", &words, Handle(0), |side| {
+            side.surface_texture(spec)
         })
     }
 

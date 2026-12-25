@@ -4778,6 +4778,11 @@ same colour with the larger mantissas.
   not matter. The null is a workaround, on every device, held by the test
   `no_call_leaves_a_view_an_image_array_s_last_write` (`tests::arrays`), until the driver is
   fixed.
+- A block compressed texture over a Private buffer is refused as one over any other buffer is
+  (`Refusal::BufferTextureFormat` of `Buffer::new_texture`). Metal on an M3 Max (macOS 27.0.1) makes
+  one there of BC1, BC3, BC4, BC5, BC6H and BC7, and answers nil over a Shared buffer. That is one
+  Apple GPU's answer: a Mac with an AMD or an Intel GPU was not asked, and may answer nil. No program
+  seen makes one.
 
 ## Sampler states
 

@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "case": "compressed-textures-over-a-private-buffer",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "bc1/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c4bfb5f4917ae5446c8add9554ce8c459419514b62a6de51a006ec497753a98"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bc3/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "70e8f7ed537ff0ed404c39b04b4812ef2110df2ba1db8bfdeab3229592899546"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bc4/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d0cd3e573117104d8b2408d302ce553c3fa0cadff503414ea6b1b18c9744194e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bc5/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "396bf9f2326031c756d6690a74b7d43759c77640ec1368573fdb245a2e56776d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bc6h/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "35ec1ce014b3b9b008a7b0fca7df3d5d4da27cd571eb55a0b507da0e6842571d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bc7/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d4c80c1f8a673b22286b33f7c62bbe926c867bdf48bf4106bdf5b0a2b9a2e05"
+                        }
+                      }
+                    },
+                    {
+                      "name": "rgba8unorm/0:buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a02b72ccab93e688759b9d004c917e44c1782cbb6e38029ca3716d97bb4f1dc"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc5",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc6h",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bc7",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "rgba8unorm",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "buffer_texture",
+          "message": "-[_MTLDevice minimumLinearTextureAlignmentForPixelFormat:]:5552: failed assertion `Linear textures do not support compressed pixel formats'"
+        }
+      }
+    }
+  ]
+}

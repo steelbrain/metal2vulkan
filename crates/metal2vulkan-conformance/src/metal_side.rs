@@ -8392,7 +8392,9 @@ impl Side for MetalSide {
     fn surface_texture(&mut self, spec: &crate::case::SurfaceTexture) -> Answer<Handle> {
         use crate::metal_surface::{PlaneLayout, Surface};
         let at = spec.plane as usize;
-        let plane = *(spec.planes.get(at)).ok_or_else(|| {
+        // A plane past a planar surface's is asked of Metal, in the last one's format and extent.
+        let past = spec.planes.last().filter(|_| spec.planar);
+        let plane = *(spec.planes.get(at).or(past)).ok_or_else(|| {
             Failure::named(
                 "NoSuchPlane",
                 format!("plane {at} of a surface of {}", spec.planes.len()),

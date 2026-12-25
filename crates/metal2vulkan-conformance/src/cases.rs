@@ -342,6 +342,7 @@ pub mod texture_uses;
 pub mod texture_view_casts;
 pub mod texture_views;
 pub mod textures;
+pub mod textures_not_made;
 pub mod threadgroup_start;
 pub mod tile_pipeline_descriptors;
 pub mod tile_pipeline_reflection;
@@ -650,6 +651,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(many_draws::all()),
         boxed(heap_places::all()),
         boxed(depth_past_unit::all()),
+        boxed(textures_not_made::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),
