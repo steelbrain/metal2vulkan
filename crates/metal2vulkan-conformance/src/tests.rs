@@ -385,6 +385,9 @@ impl LedgerCase {
     }
 }
 
+/// The [`LedgerCase`] that asks for no errors.
+const ITS_ERRORS_ARE_FAULTS: &str = "ledger-record-failed";
+
 impl Case for LedgerCase {
     fn name(&self) -> &'static str {
         self.name
@@ -392,6 +395,11 @@ impl Case for LedgerCase {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    /// Its texture's refusal is an answer it carries past.
+    fn asks_for_errors(&self) -> bool {
+        self.name != ITS_ERRORS_ARE_FAULTS
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -2324,6 +2332,30 @@ fn record_mode_refuses_a_case_that_must_not_be_re_recorded() {
     assert!(format!("{error}").contains("must not be re-recorded"));
 }
 
+/// No committed recording holds an `Err` of a case that does not ask for errors: a failure of the
+/// case's own Metal leg, which our side can fail alike and pass with nothing read.
+#[test]
+fn no_recording_holds_a_failure_its_case_did_not_ask_for() {
+    let mut held = Vec::new();
+    for case in crate::cases::all() {
+        let Ok(recording) = crate::recording::read(case.name()) else {
+            continue;
+        };
+        let transcripts = (recording.answers.iter())
+            .flat_map(|answer| answer.outcomes.iter().map(|o| &o.transcript));
+        for (at, value) in transcripts.filter_map(|transcript| transcript.root.first_error()) {
+            if !case.asks_for_errors() {
+                held.push(format!(
+                    "{} at {at}: {}",
+                    case.name(),
+                    crate::diff::print(value)
+                ));
+            }
+        }
+    }
+    assert!(held.is_empty(), "{held:#?}");
+}
+
 /// Record mode refuses a case whose **Metal** run stopped, rather than writing a recording of part
 /// of it -- and still records the refusal a sweep carries past, which is Metal's answer.
 ///
@@ -2393,6 +2425,18 @@ fn record_mode_refuses_a_case_whose_metal_run_stopped() {
         assert!(
             printed.contains("output"),
             "and every site after it, which is what makes it the case's answer: {printed}"
+        );
+
+        // The same refusal at the same site of a case that asks for none is its Metal leg's fault.
+        let asks_for_none = LedgerCase::new(ITS_ERRORS_ARE_FAULTS);
+        let refusal = Failure::named("Error::Nil", "newTextureWithDescriptor returned nil");
+        let mut fails = StubSide::new(words(&[7]))
+            .on(ORACLE_DEVICE)
+            .refusing("texture", refusal);
+        let error = record(&asks_for_none, &mut fails, 1, Validated::Ran).unwrap_err();
+        assert!(
+            matches!(&error, RecordError::Failed { failure, .. } if failure.contains("Error::Nil")),
+            "{error}"
         );
     }
 }

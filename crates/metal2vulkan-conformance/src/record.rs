@@ -38,6 +38,13 @@ pub enum RecordError {
         at: String,
         refusal: String,
     },
+    /// Metal's own run answered `Err` at a site of a case that does not ask for errors
+    /// ([`Case::asks_for_errors`]).
+    Failed {
+        case: String,
+        at: String,
+        failure: String,
+    },
 }
 
 impl std::fmt::Display for RecordError {
@@ -61,6 +68,11 @@ impl std::fmt::Display for RecordError {
                  would hold part of the case and not its answer. Fix what the Metal leg cannot \
                  do, or state the answer by hand if Metal does not come back from the call"
             ),
+            RecordError::Failed { case, at, failure } => write!(
+                out,
+                "{case}: Metal's own run answered {failure} at {at}, and the case asks for no \
+                 errors: fix its Metal leg, or say that it asks for them"
+            ),
         }
     }
 }
@@ -81,7 +93,10 @@ impl std::fmt::Display for RecordError {
 ///
 /// A refusal a [`crate::case::probe`] sweep records at its own site is the deliberate complement:
 /// it emits every other site, so the transcript is the whole case with one query Metal answered nil
-/// for, which is Metal's answer and compares as one. Only a stop truncates.
+/// for, which is Metal's answer and compares as one. Only a stop truncates. A case says that it asks
+/// for such refusals ([`Case::asks_for_errors`]); in any other's transcript an `Err` is a fault of
+/// its Metal leg, such as a wait whose status it read wrong, and is refused too: replayed, our side
+/// would fail alike, and the case would pass with nothing read.
 pub fn record(
     case: &dyn Case,
     side: &mut dyn Side,
@@ -112,7 +127,17 @@ pub fn record(
         }
         let announced = side.announced();
         sites.notices(NOTICES_SITE, &announced);
-        add(&mut outcomes, sites.finish());
+        let transcript = sites.finish();
+        if let Some((at, value)) = transcript.root.first_error() {
+            if !case.asks_for_errors() {
+                return Err(RecordError::Failed {
+                    case: case.name().to_owned(),
+                    at,
+                    failure: crate::diff::print(value),
+                });
+            }
+        }
+        add(&mut outcomes, transcript);
     }
     if outcomes.is_empty() {
         return Err(RecordError::NoRuns {

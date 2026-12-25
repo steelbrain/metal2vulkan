@@ -126,6 +126,11 @@ impl Case for UnmatchedVaryings {
         "unmatched-varyings"
     }
 
+    /// Metal refuses the pipelines whose stages do not link.
+    fn asks_for_errors(&self) -> bool {
+        true
+    }
+
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
     }

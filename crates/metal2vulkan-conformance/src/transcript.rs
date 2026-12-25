@@ -63,6 +63,22 @@ impl Node {
         self.children.iter().find(|child| child.name == name)
     }
 
+    /// The first site, this one or one under it, whose value is a call's `Err`: its path below
+    /// this one, and the value.
+    pub fn first_error(&self) -> Option<(String, &Value)> {
+        if self.observed.value.is_error() {
+            return Some((String::new(), &self.observed.value));
+        }
+        self.children.iter().find_map(|child| {
+            let (below, value) = child.first_error()?;
+            let path = match below.is_empty() {
+                true => child.name.clone(),
+                false => format!("{}/{below}", child.name),
+            };
+            Some((path, value))
+        })
+    }
+
     /// The names this node holds more than one child under, each with how many it holds.
     ///
     /// A site's path is how the comparison finds the answer to hold it against, and [`Self::child`]
