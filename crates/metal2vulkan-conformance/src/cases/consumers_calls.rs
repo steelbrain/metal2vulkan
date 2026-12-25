@@ -32,6 +32,13 @@
 //! | [`BY_HANDLER`] | `newLibraryWithSource:options:completionHandler:` and `newLibraryWithStitchedDescriptor:completionHandler:` call their handler once, with a library or an error; a source that compiles with a warning gives no error |
 //! | [`LIBRARY_PLACES`] | `newLibraryWithFile:error:` and `newDefaultLibraryWithBundle:error:`, of a file and a bundle that are there and that are not; and `newArgumentEncoderWithBufferBinding:`, which encodes as the function's own encoder does |
 //! | [`DRAWABLES`] | a `CAMetalLayer` in no window: its drawables' textures, numbers and texels, presented by each of three calls of a command buffer and by the drawable itself; and three held at once, of another size |
+//! | [`ALIASED`] | private: which resources of one heap, of another and of none answer `doesAliasResource:`, a view and a texture over a buffer's bytes among them, the forms over a list, and `isAliasable` before and after `makeAliasable`; and `isPurgeable` through each state |
+//! | [`SWITCHES`] | private: `setExecutionEnabled:` and `setSkipRender:` of a queue, by what each of five command buffers wrote, counted, copied and signalled. With execution off, a buffer committed meanwhile completes, runs nothing and signals nothing, whenever it was made; with rendering skipped, one made meanwhile completes and signals, and none of its passes run, its blits and its kernel's among them, whenever it is committed |
+//! | [`HELD`] | private: a buffer of `commitAndHold` waits for the queue's next commit; `encodeWaitForEvent:value:timeout:` of values that are reached; an event's `enableBarrier`; and `newSharedEventWithMachPort:` of a shared event's `eventPort`, which is the same event through another object, by the host, a signal and a wait |
+//! | [`VIEW_INDEX`] | private: a texture's views made with `resourceIndex:` 0 are those of the public forms |
+//! | [`RATE_RESET`] | private: a rate map's `minFactor` is its descriptor's; `resetUsingDescriptor:` gives it another screen and other rates, and leaves its label and its least factor |
+//! | [`FUNCTION_SAYS`] | private: `renderTargetArrayIndexType`, `returnType`, which only a stitchable function names, `bitCodeHash` and `reflectionWithOptions:` of a function of each kind |
+//! | [`STORED_POSITIONS`] | samples at the program's positions, stored with `setColorStoreActionOptions:atIndex:` and without, and resolved by a later pass |
 //!
 //! A residency set's label is not told: Metal's documentation gives it the descriptor's, and an
 //! Apple GPU's set answers nil. The order of `allAllocations` is each run's own.
@@ -69,6 +76,13 @@ pub const DESCRIBED: &str = "command-buffers-of-a-descriptor";
 pub const BY_HANDLER: &str = "libraries-made-with-a-handler";
 pub const LIBRARY_PLACES: &str = "libraries-of-a-file-and-a-bundle";
 pub const DRAWABLES: &str = "drawables-of-a-layer-in-no-window";
+pub const ALIASED: &str = "private-aliasing-of-heap-resources";
+pub const SWITCHES: &str = "private-queue-that-runs-nothing";
+pub const HELD: &str = "private-held-commits-and-event-waits";
+pub const VIEW_INDEX: &str = "private-view-at-a-resource-index";
+pub const RATE_RESET: &str = "private-rate-map-set-again";
+pub const FUNCTION_SAYS: &str = "private-answers-of-a-function";
+pub const STORED_POSITIONS: &str = "samples-stored-with-their-positions";
 
 /// The site every case's node sits at.
 const AT: &str = "call";
@@ -80,7 +94,7 @@ pub struct ConsumersCalls {
 }
 
 /// The family.
-pub fn all() -> [ConsumersCalls; 28] {
+pub fn all() -> [ConsumersCalls; 35] {
     [
         (FAMILIES, ConsumersCall::FamiliesAndLimits),
         (RESIDENCY, ConsumersCall::ResidencySet),
@@ -110,6 +124,13 @@ pub fn all() -> [ConsumersCalls; 28] {
         (BY_HANDLER, ConsumersCall::LibrariesByHandler),
         (LIBRARY_PLACES, ConsumersCall::LibraryPlaces),
         (DRAWABLES, ConsumersCall::LayerDrawables),
+        (ALIASED, ConsumersCall::AliasedResources),
+        (SWITCHES, ConsumersCall::QueueSwitches),
+        (HELD, ConsumersCall::HeldAndTimed),
+        (VIEW_INDEX, ConsumersCall::ViewAtAnIndex),
+        (RATE_RESET, ConsumersCall::RateMapReset),
+        (FUNCTION_SAYS, ConsumersCall::FunctionAnswers),
+        (STORED_POSITIONS, ConsumersCall::StoredPositions),
     ]
     .map(|(name, call)| ConsumersCalls { name, call })
 }

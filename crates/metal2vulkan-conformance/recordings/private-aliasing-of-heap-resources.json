@@ -1,0 +1,613 @@
+{
+  "format": 1,
+  "case": "private-aliasing-of-heap-resources",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "buffer/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "from-its-middle/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "from-its-middle/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-it/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-it/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "over-it/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "over-it/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "under-the-texture/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "under-the-texture/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "view-of-the-texture/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "view-of-the-texture/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "in-another-heap/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": true
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "in-another-heap/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "in-no-heap/aliases",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            },
+                            {
+                              "bool": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "in-no-heap/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "two-over-it/all",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "two-over-it/any",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-over-it/all",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-over-it/any",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "none-over-it/all",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "none-over-it/any",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-resource/all",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "no-resource/any",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "given-up/aliasable-before",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "given-up/aliasable",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "given-up/aliases-the-next",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "given-up/and-back",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "purgeable/as-made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "purgeable/volatile",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "purgeable/empty",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "purgeable/taken-back",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "consumers_call",
+          "message": "Resource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nInput resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nResource Validation\nThis resource was not allocated on a heap.\nInput resource was not allocated on a heap.\nResource Validation\nResources count cannot be zero.\nResource Validation\nResources count cannot be zero."
+        }
+      }
+    }
+  ]
+}

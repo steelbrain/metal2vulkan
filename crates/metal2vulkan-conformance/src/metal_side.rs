@@ -16,6 +16,7 @@ mod chain_probes;
 mod consumers_calls;
 mod consumers_makes;
 mod consumers_objects;
+mod consumers_private;
 mod consumers_values;
 mod form_probes;
 mod handler_probes;

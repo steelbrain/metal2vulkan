@@ -1,0 +1,450 @@
+{
+  "format": 1,
+  "case": "private-answers-of-a-function",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6fd28c045b7bb63f3beca4385af31364fef8084d1b7bb509f7559bb21fc01dda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "ck_layer_word/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 33
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_word/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 41
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_layer_half_word/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_no_layer/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_color/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_color/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_color/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_color/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_color/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_color/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_color/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/bindings-of-options-0",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "out at 3, of type 0",
+                            "from at 1, of type 2",
+                            "by at 2, of type 3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/bindings-of-options-1",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "out at 3, of type 0",
+                            "from at 1, of type 2",
+                            "by at 2, of type 3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_kernel/bindings-of-options-3",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "out at 3, of type 0",
+                            "from at 1, of type 2",
+                            "by at 2, of type 3"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_visible/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_visible/returns",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_visible/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_visible/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_visible/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_visible/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_visible/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/array-index-type",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/returns",
+                      "observed": {
+                        "value": {
+                          "uint": 35
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/one-hash-a-function",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/a-hash-of-its-own",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/bindings-of-options-0",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/bindings-of-options-1",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "ck_stitchable/bindings-of-options-3",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

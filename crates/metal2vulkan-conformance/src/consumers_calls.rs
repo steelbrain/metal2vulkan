@@ -71,6 +71,21 @@ pub enum ConsumersCall {
     LibraryPlaces,
     /// The drawables of a layer that lies in no window.
     LayerDrawables,
+    /// Which of a heap's resources say they share bytes. Private.
+    AliasedResources,
+    /// A queue told to run nothing, and one told to skip its passes. Private.
+    QueueSwitches,
+    /// A command buffer committed and held, a wait with a time limit, an event's barrier, and an
+    /// event reached by its port. Private.
+    HeldAndTimed,
+    /// A texture's view made at a resource index. Private.
+    ViewAtAnIndex,
+    /// A rate map's least factor, and a map set again by another descriptor. Private.
+    RateMapReset,
+    /// What a function says of itself. Private.
+    FunctionAnswers,
+    /// Samples stored with their positions, and resolved by a later pass.
+    StoredPositions,
 }
 
 impl ConsumersCall {
@@ -177,6 +192,28 @@ impl ConsumersCall {
                     "metal2vulkan-runtime makes no layer and no drawable: the program that uses \
                      metal2vulkan-runtime presents"
                 }
+                Self::AliasedResources => {
+                    "metal2vulkan-runtime's resources answer neither doesAliasResource: nor \
+                     isPurgeable"
+                }
+                Self::QueueSwitches => {
+                    "metal2vulkan-runtime's queue has no executionEnabled and no skipRender"
+                }
+                Self::HeldAndTimed => {
+                    "metal2vulkan-runtime holds no committed command buffer, gives a wait no time \
+                     limit, and makes no event of a port"
+                }
+                Self::ViewAtAnIndex => {
+                    "metal2vulkan-runtime makes no view at a resource index of the program's"
+                }
+                Self::RateMapReset => {
+                    "metal2vulkan-runtime's rate map has no least factor and is not set again"
+                }
+                Self::FunctionAnswers => {
+                    "metal2vulkan-runtime's function answers no renderTargetArrayIndexType, \
+                     returnType or bitCodeHash"
+                }
+                Self::StoredPositions => "metal2vulkan-runtime's store action takes no options",
             },
         )
     }
@@ -197,14 +234,20 @@ impl ConsumersCall {
             | Self::SurfaceCells
             | Self::TexturePlaces
             | Self::DescribedCommandBuffers
-            | Self::LayerDrawables => &[],
+            | Self::LayerDrawables
+            | Self::AliasedResources
+            | Self::HeldAndTimed
+            | Self::ViewAtAnIndex
+            | Self::RateMapReset => &[],
             Self::WriteRounding => &[STORES_ITS_TEXEL],
             Self::ResidencySet | Self::LibraryUrls | Self::LibraryPlaces => &[READS_BY_ADDRESS],
             Self::Errors => &[REFUSED, REFUSABLE],
             Self::SourceOptions => &[TELLS_ITS_OPTIONS, DOUBLES, CALLS_THE_DOUBLER],
             Self::StitchedFunction | Self::StitchedInArchive | Self::FunctionArray => &[STITCHABLE],
             Self::LibrariesByHandler => &[STITCHABLE, WARNED, REFUSED],
-            Self::CounterSamples => &[REFUSABLE],
+            Self::CounterSamples | Self::QueueSwitches => &[REFUSABLE],
+            Self::FunctionAnswers => &[FUNCTION_KINDS],
+            Self::StoredPositions => &[PLACED],
             Self::ProgressAndRelief => &[REFUSABLE],
             Self::DepthStencilMember => &[STATE_AND_WORDS],
             Self::DescriptorObjects => &[TELLS_ITS_CONSTANT, KINDS],
@@ -456,6 +499,43 @@ kernel void cc_through(device uint *out [[buffer(0)]], uint at [[thread_position
 {
     out[at] = cc_graph(at, 7);
 }
+";
+
+/// Functions of each kind, two of them with a layer in what they return.
+pub const FUNCTION_KINDS: &str = "\
+#include <metal_stdlib>
+using namespace metal;
+
+struct Word { float4 at [[position]]; uint layer [[render_target_array_index]]; };
+struct HalfWord { float4 at [[position]]; ushort layer [[render_target_array_index]]; };
+
+vertex Word ck_layer_word(uint id [[vertex_id]]) { return { float4(id), id }; }
+vertex HalfWord ck_layer_half_word(uint id [[vertex_id]]) { return { float4(id), ushort(id) }; }
+vertex float4 ck_no_layer(uint id [[vertex_id]]) { return float4(id); }
+
+fragment half4 ck_color() { return 1; }
+
+kernel void ck_kernel(device float4 *out [[buffer(3)]], texture2d<half> from [[texture(1)]],
+                      sampler by [[sampler(2)]], uint at [[thread_position_in_grid]])
+{
+    out[at] = float4(from.sample(by, float2(at), level(0)));
+}
+
+[[visible]] float ck_visible(float a) { return a; }
+[[stitchable]] uint3 ck_stitchable(uint a) { return a; }
+";
+
+/// A triangle of corners a buffer holds, and white.
+pub const PLACED: &str = "\
+#include <metal_stdlib>
+using namespace metal;
+
+vertex float4 ck_placed(uint id [[vertex_id]], constant float4 *corners [[buffer(0)]])
+{
+    return corners[id];
+}
+
+fragment float4 ck_white() { return 1; }
 ";
 
 /// The command buffers [`ConsumersCall::Submission`] commits before it asks its queue to finish.

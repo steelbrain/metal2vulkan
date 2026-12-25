@@ -123,6 +123,13 @@ impl MetalSide {
             ConsumersCall::LibrariesByHandler => self.libraries_by_handler(),
             ConsumersCall::LibraryPlaces => self.library_places(),
             ConsumersCall::LayerDrawables => self.layer_drawables(),
+            ConsumersCall::AliasedResources => self.aliased_resources(),
+            ConsumersCall::QueueSwitches => self.queue_switches(),
+            ConsumersCall::HeldAndTimed => self.held_and_timed(),
+            ConsumersCall::ViewAtAnIndex => self.view_at_an_index(),
+            ConsumersCall::RateMapReset => self.rate_map_reset(),
+            ConsumersCall::FunctionAnswers => self.function_answers(),
+            ConsumersCall::StoredPositions => self.stored_positions(),
         }
     }
 

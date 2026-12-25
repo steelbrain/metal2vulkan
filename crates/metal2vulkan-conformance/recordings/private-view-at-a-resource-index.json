@@ -1,0 +1,276 @@
+{
+  "format": 1,
+  "case": "private-view-at-a-resource-index",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "format/format",
+                      "observed": {
+                        "value": {
+                          "uint": 71
+                        }
+                      }
+                    },
+                    {
+                      "name": "format/type",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "format/swizzle",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 2
+                            },
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 4
+                            },
+                            {
+                              "uint": 5
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "format/of-the-texture",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "format/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "format/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4294902015
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/format",
+                      "observed": {
+                        "value": {
+                          "uint": 71
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/type",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/swizzle",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 2
+                            },
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 4
+                            },
+                            {
+                              "uint": 5
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/of-the-texture",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "range/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4294902015
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/format",
+                      "observed": {
+                        "value": {
+                          "uint": 71
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/type",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/swizzle",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 4
+                            },
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 2
+                            },
+                            {
+                              "uint": 1
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/of-the-texture",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "swizzled/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

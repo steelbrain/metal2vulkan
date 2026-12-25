@@ -1,0 +1,234 @@
+{
+  "format": 1,
+  "case": "private-rate-map-set-again",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "supported",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "as-made/descriptor-least",
+                      "observed": {
+                        "value": {
+                          "float": {
+                            "bits": 0,
+                            "width": "single"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "as-made/least",
+                      "observed": {
+                        "value": {
+                          "float": {
+                            "bits": 0,
+                            "width": "single"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/least",
+                      "observed": {
+                        "value": {
+                          "float": {
+                            "bits": 1048576000,
+                            "width": "single"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/screen",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 256
+                            },
+                            {
+                              "uint": 256
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/narrower-than-the-screen",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/as-tall-as-the-screen",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/layers",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "set/label",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc.first"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/least",
+                      "observed": {
+                        "value": {
+                          "float": {
+                            "bits": 1048576000,
+                            "width": "single"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/screen",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 128
+                            },
+                            {
+                              "uint": 64
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/narrower-than-the-screen",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/as-tall-as-the-screen",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/layers",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "reset/label",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "cc.first"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

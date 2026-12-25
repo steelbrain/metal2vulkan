@@ -1,0 +1,636 @@
+{
+  "format": 1,
+  "case": "private-queue-that-runs-nothing",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "source",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "114713a428a4201f1a7efdd83ca0791519251b93d827a6d88108dba2be08c137"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "execution/as-made",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 286331153
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278190335
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/first/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 286331153
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278190335
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/made-before-the-switch/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 286331153
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278190335
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/switched/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 1431655765
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4294902015
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/committed-behind-the-switch-back/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 1431655765
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4294902015
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution/last/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/as-made",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 286331153
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278190335
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/first/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 572662306
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278255360
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/made-before-the-switch/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 572662306
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278255360
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/switched/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 4
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 572662306
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278255360
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/committed-behind-the-switch-back/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/no-error",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/filled",
+                      "observed": {
+                        "value": {
+                          "uint": 572662306
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/counted",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/copied",
+                      "observed": {
+                        "value": {
+                          "uint": 4278255360
+                        }
+                      }
+                    },
+                    {
+                      "name": "skip-render/last/signalled",
+                      "observed": {
+                        "value": {
+                          "uint": 5
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
