@@ -1,15 +1,18 @@
 //! What one queue's command buffers show of their order, and what a command buffer that waits for
 //! an event shows of its times.
 //!
-//! Four probes, one struct of answers each:
+//! Five probes, one struct of answers each:
 //!
 //! - [`EnqueueOrder`]: two command buffers enqueued in one order and committed in the other;
 //! - [`DuringAHandler`]: the waits that answer while another command buffer's completed handler
 //!   still runs;
 //! - [`FarEventValues`]: GPU signals and waits of event values further apart than 31 bits;
 //! - [`HeldTimes`]: the times of a command buffer an event holds back, and of one that is scheduled
-//!   and still runs.
+//!   and still runs;
+//! - [`EncodersTime`]: how long a command buffer of several encoders ran on the GPU, against the
+//!   same encoders in a command buffer each, and against one encoded with pauses.
 
+use crate::case::Answer;
 use crate::event_orders::Status;
 use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
 use std::time::Duration;
@@ -205,5 +208,95 @@ impl HeldTimes {
             }
         }
         node
+    }
+}
+
+/// How many encoders [`EncodersTime`]'s command buffers hold in all, each one fill of
+/// [`RUNNING_BYTES`].
+pub const ENCODERS: usize = 8;
+
+/// How many times [`EncodersTime`] runs each of its three forms: the shortest of each is read, so
+/// other work of the GPU's in one run does not decide the answer.
+pub const TIMED_RUNS: usize = 3;
+
+/// How long [`EncodersTime`] sleeps between two encoders: as long as all the encoders ran together,
+/// within these bounds, so the pauses are several times the work.
+pub const PAUSE: std::ops::RangeInclusive<Duration> =
+    Duration::from_millis(2)..=Duration::from_millis(50);
+
+/// What `GPUStartTime` and `GPUEndTime` count of a command buffer of [`ENCODERS`] encoders, each
+/// as whether a sum holds that is far off where they count something else. No time is an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncodersTime {
+    /// Whether the command buffer's time is the encoders' times together, within a factor of 3:
+    /// one that counted a single encoder would answer an eighth.
+    pub all_encoders: bool,
+    /// Whether the time stays the same, within half the pauses, where the host pauses between the
+    /// encoders while it encodes them.
+    pub no_pause: bool,
+}
+
+/// [`EncodersTime`]'s runs, both sides' in one order. `ran` runs a command buffer of so many
+/// encoders, with that pause between them as they are encoded, and answers its time on the GPU.
+pub fn encoders_time(
+    mut ran: impl FnMut(usize, Duration) -> Answer<Duration>,
+) -> Answer<EncodersTime> {
+    let (mut whole, mut apart, mut paused) = (Duration::MAX, Duration::MAX, Duration::MAX);
+    for _ in 0..TIMED_RUNS {
+        whole = whole.min(ran(ENCODERS, Duration::ZERO)?);
+        let mut sum = Duration::ZERO;
+        for _ in 0..ENCODERS {
+            sum += ran(1, Duration::ZERO)?;
+        }
+        apart = apart.min(sum);
+    }
+    let between = whole.clamp(*PAUSE.start(), *PAUSE.end());
+    for _ in 0..TIMED_RUNS {
+        paused = paused.min(ran(ENCODERS, between)?);
+    }
+    Ok(EncodersTime::of(whole, apart, paused, between * (ENCODERS as u32 - 1)))
+}
+
+impl EncodersTime {
+    /// The answers of three times: of the encoders in one command buffer, of one command buffer an
+    /// encoder, summed, and of the first form encoded with `pauses` in all.
+    pub fn of(whole: Duration, apart: Duration, paused: Duration, pauses: Duration) -> Self {
+        let ran = !whole.is_zero() && !apart.is_zero() && !paused.is_zero();
+        Self {
+            all_encoders: ran && whole * 3 >= apart && whole <= apart * 3,
+            no_pause: ran && paused < whole + pauses / 2,
+        }
+    }
+
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        Node::branch(name, Vec::new())
+            .with(Node::leaf(
+                "is-its-encoders-times-together",
+                Observed::value(Value::Bool(self.all_encoders)),
+            ))
+            .with(Node::leaf(
+                "counts-no-pause-between-encoders",
+                Observed::value(Value::Bool(self.no_pause)),
+            ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each wrong way to count a command buffer's time answers false.
+    #[test]
+    fn a_time_that_misses_encoders_or_holds_the_pauses_is_told() {
+        let ms = Duration::from_millis;
+        let right = EncodersTime::of(ms(80), ms(90), ms(85), ms(350));
+        assert_eq!((right.all_encoders, right.no_pause), (true, true));
+        let the_last_alone = EncodersTime::of(ms(10), ms(90), ms(10), ms(70));
+        assert!(!the_last_alone.all_encoders);
+        let from_the_first_encode = EncodersTime::of(ms(80), ms(90), ms(430), ms(350));
+        assert!(!from_the_first_encode.no_pause);
+        let untimed = EncodersTime::of(ms(0), ms(0), ms(0), ms(14));
+        assert_eq!((untimed.all_encoders, untimed.no_pause), (false, false));
     }
 }

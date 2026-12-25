@@ -2023,6 +2023,10 @@ impl Side for RtSide<'_> {
         self.answer_probe(probe, library)
     }
 
+    fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime> {
+        self.encoders_time_probe()
+    }
+
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();

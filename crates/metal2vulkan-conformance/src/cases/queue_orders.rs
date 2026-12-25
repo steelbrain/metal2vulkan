@@ -11,14 +11,20 @@
 //!   apart, up to one past 63 bits;
 //! - [`HELD_TIMES`]: what the four times of a command buffer tell while it waits for an event the
 //!   host has not signalled, and what a long one's tell in its scheduled handler and while the GPU
-//!   still runs it.
+//!   still runs it;
+//! - [`ENCODERS_TIME`]: `GPUEndTime` less `GPUStartTime` of a command buffer of eight encoders is
+//!   the time the same encoders take in a command buffer each, summed, and holds nothing of the
+//!   time the host takes between them to encode the next.
 //!
-//! Each probe fills a few bytes, the long command buffers 1 GiB and 4 GiB in 16 and 64 fills of one buffer; a command buffer the host holds back is released before the probe
-//! returns, and every wait of the probe's own has a bound.
+//! Each probe fills a few bytes, the long command buffers 1 GiB and 4 GiB in 16 and 64 fills of one
+//! buffer, and [`ENCODERS_TIME`]'s nine runs 512 MiB each; a command buffer the host holds back is
+//! released before the probe returns, and every wait of the probe's own has a bound.
 
 use crate::case::{Abort, Answer, Case, Input, MetalSource, Side};
 use crate::event_orders::HELD_FOR;
-use crate::queue_orders::{BOUND, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS};
+use crate::queue_orders::{
+    BOUND, ENCODERS, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS,
+};
 use crate::transcript::{Node, Observed, Sites};
 
 /// The cases' names.
@@ -26,6 +32,7 @@ pub const ENQUEUE_ORDER: &str = "enqueue-order-against-commit-order";
 pub const WAITS_DURING_A_HANDLER: &str = "waits-during-a-completed-handler";
 pub const FAR_EVENT_VALUES: &str = "event-values-far-apart";
 pub const HELD_TIMES: &str = "times-of-a-held-command-buffer";
+pub const ENCODERS_TIME: &str = "gpu-time-of-several-encoders";
 
 /// The site every case's node sits at.
 const AT: &str = "order";
@@ -37,7 +44,7 @@ pub struct QueueOrders {
 }
 
 /// The family.
-pub fn all() -> [QueueOrders; 4] {
+pub fn all() -> [QueueOrders; 5] {
     [
         QueueOrders {
             name: ENQUEUE_ORDER,
@@ -54,6 +61,10 @@ pub fn all() -> [QueueOrders; 4] {
         QueueOrders {
             name: HELD_TIMES,
             probe: |side| Ok(side.held_times()?.node(AT)),
+        },
+        QueueOrders {
+            name: ENCODERS_TIME,
+            probe: |side| Ok(side.encoders_time()?.node(AT)),
         },
     ]
 }
@@ -79,6 +90,7 @@ impl Case for QueueOrders {
         let fills = match self.name {
             HELD_TIMES => RUNNING_FILLS,
             WAITS_DURING_A_HANDLER => FILLS_AHEAD,
+            ENCODERS_TIME => ENCODERS as u32,
             _ => 0,
         };
         if fills > 0 {

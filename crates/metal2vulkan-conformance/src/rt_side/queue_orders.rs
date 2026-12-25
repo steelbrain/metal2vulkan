@@ -5,12 +5,12 @@ use super::{waited_for, RtSide};
 use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
-    DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
-    FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    encoders_time, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND,
+    FAR_VALUES, FILL, FILLS, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Which of the command buffer's four times are above 0.
 fn told(command_buffer: &rt::CommandBuffer) -> Told {
@@ -181,5 +181,25 @@ impl RtSide<'_> {
             in_the_scheduled_handler,
             while_running,
         })
+    }
+
+    /// [`crate::case::Side::encoders_time`].
+    pub(super) fn encoders_time_probe(&mut self) -> Answer<EncodersTime> {
+        let queue = self.own_queue()?;
+        let bytes = self.scratch(rt::MemoryClass::Private, RUNNING_BYTES)?;
+        let ran = |encoders: usize, between: Duration| -> Answer<Duration> {
+            let command_buffer = queue.command_buffer().map_err(of_rt)?;
+            for encoder in 0..encoders {
+                if encoder > 0 && !between.is_zero() {
+                    std::thread::sleep(between);
+                }
+                fill(&command_buffer, &bytes, 0..RUNNING_BYTES, 1)?;
+            }
+            command_buffer.commit().map_err(of_rt)?;
+            settled(&command_buffer, COMPLETION);
+            let (start, end) = (command_buffer.gpu_start_time(), command_buffer.gpu_end_time());
+            Ok(Duration::from_nanos(end.saturating_sub(start)))
+        };
+        encoders_time(ran)
     }
 }

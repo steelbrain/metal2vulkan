@@ -2470,6 +2470,10 @@ side! { pub trait Side {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// What `GPUStartTime` and `GPUEndTime` count of a command buffer of several encoders
+    /// ([`crate::queue_orders::EncodersTime`]).
+    fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

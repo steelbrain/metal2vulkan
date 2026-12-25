@@ -69,7 +69,8 @@ use crate::pipeline_limits::{
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
-    DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
+    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES,
+    FILL, FILLS,
     FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
@@ -3345,6 +3346,27 @@ impl Side for MetalSide {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_probe(probe, library)
+    }
+
+    fn encoders_time(&mut self) -> Answer<EncodersTime> {
+        objc2::rc::autoreleasepool(|_| {
+            let queue = new_queue(&self.device)?;
+            let bytes = self.probe_buffer(RUNNING_BYTES, MTLResourceOptions::StorageModePrivate)?;
+            crate::queue_orders::encoders_time(|encoders, between| {
+                let command_buffer = command_buffer_of(&queue)?;
+                for encoder in 0..encoders {
+                    if encoder > 0 && !between.is_zero() {
+                        std::thread::sleep(between);
+                    }
+                    fill_range(&command_buffer, &bytes, 0..RUNNING_BYTES, 1)?;
+                }
+                let done = completion_channel(&command_buffer);
+                command_buffer.commit();
+                settled(&done, &command_buffer);
+                let ran = command_buffer.GPUEndTime() - command_buffer.GPUStartTime();
+                Ok(std::time::Duration::from_secs_f64(ran.max(0.0)))
+            })
+        })
     }
 
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {
