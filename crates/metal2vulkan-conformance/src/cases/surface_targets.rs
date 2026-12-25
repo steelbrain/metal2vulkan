@@ -1,5 +1,5 @@
-//! Render passes into textures over a surface's planes: what they leave in each format a window or a
-//! video frame is kept in.
+//! What render passes and shaders' writes leave in textures over a surface's planes, in each format a
+//! window or a video frame is kept in.
 //!
 //! - `surface-targets-of-each-format`: a texture over a surface of one plane, in each format a
 //!   compositor draws into. A pass that loads it keeps the surface's texels around its draw, one that
@@ -7,6 +7,9 @@
 //! - `surface-planes-of-a-video-frame`: a texture over each plane of a 4:2:0 surface, `R8Unorm` and
 //!   `RG8Unorm` or `R16Unorm` and `RG16Unorm`. A pass into one plane leaves the other's codes, and one
 //!   command buffer draws both from pictures.
+//! - `surface-writes-from-shaders`: a kernel's writes of a surface's every texel and of a part, and a
+//!   fragment function's inside a scissor, over surfaces of one plane and over the planes of a 4:2:0
+//!   one.
 //!
 //! On the runtime's side a buffer stands for the surface, and each texture lies over the buffer
 //! ([`PlaneTexels`], [`VideoPlane`]). No row shows a byte past a plane's own texels or the
@@ -17,13 +20,13 @@
 //!
 //! # Why this family is safe
 //!
-//! Each command is a blit or a rectangle of at most 32 by 16 pixels, over surfaces of 6 KiB at most,
-//! and each pass has one attachment.
+//! Each command is a blit, a dispatch of a thread a texel or a rectangle of at most 32 by 16 pixels,
+//! over surfaces of 6 KiB at most, and each pass has one attachment.
 
 use crate::case::{Abort, Handle};
 use crate::render::{
-    ColorState, OverBuffer, PassColor, PlaneTexels, RenderPass, RenderPipelineSpec, RenderStep,
-    RenderWork, ScissorBox, TargetSpec, VideoPlane,
+    ColorState, Dispatch, OverBuffer, PassColor, PlaneTexels, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, ScissorBox, TargetSpec, VideoPlane,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
@@ -34,6 +37,7 @@ pub fn all() -> Vec<Scene> {
     vec![
         Scene::new("surface-targets-of-each-format", each_format),
         Scene::new("surface-planes-of-a-video-frame", video_frame),
+        Scene::new("surface-writes-from-shaders", shader_writes),
     ]
 }
 
@@ -303,5 +307,183 @@ fn video_frame(b: &mut Bench<'_>) {
                 shows(b, "after", made)
             });
         }
+    }
+}
+
+// ---- Writes from shaders -------------------------------------------------------------------------
+
+/// A texture shaders write: its name, its format, its sides, the elements of a texel, and the value
+/// one step of a channel is.
+struct Written {
+    name: &'static str,
+    format: PixelFormat,
+    element: Element,
+    lanes: u32,
+    step: f32,
+    /// The plane of a 4:2:0 surface it lies over, with the surface's OSType and its bytes a code;
+    /// none for a surface of one plane.
+    plane: Option<(u32, [u8; 4], u32)>,
+}
+
+const WRITTEN: [Written; 8] = [
+    one_plane(
+        "bgra8",
+        PixelFormat::BGRA8Unorm,
+        Element::U8,
+        4,
+        1.0 / 255.0,
+    ),
+    one_plane(
+        "rgb10a2",
+        PixelFormat::RGB10A2Unorm,
+        Element::U32,
+        1,
+        1.0 / 1023.0,
+    ),
+    one_plane(
+        "rgba16f",
+        PixelFormat::RGBA16Float,
+        Element::U16,
+        4,
+        1.0 / 64.0,
+    ),
+    one_plane("r32f", PixelFormat::R32Float, Element::U32, 1, 1.0 / 64.0),
+    Written {
+        plane: Some((0, *b"420v", 1)),
+        ..one_plane("luma-8", PixelFormat::R8Unorm, Element::U8, 1, 1.0 / 255.0)
+    },
+    Written {
+        plane: Some((1, *b"420v", 1)),
+        ..one_plane(
+            "chroma-8",
+            PixelFormat::RG8Unorm,
+            Element::U8,
+            2,
+            1.0 / 255.0,
+        )
+    },
+    Written {
+        plane: Some((0, *b"x420", 2)),
+        ..one_plane(
+            "luma-10",
+            PixelFormat::R16Unorm,
+            Element::U16,
+            1,
+            64.0 / 65535.0,
+        )
+    },
+    Written {
+        plane: Some((1, *b"x420", 2)),
+        ..one_plane(
+            "chroma-10",
+            PixelFormat::RG16Unorm,
+            Element::U16,
+            2,
+            64.0 / 65535.0,
+        )
+    },
+];
+
+const fn one_plane(
+    name: &'static str,
+    format: PixelFormat,
+    element: Element,
+    lanes: u32,
+    step: f32,
+) -> Written {
+    Written {
+        name,
+        format,
+        element,
+        lanes,
+        step,
+        plane: None,
+    }
+}
+
+impl Written {
+    /// The sides of the texture.
+    fn size(&self) -> [u32; 2] {
+        self.plane.map_or(SIZE, |(at, ..)| sides(at as usize))
+    }
+
+    /// The texture over a new surface.
+    fn made(&self, b: &mut Bench<'_>) -> Result<Handle, Abort> {
+        let size = self.size();
+        let pitch = u64::from(PITCH);
+        let over = match self.plane {
+            None => {
+                let texel = self.lanes * self.element.size();
+                let surface = b.buffer(&pattern(PITCH * size[1], 5))?;
+                let row = u64::from(texel * size[0]);
+                OverBuffer::new(surface, 0, pitch, row).of_a_surface(PlaneTexels { size, texel })
+            }
+            Some((plane, ostype, code)) => {
+                let surface = b.buffer(&pattern(CHROMA_AT + PITCH * sides(1)[1], 5))?;
+                let video = VideoPlane {
+                    ostype,
+                    size: PICTURE,
+                    code,
+                    planes: [(0, pitch), (u64::from(CHROMA_AT), pitch)],
+                    plane,
+                };
+                OverBuffer::of_a_video_surface(surface, video)
+            }
+        };
+        b.target(
+            &TargetSpec::read(self.format, size)
+                .written()
+                .over_buffer(over),
+        )
+    }
+
+    /// Four channels a texel, each a whole number of steps, and alpha 0 or 1.
+    fn values(&self) -> Vec<f32> {
+        let [width, height] = self.size();
+        (0..width * height)
+            .flat_map(|at| {
+                let step = |times: u32| (at * times % 251) as f32 * self.step;
+                [step(3), step(7), step(11), (at % 3).min(1) as f32]
+            })
+            .collect()
+    }
+}
+
+fn shader_writes(b: &mut Bench<'_>) {
+    for written in &WRITTEN {
+        let size = written.size();
+        for (part, grid) in [("whole", size), ("part", [size[0] / 2 + 1, size[1] / 2])] {
+            b.row(&format!("{}/kernel/{part}", written.name), |b| {
+                let texture = written.made(b)?;
+                let pipeline = b.kernel("hsw_storage_writes", "hsw_write")?;
+                let values = b.floats(&written.values())?;
+                let width = b.words(&[size[0]])?;
+                b.render(&[RenderWork::Dispatch(Dispatch {
+                    pipeline,
+                    buffers: vec![(values, 0), (width, 0)],
+                    textures: vec![texture],
+                    grid: [grid[0], grid[1], 1],
+                    threads: [4, 2, 1],
+                })])?;
+                b.shows_texels("after", texture, size, written.element, written.lanes)
+            });
+        }
+        b.row(&format!("{}/fragment", written.name), |b| {
+            let texture = written.made(b)?;
+            let spare = b.target(&TargetSpec::plain(PixelFormat::R8Unorm, size))?;
+            let colors = [Some(ColorState::new(PixelFormat::R8Unorm))];
+            let spec = RenderPipelineSpec::new("tob_rect", "tob_write", &colors);
+            let pipeline = b.pipeline(FIXTURE, &spec)?;
+            let corners = b.floats(&WHOLE)?;
+            // Pixel (x, y) writes eighths of x and y; x and y are never 4, whose half is a tie.
+            b.render(&[drawn(
+                PassColor::cleared(spare, [0.0; 4]),
+                pipeline,
+                corners,
+                RenderStep::FragmentTexture { texture, index: 0 },
+                ScissorBox::new(5, 1, 8, 3),
+            )])?;
+            b.shows_texels("after", texture, size, written.element, written.lanes)
+        });
     }
 }
