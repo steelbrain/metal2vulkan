@@ -614,6 +614,36 @@ impl Overs {
         self.ahead > 0
     }
 
+    /// A continued pass keeps its images in attachment layout. Leave the leading copy
+    /// on the original segment, but defer the copy back until the pass restores home layout.
+    pub(crate) fn resume_pass(&mut self, pass: &crate::pass::Pass) -> Overs {
+        let mut next = Overs::default();
+        for used in &mut self.used {
+            let holds = |texture: &crate::texture::Texture| {
+                texture.id() == used.texture
+                    || texture
+                        .object()
+                        .plane_texture()
+                        .is_some_and(|p| p.id() == used.texture)
+            };
+            if pass.targets().any(|t| holds(&t.texture))
+                || (pass.resolving && pass.resolves().any(|r| holds(&r.texture)))
+            {
+                next.under.insert(used.copy.memory.block);
+                next.used.push(Used {
+                    leans: false,
+                    ..*used
+                });
+                if used.buffer_stale {
+                    used.buffer_stale = false;
+                    self.ahead -= 1;
+                    next.ahead += 1;
+                }
+            }
+        }
+        next
+    }
+
     /// At the segment's end: every image a command wrote goes back to its buffer (the copies,
     /// which the caller records), and the textures kept are those that lean on the leading copy.
     pub(crate) fn end(&mut self) -> Vec<OverCopy> {

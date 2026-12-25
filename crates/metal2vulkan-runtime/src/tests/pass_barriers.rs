@@ -273,7 +273,11 @@ const WRITES: &[(&str, &str, Ordered)] = &[
 /// notes the rendering's writes with, for the next barrier: its attachments' and resolves' images,
 /// and memory where a draw wrote some.
 const ENDS: &[(&str, &str, &[&str])] = &[
-    ("render_encoder.rs", "interrupt", &["rendered(building,"]),
+    (
+        "render_encoder.rs",
+        "interrupt_inner",
+        &["rendered(building,"],
+    ),
     (
         "render_encoder.rs",
         "end",

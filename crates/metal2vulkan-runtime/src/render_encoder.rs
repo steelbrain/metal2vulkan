@@ -1161,6 +1161,7 @@ pub struct RenderCommandEncoder {
     drew: bool,
     /// A draw of the pass recorded: what the pass cleared may hold more than its clear colour.
     pass_drew: bool,
+    fresh_pass: bool,
     /// The encoder goes on in a rendering an earlier one drew in (`crate::joined`), and no barrier
     /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
     /// encoder's draws may read what it writes.
@@ -1300,6 +1301,7 @@ impl CommandBuffer {
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
+        let fresh_pass = building.opens_command_buffer();
         let joined = match source {
             Source::New(d) => building.rejoin(d),
             Source::Continued(_) => None,
@@ -1345,6 +1347,7 @@ impl CommandBuffer {
             leaves,
             listed,
         } = opened;
+        let fresh_pass = fresh_pass && visibility.is_none();
         let begun = joined.is_some();
         let state = joined.unwrap_or_default();
         let (discard, results) = match source {
@@ -1419,6 +1422,7 @@ impl CommandBuffer {
             wrote: false,
             drew: state.drew,
             pass_drew: state.pass_drew,
+            fresh_pass,
             follows: state.pass_drew,
             begun,
             away_deferred,
@@ -1717,11 +1721,7 @@ fn begin(
     building.open()?;
     if building.aliased() {
         building.current()?;
-        building.places(|| {
-            (pass.targets().map(|t| &t.texture))
-                .chain(resolves().map(|r| &r.texture))
-                .map(|texture| (TextureObject::object(texture).placement(), Access::Write))
-        })?;
+        building.places(|| attachment_places(pass))?;
     }
     // Of the copies in the begin records, those into an image its load writes whole, counted
     // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
@@ -1945,6 +1945,32 @@ fn begin(
         leaves: false,
         listed: None,
     })
+}
+
+// When the first alias appears mid-pass, the earlier commands may have kept no
+// numbers. Before the first draw of a fresh segment only its attachments matter.
+fn needs_render_split(
+    building: &mut Building,
+    uses: &[(&Arc<alias::Placement>, alias::Use)],
+    pass: &Pass,
+    first: bool,
+) -> bool {
+    building.needs_alias_split(uses)
+        && (!first || attachment_places(pass).any(|(place, _)| place.is_some()))
+}
+
+pub(crate) fn attachment_places(
+    pass: &Pass,
+) -> impl Iterator<Item = (Option<&Arc<alias::Placement>>, Access)> {
+    let resolves = pass
+        .resolving
+        .then(|| pass.resolves())
+        .into_iter()
+        .flatten();
+    pass.targets()
+        .map(|t| &t.texture)
+        .chain(resolves.map(|r| &r.texture))
+        .map(|texture| (TextureObject::object(texture).placement(), Access::Write))
 }
 
 /// Notes what a rendering of `pass` that just ended wrote, for the barrier after it
@@ -4786,8 +4812,7 @@ impl RenderCommandEncoder {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
-        // A read moves nothing in place, so the rendering goes on.
-        building.reads_unmoved(heap, true)?;
+        self.read_heap(heap)?;
         if !self.declared.heaps.contains(&heap) {
             self.declared.heaps.push(heap);
             // An attachment in the heap that the pass holds out of its home layout.
@@ -7553,53 +7578,71 @@ impl RenderCommandEncoder {
     fn draw_aliases(&mut self, reads: [Option<&Buffer>; 4], commands: bool) -> Result<(), Error> {
         let met = self.away.met();
         self.move_images(&met)?;
-        let Some(state) = &self.pipeline else {
-            return Ok(());
-        };
-        let draws = &state.inner.compiled.draws;
-        let tables = &self.tables;
-        let building = recording(&mut self.building);
-        let every = &self.declared.all.each[..];
-        let looks = self.declared.all.apart.looks(every, building);
-        let factors = (self.factors.as_ref())
-            .filter(|_| draws.patches && !commands)
-            .map(|(buffer, _)| &**buffer);
-        let all = |looks: bool| {
-            let declared = if looks { every } else { &[] };
-            let bound = (draws.buffers.iter()).map(move |&(table, slot, access)| {
-                (
-                    tables[table].buffer(slot).and_then(|b| b.placement()),
-                    access,
+        let mut split = false;
+        let (mut moves, over) = loop {
+            let Some(state) = &self.pipeline else {
+                return Ok(());
+            };
+            let draws = &state.inner.compiled.draws;
+            let tables = &self.tables;
+            let building = recording(&mut self.building);
+            let every = &self.declared.all.each[..];
+            let looks = self.declared.all.apart.looks(every, building);
+            let factors = (self.factors.as_ref())
+                .filter(|_| draws.patches && !commands)
+                .map(|(buffer, _)| &**buffer);
+            let all = |looks: bool| {
+                let declared = if looks { every } else { &[] };
+                let bound = (draws.buffers.iter()).map(move |&(table, slot, access)| {
+                    (
+                        tables[table].buffer(slot).and_then(|b| b.placement()),
+                        access,
+                    )
+                });
+                let textures = (draws.textures.iter()).map(move |&(table, slot, access)| {
+                    (
+                        tables[table].texture(slot).and_then(|t| t.placement()),
+                        access,
+                    )
+                });
+                let declared = declared
+                    .iter()
+                    .map(|(_, access, .., place)| (place.as_ref(), *access));
+                let read = (draws.bindings.iter())
+                    .filter_map(move |&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
+                    .chain(reads.into_iter().flatten().map(BufferObject::object))
+                    .chain(factors)
+                    .map(|buffer| (buffer.placement(), Access::Read));
+                bound.chain(textures).chain(declared).chain(read)
+            };
+            let uses = building.heap_uses(all(looks));
+            if uses.is_empty() {
+                return Ok(());
+            }
+            if !split
+                && needs_render_split(
+                    building,
+                    &uses,
+                    &self.pass,
+                    self.fresh_pass && !self.pass_drew,
                 )
-            });
-            let textures = (draws.textures.iter()).map(move |&(table, slot, access)| {
-                (
-                    tables[table].texture(slot).and_then(|t| t.placement()),
-                    access,
-                )
-            });
-            let declared = declared
-                .iter()
-                .map(|(_, access, .., place)| (place.as_ref(), *access));
-            let read = (draws.bindings.iter())
-                .filter_map(move |&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
-                .chain(reads.into_iter().flatten().map(BufferObject::object))
-                .chain(factors)
-                .map(|buffer| (buffer.placement(), Access::Read));
-            bound.chain(textures).chain(declared).chain(read)
+            {
+                drop(uses);
+                self.split_alias_pass()?;
+                // Rebuild with the new segment number. Overlap within this draw cannot
+                // require another split.
+                split = true;
+                continue;
+            }
+            let moves = building.alias_marks(&uses);
+            // A buffer's write over a texture's, in the pass: the barrier between them, which reaches
+            // every command, interrupts it as a move does (`alias::takes_over`).
+            let over = building.takes_over(&uses);
+            if over {
+                building.heap_uses_moved(all(true));
+            }
+            break (moves, over);
         };
-        let uses = building.heap_uses(all(looks));
-        if uses.is_empty() {
-            return Ok(());
-        }
-        let mut moves = building.aliases(&uses, true)?;
-        // A buffer's write over a texture's, in the pass: the barrier between them, which reaches
-        // every command, interrupts it as a move does (`alias::takes_over`).
-        let over = building.takes_over(&uses);
-        if over {
-            building.heap_uses_moved(all(true));
-        }
-        drop(uses);
         // An attachment of the pass is in the layout the pass renders it in, which a move from
         // undefined would leave: it stays as the pass's begin left it.
         let pass = &self.pass;
@@ -7975,9 +8018,49 @@ impl RenderCommandEncoder {
             unsafe { self.pass.begin(device, primary, false) };
         }
         // A resume records inline. Executing the secondary left the primary's state undefined.
+        self.reset_draw_state();
+    }
+
+    fn reset_draw_state(&mut self) {
         self.inputs_bound = false;
         self.dirty = ALL;
         self.push_filled = false;
+    }
+
+    fn read_heap(&mut self, heap: BlockId) -> Result<(), Error> {
+        let unmoved = self.building().reads_unmoved(heap);
+        if !unmoved.is_empty() {
+            let uses: Vec<_> = unmoved
+                .iter()
+                .map(|place| (place, alias::Use::Heap))
+                .collect();
+            let building = recording(&mut self.building);
+            if needs_render_split(
+                building,
+                &uses,
+                &self.pass,
+                self.fresh_pass && !self.pass_drew,
+            ) {
+                self.split_alias_pass()?;
+            }
+            self.building().alias_marks(&uses);
+        }
+        Ok(())
+    }
+
+    #[cold]
+    fn split_alias_pass(&mut self) -> Result<(), Error> {
+        let next = self.building().next_command()?;
+        self.shadows_written();
+        let result = self.interrupt_inner(false, |building, _, pass, command| {
+            *command = next;
+            building.resume_rendering(pass, next)
+        });
+        if self.command == next {
+            self.reset_draw_state();
+            self.took_back = true;
+        }
+        result
     }
 
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
@@ -8010,9 +8093,24 @@ impl RenderCommandEncoder {
         loaded: bool,
         record: impl FnOnce(&mut Building, &Core, &mut Pass) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.interrupt_inner(loaded, |building, core, pass, _| {
+            record(building, core, pass)
+        })
+    }
+
+    fn interrupt_inner(
+        &mut self,
+        loaded: bool,
+        record: impl FnOnce(
+            &mut Building,
+            &Core,
+            &mut Pass,
+            &mut vk::CommandBuffer,
+        ) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if !self.begun && !loaded {
             let building = recording(&mut self.building);
-            return record(building, &self.core, &mut self.pass);
+            return record(building, &self.core, &mut self.pass, &mut self.command);
         }
         // Without the loop, the begin again names the twin that loads every attachment, made
         // before the rendering begins or ends here, so a failed make leaves the pass as it was.
@@ -8055,7 +8153,7 @@ impl RenderCommandEncoder {
             building.count(Metric::RenderingsBeforeFirstDraw);
         }
         rendered(building, &self.pass, self.wrote);
-        let recorded = record(building, core, &mut self.pass);
+        let recorded = record(building, core, &mut self.pass, &mut self.command);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
         // texture until it retires; each attachment stays in the layout the pass renders it in,
         // and what `record` recorded orders itself after the rendering and before the next by

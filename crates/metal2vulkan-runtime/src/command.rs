@@ -2187,13 +2187,17 @@ impl Building {
                 None => self.tally.count(Metric::UntimedCommandBuffers),
             }
         }
+        self.start_primary(command);
+        Ok(command)
+    }
+
+    fn start_primary(&mut self, command: vk::CommandBuffer) {
         self.last().command = Some(command);
         // The barrier that ended the command buffer before it ordered every earlier command.
         self.unordered.begin();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
-        Ok(command)
     }
 
     /// The recorder's next command buffer, begun, the recorder taken where the recording has none
@@ -2396,6 +2400,11 @@ impl Building {
     fn split(&mut self) -> Result<(), Error> {
         self.resume();
         self.close(&[], None)?;
+        self.advance_segment();
+        Ok(())
+    }
+
+    fn advance_segment(&mut self) {
         self.shadow_levels = None;
         (self.segment, self.number) = (0, 0);
         self.texture_written = false;
@@ -2409,7 +2418,24 @@ impl Building {
         self.gpu.segments.push(Segment::default());
         self.uses = Uses::default();
         self.gpu.kept.ranges.clear();
-        Ok(())
+    }
+
+    pub(crate) fn resume_rendering(
+        &mut self,
+        pass: &crate::pass::Pass,
+        next: vk::CommandBuffer,
+    ) -> Result<(), Error> {
+        let overs = self.last().overs.resume_pass(pass);
+        let ended = self.close(&[], None);
+        // Even a failed end leaves the old primary unusable. Commit reports the error.
+        self.advance_segment();
+        self.last().continues = true;
+        self.last().overs = overs;
+        self.open()?;
+        self.start_primary(next);
+        // An attachment still unlinked can gain an alias after the resumed draws.
+        self.heap_uses_moved(crate::render_encoder::attachment_places(pass));
+        ended
     }
 
     /// Lists what each segment hands over of memory another API shares ([`Segment::handed`])
@@ -2796,25 +2822,26 @@ impl Building {
         &mut self.unordered
     }
 
-    /// A command's uses of heap placements with links, `uses` (`crate::alias`), before it is
-    /// recorded: its marks, the checks it adds at its segment's head, a segment ended first where
-    /// a check would go ahead of a use of one of the placement's links in it, and the moves owed
-    /// in place, which the caller records before the command ([`record_moves`](Self::record_moves),
-    /// or inside a rendering between its end and its new beginning). Inside a rendering
-    /// (`rendering`) nothing ends: the check goes at the head of the segment the pass is in. The
-    /// caller opened the command's segment ([`open`](Self::open)).
-    pub(crate) fn aliases(
-        &mut self,
-        uses: &[(&Arc<Placement>, Use)],
-        rendering: bool,
-    ) -> Result<Vec<vk::ImageMemoryBarrier2<'static>>, Error> {
+    /// A check goes before every command in its segment, so an earlier use of
+    /// the same bytes must stay in the preceding segment.
+    pub(crate) fn needs_alias_split(&mut self, uses: &[(&Arc<Placement>, Use)]) -> bool {
         self.number();
         let kept = self.looked(self.segment_look).then_some(self.segment);
         let marks = self.marks.get_or_insert_with(Box::default);
-        if !rendering
-            && (self.gpu.segments.last()).is_some_and(|segment| segment.command.is_some())
+        self.gpu
+            .segments
+            .last()
+            .is_some_and(|segment| segment.command.is_some())
             && marks.splits(uses, kept)
-        {
+    }
+
+    /// Outside rendering, close the segment here. A render encoder must end
+    /// and resume its rendering around the cut before calling [`Self::alias_marks`].
+    fn aliases(
+        &mut self,
+        uses: &[(&Arc<Placement>, Use)],
+    ) -> Result<Vec<vk::ImageMemoryBarrier2<'static>>, Error> {
+        if self.needs_alias_split(uses) {
             self.split()?;
             self.last().continues = true;
             self.open()?;
@@ -2822,31 +2849,26 @@ impl Building {
         Ok(self.alias_marks(uses))
     }
 
-    /// A `useHeap:` of the heaps in block `heap`, inside a rendering where `rendering`: a read of
-    /// each texture there not yet moved from the undefined layout it is made in
-    /// ([`crate::alias::unmoved`]). It moves nothing in place: its checks lead the segment, outside
-    /// a rendering a new one past a signal. The program may release such a texture before the
-    /// segment is staged, so the command buffer keeps the image of each a check is added for, which
-    /// that check's move names, until it retires; one that needs none is named by an earlier
-    /// command, which keeps its texture, or by an earlier `useHeap:`, or holds another's bytes.
-    ///
-    /// Err: as [`aliases`](Self::aliases).
-    pub(crate) fn reads_unmoved(&mut self, heap: BlockId, rendering: bool) -> Result<(), Error> {
+    /// A heap declaration names no texture. Keep the image for each new check
+    /// until retirement even if the program releases its texture first.
+    pub(crate) fn reads_unmoved(&mut self, heap: BlockId) -> Vec<Arc<Placement>> {
         let unmoved = crate::alias::unmoved(self.device.core(), heap);
-        if unmoved.is_empty() {
-            return Ok(());
-        }
-        if !rendering {
-            self.open()?;
-        }
         let marks = self.marks.as_deref();
         let checked = (unmoved.iter())
             .filter(|(place, _)| marks.is_none_or(|marks| marks.checks(place, Use::Heap)));
-        (self.gpu.images).extend(checked.map(|(_, image)| Arc::clone(image)));
-        let uses: Vec<_> = (unmoved.iter())
-            .map(|(place, _)| (place, Use::Heap))
-            .collect();
-        self.aliases(&uses, rendering)?;
+        self.gpu
+            .images
+            .extend(checked.map(|(_, image)| Arc::clone(image)));
+        unmoved.into_iter().map(|(place, _)| place).collect()
+    }
+
+    pub(crate) fn declare_heap(&mut self, heap: BlockId) -> Result<(), Error> {
+        let unmoved = self.reads_unmoved(heap);
+        if !unmoved.is_empty() {
+            self.open()?;
+            let uses: Vec<_> = unmoved.iter().map(|place| (place, Use::Heap)).collect();
+            self.aliases(&uses)?;
+        }
         Ok(())
     }
 
@@ -3003,7 +3025,7 @@ impl Building {
         if linked.is_empty() {
             return Ok(());
         }
-        let moves = self.aliases(&linked, false)?;
+        let moves = self.aliases(&linked)?;
         // A buffer's write over a texture's: the barrier before it, which the two writes owe,
         // reaches every command (`crate::alias::takes_over`).
         if self.takes_over(&linked) {

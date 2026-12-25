@@ -1272,7 +1272,7 @@ impl ComputeCommandEncoder {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
-        building.reads_unmoved(heap, false)?;
+        building.declare_heap(heap)?;
         self.heaps = true;
         Ok(())
     }

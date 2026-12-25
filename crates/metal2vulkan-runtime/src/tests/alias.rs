@@ -950,10 +950,9 @@ mod on_device {
     /// Heap resources an encoder declares, and no slot binds, none of which shares its bytes while
     /// its first commands run, a pair elsewhere on the device sharing theirs: those commands look
     /// at the declarations once a segment, and a texture placed over the declared buffer's bytes
-    /// with the encoder open finds their uses all the same. In a compute encoder the segment ends
-    /// before the texture's check, and its second write moves it in place, as the command before
-    /// it, which may write the buffer declared written, left it stale; in a render encoder the
-    /// check leads the pass's segment, and the second draw's move interrupts the rendering. The
+    /// with the encoder open finds their uses all the same. Both encoders end the segment
+    /// before the texture's check. The previous command may have written the declared buffer,
+    /// so the second write moves the texture in place, interrupting a rendering. The
     /// barrier among the first commands gives the ones behind it a new number, which the
     /// declared texture, written, keeps (an unoptimised build asserts it).
     #[test]
@@ -1038,7 +1037,7 @@ mod on_device {
             draw(&mut e, &drawn_into.texture);
             draw(&mut e, &drawn_into.texture);
             e.end_encoding();
-            assert_eq!(cb.alias_checks_for_test(), [1], "{name}: draws");
+            assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: draws");
             ran(name, &cb);
             assert_eq!(moves(&device) - before, 2, "{name}: draws: T's moves");
 
@@ -2138,6 +2137,200 @@ mod on_device {
             for block in [block, apart] {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
+        });
+    }
+
+    // P is read before Q's first use of the same bytes. Q has no defined pixels.
+    // Only check P's half of the target where the second draw actually samples Q.
+    #[test]
+    fn every_device_orders_the_first_heap_move_after_earlier_reads() {
+        use crate::tests::draw::on_device::{put, SIDE};
+        use std::sync::atomic::Ordering::Relaxed;
+        let draws = library(&fixtures_dir().join("examples/heap_draws.ll"));
+        let libraries = libraries();
+        each_device(|name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = device.grant_indices(IndexClass::Texture, FIRST, 6).unwrap();
+            let queue = device.new_command_queue(4).unwrap();
+            let format = PixelFormat::RGBA8Unorm;
+            let target = target(&device, format, TextureUsage::RENDER_TARGET);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+            d.storage_mode = StorageMode::Shared;
+            d.usage = TextureUsage::SHADER_READ;
+            let green = device.new_texture(&d, Some(FIRST + 4)).unwrap();
+            put(
+                &green,
+                0,
+                0,
+                &[0, 255, 0, 255].repeat((SIDE * SIDE) as usize),
+            );
+            let (depth_block, depth_heap) = private_heap(name, &device);
+            let depth = || {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::Depth32Float,
+                    SIDE,
+                    SIDE,
+                );
+                d.storage_mode = StorageMode::Private;
+                d.usage = TextureUsage::RENDER_TARGET;
+                device
+                    .new_heap_texture_for_views(&d, depth_heap, 0)
+                    .unwrap()
+            };
+            let function =
+                |f| StageSource::Function(FunctionDescriptor::new(draws.function(f).unwrap()));
+            let mut pipeline = RenderPipelineDescriptor::new(function("cover_vertex"));
+            pipeline.fragment = Some(function("read_fragment"));
+            pipeline.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+            pipeline.depth_format = Some(PixelFormat::Depth32Float);
+            let drawn = state(name, &device, &pipeline);
+            let mut test = crate::DepthStencilDescriptor::default();
+            test.depth_write_enabled = true;
+            let store = device.new_depth_stencil_state(&test);
+            test.depth_write_enabled = false;
+            test.depth_compare_function = crate::CompareFunction::Equal;
+            let equal = device.new_depth_stencil_state(&test);
+            for mode in ["draw", "heap", "late", "copy", "begin", "end"] {
+                let (block, heap) = private_heap(name, &device);
+                let image = |index| {
+                    place(
+                        name,
+                        &device,
+                        heap,
+                        (0, PixelFormat::RGBA16Float, 64, 64),
+                        index,
+                    )
+                };
+                let p = image(FIRST);
+                let mut buffers = Buffers::new(name, &device, 2);
+                let red = buffers.of(name, &device, &[1., 0., 0., 1.].repeat(64 * 64));
+                let init = queue.command_buffer().unwrap();
+                write(name, &init, &kernels, &p, &red);
+                ran(name, &init);
+                let early = (mode != "late").then(|| image(FIRST + 2));
+                let before = moves(&device);
+                let cb = queue.command_buffer().unwrap();
+                // A padded row forces the texture over a buffer to use a separate image.
+                let copies = device.counters().metrics().over_copies;
+                let copied = (mode == "copy").then(|| {
+                    let pitch = 4096u64
+                        .next_multiple_of(device.minimum_linear_texture_alignment(format).unwrap());
+                    let buffer =
+                        buffers.of(name, &device, &vec![0.; pitch as usize * SIDE as usize / 4]);
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+                    d.usage = TextureUsage::RENDER_TARGET;
+                    let image = buffer.new_texture(&d, Some(FIRST + 5), 0, pitch).unwrap();
+                    assert!(image.copied_shared());
+                    (image, buffer, pitch as usize)
+                });
+                let mut desc = pass(copied.as_ref().map_or(&target, |(image, ..)| image), None);
+                desc.depth_attachment.texture = Some(depth());
+                desc.depth_attachment.load_action = LoadAction::Clear;
+                desc.depth_attachment.clear_depth = 1.;
+                desc.depth_attachment.store_action = StoreAction::Store;
+                let mut e = cb.render_command_encoder(&desc).unwrap();
+                done(name, e.set_render_pipeline_state(&drawn));
+                e.set_cull_mode(CullMode::None);
+                done(name, e.set_depth_stencil_state(Some(&store)));
+                done(name, e.set_fragment_texture(Some(&p.texture), 0));
+                if mode == "draw" {
+                    done(
+                        name,
+                        e.use_resource(Resource::Texture(&p.texture), ResourceUsage::READ),
+                    );
+                }
+                done(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                let q = early.unwrap_or_else(|| image(FIRST + 2));
+                let stands = &device.core().stands;
+                if mode == "begin" {
+                    let ends = stands.segment_ends.load(Relaxed);
+                    stands.fail_begins.store(1, Relaxed);
+                    assert!(matches!(
+                        e.use_heap(block.id),
+                        Err(Error::Vulkan {
+                            call: "vkBeginCommandBuffer",
+                            ..
+                        })
+                    ));
+                    assert_eq!(stands.segment_ends.load(Relaxed), ends);
+                }
+                if mode == "end" {
+                    stands.fail_segment_ends.store(1, Relaxed);
+                    assert!(matches!(
+                        e.use_heap(block.id),
+                        Err(Error::Vulkan {
+                            call: "vkEndCommandBuffer",
+                            ..
+                        })
+                    ));
+                    e.end_encoding();
+                    for _ in 0..2 {
+                        assert!(matches!(
+                            cb.commit(),
+                            Err(Error::Vulkan {
+                                call: "vkEndCommandBuffer",
+                                ..
+                            })
+                        ));
+                    }
+                } else {
+                    let color = if mode == "draw" {
+                        &q.texture
+                    } else {
+                        done(name, e.use_heap(block.id));
+                        &green
+                    };
+                    done(name, e.set_depth_stencil_state(Some(&equal)));
+                    e.set_scissor_rect(crate::ScissorRect {
+                        x: u64::from(SIDE / 2),
+                        y: 0,
+                        width: u64::from(SIDE / 2),
+                        height: u64::from(SIDE),
+                    });
+                    done(name, e.set_fragment_texture(Some(color), 0));
+                    done(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    e.end_encoding();
+                    assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: {mode}");
+                    // Reuse the depth bytes only after the resumed draw loaded them.
+                    let mut reuse = RenderPassDescriptor::default();
+                    reuse.depth_attachment.texture = Some(depth());
+                    reuse.depth_attachment.load_action = LoadAction::Clear;
+                    reuse.depth_attachment.store_action = StoreAction::Store;
+                    cb.render_command_encoder(&reuse).unwrap().end_encoding();
+                    assert_eq!(
+                        cb.alias_checks_for_test(),
+                        [0, 1, 1],
+                        "{name}: {mode} depth"
+                    );
+                    ran(name, &cb);
+                    assert_eq!(moves(&device) - before, 2, "{name}: {mode}");
+                    let bytes = if let Some((_, buffer, pitch)) = copied {
+                        assert_eq!(
+                            device.counters().metrics().over_copies - copies,
+                            1,
+                            "{name}: copy back"
+                        );
+                        crate::tests::surface::on_device::bytes_of(&buffer)
+                            .chunks(pitch)
+                            .flat_map(|row| row[..4 * SIDE as usize].iter().copied())
+                            .collect()
+                    } else {
+                        texels(&target, 4)
+                    };
+                    assert_eq!(bytes.len(), (SIDE * SIDE * 4) as usize);
+                    for (i, &pixel) in bytes.as_chunks::<4>().0.iter().enumerate() {
+                        if i % (SIDE as usize) < (SIDE / 2) as usize {
+                            assert_eq!(pixel, [255, 0, 0, 255], "{name}: {mode} pixel {i}");
+                        } else if mode != "draw" {
+                            assert_eq!(pixel, [0, 255, 0, 255], "{name}: {mode} pixel {i}");
+                        }
+                    }
+                }
+                drop((cb, init, p, q, red, buffers));
+                device.release_block(block).unwrap();
+            }
+            device.release_block(depth_block).unwrap();
         });
     }
 }
