@@ -172,6 +172,7 @@ pub mod heap_places;
 pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
+pub mod host_rings;
 pub mod host_texels;
 pub mod host_writes;
 pub mod imageblock_cells;
@@ -691,6 +692,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(screen_kinds::all()),
         boxed(screen_memory::all()),
         boxed(decoder_outputs::all()),
+        boxed(host_rings::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

@@ -89,9 +89,9 @@ use crate::queue_orders::{
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    let_go, Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, Queued, Released, RenderPass,
-    RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource, TargetSpec,
-    VertexStride,
+    let_go, Blend, ColorState, CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, Released,
+    RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource,
+    TargetSpec, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -6891,7 +6891,11 @@ impl Side for MetalSide {
         Ok(self.finished(command_buffer, refused))
     }
 
-    fn render_on_queues(&mut self, queued: &[Queued]) -> Answer<Vec<PassOutcome>> {
+    fn render_on_queues(
+        &mut self,
+        queued: &[Queued],
+        commits: CommitsAt,
+    ) -> Answer<Vec<PassOutcome>> {
         let event = (self.device.newSharedEvent())
             .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
         let mut made = Vec::new();
@@ -6905,12 +6909,17 @@ impl Side for MetalSide {
             }
             let command_buffer = command_buffer?;
             self.encode_work(&command_buffer, work, Some(&event))?;
+            if commits == CommitsAt::AsEncoded {
+                command_buffer.commit();
+            }
             made.push((command_buffer, work.len()));
         }
         // Every one is encoded before the first is committed, so none waits for a signal that a
         // refusal kept from being encoded.
-        for (command_buffer, _) in &made {
-            command_buffer.commit();
+        if commits == CommitsAt::AfterTheLast {
+            for (command_buffer, _) in &made {
+                command_buffer.commit();
+            }
         }
         Ok((made.into_iter())
             .map(|(command_buffer, pieces)| self.waited_out(command_buffer, vec![None; pieces]))
@@ -10570,12 +10579,14 @@ impl MetalSide {
                         Retained::from(self.held(*buffer)?);
                     let range = range_inside(&buffer, *offset, bytes.len() as u64)?;
                     // SAFETY: the range lies inside the buffer, checked just above, the host reaches
-                    // a managed buffer's contents, and no command running reads them.
+                    // a shared or a managed buffer's contents, and no command running reads them.
                     unsafe {
                         let to = (buffer.contents().as_ptr().cast::<u8>()).add(range.location);
                         std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
                     }
-                    buffer.didModifyRange(range);
+                    if buffer.storageMode() == MTLStorageMode::Managed {
+                        buffer.didModifyRange(range);
+                    }
                 }
                 RenderWork::EncodeCommand {
                     commands,

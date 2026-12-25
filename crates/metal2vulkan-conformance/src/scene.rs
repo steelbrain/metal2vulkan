@@ -25,8 +25,8 @@ use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::render::{
-    Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec, RenderStep,
-    RenderWork, StageFunction, TargetSpec,
+    CommitsAt, Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec,
+    RenderStep, RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
 use crate::texture_views::ViewRequest;
@@ -835,7 +835,21 @@ impl Bench<'_> {
     /// ([`Side::render_on_queues`]): a piece the side refused ends the row, and so does a status other
     /// than `Completed`.
     pub fn render_on_queues(&mut self, queued: &[Queued]) -> Result<(), Abort> {
-        let mut words = Vec::new();
+        self.queued(queued, CommitsAt::AfterTheLast)
+    }
+
+    /// [`Bench::render_on_queues`] with each command buffer committed as soon as it is encoded: what
+    /// the host writes among the work of a later one is written while the earlier ones may run, so a
+    /// case writes nothing they use. A command buffer may wait for one before it alone.
+    pub fn render_as_encoded(&mut self, queued: &[Queued]) -> Result<(), Abort> {
+        self.queued(queued, CommitsAt::AsEncoded)
+    }
+
+    fn queued(&mut self, queued: &[Queued], commits: CommitsAt) -> Result<(), Abort> {
+        let mut words = match commits {
+            CommitsAt::AfterTheLast => Vec::new(),
+            CommitsAt::AsEncoded => b"committed-as-encoded".to_vec(),
+        };
         for Queued { other, work } in queued {
             words.push(u8::from(*other));
             words.extend((work.len() as u32).to_le_bytes());
@@ -845,7 +859,7 @@ impl Bench<'_> {
         }
         let outcomes = self.make("render-on-queues", &words, Vec::new(), |side| {
             let mut ended = Vec::new();
-            for outcome in side.render_on_queues(queued)? {
+            for outcome in side.render_on_queues(queued, commits)? {
                 match outcome.refused.into_iter().flatten().next() {
                     Some(failure) => return Err(failure),
                     None => ended.push((outcome.status, outcome.error)),

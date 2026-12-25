@@ -1756,8 +1756,9 @@ impl Side for RtSide<'_> {
     fn render_on_queues(
         &mut self,
         queued: &[crate::render::Queued],
+        commits: crate::render::CommitsAt,
     ) -> Answer<Vec<crate::case::PassOutcome>> {
-        self.run_on_queues(queued)
+        self.run_on_queues(queued, commits)
     }
 
     fn compute_pass(

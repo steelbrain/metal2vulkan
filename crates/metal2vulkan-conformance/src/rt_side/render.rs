@@ -10,8 +10,9 @@ use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::render::{
-    let_go, AttachmentPlace, MeshPipelineSpec, Queued, Released, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, ScissorBox, StageFunction, StepResource, TargetSpec, ViewportRect,
+    let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, Queued, Released, RenderPass,
+    RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StageFunction, StepResource,
+    TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -358,7 +359,11 @@ impl RtSide<'_> {
     }
 
     /// [`crate::case::Side::render_on_queues`].
-    pub(super) fn run_on_queues(&mut self, queued: &[Queued]) -> Answer<Vec<PassOutcome>> {
+    pub(super) fn run_on_queues(
+        &mut self,
+        queued: &[Queued],
+        commits: CommitsAt,
+    ) -> Answer<Vec<PassOutcome>> {
         let event = self.on.device.new_shared_event().map_err(of_rt)?;
         let mut made = Vec::new();
         for Queued { other, work } in queued {
@@ -371,10 +376,15 @@ impl RtSide<'_> {
             }
             let command_buffer = command_buffer?;
             let refused = self.encode_work(&command_buffer, work, Some(&event));
+            if commits == CommitsAt::AsEncoded {
+                command_buffer.commit().map_err(of_rt)?;
+            }
             made.push((command_buffer, refused));
         }
-        for (command_buffer, _) in &made {
-            command_buffer.commit().map_err(of_rt)?;
+        if commits == CommitsAt::AfterTheLast {
+            for (command_buffer, _) in &made {
+                command_buffer.commit().map_err(of_rt)?;
+            }
         }
         Ok((made.into_iter())
             .map(|(command_buffer, refused)| ended(&command_buffer, refused))

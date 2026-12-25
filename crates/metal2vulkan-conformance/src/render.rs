@@ -2969,6 +2969,16 @@ pub struct Queued {
     pub work: Vec<RenderWork>,
 }
 
+/// When a call of several command buffers commits them ([`crate::case::Side::render_on_queues`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitsAt {
+    /// Once the last is encoded, so that the host's own writes among their work come before any runs.
+    AfterTheLast,
+    /// Each as soon as it is encoded, so that the next is encoded, and what the host writes for it
+    /// written, while the ones before may run.
+    AsEncoded,
+}
+
 /// A command whose encoder waits for a fence, updates it, or both ([`RenderWork::Fenced`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fenced {
@@ -3136,9 +3146,9 @@ pub enum RenderWork {
         length: u64,
         value: u8,
     } => "fillBuffer",
-    /// `bytes` written by the host into a managed buffer's `contents` from `offset`, and their range
-    /// named by `didModifyRange:`, at this place of the list: after the pieces before it are encoded
-    /// and before the command buffer is committed.
+    /// `bytes` written by the host into a buffer's `contents` from `offset`, and a managed buffer's
+    /// range of them named by `didModifyRange:`, at this place of the list: after the pieces before it
+    /// are encoded and before the command buffer is committed.
     ModifyBuffer {
         buffer: Handle,
         offset: u64,
