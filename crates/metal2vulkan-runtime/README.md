@@ -4590,8 +4590,10 @@ same colour with the larger mantissas.
   dispatch while one lives on the device; in a consumer's session in which a camera preview opened,
   0 such makes were seen. A linear or bicubic sample carries
   `PrecisionNote::BicubicFilterArithmetic`, which the texture states as its static note
-  (`Texture::precision_note`). Shader-write and render-target usage, a swizzle, and a function
-  compiled outside the runtime that would read such a texture are `Gap::ChromaPairsUse`; a type
+  (`Texture::precision_note`). A texture of any usage is made and read, as Metal makes and reads
+  it: one whose usage names shader writes or a render target has no storage element, so a function's
+  write of it is `Gap::StorageElement`, and a pass that attaches it is `Gap::ChromaPairsUse`. So are
+  a swizzle and a function compiled outside the runtime that would read such a texture; a type
   other than 2D, an odd width, more than one level and a view are `Refusal::ChromaPairs`, as Metal
   refuses them. Metal takes a copy between a buffer and such a texture whose buffer rows lie closer
   together than the region's rows are long, so that they overlap. A copy into the texture reads

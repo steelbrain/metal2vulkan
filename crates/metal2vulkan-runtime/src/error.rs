@@ -1823,8 +1823,9 @@ pub enum Gap {
     /// A texture of `GBGR422` or `BGRG422` asked for a use the runtime does not build, `cause`
     /// naming it. Its image holds the texture's bytes as `R8G8_UNORM`, which only the functions
     /// the runtime lowers for it read as Metal's texels (`LoweringInputs::chroma_pairs`): a
-    /// shader's write, a render pass's store and a swizzle would read or store the bytes
-    /// themselves, and a function compiled outside the runtime is not lowered for the texture.
+    /// render pass's store and a swizzle would store or read the bytes
+    /// themselves, and a function compiled outside the runtime is not lowered for the texture. A
+    /// function's write of one is [`Gap::StorageElement`].
     ///
     /// Basis: ours (Metal's render pipelines refuse the formats as colour attachments, and the
     /// runtime builds reads, samples, gathers and copies of them).
@@ -2969,9 +2970,8 @@ pub enum ChromaPairsRule {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChromaPairsGap {
-    /// `ShaderWrite` usage, or Metal's unknown usage, which the runtime takes as every usage.
-    ShaderWrite,
-    /// `RenderTarget` usage.
+    /// A render pass attaches the texture, whatever its usage names: its image holds the texels'
+    /// bytes, which a pass would store its colours over. Metal documents no rendering into one.
     RenderTarget,
     /// A swizzle other than each channel from itself.
     Swizzle,

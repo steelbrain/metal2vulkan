@@ -205,8 +205,7 @@ rt:Gap	PartialThreadgroups	case ragged-grid-over-full-threadgroup-memory
 rt:Gap	IndirectPrivateArena	case private-array-past-the-floor-counted-in-a-buffer
 rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
 rt:Gap	TextureFormat	case astc-10x10-hdr
-rt:Gap	ChromaPairsUse:ShaderWrite	case texture-forms-read
-rt:Gap	ChromaPairsUse:RenderTarget	case texture-forms-read
+rt:Gap	ChromaPairsUse:RenderTarget	metal ?	no render pipeline takes the format
 rt:Gap	ChromaPairsUse:Swizzle	case texture-forms-read
 rt:Gap	ChromaPairsUse:CompiledFunction	consumer
 rt:Gap	TwoPlaneUse:CompiledFunction	consumer

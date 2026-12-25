@@ -5073,13 +5073,26 @@ fn usage_taken(d: &TextureDescriptor) -> TextureUsage {
 }
 
 /// The checks a texture's own descriptor takes: [`checked`]'s, and no shader-write usage with a
-/// swizzle (render targets store unswizzled through identity attachment views).
+/// swizzle (render targets store unswizzled through identity attachment views). A 4:2:2 texture's
+/// usage is of its reads alone: Metal makes one of any usage and reads it as one made to be read,
+/// and its image, which holds its bytes, takes no storage or attachment use. A function's write of
+/// it finds no storage element ([`Gap::StorageElement`]), and a pass that attaches it is refused
+/// where it does ([`ChromaPairsGap::RenderTarget`]).
 fn own_checks(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     let (shape, usage) = checked(d)?;
     if d.swizzle != TextureSwizzleChannels::DEFAULT && usage.contains(TextureUsage::SHADER_WRITE) {
         return Err(Error::Refused(Refusal::TextureSwizzleWithWrites));
     }
-    Ok((shape, usage))
+    let taken = match d.pixel_format {
+        PixelFormat::GBGR422 | PixelFormat::BGRG422 => {
+            match usage.contains(TextureUsage::SHADER_READ) {
+                true => TextureUsage::SHADER_READ,
+                false => TextureUsage::UNKNOWN,
+            }
+        }
+        _ => usage,
+    };
+    Ok((shape, taken))
 }
 
 /// The image passes resolve a level of `texture`, a depth or stencil one whose image takes no
@@ -5661,7 +5674,7 @@ fn listed(
 /// `float` sample, gather and read map the codes to Metal's values; or the one a function
 /// lowered for the texture makes: a 4:2:2 format held as its bytes (`ChromaPairs`), whose reads,
 /// samples and gathers a function lowered under `LoweringInputs::chroma_pairs` or
-/// `chroma_handles` decodes ([`chroma_pairs_use`] refuses its other uses).
+/// `chroma_handles` decodes.
 fn viewed(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
@@ -5861,22 +5874,6 @@ fn unasked(
     }
 }
 
-/// The uses a texture of `d` (a 4:2:2 format) and `usage` asks that the runtime does not build
-/// ([`Gap::ChromaPairsUse`]): shader writes, render-target usage and a swizzle. Its image holds
-/// the bytes, which only the functions lowered for it read as Metal's texels.
-fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Error> {
-    let cause = if usage.contains(TextureUsage::SHADER_WRITE) {
-        ChromaPairsGap::ShaderWrite
-    } else if usage.contains(TextureUsage::RENDER_TARGET) {
-        ChromaPairsGap::RenderTarget
-    } else if d.swizzle != TextureSwizzleChannels::DEFAULT {
-        ChromaPairsGap::Swizzle
-    } else {
-        return Ok(());
-    };
-    Err(Error::Unsupported(Gap::ChromaPairsUse { cause }))
-}
-
 /// What a texture of `d` and `usage` holds in its views, as its own image or as a view of
 /// another's: the format and how it holds Metal's, the aspects, the sampled view's components and
 /// aspect, whether it has a storage view, the image usage its uses ask, its home layout, the copy
@@ -5899,10 +5896,13 @@ fn form(
             cause,
         })
     };
-    // A 4:2:2 use the runtime does not build is its own gap, asked before the format query,
-    // which offers the bytes' image no render-target use.
-    if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
-        chroma_pairs_use(d, usage)?;
+    // A 4:2:2 texture's image holds the bytes, which only the functions lowered for it read as
+    // Metal's texels, and they read them through no swizzle.
+    if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
+        && d.swizzle != TextureSwizzleChannels::DEFAULT
+    {
+        let cause = ChromaPairsGap::Swizzle;
+        return Err(Error::Unsupported(Gap::ChromaPairsUse { cause }));
     }
     let word = (TextureWord::of(pf, d.swizzle))
         .ok_or_else(|| gap(TextureFormatCause::Word))?
@@ -10488,6 +10488,7 @@ pub(crate) trait TextureObject {
     ///
     /// Err: [`Refusal::AttachmentUsage`] for a texture made without `RenderTarget` usage whose
     /// image no pass renders into ([`unrendered`](Self::unrendered));
+    /// [`Gap::ChromaPairsUse`] of [`ChromaPairsGap::RenderTarget`] for a 4:2:2 texture;
     /// [`Gap::RenderPass`] of [`RenderPassKind::TextureType`] for one but a 2D texture, a 2D
     /// array, a cube, a cube array, a 2D multisample texture or array, or a 3D texture where the
     /// attachment takes a depth plane;
@@ -10502,6 +10503,11 @@ pub(crate) trait TextureObject {
         layers: u32,
     ) -> Result<Attachment, Error> {
         let d = &self.object().descriptor;
+        // A 4:2:2 texture's image holds its bytes, whatever its usage names.
+        if self.chroma_pairs() {
+            let cause = ChromaPairsGap::RenderTarget;
+            return Err(Error::Unsupported(Gap::ChromaPairsUse { cause }));
+        }
         if !d.usage.is_empty() && !d.usage.contains(TextureUsage::RENDER_TARGET) {
             if let Some(cause) = self.unrendered() {
                 return Err(Error::Refused(Refusal::AttachmentUsage {

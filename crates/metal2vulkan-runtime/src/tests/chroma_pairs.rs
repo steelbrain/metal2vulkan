@@ -22,8 +22,10 @@
 //!   texture counted live while it lives (`Gauges::chroma_textures`).
 //!
 //! On every device too, what Metal refuses of the formats is refused (`Refusal::ChromaPairs`: a
-//! 2D array, an odd width, two levels, a view), and the uses the runtime does not build are gaps
-//! (`Gap::ChromaPairsUse`: shader-write and render-target usage, a swizzle).
+//! 2D array, an odd width, two levels, a view), a swizzle is a gap (`Gap::ChromaPairsUse`), and a
+//! texture whose usage names shader writes, a render target or nothing is made and read as one of
+//! shader-read usage is (the conformance case `texture-forms-read`), a pass that attaches it
+//! `Gap::ChromaPairsUse` of `RenderTarget`.
 //!
 //! The bytes are a hash of their place, so neighbouring pairs' chroma do not all differ by
 //! multiples of 4 and the decode's rounding shows.
@@ -35,9 +37,9 @@ pub(crate) mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineState, Device, Error, Gap,
-        IndexClass, Library, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, Texture, TextureDescriptor, TextureSwizzle, TextureType,
-        TextureUsage,
+        IndexClass, Library, LoadAction, MemoryClass, PixelFormat, Refusal, RenderPassDescriptor,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerState, StoreAction, Texture,
+        TextureDescriptor, TextureSwizzle, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
@@ -549,26 +551,12 @@ pub(crate) mod on_device {
                 odd.width = 63;
                 let mut levels = plain();
                 levels.mipmap_level_count = 2;
-                let mut written = plain();
-                written.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-                let mut rendered = plain();
-                rendered.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
                 let mut swizzled = plain();
                 swizzled.swizzle.red = TextureSwizzle::Green;
                 for (d, want, what) in [
                     (array, refused(ChromaPairsRule::TextureType), "a 2D array"),
                     (odd, refused(ChromaPairsRule::OddWidth), "an odd width"),
                     (levels, refused(ChromaPairsRule::Levels), "two levels"),
-                    (
-                        written,
-                        gap(ChromaPairsGap::ShaderWrite),
-                        "shader-write usage",
-                    ),
-                    (
-                        rendered,
-                        gap(ChromaPairsGap::RenderTarget),
-                        "render-target usage",
-                    ),
                     (swizzled, gap(ChromaPairsGap::Swizzle), "a swizzle"),
                 ] {
                     match device.new_texture(&d, None) {
@@ -577,6 +565,34 @@ pub(crate) mod on_device {
                         }
                         Ok(_) => panic!("{name}: {format:?}, {what}: made"),
                     }
+                }
+                // Any usage makes the texture, and no pass takes it.
+                for usage in [
+                    TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+                    TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+                    TextureUsage::RENDER_TARGET,
+                    TextureUsage::UNKNOWN,
+                ] {
+                    let mut d = plain();
+                    d.usage = usage;
+                    let read = usage != TextureUsage::RENDER_TARGET;
+                    let texture = (device.new_texture(&d, read.then_some(2)))
+                        .unwrap_or_else(|error| panic!("{name}: {format:?} of {usage:?}: {error}"));
+                    assert_eq!(texture.descriptor().usage, usage, "{name}: {format:?}");
+                    let mut pass = RenderPassDescriptor::default();
+                    pass.color_attachments[0].texture = Some(texture.clone());
+                    pass.color_attachments[0].load_action = LoadAction::Clear;
+                    pass.color_attachments[0].store_action = StoreAction::Store;
+                    let queue = device.new_command_queue(1).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    match command_buffer.render_command_encoder(&pass) {
+                        Err(error) => assert_eq!(
+                            answered(error, "a pass"),
+                            gap(ChromaPairsGap::RenderTarget),
+                            "{name}: {format:?} of {usage:?}"
+                        ),
+                        Ok(_) => panic!("{name}: {format:?} of {usage:?}: a pass rendered it"),
+                    };
                 }
                 let texture = (device.new_texture(&plain(), Some(2)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
