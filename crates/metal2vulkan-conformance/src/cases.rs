@@ -216,6 +216,7 @@ pub mod mesh_clip_distances;
 pub mod mesh_commands;
 pub mod mesh_depth_bias;
 pub mod mesh_draws;
+pub mod mesh_frames;
 pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
 pub mod mesh_members;
@@ -717,6 +718,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(many_command_buffers::all()),
         boxed(command_frames::all()),
         boxed(fold_frames::all()),
+        boxed(mesh_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

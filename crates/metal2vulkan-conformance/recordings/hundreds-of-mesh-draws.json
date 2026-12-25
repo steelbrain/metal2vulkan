@@ -1,0 +1,359 @@
+{
+  "format": 1,
+  "case": "hundreds-of-mesh-draws",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_run",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_run",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    },
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_color",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_color",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    },
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_keep",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_keep",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    },
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_kept",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_kept",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    },
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_box",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_box",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    },
+    {
+      "fixture": "mesh_feeds.ll",
+      "entry": "mfd_drawn",
+      "source_sha256": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+    },
+    {
+      "fixture": "mesh_feeds.air.ll",
+      "entry": "mfd_drawn",
+      "source_sha256": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:mesh_feeds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b71b74fb24691477e22c9364331948a7e8a78eb562bdbe24966ff33a74ac37f4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:mesh_feeds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dfeefbf28a833a742e9ad376171a4ee025a72c5da95a19f6d98baaee9ff19f03"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/0:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eab4bafa92b62f3e0e0a67867d1a248da98471ea7dfade5799a932fe2e2f1949"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/1:mesh-render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "95eb5668a188e4609abec308d79f02e50b55be7524400bbef54a55058d611fac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/2:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0b3266a01201ee165efbef31165b0615e8e01b6645b29bc942e2939a17a409c1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/3:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e8cf6a9759af93b292434fb12d23dff084b1e9a1927faffd1f3cf6071d1b6cc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8cb8afbfc63f05614c64646701802eee3965ec5fcb6c97c5516f71d9eac3fa42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "613c4ee8d1398a172c9c7dd55687e709296b48f5675f88cb399806dbffced822"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/6:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c6d7e0c6891e6a9fa287ec16b85caf8bc7b4cf40e3d750591fb47e7e0403a9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "388b338014ca3de019540981f706e771b8143db32edb012f568e1655eba1ffb2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c6d7e0c6891e6a9fa287ec16b85caf8bc7b4cf40e3d750591fb47e7e0403a9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "337a35cf0f0263080ae5accaeddc77c629a0942c0fd1ab8fab882c2a73bf0b0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c6d7e0c6891e6a9fa287ec16b85caf8bc7b4cf40e3d750591fb47e7e0403a9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "three-passes/11:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81be240a4af5edbf73ac633ee671c98a318a25453e901872107f6ea2053cb62a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "three-passes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "pass-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 256,
+                            "rows": 32,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 256,
+                            "rows": 32,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 256,
+                            "rows": 32,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "redundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 3072\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>."
+        }
+      }
+    }
+  ]
+}
