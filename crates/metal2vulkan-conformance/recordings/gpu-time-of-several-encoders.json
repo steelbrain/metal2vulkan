@@ -70,12 +70,12 @@
                       }
                     },
                     {
-                      "name": "running-bytes",
+                      "name": "pause-millis",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "3c7cf369c7034e44a5615efaa51cb525ad1db86dd1b3547b40625fbcd49a9987"
+                          "hex": "a111f275cc2e7588000001d300a31e76336d15b9d314cd1a1d8f3d3556975eed"
                         }
                       }
                     }
@@ -88,7 +88,7 @@
                   },
                   "children": [
                     {
-                      "name": "is-its-encoders-times-together",
+                      "name": "spans-a-wait-between-its-encoders",
                       "observed": {
                         "value": {
                           "bool": true
@@ -96,7 +96,7 @@
                       }
                     },
                     {
-                      "name": "counts-no-pause-between-encoders",
+                      "name": "begins-after-a-pause-between-encoders",
                       "observed": {
                         "value": {
                           "bool": true
