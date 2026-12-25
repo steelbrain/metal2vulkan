@@ -1182,15 +1182,16 @@ A `RenderPipeline` holds:
   binding of stride 0. Where an attribute's offset or static stride exceeds the device's limit
   or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
   device address. It also reads an unnormalized 8- or 16-bit integer attribute consumed as a
-  float where the device lacks its `USCALED` or `SSCALED` vertex format. A state made for indirect
+  float where the device lacks its `USCALED` or `SSCALED` vertex format, and a `FloatRGB9E5` one on
+  every device. A state made for indirect
   command buffers pulls every attribute, and is refused for none of the device's vertex formats, divisors or
   attribute limits. For the rest link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
   `vertexAttributeInstanceRateDivisor` or the `maxVertexAttribDivisor` it passes; a device that
   lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses each draw
   through it at a base instance other than 0),
-  `Unsupported{Format}` (a missing `VERTEX_BUFFER` format other than those scaled forms,
-  and `FloatRGB9E5`) or `Unsupported{VertexInputLayout}` (more fixed-function attributes or
+  `Unsupported{Format}` (a missing `VERTEX_BUFFER` format other than those scaled forms) or
+  `Unsupported{VertexInputLayout}` (more fixed-function attributes or
   layouts than the device allows, or a fixed-function attribute past a nonzero static stride
   when strides are dynamic state);
 - `graphics`: the fixed-function state (topology, attachment formats and blend states, sample

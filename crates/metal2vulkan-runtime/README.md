@@ -7895,6 +7895,9 @@ cache is answered compile-required on both.
   - where the device lacks the scaled vertex format, the shader reads the attribute's own
     bytes and converts each signed or unsigned component to `float` exactly, then narrows it
     for a `half` input;
+  - the shader reads a `FloatRGB9E5` attribute on every device: each of its three components is a
+    `float` exactly, and the fourth is 1. Vulkan requires no device to fetch the format, and
+    lavapipe, the only one of those profiles that reports it, answers 0 for the fourth;
   - the shader reads an attribute whose offset or static stride breaks the format's alignment,
     exceeds `maxVertexInputAttributeOffset` or `maxVertexInputBindingStride`, or breaks a
     portability-subset rule. This includes a constant step where its stride of 0 falls below
@@ -7946,9 +7949,7 @@ cache is answered compile-required on both.
     the limit): Vulkan divides the instance index only with that feature and a rate within that
     limit;
   - a format the device's query does not report for `VERTEX_BUFFER`, except the scaled forms
-    above (`Format`, with the format), and `FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implemented:
-    of those profiles only lavapipe's reports the format, and its fetch answers 0 for the fourth
-    component, where Metal and Vulkan give 1);
+    above (`Format`, with the format);
   - more fixed-function attributes or layouts than `maxVertexInputAttributes` or
     `maxVertexInputBindings`, or a fixed-function attribute ending past a nonzero static
     stride when strides are dynamic state (`VertexInputLayout`);

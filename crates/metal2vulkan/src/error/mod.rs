@@ -1084,9 +1084,6 @@ pub enum FormatCause {
     /// A blend of a 32-bit float attachment without native blending that the fragment function
     /// does not compute: a factor of the blend colour or of a second output.
     FloatBlend,
-    /// A vertex attribute of `FloatRGB9E5`, whose fixed-function fetch Vulkan requires of no
-    /// device.
-    SharedExponentVertex,
 }
 
 /// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)

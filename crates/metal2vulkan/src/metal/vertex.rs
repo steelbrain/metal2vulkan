@@ -7,9 +7,7 @@
 
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{
-    Capability, DescriptorError, Error, Feature, FormatCause, TessellationCause, Unsupported,
-};
+use crate::error::{Capability, DescriptorError, Error, Feature, TessellationCause, Unsupported};
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::vk;
 
@@ -174,19 +172,21 @@ pub enum AttributeFetch {
 /// what it needs: a per-instance rate above 1 ([`Feature::VertexStepRate`], with the missing
 /// `vertexAttributeInstanceRateDivisor` feature or the `maxVertexAttribDivisor` limit; a device
 /// that lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses a
-/// draw through it at a base instance other than 0), a format
-/// the profile cannot fetch as `VERTEX_BUFFER` ([`Feature::Format`], with that format usage), and
-/// `FloatRGB9E5`, whose fixed-function fetch a conformant device's answer differs from
-/// (`FormatCause::SharedExponentVertex`).
+/// draw through it at a base instance other than 0), and a format
+/// the profile cannot fetch as `VERTEX_BUFFER` ([`Feature::Format`], with that format usage).
 ///
-/// What the pulled fetch refuses too ([`pulled_as`]) is refused first.
+/// `FloatRGB9E5` is pulled on every device ([`fixed_function_format`]). What the pulled fetch
+/// refuses too ([`pulled_as`]) is refused first.
 pub(crate) fn fetch_as(
     vk_format: vk::Format,
     step: VertexStepFunction,
     step_rate: u32,
     profile: &DeviceProfile,
 ) -> Result<AttributeFetch, Error> {
-    pulled_as(step, step_rate)?;
+    let pulled = pulled_as(step, step_rate)?;
+    if !fixed_function_format(vk_format) {
+        return Ok(pulled);
+    }
     let f = profile.fields();
     let (input_rate, divisor) = match step {
         VertexStepFunction::PerInstance if step_rate <= 1 => (vk::VertexInputRate::INSTANCE, 1),
@@ -212,9 +212,6 @@ pub(crate) fn fetch_as(
     };
     // No buffer robustness is enabled, so nothing bounds fixed-function input
     // (VUID-vkCmdDraw-None-02721): the device's own bounds stand.
-    if !fixed_function_format(vk_format) {
-        return Err(Unsupported::format_use(FormatCause::SharedExponentVertex).into());
-    }
     if !profile.supports_format(vk_format, FormatUsage::VertexBuffer) {
         // Each integer component of a scaled input fits exactly in f32. The pulled fetch
         // converts the same 8 or 16 bits in the shader. The step still has to be valid above.
@@ -222,7 +219,7 @@ pub(crate) fn fetch_as(
             vk_format.block().and_then(|b| b.color),
             Some(vk::NumericFormat::Uscaled | vk::NumericFormat::Sscaled)
         ) {
-            return Ok(AttributeFetch::Pulled);
+            return Ok(pulled);
         }
         return Err(Unsupported::needs(
             Feature::Format,
@@ -575,11 +572,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// Under the identity domains `FloatRGB9E5` is refused at every step on a device that reports
-    /// `E5B9G9R9_UFLOAT_PACK32`'s `VERTEX_BUFFER` (`fixed_function_format`), while `FloatRG11B10`,
-    /// the other packed float format, is fixed function there.
+    /// `FloatRGB9E5` is pulled at every step and rate, on a device that reports
+    /// `E5B9G9R9_UFLOAT_PACK32`'s `VERTEX_BUFFER` too (`fixed_function_format`), while
+    /// `FloatRG11B10`, the other packed float format, is fixed function there.
     #[test]
-    fn shared_exponent_attributes_are_not_fixed_function_where_the_device_fetches_them() {
+    fn shared_exponent_attributes_are_pulled_where_the_device_fetches_them_too() {
         let mut desc = floor();
         for f in [
             vk::Format::E5B9G9R9_UFLOAT_PACK32,
@@ -599,10 +596,17 @@ pub(crate) mod tests {
             FormatUsage::VertexBuffer
         ));
         use VertexStepFunction as S;
+        for (step, rate) in [(S::Constant, 1), (S::PerInstance, u32::MAX)] {
+            assert_eq!(
+                attribute_fetch(VertexFormat::FloatRGB9E5, step, rate, dev.profile()),
+                Ok(AttributeFetch::Pulled),
+                "{step:?}"
+            );
+        }
         for (step, rate) in [(S::PerVertex, 1), (S::PerInstance, 1)] {
             assert_eq!(
                 attribute_fetch(VertexFormat::FloatRGB9E5, step, rate, dev.profile()),
-                Err(Unsupported::format_use(FormatCause::SharedExponentVertex).into()),
+                Ok(AttributeFetch::Pulled),
                 "{step:?}"
             );
             assert!(matches!(

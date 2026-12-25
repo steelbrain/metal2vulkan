@@ -3186,9 +3186,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// `[[stage_in]]` attributes come from a vertex buffer, and from `set_vertex_bytes`' copy.
     ///
-    /// A state made for indirect command buffers fetches them all in the shader, from the bytes: its
-    /// colour is a `FloatRGB9E5`, which no device's vertex input fetches for this runtime, so the
-    /// same descriptor without that support is the translator's refusal (`Format`).
+    /// A state made for indirect command buffers fetches them all in the shader, from the bytes, and
+    /// any other state a `FloatRGB9E5` colour, beside a position the device's vertex input fetches.
     #[test]
     fn every_device_fetches_vertex_attributes_from_vertex_buffers_and_bytes() {
         let library = library(&engine_dir().join("fca_vertex_unread_attribute.ll"));
@@ -3241,13 +3240,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             records(bytes)
         });
         each_device(|name, _, device| {
-            match device.new_render_pipeline_state(&packed, crate::tests::no_constexpr_samplers) {
-                Err(Error::Translation {
-                    error: metal2vulkan::error::Error::Unsupported(u),
-                    ..
-                }) => assert_eq!(u.feature, Feature::Format, "{name}: {u:?}"),
-                other => panic!("{name}: a FloatRGB9E5 vertex input: {:?}", other.err()),
-            }
             let mut buffers = Buffers::new(&device);
             let color = target(
                 &device,
@@ -3255,8 +3247,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 TextureUsage::RENDER_TARGET,
             );
             let queue = device.new_command_queue(4).expect("a queue");
-            for (format, d, records) in [("Float4", &d, &red), ("FloatRGB9E5", &indirect, &shared)]
-            {
+            for (format, d, records) in [
+                ("Float4", &d, &red),
+                ("FloatRGB9E5", &packed, &shared),
+                ("FloatRGB9E5 as commands", &indirect, &shared),
+            ] {
                 let state = state(name, &device, d);
                 let vertices = buffers.of(&device, records);
                 for bytes in [false, true] {

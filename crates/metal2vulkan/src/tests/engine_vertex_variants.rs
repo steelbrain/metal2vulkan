@@ -21,8 +21,8 @@
 //!   and a pipeline made for indirect command buffers,
 //!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
 //!   shader, and each decode is its own code: the 45 formats are 45 modules. A missing scaled
-//!   vertex format also pulls that attribute. Fixed function alone refuses `FloatRGB9E5`, on every
-//!   device (`metal::vertex::fetch_as`).
+//!   vertex format also pulls that attribute, and `FloatRGB9E5` is pulled on every device
+//!   (`metal::vertex::fetch_as`).
 //! - **the step function: nothing, where the device fetches it.** Metal's constant step is a Vulkan
 //!   vertex-rate binding of stride 0 (`metal::vertex::fetch_as`,
 //!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and
@@ -235,9 +235,9 @@ fn count(
 }
 
 /// `vertex-format-float4`'s own sweep: the device fetches 44 of the 45 formats in fixed function,
-/// which share **one** module of one translation, and `FloatRGB9E5`, which no fixed-function input
-/// fetches, is refused, as on every device. Where every attribute is pulled each of the 45 is decoded
-/// in the shader, one module a creation.
+/// which share **one** module of one translation, and the shader decodes `FloatRGB9E5`, as on every
+/// device, in a second. Where every attribute is pulled each of the 45 is decoded in the shader, one
+/// module a creation.
 #[test]
 fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     let bc = fixture();
@@ -250,13 +250,13 @@ fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     );
     assert_eq!(got.creations, 45, "the swept formats");
     assert_eq!(
-        (got.pulled.len(), got.refused),
-        (0, vec!["MTLVertexFormatFloatRGB9E5"]),
+        (got.pulled, got.refused),
+        (vec!["MTLVertexFormatFloatRGB9E5"], vec![]),
         "the formats of the sweep pulled and refused on {PROFILE}"
     );
     assert_eq!(
         (got.projections, got.modules),
-        (1, 1),
+        (2, 2),
         "projections and modules of {} creations",
         got.creations
     );
@@ -268,7 +268,7 @@ fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     );
 }
 
-/// The same sweep read as a `half4`: one module of one translation too, and one a creation where
+/// The same sweep read as a `half4`: two modules of two translations too, and one a creation where
 /// every attribute is pulled.
 #[test]
 fn a_half_read_compiles_one_module_for_the_fetched_formats() {
@@ -277,7 +277,7 @@ fn a_half_read_compiles_one_module_for_the_fetched_formats() {
     assert_eq!(got.creations, 45, "the swept formats");
     assert_eq!(
         (got.refused.len(), got.projections, got.modules),
-        (1, 1, 1),
+        (0, 2, 2),
         "refusals, projections and modules of {} creations",
         got.creations
     );
@@ -291,8 +291,8 @@ fn a_half_read_compiles_one_module_for_the_fetched_formats() {
 
 /// A render pipeline notes what the device's fixed-function vertex input converts, from its own
 /// vertex descriptor, on its vertex stage, while one translation of the function serves every
-/// format the device fetches (the sweep's attributes are fixed function, and a format the device
-/// does not fetch is refused). Over `vertex-format-float4`'s and
+/// format the device fetches (the sweep's attributes are fixed function but for `FloatRGB9E5`, which
+/// the shader pulls and which is left out). Over `vertex-format-float4`'s and
 /// `-half4`'s sweeps, a normalized
 /// format's pipeline records `PrecisionNote::DeviceVertexConversion` whatever width the function
 /// reads it at, on `moltenvk-m3`, lavapipe and RADV alike. A narrow float's records
@@ -323,6 +323,9 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
             let mut modules = BTreeSet::new();
             let (mut converted, mut nans, mut fixed) = (0, 0, 0);
             for (at, &format) in formats.iter().enumerate() {
+                if format == VertexFormat::FloatRGB9E5 {
+                    continue;
+                }
                 let what = format!("{stem} {entry} {}", format.name());
                 let mut d = RenderPipelineDescriptor::new(StageSource::Function(function.clone()));
                 d.rasterization_enabled = false;
@@ -472,21 +475,9 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
     for (entry, want) in [(TO_FLOAT4, 17), (TO_HALF4, 8)] {
         let mut noted = Vec::new();
         for (at, &format) in formats.iter().enumerate() {
-            // `FloatRGB9E5`, which fixed function does not fetch, is refused here too.
-            let proj = match try_projection_for(
-                &p,
-                format,
-                at,
-                stride,
-                VertexStepFunction::PerVertex,
-                true,
-            ) {
-                Err(Error::Unsupported(u)) if format == VertexFormat::FloatRGB9E5 => {
-                    assert_eq!(u.feature, Feature::Format, "{format:?}");
-                    continue;
-                }
-                r => r.expect("the sweeps' descriptors are valid"),
-            };
+            let step = VertexStepFunction::PerVertex;
+            let proj = try_projection_for(&p, format, at, stride, step, true)
+                .expect("the sweeps' descriptors are valid");
             assert!(
                 matches!(proj.attributes[&0], VertexFetch::Pulled { .. }),
                 "{format:?} is pulled on {PROFILE}"

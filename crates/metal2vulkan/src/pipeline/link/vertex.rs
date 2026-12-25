@@ -18,7 +18,8 @@
 //!    (`VertexFetch::SignedFixedFunction`), the device's `SINT` fetch sign-extending each
 //!    component as Metal's does;
 //! 2. `metal::vertex::fetch_as` checks the step and item 1's Vulkan format on the profile. It
-//!    pulls an integer attribute read as float where the device lacks its scaled vertex format.
+//!    pulls an integer attribute read as float where the device lacks its scaled vertex format, and
+//!    a `FloatRGB9E5` one on every device.
 //!    A layout of Metal's **constant step** is answered there at vertex rate, and this module
 //!    emits its binding with a **stride of 0**
 //!    ([`binding_stride`]): a vertex-rate binding fetches element `vertexIndex`, Metal's constant

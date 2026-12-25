@@ -1004,9 +1004,9 @@ fn pulled_attributes_are_not_held_to_the_attribute_limit() {
 }
 
 /// A form that pulls every attribute is refused neither for the device's vertex formats nor for
-/// its divisor, which its fetch does not use: a format fixed-function input refuses
-/// (`FloatRGB9E5`) and a per-instance rate past `maxVertexAttribDivisor` are pulled there. A rate
-/// of 0 is an invalid descriptor and a per-patch step refused, under both forms.
+/// its divisor, which its fetch does not use: a per-instance rate past `maxVertexAttribDivisor` is
+/// pulled there. `FloatRGB9E5` is pulled under both forms, at any rate. A rate of 0 is an invalid
+/// descriptor and a per-patch step refused, under both forms.
 #[test]
 fn pulled_attributes_are_not_held_to_vertex_formats_or_the_divisor() {
     let p = profile("intel-irisxe-anv").expect("profile");
@@ -1024,16 +1024,14 @@ fn pulled_attributes_are_not_held_to_vertex_formats_or_the_divisor() {
     use VertexStepFunction as S;
     let float = VertexFormat::Float4;
     let rate = past.expect("a divisor limit below the largest rate");
-    for (format, step, rate, feature) in [
-        (VertexFormat::FloatRGB9E5, S::PerVertex, 1, Feature::Format),
-        (float, S::PerInstance, rate, Feature::VertexStepRate),
-    ] {
-        let fixed = of(format, step, rate, false);
-        assert!(
-            matches!(&fixed, Err(Error::Unsupported(u)) if u.feature == feature),
-            "{format:?} at rate {rate}: {fixed:?}"
-        );
-        let pulled = of(format, step, rate, true);
+    let fixed = of(float, S::PerInstance, rate, false);
+    assert!(
+        matches!(&fixed, Err(Error::Unsupported(u)) if u.feature == Feature::VertexStepRate),
+        "{fixed:?}"
+    );
+    let shared = VertexFormat::FloatRGB9E5;
+    for (format, pull_every) in [(float, true), (shared, false), (shared, true)] {
+        let pulled = of(format, S::PerInstance, rate, pull_every);
         assert!(
             matches!(pulled, Ok(VertexFetch::Pulled { .. })),
             "{format:?} at rate {rate}: {pulled:?}"
