@@ -44,9 +44,9 @@ extern_class!(
     struct MTLArgument;
 );
 
-type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
-type Compute = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
-type CommandBuffer = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
+pub(super) type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
+pub(super) type Compute = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
+pub(super) type CommandBuffer = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
 
 /// A block a shared event calls with itself and a value.
 type ListenerBlock = block2::RcBlock<dyn Fn(NonNull<ProtocolObject<dyn MTLSharedEvent>>, u64)>;
@@ -162,7 +162,7 @@ fn all_arguments(list: Option<&NSArray<MTLArgument>>) -> Answer<Vec<BindingFacts
 }
 
 /// One `apr_words` dispatch over `threads` threads: `to[i] = from[i] * k[0] + k[1]`.
-fn words_dispatch(
+pub(super) fn words_dispatch(
     encoder: &ProtocolObject<dyn MTLComputeCommandEncoder>,
     (to, to_at): (&Buffer, usize),
     (from, from_at): (&Buffer, usize),
@@ -284,7 +284,7 @@ fn encode_copy(ordered: &Ordered<'_>, read: &Buffer, out: &Buffer) -> Answer<()>
 }
 
 /// The bytes of a Shared buffer as words.
-fn words_of(buffer: &Buffer, words: usize) -> Vec<u32> {
+pub(super) fn words_of(buffer: &Buffer, words: usize) -> Vec<u32> {
     let bytes = shared_bytes(buffer, 4 * words as u64);
     (bytes.as_chunks::<4>().0.iter())
         .map(|word| u32::from_le_bytes(*word))
@@ -292,18 +292,20 @@ fn words_of(buffer: &Buffer, words: usize) -> Vec<u32> {
 }
 
 /// Write `words` into a buffer the host reaches and no command uses, from `at` bytes.
-fn write_words(buffer: &Buffer, at: usize, words: &[u32]) {
+pub(super) fn write_words(buffer: &Buffer, at: usize, words: &[u32]) {
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    write_bytes(buffer, at, &bytes);
+}
+
+/// The same, as bytes.
+pub(super) fn write_bytes(buffer: &Buffer, at: usize, bytes: &[u8]) {
     let to = buffer.contents().as_ptr().cast::<u8>();
-    for (k, word) in words.iter().enumerate() {
-        // SAFETY: the probe made the buffer to hold these words from `at`.
-        unsafe {
-            std::ptr::copy_nonoverlapping(word.to_le_bytes().as_ptr(), to.add(at + 4 * k), 4);
-        }
-    }
+    // SAFETY: the probe made the buffer to hold these bytes from `at`.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), to.add(at), bytes.len()) };
 }
 
 /// Commit `command_buffer` and answer the status it ends with.
-fn run(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) -> Status {
+pub(super) fn run(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) -> Status {
     let done = completion_channel(command_buffer);
     command_buffer.commit();
     settled(&done, command_buffer)
@@ -336,12 +338,12 @@ impl MetalSide {
     }
 
     /// The compute pipeline of the library's `entry`.
-    fn state_named(&self, library: Handle, entry: &str) -> Answer<Compute> {
+    pub(super) fn state_named(&self, library: Handle, entry: &str) -> Answer<Compute> {
         self.state_of(&*self.function_of(library, entry)?)
     }
 
     /// A Shared buffer of `count` words, `words` at its start.
-    fn shared_words(&self, words: &[u32], count: usize) -> Answer<Buffer> {
+    pub(super) fn shared_words(&self, words: &[u32], count: usize) -> Answer<Buffer> {
         let buffer = self.probe_buffer(4 * count as u64, MTLResourceOptions::StorageModeShared)?;
         write_words(&buffer, 0, words);
         Ok(buffer)

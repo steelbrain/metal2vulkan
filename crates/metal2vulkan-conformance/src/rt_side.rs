@@ -54,6 +54,7 @@ mod functions;
 mod heap_sizes;
 mod linked_runs;
 mod managed_naming;
+mod memory_probes;
 mod mesh;
 mod open_cl;
 mod queue_orders;
@@ -2000,6 +2001,14 @@ impl Side for RtSide<'_> {
 
     fn far_event_values(&mut self) -> Answer<crate::queue_orders::FarEventValues> {
         self.far_event_values_probe()
+    }
+
+    fn memory_probe(
+        &mut self,
+        probe: crate::memory_probes::MemoryProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_memory(probe, library)
     }
 
     fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes> {

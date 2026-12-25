@@ -27,12 +27,14 @@
 //! largest page in play, and a spec whose size is not a multiple of it is refused before any
 //! device sees it.
 //!
-//! # The CPU write is out of scope
+//! # A CPU write into read-only memory is out of scope
 //!
 //! A CPU write through a read-only mapping ends the process (measured on an M3 Max under
 //! macOS 27.0.1). That is Metal's own behaviour, it is not something this project changes, and
-//! nothing here writes through such a mapping: [`HostPages::bytes`] reads, and the only write is
-//! the pattern the pages are filled with before any read-only state exists.
+//! nothing here writes through such a mapping: a case over read-only memory reads it
+//! ([`HostPages::bytes`]), and its only write is the pattern the pages are filled with before any
+//! read-only state exists. [`HostPages::write`] is for writable pages
+//! ([`crate::memory_probes`]).
 
 use std::ptr::NonNull;
 
@@ -155,10 +157,47 @@ impl HostPages {
         self.length
     }
 
+    /// Write `bytes` into the pages from byte `at`, as the program that owns them does: over
+    /// writable pages, with no command buffer in flight that uses those bytes.
+    ///
+    /// # Panics
+    ///
+    /// Where the bytes would leave the pages.
+    pub fn write(&self, at: usize, bytes: &[u8]) {
+        assert!(at + bytes.len() <= self.length, "a write past the pages");
+        // SAFETY: the bytes lie in this value's own mapping, checked just above, and the caller
+        // says nothing else reads or writes them.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                self.pointer.as_ptr().add(at),
+                bytes.len(),
+            );
+        }
+    }
+
+    /// Give the pages back and map new ones at the same address, every byte `pattern`: what a
+    /// program that frees memory and is handed the same address again sees. False where the
+    /// system maps none there, and the old pages are then gone or kept as the system left them.
+    ///
+    /// # Safety
+    ///
+    /// Nothing reads or writes the old pages any more, the GPU among it: the deallocator of every
+    /// buffer over them has run.
+    #[must_use]
+    pub unsafe fn mapped_anew(&self, pattern: u8) -> bool {
+        // SAFETY: the pages are this value's own, and the caller says they are out of use.
+        if !unsafe { replace(self.pointer, self.length) } {
+            return false;
+        }
+        // SAFETY: the mapping was just made writable, and `length` bytes long.
+        unsafe { std::ptr::write_bytes(self.pointer.as_ptr(), pattern, self.length) };
+        true
+    }
+
     /// The pages as the CPU reads them now.
     ///
-    /// A read, never a write: writing through a read-only mapping ends the process, and whether
-    /// the GPU's write reached these bytes is exactly what a case asks.
+    /// Whether the GPU's write reached these bytes is exactly what a case asks.
     pub fn bytes(&self) -> &[u8] {
         // SAFETY: the mapping is this value's own, readable, and `length` bytes long. Reading it
         // while the GPU writes it is the data race `contents` is; a case reads it after it has
@@ -203,6 +242,47 @@ fn map(length: usize) -> Option<NonNull<u8>> {
         return None;
     }
     NonNull::new(mapped.cast::<u8>())
+}
+
+/// New private anonymous pages, read-write, in place of the `length` bytes mapped at `at`, in one
+/// step, so no other mapping can land there between.
+///
+/// # Safety
+///
+/// The bytes are the caller's own mapping, which nothing uses any more.
+#[cfg(unix)]
+unsafe fn replace(at: NonNull<u8>, length: usize) -> bool {
+    // SAFETY: `MAP_FIXED` over the caller's own mapping, which nothing uses any more.
+    let mapped = unsafe {
+        libc::mmap(
+            at.as_ptr().cast(),
+            length,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
+            -1,
+            0,
+        )
+    };
+    mapped == at.as_ptr().cast()
+}
+
+/// New pages in place of the `length` bytes at `at`: the allocation keeps its addresses, and its
+/// pages are given back and committed again.
+///
+/// # Safety
+///
+/// The bytes are the caller's own allocation, which nothing uses any more.
+#[cfg(windows)]
+unsafe fn replace(at: NonNull<u8>, length: usize) -> bool {
+    use windows_sys::Win32::System::Memory::{
+        VirtualAlloc, VirtualFree, MEM_COMMIT, MEM_DECOMMIT, PAGE_READWRITE,
+    };
+    let at = at.as_ptr().cast();
+    // SAFETY: the caller's own allocation, whose pages nothing uses any more.
+    unsafe {
+        VirtualFree(at, length, MEM_DECOMMIT) != 0
+            && VirtualAlloc(at, length, MEM_COMMIT, PAGE_READWRITE) == at
+    }
 }
 
 /// `length` bytes of new private pages, read-write, at an address the system picks: a committed
@@ -277,5 +357,19 @@ mod tests {
         assert_eq!(pages.bytes().len(), length);
         assert!(pages.bytes().iter().all(|byte| *byte == 0xab));
         assert!(HostPages::of(0, 0xab).is_none());
+    }
+
+    /// Pages mapped anew keep their address and length and hold the new pattern alone.
+    #[test]
+    fn pages_mapped_anew_hold_none_of_the_old_bytes() {
+        let length = usize::try_from(PAGE_MULTIPLE).expect("a usize on every venue");
+        let pages = HostPages::of(length, 0xab).expect("the system maps 16 KiB");
+        pages.write(length - 4, &[1, 2, 3, 4]);
+        assert_eq!(pages.bytes()[length - 5..], [0xab, 1, 2, 3, 4]);
+        let at = pages.pointer();
+        // SAFETY: nothing else has the pages.
+        assert!(unsafe { pages.mapped_anew(0x11) });
+        assert_eq!((pages.pointer(), pages.length()), (at, length));
+        assert!(pages.bytes().iter().all(|byte| *byte == 0x11));
     }
 }

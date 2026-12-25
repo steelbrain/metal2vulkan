@@ -24,7 +24,7 @@ use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
 
 /// One `apr_words` dispatch over `threads` threads: `to[i] = from[i] * k[0] + k[1]`.
-fn words_dispatch(
+pub(super) fn words_dispatch(
     encoder: &mut rt::ComputeCommandEncoder,
     (to, to_at): (&rt::Buffer, usize),
     (from, from_at): (&rt::Buffer, usize),
@@ -39,7 +39,7 @@ fn words_dispatch(
 }
 
 /// A compute encoder on `command_buffer` with `state` set.
-fn compute(
+pub(super) fn compute(
     command_buffer: &rt::CommandBuffer,
     dispatch_type: rt::DispatchType,
     state: &rt::ComputePipelineState,
@@ -50,7 +50,7 @@ fn compute(
 }
 
 /// The bytes of a Shared buffer as words.
-fn words_of(buffer: &rt::Buffer, words: usize) -> Answer<Vec<u32>> {
+pub(super) fn words_of(buffer: &rt::Buffer, words: usize) -> Answer<Vec<u32>> {
     let bytes = read(buffer, 4 * words as u64)?;
     Ok((bytes.as_chunks::<4>().0.iter())
         .map(|word| u32::from_le_bytes(*word))
@@ -58,11 +58,16 @@ fn words_of(buffer: &rt::Buffer, words: usize) -> Answer<Vec<u32>> {
 }
 
 /// Write `words` into a buffer the host reaches and no command uses, from `at` bytes.
-fn write_words(buffer: &rt::Buffer, at: usize, words: &[u32]) -> Answer<()> {
+pub(super) fn write_words(buffer: &rt::Buffer, at: usize, words: &[u32]) -> Answer<()> {
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    write_bytes(buffer, at, &bytes)
+}
+
+/// The same, as bytes.
+pub(super) fn write_bytes(buffer: &rt::Buffer, at: usize, bytes: &[u8]) -> Answer<()> {
     let to = (buffer.contents())
         .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
-    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    // SAFETY: the probe made the buffer to hold these words from `at`.
+    // SAFETY: the probe made the buffer to hold these bytes from `at`.
     unsafe {
         std::ptr::copy_nonoverlapping(
             bytes.as_ptr(),
@@ -74,7 +79,7 @@ fn write_words(buffer: &rt::Buffer, at: usize, words: &[u32]) -> Answer<()> {
 }
 
 /// Commit `command_buffer` and answer the status it ends with.
-fn run(command_buffer: &rt::CommandBuffer) -> Answer<Status> {
+pub(super) fn run(command_buffer: &rt::CommandBuffer) -> Answer<Status> {
     command_buffer.commit().map_err(of_rt)?;
     Ok(settled(command_buffer, COMPLETION))
 }
@@ -109,12 +114,16 @@ impl RtSide<'_> {
     }
 
     /// The compute pipeline of the library's `entry`.
-    fn state_named(&self, library: Handle, entry: &str) -> Answer<rt::ComputePipelineState> {
+    pub(super) fn state_named(
+        &self,
+        library: Handle,
+        entry: &str,
+    ) -> Answer<rt::ComputePipelineState> {
         self.state_of(self.kernel(library, entry)?)
     }
 
     /// A Shared buffer of `count` words, `words` at its start.
-    fn shared_words(&self, words: &[u32], count: usize) -> Answer<rt::Buffer> {
+    pub(super) fn shared_words(&self, words: &[u32], count: usize) -> Answer<rt::Buffer> {
         let buffer = self.scratch(rt::MemoryClass::Shared, 4 * count as u64)?;
         write_words(&buffer, 0, words)?;
         Ok(buffer)

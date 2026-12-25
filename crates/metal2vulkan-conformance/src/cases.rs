@@ -160,6 +160,7 @@ pub mod linked_functions;
 pub mod managed_draws;
 pub mod managed_naming;
 pub mod math_routines;
+pub mod memory_probes;
 pub mod mesh_barriers;
 pub mod mesh_clip_distances;
 pub mod mesh_commands;
@@ -520,6 +521,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(linked_functions::all()),
         boxed([debug_info_library::DebugInfoLibrary]),
         boxed(queue_orders::all()),
+        boxed(memory_probes::all()),
         boxed(api_probes::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),

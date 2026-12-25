@@ -12,6 +12,7 @@
 //! Metal announces no degrade notice, so this side announces none: a notice in a transcript is
 //! ours, and a case that holds one must name what justifies it.
 mod api_probes;
+mod memory_probes;
 mod open_cl;
 
 use crate::archives::{
@@ -3264,6 +3265,14 @@ impl Side for MetalSide {
             answers.bytes = shared_bytes(&bytes, FILLS);
             Ok(answers)
         })
+    }
+
+    fn memory_probe(
+        &mut self,
+        probe: crate::memory_probes::MemoryProbe,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_memory(probe, library)
     }
 
     fn held_times(&mut self) -> Answer<HeldTimes> {
