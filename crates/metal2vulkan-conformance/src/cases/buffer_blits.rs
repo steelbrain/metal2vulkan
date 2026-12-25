@@ -3,7 +3,7 @@
 //! Record mode runs each case below on the oracle, and the recording holds the bytes Metal's own
 //! blit encoder produced.
 //!
-//! Four cases, one row each, kept apart rather than folded into one: a refused call stops a case's
+//! Five cases, one row each, kept apart rather than folded into one: a refused call stops a case's
 //! run at that call, so a row that might be refused must not be able to take the others' sites with
 //! it.
 //!
@@ -20,6 +20,8 @@
 //!   completed.
 //! - [`every_fill_size`]: five fills of one 600 KiB private buffer, sized to cross 64 KiB, 128 KiB
 //!   and 256 KiB, and overlapping each other, against the bytes Metal writes.
+//! - [`short_fills`]: fills of the same buffer that start at a multiple of 64 KiB and are no longer
+//!   than that, from one word up. One device dropped such a fill whole.
 //!
 //! **A case states what its buffers start from.** Metal does not promise what a fresh buffer holds,
 //! so no row here reads a byte it did not write: a private destination is filled with a known byte
@@ -304,7 +306,7 @@ static EMPTY_RANGES: Row = Row {
     parameters: || b"copy 0->0+0; copy 0->64+0; fill 4+0; fill 64+0".to_vec(),
 };
 
-/// The 600 KiB [`EVERY_FILL_SIZE`] fills.
+/// The 600 KiB [`EVERY_FILL_SIZE`] and [`SHORT_FILLS`] fill.
 const BIG: u64 = 600 * 1024;
 
 /// The fills of [`EVERY_FILL_SIZE`], sized to cross 64 KiB, 128 KiB and 256 KiB
@@ -317,54 +319,82 @@ const FILLS: [(u64, u64, u8); 5] = [
     (BIG - 9, 9, 0x55),
 ];
 
+/// The fills of [`SHORT_FILLS`]: the whole buffer, then ranges from a multiple of 64 KiB on, of one
+/// word up to the 64 KiB before the next.
+const FROM_BOUNDARIES: [(u64, u64, u8); 7] = [
+    (0, BIG, 0x11),
+    (65_536, 4, 0x22),
+    (2 * 65_536, 64, 0x33),
+    (3 * 65_536, 4_096, 0x44),
+    (4 * 65_536, 65_532, 0x55),
+    (5 * 65_536, 65_535, 0x66),
+    (6 * 65_536, 65_536, 0x77),
+];
+
+/// `fills` of one private buffer of [`BIG`] bytes, read back whole.
+fn filled(fills: &[(u64, u64, u8)]) -> Work {
+    let mut work = Work::new();
+    let destination = work.add(Resource::UnwrittenBuffer {
+        length: BIG,
+        storage: Storage::Private,
+    });
+    let read_back = work.buffer(vec![0; BIG as usize]);
+    for &(offset, length, value) in fills {
+        fill(&mut work, destination, offset, length, value);
+    }
+    work.step(Step::Commit);
+    copy(&mut work, destination, 0, read_back, 0, BIG);
+    work.step(Step::Commit);
+    work.step(Step::ReadBuffer {
+        buffer: read_back,
+        offset: 0,
+        length: BIG as usize,
+    });
+    work
+}
+
+/// What [`filled`]'s buffer holds. The runs are lossless and small; the digest pins the bytes
+/// themselves without committing 600 KiB of them.
+fn filled_sites(done: &crate::work::Done) -> Vec<Node> {
+    let after = done.reads.first().cloned().unwrap_or_default();
+    vec![
+        Node::leaf("runs", Observed::value(runs_of(&after))),
+        Node::leaf(
+            "bytes",
+            Observed::absent().digested(crate::transcript::Digest::sha256(&after)),
+        ),
+        statuses_site(done.statuses.clone()),
+    ]
+}
+
+/// `fills` as a row's input fingerprint.
+fn fills_fingerprint(fills: &[(u64, u64, u8)]) -> Vec<u8> {
+    fills
+        .iter()
+        .flat_map(|(offset, length, value)| {
+            let mut word = offset.to_le_bytes().to_vec();
+            word.extend(length.to_le_bytes());
+            word.push(*value);
+            word
+        })
+        .collect()
+}
+
 /// Five fills of one private buffer, sized to cross the thresholds a transfer-compiled fill takes
 /// its steps at.
 static EVERY_FILL_SIZE: Row = Row {
     case: "buffer-fills-of-every-size",
-    program: || {
-        let mut work = Work::new();
-        let destination = work.add(Resource::UnwrittenBuffer {
-            length: BIG,
-            storage: Storage::Private,
-        });
-        let read_back = work.buffer(vec![0; BIG as usize]);
-        for (offset, length, value) in FILLS {
-            fill(&mut work, destination, offset, length, value);
-        }
-        work.step(Step::Commit);
-        copy(&mut work, destination, 0, read_back, 0, BIG);
-        work.step(Step::Commit);
-        work.step(Step::ReadBuffer {
-            buffer: read_back,
-            offset: 0,
-            length: BIG as usize,
-        });
-        work
-    },
-    sites: |done| {
-        let after = done.reads.first().cloned().unwrap_or_default();
-        vec![
-            // The runs are lossless and small; the digest pins the bytes themselves without
-            // committing 600 KiB of them.
-            Node::leaf("runs", Observed::value(runs_of(&after))),
-            Node::leaf(
-                "bytes",
-                Observed::absent().digested(crate::transcript::Digest::sha256(&after)),
-            ),
-            statuses_site(done.statuses.clone()),
-        ]
-    },
-    parameters: || {
-        FILLS
-            .iter()
-            .flat_map(|(offset, length, value)| {
-                let mut word = offset.to_le_bytes().to_vec();
-                word.extend(length.to_le_bytes());
-                word.push(*value);
-                word
-            })
-            .collect()
-    },
+    program: || filled(&FILLS),
+    sites: filled_sites,
+    parameters: || fills_fingerprint(&FILLS),
+};
+
+/// Fills of one private buffer from multiples of 64 KiB, none longer than that.
+static SHORT_FILLS: Row = Row {
+    case: "buffer-fills-from-64-kib-boundaries",
+    program: || filled(&FROM_BOUNDARIES),
+    sites: filled_sites,
+    parameters: || fills_fingerprint(&FROM_BOUNDARIES),
 };
 
 /// The case of one blit encoder's fills and copies of any range.
@@ -389,6 +419,11 @@ pub fn every_fill_size() -> BufferBlits {
     }
 }
 
+/// The case of fills no longer than 64 KiB from a multiple of it.
+pub fn short_fills() -> BufferBlits {
+    BufferBlits { row: &SHORT_FILLS }
+}
+
 /// Every case of the family, in the order the report lists them.
 pub fn all() -> Vec<Box<dyn Case>> {
     vec![
@@ -396,6 +431,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(overlapping_copies()),
         Box::new(empty_ranges()),
         Box::new(every_fill_size()),
+        Box::new(short_fills()),
     ]
 }
 
@@ -405,7 +441,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// The rows of the family, for the guards that read every one.
-    const EVERY_ROW: [&Row; 4] = [&ANY_RANGE, &OVERLAPPING, &EMPTY_RANGES, &EVERY_FILL_SIZE];
+    const EVERY_ROW: [&Row; 5] = [
+        &ANY_RANGE,
+        &OVERLAPPING,
+        &EMPTY_RANGES,
+        &EVERY_FILL_SIZE,
+        &SHORT_FILLS,
+    ];
 
     /// The bytes the private destination of [`ANY_RANGE`] holds once its four commands have run, as a
     /// reader of the expectation would write it: every byte stated, nothing read that

@@ -1,0 +1,306 @@
+{
+  "format": 1,
+  "case": "buffer-fills-from-64-kib-boundaries",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "private-buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbadd77c95b38064f39beb9d061e0132eef71c79b737812d25cb335aead02eef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34c69899504b36f13e8b22120cf0fd894e61fcd6b046fb8535b79cc491fa3b3f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "steps",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "607c7e1a4a2920e284a1a920b4fccef07ecc6b428c5db883696387974ebd98b4"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "work",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "runs",
+                  "observed": {
+                    "value": {
+                      "list": [
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 0
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 65536
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 65536
+                            },
+                            "byte": {
+                              "uint": 34
+                            },
+                            "length": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 65540
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 65532
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 131072
+                            },
+                            "byte": {
+                              "uint": 51
+                            },
+                            "length": {
+                              "uint": 64
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 131136
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 65472
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 196608
+                            },
+                            "byte": {
+                              "uint": 68
+                            },
+                            "length": {
+                              "uint": 4096
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 200704
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 61440
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 262144
+                            },
+                            "byte": {
+                              "uint": 85
+                            },
+                            "length": {
+                              "uint": 65532
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 327676
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 327680
+                            },
+                            "byte": {
+                              "uint": 102
+                            },
+                            "length": {
+                              "uint": 65535
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 393215
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 1
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 393216
+                            },
+                            "byte": {
+                              "uint": 119
+                            },
+                            "length": {
+                              "uint": 65536
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 458752
+                            },
+                            "byte": {
+                              "uint": 17
+                            },
+                            "length": {
+                              "uint": 155648
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "bytes",
+                  "observed": {
+                    "value": "absent",
+                    "digest": {
+                      "kind": "sha256",
+                      "hex": "6c566b75a72994cf07b1477cb1bfc1a49faa1cd1409e90c2d932485c89f615fa"
+                    }
+                  }
+                },
+                {
+                  "name": "statuses",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "Completed",
+                        "Completed"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

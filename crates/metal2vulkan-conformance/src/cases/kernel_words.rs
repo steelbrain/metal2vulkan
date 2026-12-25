@@ -1,7 +1,8 @@
 //! The words kernels write whose shapes the translator once refused or answered wrongly: pointers
 //! of no named space, pointers held in a thread's memory, a table of constexpr samplers, a
 //! program-scope constant made from a function constant, a buffer's last bytes, rows of four words
-//! of a constant table behind tables of other lengths, and a kernel's own memory.
+//! of a constant table behind tables of other lengths, zeros whose sign the arithmetic decides,
+//! integers a compiler may read with the wrong sign, and a kernel's own memory.
 //!
 //! One case a fixture, one row a kernel. A row states its buffers' bytes, its function constants,
 //! its grid and the buffers it reads back, and its site is each such buffer whole, one row of
@@ -351,6 +352,27 @@ fn zero_sign_rows() -> Vec<Row> {
     ]
 }
 
+/// Operands about each word's boundary, of high words 0, 1, 2^31 and all ones.
+fn long_operands() -> Vec<u8> {
+    let lows = [0, 0x7fff_ffff, 0x8000_0000, 0xffff_ffff];
+    let highs = [0, 1, 0x8000_0000, 0xffff_ffff];
+    let of = |high: u64| lows.map(|low: u64| (high << 32 | low).to_le_bytes());
+    highs.into_iter().flat_map(of).flatten().collect()
+}
+
+/// Sums and splits of 64-bit integers, and conversions of 8 and 16-bit ones, each about the value
+/// whose top bit a compiler may read as a sign.
+fn integer_word_rows() -> Vec<Row> {
+    let shorts = [0u16, 1, 0x7fff, 0x8000, 40_000, 0xff00, 0xfffe, 0xffff];
+    let shorts = shorts.into_iter().flat_map(u16::to_le_bytes).collect();
+    let bytes = vec![0, 1, 2, 126, 127, 128, 254, 255];
+    vec![
+        Row::new("word_sums", 16, Element::U32, 12, vec![long_operands()]),
+        Row::new("word_splits", 8, Element::U32, 8, vec![long_operands()]),
+        Row::new("narrow_floats", 8, Element::U32, 12, vec![bytes, shorts]),
+    ]
+}
+
 fn own_memory_rows() -> Vec<Row> {
     let row = |entry, threads, static_length| Row {
         static_length,
@@ -412,6 +434,11 @@ pub fn all() -> Vec<KernelWords> {
         ),
         case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
         case("kernel-words-zero-signs", "zero_signs", zero_sign_rows),
+        case(
+            "kernel-words-integer-words",
+            "integer_words",
+            integer_word_rows,
+        ),
         bits(
             "kernel-words-pooled-spill",
             "pooled_cells",
