@@ -96,6 +96,7 @@ pub mod rate_map_space;
 pub mod record;
 pub mod recording;
 pub mod reflected_programs;
+pub mod refusals;
 pub mod render;
 pub mod render_descriptors;
 pub mod repeat;

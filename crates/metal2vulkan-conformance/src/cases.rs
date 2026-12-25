@@ -230,6 +230,7 @@ pub mod read_through;
 pub mod read_write_tiers;
 pub mod reconvergence;
 pub mod reflection_answers;
+pub mod refusals;
 pub mod render_chains;
 pub mod render_depth_stencil_state;
 pub mod render_draw_forms;
@@ -543,6 +544,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(linked_functions::all()),
         boxed([debug_info_library::DebugInfoLibrary]),
         boxed(queue_orders::all()),
+        boxed(refusals::all()),
         boxed(memory_probes::all()),
         boxed(api_probes::all()),
         boxed(consumers_calls::all()),

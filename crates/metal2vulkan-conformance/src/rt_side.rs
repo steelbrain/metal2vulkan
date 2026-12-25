@@ -59,6 +59,7 @@ mod mesh;
 mod open_cl;
 mod queue_orders;
 mod reflection;
+mod refusals;
 mod render;
 mod state_facts;
 mod states;
@@ -2084,6 +2085,13 @@ impl Side for RtSide<'_> {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_probe(probe, library)
+    }
+
+    fn refusal_probe(
+        &mut self,
+        probe: crate::refusals::RefusalProbe,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_refusal(probe)
     }
 
     fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime> {

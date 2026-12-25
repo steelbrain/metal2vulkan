@@ -2541,6 +2541,13 @@ side! { pub trait Side {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// One of [`crate::refusals`]' programs: creations past their memory's end, or host waits that
+    /// end with nothing signalled.
+    fn refusal_probe(
+        &mut self,
+        probe: crate::refusals::RefusalProbe,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// What `GPUStartTime` and `GPUEndTime` count of a command buffer of several encoders
     /// ([`crate::queue_orders::EncodersTime`]).
     fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime>;

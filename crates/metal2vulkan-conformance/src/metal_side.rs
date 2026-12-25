@@ -17,6 +17,7 @@ mod consumers_objects;
 mod memory_probes;
 mod open_cl;
 mod reflected_programs;
+mod refusals;
 mod stitched;
 
 use crate::archives::{
@@ -3520,6 +3521,13 @@ impl Side for MetalSide {
         library: Handle,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_probe(probe, library)
+    }
+
+    fn refusal_probe(
+        &mut self,
+        probe: crate::refusals::RefusalProbe,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_refusal(probe)
     }
 
     fn encoders_time(&mut self) -> Answer<EncodersTime> {
