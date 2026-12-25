@@ -2084,7 +2084,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threadgroups` (runtime) |
 | `MTLRenderCommandEncoder.drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threads` (runtime) |
-| `MTLRenderCommandEncoder.drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threadgroups_indirect` (runtime): a state with an object function is refused, `DrawKind::IndirectObjectGrid` |
+| `MTLRenderCommandEncoder.drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | implemented | `RenderCommandEncoder::draw_mesh_threadgroups_indirect` (runtime) |
 | `MTLRenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:instanceCount:` | method | implemented | `RenderCommandEncoder::draw_primitives` (runtime) |
 | `MTLRenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:` | method | implemented | `RenderCommandEncoder::draw_primitives` (runtime) |
 | `MTLRenderCommandEncoder.drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:` | method | implemented | `RenderCommandEncoder::draw_indexed_primitives` (runtime) |

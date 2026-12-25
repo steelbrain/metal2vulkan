@@ -8947,7 +8947,6 @@ variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead { cause: A
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
-variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
 variant	metal2vulkan-runtime::DrawKind::PrimitiveRestartInLists	PrimitiveRestartInLists
 variant	metal2vulkan-runtime::DrawKind::PrimitiveRestartIndex	PrimitiveRestartIndex
 variant	metal2vulkan-runtime::DrawKind::ProvokingVertex	ProvokingVertex

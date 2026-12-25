@@ -5486,14 +5486,13 @@ impl RenderCommandEncoder {
     /// GPU reads at `indirect_buffer_offset` into `indirect_buffer`, Metal's
     /// `MTLDispatchThreadgroupsIndirectArguments` (three `u32`s). The draw pushes their address as
     /// the counts': the state's launcher reads them, one task workgroup
-    /// (`vkCmdDrawMeshTasksEXT(1, 1, 1)`), and launches the mesh grid where Metal draws it. The
-    /// buffer counts as a read, and the command buffer keeps it until it retires. The runtime never
-    /// reads the counts, and the draw ends no pass. A state with an object function is refused:
-    /// its object grid past the device's task limits runs in pieces only the counts decide.
+    /// (`vkCmdDrawMeshTasksEXT(1, 1, 1)`), and launches the mesh grid where Metal draws it. With an
+    /// object function the draw is one `vkCmdDrawMeshTasksIndirectEXT` of the arguments, whose
+    /// counts are not checked: Vulkan leaves an object grid past the device's task limits
+    /// undefined. The buffer counts as a read, and the command buffer keeps it until it retires.
+    /// The runtime never reads the counts, and the draw ends no pass.
     ///
-    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups); [`Gap::Draw`] of
-    /// [`DrawKind::IndirectObjectGrid`] for a state with an object function, before anything is
-    /// recorded;
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups);
     /// [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::IndirectOffset`] for an
     /// offset not a multiple of 4; [`Refusal::IndirectArgumentsPastEnd`] for one without 12 bytes
     /// after it in the buffer; [`Refusal::ArgumentPlace`] for arguments at a byte of the buffer's
@@ -5538,7 +5537,7 @@ impl RenderCommandEncoder {
         let form = match (threads.object, call.launch) {
             _ if call.empty => None,
             (None, _) => Some(Metric::MeshDrawsLaunched),
-            (Some(_), Launch::Direct(_)) => Some(Metric::MeshObjectGridsWhole),
+            (Some(_), Launch::Direct(_) | Launch::Arguments) => Some(Metric::MeshObjectGridsWhole),
             (Some(_), Launch::Pieces { .. }) => Some(Metric::MeshObjectGridsInPieces),
         };
         // A mesh pipeline has no input assembly: the topology is not recorded
@@ -6665,7 +6664,7 @@ impl RenderCommandEncoder {
                             part,
                         );
                     }
-                    Call::Mesh(drawn, _) if !PLAIN => {
+                    Call::Mesh(drawn, arguments) if !PLAIN => {
                         let tasks = (core.mesh.as_ref()).expect(
                             "a mesh state is made only on a device that enabled VK_EXT_mesh_shader",
                         );
@@ -6681,6 +6680,18 @@ impl RenderCommandEncoder {
                                     count,
                                     mesh_draw::RECORD,
                                 ),
+                            (Launch::Arguments, _) => {
+                                let (buffer, offset) =
+                                    (arguments).expect("an indirect mesh draw has its arguments");
+                                let (reached, at) = buffer.device_range();
+                                tasks.cmd_draw_mesh_tasks_indirect(
+                                    command,
+                                    reached,
+                                    at + offset,
+                                    1,
+                                    mesh_draw::RECORD,
+                                )
+                            }
                             (Launch::Pieces { .. }, None) => {}
                         }
                     }

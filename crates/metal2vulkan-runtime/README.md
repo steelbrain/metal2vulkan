@@ -8403,7 +8403,7 @@ cache is answered compile-required on both.
   (`newRenderPipelineStateWithMeshDescriptor:`) makes the state and its one `VkPipeline`, and the
   state answers its thread and grid maxima. The render encoder binds the object and mesh functions'
   tables (`set_object_*`, `set_mesh_*`) and draws `drawMeshThreadgroups:`, `drawMeshThreads:` and
-  `drawMeshThreadgroupsWithIndirectBuffer:` (of a state without an object function, below); a draw
+  `drawMeshThreadgroupsWithIndirectBuffer:`; a draw
   of primitives or patches with a mesh state, or a mesh draw with a vertex function's, is
   `Refusal::MeshDraw`. A draw whose object or mesh threadgroup is within Metal's maximum and past
   the state's capped one (below) is `Limit::MeshThreadgroupThreads`, naming the stage's Vulkan limit
@@ -8424,11 +8424,13 @@ cache is answered compile-required on both.
   for each location its outputs take, at each vertex and each primitive its mesh type declares, so
   a mesh of 256 vertices and 256 primitives holds its position and six `float4`s. Its small outputs
   share locations, and it writes a primitive ID only where the fragment function reads one. An
-  indirect mesh draw of a state with an object function is refused at the draw (`Gap::Draw` of
-  `DrawKind::IndirectObjectGrid`), where Metal draws it: its object grid is the GPU's, and one past
-  the device's task limits runs in pieces whose number only the counts decide, which the runtime
-  never reads on the host and no command inside the pass can write. An indirect draw of a state
-  without an object function is drawn through the launcher. Each recorded draw is counted by its
+  indirect mesh draw of a state with an object function is one `vkCmdDrawMeshTasksIndirectEXT` of
+  the guest's arguments: its object grid is the GPU's to read, so one past the device's task limits
+  (`maxTaskWorkGroupCount` along an axis, `maxTaskWorkGroupTotalCount` in all: 65,535 or more
+  and 4,194,304 on every committed profile that states them) is not refused, and Vulkan leaves it
+  undefined, as it does an indirect dispatch past `maxComputeWorkGroupCount`; Metal draws it. The
+  arguments are read in place: Metal's three `u32` counts are Vulkan's record. An indirect draw of
+  a state without an object function is drawn through the launcher. Each recorded draw is counted by its
   form (`Metrics::mesh_draws_launched`, `Metrics::mesh_object_grids_whole`,
   `Metrics::mesh_object_grids_in_pieces`). No guest has met any of these refusals: no replay stream
   or live session has used a mesh

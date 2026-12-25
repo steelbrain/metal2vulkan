@@ -3,7 +3,7 @@
 //! and an object grid's launch, whole within the task limits and in pieces past them, on the
 //! committed profiles' task grids.
 
-use crate::error::{DrawKind, Error, Gap, Limit, Refusal, WorkGroupLimit};
+use crate::error::{Error, Limit, Refusal, WorkGroupLimit};
 use crate::mesh_draw::{launch, records, Launch, MeshCall, MeshGrid, RECORD};
 use crate::render::MeshThreads;
 use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, Stage};
@@ -257,20 +257,19 @@ fn an_object_grid_past_the_task_limits_runs_in_pieces() {
     assert_eq!(bytes[16..20], 64u32.to_le_bytes());
 }
 
-/// An indirect draw of a state with an object function is refused at the draw, before anything is
-/// recorded: its object grid is the GPU's, and one past the device's task limits runs in pieces
-/// whose count only the host's counts decide.
+/// An indirect draw of a state with an object function launches its arguments, whose counts the
+/// host does not know: its regions are a draw of threadgroups', and it is never empty.
 #[test]
-fn an_indirect_draw_of_an_object_function_is_refused_at_the_draw() {
+fn an_indirect_draw_of_an_object_function_launches_its_arguments() {
     let object = threads([1024, 1024], [1024, 1024]);
-    let drawn = MeshCall::of(&object, MeshGrid::Indirect, [4, 1, 1], [4, 2, 1]);
-    assert!(
-        matches!(
-            drawn,
-            Err(Error::Unsupported(Gap::Draw {
-                kind: DrawKind::IndirectObjectGrid
-            }))
-        ),
-        "{drawn:?}"
-    );
+    let drawn = MeshCall::of(&object, MeshGrid::Indirect, [4, 1, 1], [4, 2, 1]).expect("a call");
+    let direct = MeshCall::of(
+        &object,
+        MeshGrid::Threadgroups([7, 1, 1]),
+        [4, 1, 1],
+        [4, 2, 1],
+    )
+    .expect("a call");
+    assert_eq!(drawn.regions, direct.regions);
+    assert_eq!((drawn.launch, drawn.empty), (Launch::Arguments, false));
 }

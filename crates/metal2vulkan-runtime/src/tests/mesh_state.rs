@@ -573,9 +573,8 @@ mod on_device {
 
     /// Each mesh draw of `mesh_draws`' states records one form: the launcher's without an object
     /// function (an indirect draw whatever its counts), the object grid whole with one, and none
-    /// for a grid the host knows is empty. A threadgroup of no threads or past Metal's maximum, an
-    /// indirect draw with an object function, and a mesh draw of a vertex function's state are
-    /// refused before anything is recorded. The conformance suite's `mesh-grid-draws` and
+    /// for a grid the host knows is empty. A threadgroup of no threads or past Metal's maximum, and
+    /// a mesh draw of a vertex function's state are refused before anything is recorded. The conformance suite's `mesh-grid-draws` and
     /// `mesh-object-draws` hold what the draws write to Metal's.
     #[test]
     fn a_mesh_draw_records_one_form_or_is_refused() {
@@ -596,7 +595,7 @@ mod on_device {
                 "mesh_draws_mesh",
                 [
                     (Draw::Groups([2, 1, 1], [2, 1, 1], [1; 3]), [0, 1, 0]),
-                    (Draw::Threads([3, 1, 1], [2, 1, 1], [1; 3]), [0, 1, 0]),
+                    (Draw::Indirect([2, 1, 1], 8, [2, 1, 1], [1; 3]), [0, 1, 0]),
                     (Draw::Groups([2, 0, 1], [2, 1, 1], [1; 3]), [0; 3]),
                 ],
             ),
@@ -668,8 +667,8 @@ mod on_device {
                     assert_eq!(counted, *expected, "{case} {draw:?}: the forms counted");
                 }
                 // Refused before anything is recorded: a threadgroup of no threads, one past
-                // Metal's maximum (1024 for a function that states none), an indirect draw of a
-                // state with an object function, and a mesh draw of a vertex function's state.
+                // Metal's maximum (1024 for a function that states none), and a mesh draw of a
+                // vertex function's state.
                 let colors = [0, 1].map(|_| {
                     target(
                         &device,
@@ -682,20 +681,6 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{case}: {error}"));
                 (encoder.set_render_pipeline_state(&mesh_state))
                     .unwrap_or_else(|error| panic!("{case}: {error}"));
-                if object.is_some() {
-                    let arguments = buffers.of(&device, &[1; 64]);
-                    let drawn =
-                        encoder.draw_mesh_threadgroups_indirect(&arguments, 0, [1; 3], [1; 3]);
-                    assert!(
-                        matches!(
-                            drawn,
-                            Err(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::IndirectObjectGrid
-                            }))
-                        ),
-                        "{case}: an indirect draw with an object function: {drawn:?}"
-                    );
-                }
                 for mesh_size in [[0, 1, 1], [1025, 1, 1], [32, 32, 2]] {
                     let drawn = encoder.draw_mesh_threadgroups([1; 3], [1; 3], mesh_size);
                     assert!(

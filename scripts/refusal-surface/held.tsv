@@ -272,7 +272,6 @@ rt:Gap	Draw:FetchedAttachment	case color-fetched-from-a-level-slice-or-plane
 rt:Gap	Draw:DividedBaseInstance	case vertex-step-rate-instances
 rt:Gap	Draw:StencilOutput	case stencil-output
 rt:Gap	Draw:SamplePositions	case interpolated-at-samples-of-custom-positions
-rt:Gap	Draw:IndirectObjectGrid	case mesh-barrier-indirect-object-reader
 rt:Gap	Draw:VertexStride	consumer
 rt:Gap	Draw:AttachmentRead/StandIn	owed
 rt:Gap	Draw:AttachmentRead/StoredPlane	host	Only a barrier after the fragment stage orders such a read after what a draw rendered; an M3 Max takes none, and no test Mac has another GPU
