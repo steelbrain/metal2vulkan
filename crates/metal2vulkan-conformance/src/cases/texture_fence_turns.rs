@@ -299,8 +299,8 @@ mod tests {
                     panic!("{name} holds no bytes");
                 };
                 assert_eq!(bytes.len(), 4 * TEXELS, "{name}");
-                for (at, word) in (0..).zip(bytes.chunks_exact(4)) {
-                    let word = u32::from_le_bytes(word.try_into().expect("four bytes"));
+                for (at, word) in (0..).zip(bytes.as_chunks::<4>().0) {
+                    let word = u32::from_le_bytes(*word);
                     assert_eq!(word, held(at), "{name}: thread {at}");
                 }
                 rows += 1;
