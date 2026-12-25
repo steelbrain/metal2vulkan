@@ -547,21 +547,7 @@ impl BlitCommandEncoder {
         commands: impl Iterator<Item = impl AsRef<[vk::ImageCopy]>>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        let TextureDescriptor {
-            pixel_format,
-            sample_count,
-            ..
-        } = *source.descriptor();
-        let stencil = || {
-            (formats::aspects(pixel_format).map(vk::ImageAspectFlags::from))
-                .is_some_and(|aspects| aspects.contains(vk::ImageAspectFlags::STENCIL))
-        };
-        if sample_count > 1 && core.has_bug(DriverBug::MultisampleStencilCopy) && stencil() {
-            return Err(Error::Unsupported(Gap::TextureCopy {
-                source: pixel_format,
-                destination: pixel_format,
-            }));
-        }
+        stencil_copies(core, source.descriptor())?;
         let command = building.touch(&[
             (
                 Touched::Texture(source, Reached::Texture(source.object())),
@@ -963,8 +949,8 @@ impl BlitCommandEncoder {
     ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s; [`Gap::TextureBytes`] for a plane
     /// option of a depth or stencil format without its aspect, for `None` of a format of depth and stencil both,
-    /// and of a multisample texture for a colour held in two planes, a 24-bit depth, and a depth or
-    /// stencil made without `RenderTarget` usage (its [`TextureBytesCause`]); for a colour's texture between, what
+    /// and of a multisample texture for a colour held in two planes and a 24-bit depth (its
+    /// [`TextureBytesCause`]); for a texture between, what
     /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views) refuses of it;
     /// [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own draw cannot be made.
     pub fn copy_from_buffer_with_options(
@@ -1021,11 +1007,9 @@ impl BlitCommandEncoder {
     /// depth as the code nearest its value, a 32-bit float depth as its four bytes, counted in
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
-    /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s, but of a
-    /// multisample texture [`Gap::TextureBytes`] for a depth or stencil made without `ShaderRead`
-    /// usage, which has no element, or a colour the device has no element for
-    /// ([`TextureBytesCause::MultisampleUnread`]), where a copy in refuses a depth or stencil made
-    /// without `RenderTarget` usage and a 32-bit float depth.
+    /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s, and of a
+    /// multisample texture whose samples the device has no element for
+    /// ([`TextureBytesCause::MultisampleUnread`]).
     pub fn copy_from_texture_to_buffer_with_options(
         &mut self,
         source: &Texture,
@@ -3152,6 +3136,24 @@ pub(crate) fn buffer_copy(
         slabs,
         asides,
     }))
+}
+
+/// Whether the driver copies the whole of a texture of `d` between two images: not a multisample
+/// one's with a stencil where the device has `floor::DriverBug::MultisampleStencilCopy`.
+///
+/// Err: [`Gap::TextureCopy`].
+fn stencil_copies(core: &Core, d: &TextureDescriptor) -> Result<(), Error> {
+    let stencil = || {
+        (formats::aspects(d.pixel_format).map(vk::ImageAspectFlags::from))
+            .is_some_and(|aspects| aspects.contains(vk::ImageAspectFlags::STENCIL))
+    };
+    match d.sample_count > 1 && core.has_bug(DriverBug::MultisampleStencilCopy) && stencil() {
+        true => Err(Error::Unsupported(Gap::TextureCopy {
+            source: d.pixel_format,
+            destination: d.pixel_format,
+        })),
+        false => Ok(()),
+    }
 }
 
 /// Checks a copy of `size` texels from `from` in `source` to `to` in `destination`, `same` where

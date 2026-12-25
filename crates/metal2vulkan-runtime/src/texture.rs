@@ -8968,8 +8968,9 @@ impl Texture {
     }
 
     /// A texture of the runtime's own that the samples of a region of `width` by `height` texels of
-    /// this multisample colour texture pass through (`crate::blit`'s sample copies): of
-    /// `pixel_format`, the unsigned integers of a texel's bytes, at this one's sample count,
+    /// this multisample texture pass through (`crate::blit`'s sample copies): of
+    /// `pixel_format`, the unsigned integers of a colour texel's bytes or this one's own depth or
+    /// stencil format, at this one's sample count,
     /// `rendered` by the runtime's own draw or read by its kernel.
     ///
     /// Err: as [`Device::new_texture_for_views`], [`Limit::TextureSamples`] among them where the
@@ -10196,6 +10197,30 @@ pub(crate) trait TextureObject {
         if object.format == units && !self.swizzled() && self.has_sampled_element() {
             return Ok(object.index.map(|(index, _)| index));
         }
+        self.tail_element(units, vk::ImageAspectFlags::COLOR)
+    }
+
+    /// The element of the fetch tail of set 1's sampled-image array through which the runtime's own
+    /// kernel reads `aspect` of the samples of this texture of the runtime's own
+    /// ([`Texture::samples_between`]), of depth or stencil and made to be read, which has no index:
+    /// of a view made at the ask, for one aspect of one such texture. `None` where the device has no
+    /// fetch tail or it is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn samples_element(&self, aspect: vk::ImageAspectFlags) -> Result<Option<u32>, Error> {
+        self.tail_element(self.object().format, aspect)
+    }
+
+    /// The texture's one element of the fetch tail, of a view of `aspect` of its image as `format`,
+    /// made at the first ask. `None` where the device has no fetch tail or it is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn tail_element(
+        &self,
+        format: vk::Format,
+        aspect: vk::ImageAspectFlags,
+    ) -> Result<Option<u32>, Error> {
+        let (object, sampled) = (self.object(), vk::ImageUsageFlags::SAMPLED);
         let (core, image) = (&object.core, object.imaged());
         if core.arrays.fetch_elements == 0 {
             return Ok(None);
@@ -10204,7 +10229,7 @@ pub(crate) trait TextureObject {
             let shape = shape(&object.descriptor)?;
             let [base_mip_level, base_array_layer] = object.base();
             let range = vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
+                aspect_mask: aspect,
                 base_mip_level,
                 level_count: object.descriptor.mipmap_level_count,
                 base_array_layer,
@@ -10214,7 +10239,7 @@ pub(crate) trait TextureObject {
             let (of, usage) = (shape.view_type, Some(sampled));
             // SAFETY: the image is bound, of the view's format or listing it, with the sampled
             // usage, and holds the texture's levels and layers.
-            unsafe { image_view(core, image.image, of, units, whole, range, usage) }
+            unsafe { image_view(core, image.image, of, format, whole, range, usage) }
         };
         // SAFETY: `make`'s view is live and of `core.device`, and the image is at home whenever
         // work reads the element.

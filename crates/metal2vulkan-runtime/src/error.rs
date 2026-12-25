@@ -2249,12 +2249,8 @@ pub enum TextureBytesCause {
     /// image are single-sample; or by a blit copy of a colour format held in two planes, as the
     /// runtime's own copies move a texel of one plain block of 1, 2, 4, 8 or 16 bytes.
     Multisample,
-    /// A blit copy into the depth or stencil of a multisample texture whose image takes no
-    /// attachment usage, one made without `RenderTarget` usage: the runtime's own draw writes the
-    /// samples through that attachment.
-    MultisampleUnrendered,
     /// A blit copy out of a multisample texture with no usable element of set 1's sampled-image
-    /// array: a depth or stencil made without `ShaderRead` usage; or a swizzled texture, or a
+    /// array: a depth or stencil made without `ShaderRead` usage, a swizzled texture, or a
     /// colour that is not held in the unsigned integer format of its texel's bytes, where the
     /// device has no fetch tail or it is full. The runtime's own kernel reads the samples through
     /// that element.

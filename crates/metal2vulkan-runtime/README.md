@@ -3482,7 +3482,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   view of a texture over a buffer names the parent's bytes in it; its hazards are its parent's. Built:
   the parent's own pixel format, over every slice in the parent's type, a slice subrange of a 1D,
   2D or 2D multisample array or of a cube array's cubes, one slice of a 1D, 2D or 2D multisample array as a 1D,
-  2D or 2D multisample texture respectively, a 2D texture as a 2D array of its one slice, a cube's
+  2D or 2D multisample texture respectively, a 1D, 2D or 2D multisample texture as an array of its
+  one slice, a cube's
   or a cube array's faces as
   a 2D texture (one face) or a 2D array (any faces), six of a cube array's faces as a cube, and a
   cube as a cube array of one cube, each over any level subrange. A view of a view is a view of
@@ -6152,7 +6153,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   at home, and stores its unit at the buffer's device address, a 16-bit depth as the code nearest
   its value, a 32-bit float depth as the bits of the `float` a fetch reads. The stencil beside a
   depth is read through the index's second element, which names a view of it from the first such
-  copy on. A colour of any format whose texel is 1, 2, 4, 8 or 16 bytes is written and read as the
+  copy on. The samples of a depth or stencil made without the usage of the way the copy goes pass
+  through a texture between (the known gaps). A colour of any format whose texel is 1, 2, 4, 8 or 16 bytes is written and read as the
   unsigned integers of those bytes (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or
   `R32G32B32A32_UINT`), so that no conversion touches a NaN, a signed zero or an sRGB code: through
   a view of its image where that is of the format or lists it, as one made with `PixelFormatView`
@@ -6368,13 +6370,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   that never makes the copy. That device copy may write another code of the same value, as it does
   in a program's own blits (A texture's contents, saved and restored): on a Radeon RX 7900 XTX (RADV, Mesa 26.3.2)
   an `R8Snorm` sample of `0x80` came in as `0x81`, both -1.
+- So does one into a multisample depth or stencil texture made without `RenderTarget` usage, whose
+  image takes no attachment usage for the draw to write through, and one out of a texture made
+  without `ShaderRead` usage, which has no element of set 1's sampled-image array for the kernel to
+  read through: a texture of its own format, on every device. A depth image that took both usages
+  beside its own would need no copy, but Metal's usage says which the program needs, and on some
+  devices a sampled depth is compressed less.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
-  its cause each): of a colour held in two planes (`Multisample`); into a depth or stencil texture
-  made without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no attachment
-  usage for the draw to write through; and out of one made without `ShaderRead` usage
-  (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
-  read through, or out of a colour of another format than the five above where the device has no
-  fetch tail for one.
+  its cause each): of a colour held in two planes (`Multisample`); and out of a texture whose
+  samples pass through one between, or a swizzled one, where the device has no fetch tail for the
+  kernel's element, or it is full (`MultisampleUnread`).
 - A copy whose source and destination share memory in no order a copy command keeps is not
   built (`Gap::OverlappingCopy`): no Vulkan copy command reads bytes it writes
   (`VUID-vkCmdCopyImage-pRegions-00124`, `VUID-vkCmdCopyBufferToImage-pRegions-00173`,

@@ -222,8 +222,7 @@ rt:Gap	TextureBytes:BothAspects	metal
 rt:Gap	TextureBytes:NoSuchAspect	metal	Metal's validation layer refuses a stencil option of `Depth32Float` (macOS 27.0.1)
 rt:Gap	TextureBytes:PackedDepth	host	No Mac that records has `Depth24Unorm_Stencil8` (`isDepth24Stencil8PixelFormatSupported`)
 rt:Gap	TextureBytes:Multisample	case texture-forms-copied
-rt:Gap	TextureBytes:MultisampleUnrendered	case texture-forms-copied
-rt:Gap	TextureBytes:MultisampleUnread	case texture-forms-copied
+rt:Gap	TextureBytes:MultisampleUnread	host ?	a device with no fetch tail, or one that is full
 rt:Gap	TextureBytes:YCbCrPlanes	case texture-forms-read
 rt:Gap	TextureCopy	host ?	a device without maintenance5, or whose driver-bug row refuses a multisample stencil
 rt:Gap	OverlappingCopy	owed

@@ -38,13 +38,17 @@
 //!   two: the texture's format, usage and swizzle decide it, the same on every device. A device whose
 //!   copy between two images goes by value may write another code of the same value there (the
 //!   README's known gaps of blit encoders).
+//! - So do a depth's or a stencil's, through a texture of the same format, where the texture's
+//!   image takes no attachment usage for the draw or has no element for the kernel: one made without
+//!   `RenderTarget` or without `ShaderRead` usage.
 //!
 //! Each copy counts in [`Metrics::sample_copies`](crate::Metrics::sample_copies), and its
 //! pipelines, made once a device, in
 //! [`Metrics::pipelines_created`](crate::Metrics::pipelines_created).
 
 use super::{
-    cut, sides, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side, Span, TexturePlace,
+    cut, sides, stencil_copies, BlitCommandEncoder, BlitOption, BufferLayout, ImageCopy, Side,
+    Span, TexturePlace,
 };
 use crate::buffer::{Buffer, BufferObject};
 use crate::counters::{home_moves, Metric};
@@ -170,12 +174,10 @@ fn unread(texture: &Texture) -> Error {
 /// Checks a copy of `size` texels at `at` of multisample `texture` and the bytes of `buffer` its
 /// `layout` names, of `option`, into the texture where `into_image`: the copy, and how its work
 /// reaches the samples, no way for a colour whose image has no view in the format of its texel's
-/// bytes for that work. `None` where it copies nothing.
+/// bytes for that work, into a depth or stencil whose image takes no attachment usage, or out of
+/// one with no sampled element. `None` where it copies nothing.
 ///
-/// Err: [`Gap::TextureBytes`] as [`aspect`] says; of [`TextureBytesCause::MultisampleUnrendered`]
-/// into a depth or stencil whose image takes no attachment usage, and of
-/// [`TextureBytesCause::MultisampleUnread`] out of one with no sampled element;
-/// [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for an offset or a row stride that is
+/// Err: [`Gap::TextureBytes`] as [`aspect`] says; [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for an offset or a row stride that is
 /// no whole number of units, a row stride below the region's row, or a region past the buffer's
 /// end; [`Refusal::AliasingCopy`] for a texture placed in a heap whose memory meets the region's
 /// bytes; [`Error::Vulkan`] where a view of it cannot be made.
@@ -190,24 +192,10 @@ fn check(
     let side = Side::of(texture);
     let d = side.descriptor;
     let pixel_format = d.pixel_format;
-    let refused = |cause| {
-        Error::Unsupported(Gap::TextureBytes {
-            pixel_format,
-            cause,
-        })
-    };
     let (vk_aspect, aspect) = aspect(&side, option)?;
     // The texture's own element reads its depth where its format has one, else its stencil.
     let metal = formats::aspects(pixel_format).map(A::from);
     let beside = vk_aspect == A::STENCIL && metal.is_some_and(|metal| metal.contains(A::DEPTH));
-    match (aspect, into_image) {
-        (SampleAspect::Color(_), _) => {}
-        (_, true) if !texture.depth_stencil_target() => {
-            return Err(refused(TextureBytesCause::MultisampleUnrendered))
-        }
-        (_, false) if !texture.has_sampled_element() => return Err(unread(texture)),
-        _ => {}
-    }
     let mut size = size;
     if size[2] == 0 && d.texture_type != TextureType::Type3D {
         size[2] = 1;
@@ -270,6 +258,7 @@ fn check(
         (SampleAspect::Color(texel), false) => texture
             .units_element(units_format(texel).1)?
             .map(SampleWay::Read),
+        (_, true) if !texture.depth_stencil_target() => None,
         (_, true) => {
             let attachment = texture.attachment_view(at.level, at.slice, None, 1)?;
             Some(SampleWay::Write(attachment))
@@ -279,7 +268,7 @@ fn check(
                 true => texture.stencil_element()?,
                 false => texture.sampled_element()?,
             };
-            Some(SampleWay::Read(element.ok_or_else(|| unread(texture))?))
+            element.map(SampleWay::Read)
         }
     };
     let samples = Samples {
@@ -296,10 +285,11 @@ fn check(
 impl BlitCommandEncoder {
     /// `buffer_copy` of a multisample texture: the module docs.
     ///
-    /// Err: as [`check`]; for a colour whose samples pass through a texture of the runtime's own,
-    /// as [`Texture::samples_between`], and [`Gap::TextureBytes`] of
+    /// Err: as [`check`]; where the samples pass through a texture of the runtime's own,
+    /// as [`Texture::samples_between`], [`Gap::TextureBytes`] of
     /// [`TextureBytesCause::MultisampleUnread`] out of one where the device has no fetch tail or
-    /// it is full; [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own pipeline
+    /// it is full, and [`Gap::TextureCopy`] for a stencil the driver copies part of
+    /// (`floor::DriverBug::MultisampleStencilCopy`); [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own pipeline
     /// cannot be made; [`Error::Vulkan`] where the command buffer cannot record.
     pub(super) fn sample_copy(
         &mut self,
@@ -313,20 +303,37 @@ impl BlitCommandEncoder {
         let Some((samples, way)) = check(texture, (at, size), buffer, layout, copied)? else {
             return Ok(());
         };
-        let texel = match (way, samples.aspect) {
-            (None, SampleAspect::Color(texel)) => texel,
-            (way, _) => {
-                let way = way.ok_or_else(|| unread(texture))?;
-                let work = self.sample_work(texture, &samples, way)?;
-                return self.record_samples(texture, buffer, (samples, work));
-            }
-        };
+        if let Some(way) = way {
+            let work = self.sample_work(texture, &samples, way)?;
+            return self.record_samples(texture, buffer, (samples, work));
+        }
         // Both images and the pipeline first: a refusal records nothing.
+        stencil_copies(&self.core, texture.descriptor())?;
+        let (format, aspect) = match samples.aspect {
+            SampleAspect::Color(texel) => (units_format(texel).0, vk::ImageAspectFlags::COLOR),
+            SampleAspect::Stencil => (
+                texture.descriptor().pixel_format,
+                vk::ImageAspectFlags::STENCIL,
+            ),
+            _ => (
+                texture.descriptor().pixel_format,
+                vk::ImageAspectFlags::DEPTH,
+            ),
+        };
         let (region, first) = (samples.placed, TexturePlace::default());
-        let between = texture.samples_between(units_format(texel).0, region.size, into_image)?;
+        let between = texture.samples_between(format, region.size, into_image)?;
+        if aspect != vk::ImageAspectFlags::COLOR && between.format() != texture.format() {
+            return Err(unread(texture));
+        }
         let Some((samples, way)) = check(&between, (first, region.size), buffer, layout, copied)?
         else {
             return Ok(());
+        };
+        let way = match way {
+            None if !into_image && aspect != vk::ImageAspectFlags::COLOR => {
+                between.samples_element(aspect)?.map(SampleWay::Read)
+            }
+            way => way,
         };
         let way = way.ok_or_else(|| unread(texture))?;
         let work = self.sample_work(&between, &samples, way)?;
@@ -334,28 +341,29 @@ impl BlitCommandEncoder {
         match into_image {
             true => {
                 self.record_samples(&between, buffer, (samples, work))?;
-                self.copy_samples(sides)
+                self.copy_samples(sides, aspect)
             }
             false => {
                 let [between_side, texture_side] = sides;
-                self.copy_samples([texture_side, between_side])?;
+                self.copy_samples([texture_side, between_side], aspect)?;
                 self.record_samples(&between, buffer, (samples, work))
             }
         }
     }
 
-    /// Records the copy of every sample of the first side's region into the second's, of colours of
-    /// one length of texel.
+    /// Records the copy of `aspect` of every sample of the first side's region into the second's, of
+    /// colours of one length of texel or of one depth or stencil format.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn copy_samples(
         &mut self,
         [(source, from), (destination, to)]: [(&Texture, Placed); 2],
+        aspect: vk::ImageAspectFlags,
     ) -> Result<(), Error> {
         let copy = ImageCopy {
             from,
             to,
-            aspect: vk::ImageAspectFlags::COLOR,
+            aspect,
             shared: false,
             crosses: false,
             slabs: cut(None, [1; 3], from.size).flatten(),

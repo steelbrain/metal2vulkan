@@ -55,6 +55,13 @@
 //!   slice whole, and a region of the view's second slice in rows with bytes between, which are
 //!   kept.
 //!
+//! A texture of one usage alone:
+//!
+//! - [`every_device_copies_the_samples_of_a_depth_never_rendered_or_never_read`] copies a region
+//!   into and out of a 16-bit and a 32-bit float depth, a stencil, and each aspect of both, of
+//!   textures of `ShaderRead` and of `RenderTarget` usage alone, the samples the image has no
+//!   attachment or no element for by way of a texture of the runtime's own.
+//!
 //! Also: [`every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffer`], a
 //! render encoder after a copy in, in the same Vulkan command buffer, draws through the state the
 //! encoder before the copy drew with last, not through the copy's own pipeline.
@@ -718,6 +725,111 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
             &input,
         );
         differ("depth copied in", &bytes_of(&again[1]), &depth_input);
+    });
+}
+
+#[test]
+fn every_device_copies_the_samples_of_a_depth_never_rendered_or_never_read() {
+    each_device(|name, _, device| {
+        if !device.supports_texture_sample_count(4) {
+            skipped(name, "the device makes no texture of 4 samples");
+            return;
+        }
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 8))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let queue = device.new_command_queue(4).expect("a queue");
+        let mut index = 4096;
+        for (format, aspects) in [
+            (PixelFormat::Depth16Unorm, &[(BlitOption::None, 2)][..]),
+            (PixelFormat::Depth32Float, &[(BlitOption::None, 4)]),
+            (PixelFormat::Stencil8, &[(BlitOption::None, 1)]),
+            (PixelFormat::Depth32FloatStencil8, &[DEPTH, STENCIL]),
+        ] {
+            for usage in [TextureUsage::SHADER_READ, TextureUsage::RENDER_TARGET] {
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
+                d.sample_count = 4;
+                d.usage = usage;
+                d.storage_mode = StorageMode::Private;
+                let at = (usage == TextureUsage::SHADER_READ).then_some(index);
+                index += u32::from(at.is_some());
+                let texture = (device.new_texture(&d, at))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                if refused_by_the_row(&device, name, &texture) {
+                    continue;
+                }
+                let mut buffers = Buffers::new(&device);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let before = device.counters().metrics();
+                let place = |origin| TexturePlace {
+                    slice: 0,
+                    level: 0,
+                    origin,
+                };
+                let (part, size) = (place([2, 1, 0]), [4, 3, 1]);
+                let mut reads = Vec::new();
+                for &(option, unit) in aspects {
+                    let whole = rows(SIDE, SIDE, unit, 0);
+                    let value = |i: u32, seed: u32| match unit {
+                        4 => depth32((i + seed) as usize).to_le_bytes().to_vec(),
+                        2 => ((i * 7919 + seed) as u16).to_le_bytes().to_vec(),
+                        _ => vec![(i * 37 + seed) as u8],
+                    };
+                    let first: Vec<u8> = (0..SIDE * SIDE * 4).flat_map(|i| value(i, 11)).collect();
+                    let second: Vec<u8> = (0..4 * 3 * 4).flat_map(|i| value(i, 300)).collect();
+                    let from = [&first, &second].map(|bytes| buffers.of(&device, bytes));
+                    let into = buffers.of(&device, &vec![UNWRITTEN; first.len()]);
+                    let tight = rows(4, 3, unit, 0);
+                    for (from, layout, at, size) in [
+                        (&from[0], whole, place([0; 3]), [SIDE, SIDE, 1]),
+                        (&from[1], tight, part, size),
+                    ] {
+                        (blit.copy_from_buffer_with_options(
+                            from, layout, size, &texture, at, option,
+                        ))
+                        .unwrap_or_else(|error| {
+                            panic!("{name}: {format:?} of {usage:?}, in: {error}")
+                        });
+                    }
+                    let mut want = first;
+                    let row = 4 * unit as usize;
+                    for y in 0..3 {
+                        let to = ((1 + y) * SIDE as usize + 2) * row;
+                        want[to..to + 4 * row].copy_from_slice(&second[y * 4 * row..][..4 * row]);
+                    }
+                    reads.push((option, into, want));
+                }
+                // Each aspect out once every one is in.
+                for ((option, into, _), &(_, unit)) in reads.iter().zip(aspects) {
+                    let layout = rows(SIDE, SIDE, unit, 0);
+                    let at = place([0; 3]);
+                    (blit.copy_from_texture_to_buffer_with_options(
+                        &texture,
+                        at,
+                        [SIDE, SIDE, 1],
+                        into,
+                        layout,
+                        *option,
+                    ))
+                    .unwrap_or_else(|error| {
+                        panic!("{name}: {format:?} of {usage:?}, out: {error}")
+                    });
+                }
+                blit.end_encoding();
+                ran(name, &command_buffer);
+                for (option, into, want) in &reads {
+                    assert!(
+                        bytes_of(into) == *want,
+                        "{name}: {format:?} of {usage:?}: {option:?}"
+                    );
+                }
+                let copies = device.counters().metrics().sample_copies - before.sample_copies;
+                assert_eq!(copies, 3 * aspects.len() as u64, "{name}: {format:?}");
+                println!("{name}: {format:?} of {usage:?}: {copies} copies of its samples");
+            }
+        }
     });
 }
 
