@@ -351,6 +351,7 @@ pub mod stencil_resolved_sample;
 pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod stored_fragments;
+pub mod streamed_textures;
 pub mod surface_composites;
 pub mod surface_fills;
 pub mod surface_targets;
@@ -721,6 +722,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(fold_frames::all()),
         boxed(mesh_frames::all()),
         boxed(patch_frames::all()),
+        boxed(streamed_textures::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
