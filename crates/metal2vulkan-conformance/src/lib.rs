@@ -69,6 +69,7 @@ pub mod fixture;
 pub mod function_bindings;
 pub mod function_facts;
 pub mod gpu_fault;
+pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_query;
 pub mod host_detach;

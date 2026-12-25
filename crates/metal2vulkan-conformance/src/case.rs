@@ -2604,6 +2604,12 @@ side! { pub trait Side {
         call: crate::consumers_calls::ConsumersCall,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// One of [`crate::handler_probes`]' programs over a queue's handlers.
+    fn handler_probe(
+        &mut self,
+        probe: crate::handler_probes::HandlerProbe,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

@@ -148,6 +148,7 @@ pub mod half_read_nans;
 pub mod half_storage_writes;
 pub mod half_texel_nans;
 pub mod half_write_nans;
+pub mod handler_probes;
 pub mod handler_waits;
 pub mod heap_facts;
 pub mod heap_metal_sizes;
@@ -583,6 +584,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(memory_probes::all()),
         boxed(api_probes::all()),
         boxed(consumers_calls::all()),
+        boxed(handler_probes::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

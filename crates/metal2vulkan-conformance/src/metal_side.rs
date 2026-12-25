@@ -14,6 +14,7 @@
 mod api_probes;
 mod consumers_calls;
 mod consumers_objects;
+mod handler_probes;
 mod memory_probes;
 mod open_cl;
 mod reflected_programs;
@@ -3641,6 +3642,13 @@ impl Side for MetalSide {
         call: crate::consumers_calls::ConsumersCall,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_consumers_call(call)
+    }
+
+    fn handler_probe(
+        &mut self,
+        probe: crate::handler_probes::HandlerProbe,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_handlers(probe)
     }
 
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {

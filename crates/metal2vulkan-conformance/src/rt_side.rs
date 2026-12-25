@@ -51,6 +51,7 @@ mod events;
 mod fences;
 pub(crate) mod fields;
 mod functions;
+mod handler_probes;
 mod heap_sizes;
 mod linked_runs;
 mod managed_naming;
@@ -2159,6 +2160,13 @@ impl Side for RtSide<'_> {
         call: crate::consumers_calls::ConsumersCall,
     ) -> Answer<crate::api_probes::Facts> {
         Err(call.refusal())
+    }
+
+    fn handler_probe(
+        &mut self,
+        probe: crate::handler_probes::HandlerProbe,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_handlers(probe)
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {

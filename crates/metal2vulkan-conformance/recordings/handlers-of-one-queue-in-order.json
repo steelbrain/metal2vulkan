@@ -1,0 +1,176 @@
+{
+  "format": 1,
+  "case": "handlers-of-one-queue-in-order",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 5,
+      "outcomes": [
+        {
+          "runs": 5,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fdedcfc843fe959a8e3c4ae8f85fcdbe91a4768120faaf11d9ba9a62048f3ba8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a5139c7aef398b648052519237e6802cc34b8c797135c0be044450be68364f96"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "probe",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "scheduled-handlers",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "0, handler 0",
+                            "1, handler 0",
+                            "2, handler 0",
+                            "3, handler 0",
+                            "4, handler 0",
+                            "5, handler 0",
+                            "6, handler 0",
+                            "7, handler 0"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "completed-handlers",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "0, handler 0",
+                            "0, handler 1",
+                            "1, handler 0",
+                            "1, handler 1",
+                            "2, handler 0",
+                            "2, handler 1",
+                            "3, handler 0",
+                            "3, handler 1",
+                            "4, handler 0",
+                            "4, handler 1",
+                            "5, handler 0",
+                            "5, handler 1",
+                            "6, handler 0",
+                            "6, handler 1",
+                            "7, handler 0",
+                            "7, handler 1"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "scheduled-handlers/at-once",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "completed-handlers/at-once",
+                      "observed": {
+                        "value": {
+                          "uint": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "completed-handlers/before-the-last-wait-returned",
+                      "observed": {
+                        "value": {
+                          "uint": 16
+                        }
+                      }
+                    },
+                    {
+                      "name": "completed-handlers/read-completed",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "scheduled-handlers/read-scheduled-or-later",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
