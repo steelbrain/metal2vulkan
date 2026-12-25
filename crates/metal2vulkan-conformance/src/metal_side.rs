@@ -173,6 +173,8 @@ use objc2_metal::{
 pub struct MetalSide {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
+    other_queue: Option<Retained<ProtocolObject<dyn MTLCommandQueue>>>,
     libraries: Vec<Retained<ProtocolObject<dyn MTLLibrary>>>,
     pipelines: Vec<Retained<ProtocolObject<dyn MTLComputePipelineState>>>,
     buffers: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
@@ -837,6 +839,7 @@ impl MetalSide {
         Ok(Self {
             device,
             queue,
+            other_queue: None,
             libraries: Vec::new(),
             pipelines: Vec::new(),
             buffers: Vec::new(),
@@ -6581,6 +6584,15 @@ impl Side for MetalSide {
         // SAFETY: the count is the case's own, one a device under Metal's validation takes.
         unsafe { descriptor.setMaxVertexAmplificationCount(spec.max_amplification as usize) };
         self.made_mesh_pipeline(&descriptor)
+    }
+
+    fn other_queue(&mut self) -> Answer<()> {
+        let other = match self.other_queue.take() {
+            Some(queue) => queue,
+            None => new_queue(&self.device)?,
+        };
+        self.other_queue = Some(std::mem::replace(&mut self.queue, other));
+        Ok(())
     }
 
     fn render_pipeline_bindings(

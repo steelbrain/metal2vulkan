@@ -695,6 +695,30 @@ impl Bench<'_> {
         }
     }
 
+    /// The command buffers after this are of the device's other queue ([`Side::other_queue`]).
+    pub fn on_the_other_queue(&mut self) -> Result<(), Abort> {
+        self.make("other-queue", &[], (), |side| side.other_queue())
+    }
+
+    /// Emit at `name` of the row what `getBytes:` reads of level 0 of `texture`, `size` texels of
+    /// `lanes` `element`s.
+    pub fn shows_host_texels(
+        &mut self,
+        name: &str,
+        texture: Handle,
+        size: [u32; 2],
+        element: Element,
+        lanes: u32,
+    ) -> Result<(), Abort> {
+        let pitch = size[0] * lanes * element.size();
+        let before = vec![0; (pitch * size[1]) as usize];
+        let texels = self.make("get-bytes", &pitch.to_le_bytes(), Vec::new(), |side| {
+            side.read_texture_over(texture, size, pitch, &before)
+        })?;
+        self.shows(name, texels, element, size[0] * lanes);
+        Ok(())
+    }
+
     /// Emit `value` at `name` of the row.
     pub fn shows_value(&mut self, name: &str, value: Value) {
         if let On::Side { held, .. } = &mut self.on {

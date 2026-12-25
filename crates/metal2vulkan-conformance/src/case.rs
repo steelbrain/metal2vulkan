@@ -2263,6 +2263,10 @@ side! { pub trait Side {
         spec: &crate::render::MeshPipelineSpec<'_>,
     ) -> Answer<Handle>;
 
+    /// Take turns between two command queues of the device: the command buffers after this call are
+    /// of the other one, which the first call makes.
+    fn other_queue(&mut self) -> Answer<()>;
+
     /// `newRenderPipelineStateWithDescriptor:options:reflection:error:` of the pipeline `spec`
     /// describes, and the stage lists its reflection answers, asked for its bindings and the types
     /// of their buffers. The state is kept by neither side.

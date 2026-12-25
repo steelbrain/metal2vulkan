@@ -439,6 +439,8 @@ fn heap_is_the_consumers() -> Failure {
 pub struct RtSide<'a> {
     on: &'a RtDevice,
     queue: Option<rt::CommandQueue>,
+    /// The queue [`Side::other_queue`] changes places with, once a case asked for one.
+    other_queue: Option<rt::CommandQueue>,
     libraries: Vec<rt::Library>,
     pipelines: Vec<rt::ComputePipelineState>,
     /// Each buffer, with the block it lies in, which it alone takes.
@@ -489,6 +491,7 @@ impl<'a> RtSide<'a> {
         Self {
             on,
             queue: None,
+            other_queue: None,
             libraries: Vec::new(),
             pipelines: Vec::new(),
             buffers: Vec::new(),
@@ -1992,6 +1995,12 @@ impl Side for RtSide<'_> {
         spec: &crate::mesh_descriptors::DescriptorSpec<'_>,
     ) -> Answer<crate::mesh_descriptors::MeshDescriptorFacts> {
         self.mesh_descriptor(library, spec)
+    }
+
+    fn other_queue(&mut self) -> Answer<()> {
+        self.queue()?;
+        std::mem::swap(&mut self.queue, &mut self.other_queue);
+        self.queue().map(|_| ())
     }
 
     fn render_pipeline_bindings(

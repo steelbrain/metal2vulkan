@@ -142,6 +142,7 @@ pub mod heap_metal_sizes;
 pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
+pub mod host_texels;
 pub mod host_writes;
 pub mod imageblock_cells;
 pub mod imageblock_sizes;
@@ -208,6 +209,7 @@ pub mod pipeline_handlers;
 pub mod pipeline_limits;
 pub mod pipeline_option_reflection;
 pub mod pipeline_options;
+pub mod pipeline_reflection;
 pub mod pixel_downscales;
 pub mod pixel_samplers;
 pub mod plane_textures;
@@ -579,6 +581,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         managed_naming::all(),
         boxed(drawn_objects::all()),
         boxed(plane_textures::all()),
+        boxed(host_texels::all()),
+        boxed(pipeline_reflection::all()),
         boxed(managed_draws::all()),
         tiled_textures::all(),
         fresh_contents::all(),

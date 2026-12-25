@@ -47,32 +47,32 @@ const PITCH: u32 = 256;
 // ---- Three textures over one plane ---------------------------------------------------------------
 
 /// The plane: 64 by 8 texels of one byte.
-const PLANE: PlaneTexels = PlaneTexels {
+pub(super) const PLANE: PlaneTexels = PlaneTexels {
     size: [64, 8],
     texel: 1,
 };
 
 /// A texture over the whole plane: its format, its bytes a texel and its name.
-const SHAPES: [(PixelFormat, u32, &str); 3] = [
+pub(super) const SHAPES: [(PixelFormat, u32, &str); 3] = [
     (PixelFormat::R8Unorm, 1, "one-byte"),
     (PixelFormat::RG8Unorm, 2, "two-byte"),
     (PixelFormat::RGBA8Unorm, 4, "four-byte"),
 ];
 
 /// The extent of the texture of `texel` bytes over [`PLANE`].
-fn extent(texel: u32) -> [u32; 2] {
+pub(super) fn extent(texel: u32) -> [u32; 2] {
     [PLANE.size[0] / texel, PLANE.size[1]]
 }
 
 /// The plane's bytes, each its place in the plane times an odd number of `seed`'s.
-fn bytes(seed: u8) -> Vec<u8> {
+pub(super) fn bytes(seed: u8) -> Vec<u8> {
     (0..PLANE.size[0] * PLANE.size[1])
         .map(|at| (at as u8).wrapping_mul(2 * seed + 1).wrapping_add(seed))
         .collect()
 }
 
 /// The three textures over one surface, whose plane holds `bytes(1)`.
-fn shapes(b: &mut Bench<'_>) -> Result<[Handle; 3], Abort> {
+pub(super) fn shapes(b: &mut Bench<'_>) -> Result<[Handle; 3], Abort> {
     let mut rows = vec![0; (PITCH * PLANE.size[1]) as usize];
     for (row, texels) in rows
         .chunks_mut(PITCH as usize)
