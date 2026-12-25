@@ -2342,6 +2342,9 @@ pub enum RenderStep {
         after: RenderStages,
         before: RenderStages,
     } => "memoryBarrierWithResources",
+    /// `textureBarrier`, deprecated: what the draws before it wrote to the pass's own textures is
+    /// there for the fragment functions of the draws after it.
+    TextureBarrier => "textureBarrier",
     /// `setTileBuffer:offset:atIndex:`.
     TileBuffer {
         buffer: Handle,

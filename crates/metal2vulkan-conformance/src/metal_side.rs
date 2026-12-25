@@ -12347,6 +12347,11 @@ impl MetalSide {
                 MTLRenderStages(after.as_raw() as usize),
                 MTLRenderStages(before.as_raw() as usize),
             ),
+            // Deprecated, so sent by name.
+            RenderStep::TextureBarrier => {
+                // SAFETY: the selector takes nothing and answers nothing.
+                let () = unsafe { objc2::msg_send![encoder, textureBarrier] };
+            }
             RenderStep::BarrierResources {
                 resources,
                 after,

@@ -7,6 +7,7 @@
 //! | `pass-start-barrier-{private,over-buffer}-barrier-sample` | the same draw sampling the target in pixel coordinates |
 //! | `pass-start-barrier-{private,over-buffer}-read`, `-sample` | the same two with no barrier |
 //! | `pass-start-barrier-{private,over-buffer}-draw-barrier-read` | a solid draw over the target, then the barrier, then the read |
+//! | `pass-start-texture-barrier-read`, `-behind-a-draw` | the first and the fourth over the private target, behind the deprecated `textureBarrier` in the barrier's place |
 //! | `pass-start-barrier-display-masked-read` | a display-sized compositor target holding an earlier `DontCare` pass's leftovers, cleared, the barrier, and a read at its own pixels through a 453x100 scissor beside an `A8Unorm` mask over a buffer at texture 3 |
 //! | `pass-start-barrier-new-texture-chain` | two new 896x576 textures, each cleared, the barrier, and a read at its own pixels through an 841x521 scissor (the second beside the first at texture 3), then a target over a buffer, loaded, the barrier, and a read of the second at texture 3 over it |
 //! | `pass-start-barrier-new-texture-tile` | a new 448x576 texture cleared, the barrier, and a read at its own pixels over all of it |
@@ -278,6 +279,28 @@ enum Small {
     Sample,
     /// A solid draw over the target, the barrier, then the read.
     DrawBarrierRead,
+    /// A read behind `textureBarrier`.
+    TextureBarrierRead,
+    /// A solid draw over the target, `textureBarrier`, then the read.
+    DrawTextureBarrierRead,
+}
+
+impl Small {
+    /// Whether a solid draw over the target comes before the read.
+    fn draws(self) -> bool {
+        matches!(self, Self::DrawBarrierRead | Self::DrawTextureBarrierRead)
+    }
+
+    /// The barrier before the read.
+    fn barrier(self) -> Option<RenderStep> {
+        match self {
+            Self::BarrierRead | Self::BarrierSample | Self::DrawBarrierRead => Some(BARRIER),
+            Self::TextureBarrierRead | Self::DrawTextureBarrierRead => {
+                Some(RenderStep::TextureBarrier)
+            }
+            Self::Read | Self::Sample => None,
+        }
+    }
 }
 
 /// A row of the family.
@@ -301,7 +324,7 @@ struct Row {
 }
 
 /// Every row.
-const ROWS: [Row; 14] = [
+const ROWS: [Row; 16] = [
     small_row(
         "pass-start-barrier-private-barrier-read",
         false,
@@ -335,6 +358,16 @@ const ROWS: [Row; 14] = [
         "pass-start-barrier-over-buffer-draw-barrier-read",
         true,
         Small::DrawBarrierRead,
+    ),
+    small_row(
+        "pass-start-texture-barrier-read",
+        false,
+        Small::TextureBarrierRead,
+    ),
+    small_row(
+        "pass-start-texture-barrier-behind-a-draw",
+        false,
+        Small::DrawTextureBarrierRead,
     ),
     Row {
         case: "pass-start-barrier-display-masked-read",
@@ -550,15 +583,10 @@ impl Row {
                         .drawing(solid(BAND, [SMALL; 2], half)),
                 ));
                 let mut steps = Vec::new();
-                if shape == Small::DrawBarrierRead {
+                if shape.draws() {
                     steps.extend(solid(DRAWN, [SMALL; 2], full));
                 }
-                if matches!(
-                    shape,
-                    Small::BarrierRead | Small::BarrierSample | Small::DrawBarrierRead
-                ) {
-                    steps.push(BARRIER);
-                }
+                steps.extend(shape.barrier());
                 let function = match shape {
                     Small::BarrierSample | Small::Sample => SAMPLE,
                     _ => READ,
@@ -699,7 +727,7 @@ impl Row {
         Some(match self.shape {
             Shape::Small { read, .. } => {
                 let seen = match read {
-                    Small::DrawBarrierRead => texel(DRAWN),
+                    read if read.draws() => texel(DRAWN),
                     _ => texel(CLEAR),
                 };
                 vec![image([SMALL; 2], |x, y| match inside(AREA, x, y) {
@@ -1292,7 +1320,7 @@ mod tests {
             };
             let recording = crate::recording::read(row.case).unwrap_or_else(|e| panic!("{e}"));
             let outside = match read {
-                Small::DrawBarrierRead => texel(DRAWN),
+                read if read.draws() => texel(DRAWN),
                 _ => texel(CLEAR),
             };
             let before = image([SMALL; 2], |x, y| match inside(AREA, x, y) {

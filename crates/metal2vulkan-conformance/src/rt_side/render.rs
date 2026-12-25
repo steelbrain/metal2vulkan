@@ -1484,7 +1484,9 @@ impl RtSide<'_> {
             }
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
-            RenderStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),
+            RenderStep::BarrierScope { .. } | RenderStep::TextureBarrier => {
+                encoder.memory_barrier().map_err(of_rt)
+            }
             // The runtime's calls name no stages: a use declares the access for every one, and a
             // barrier orders every one.
             RenderStep::BarrierResources { resources, .. } => {
