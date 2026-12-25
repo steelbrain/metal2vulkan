@@ -226,7 +226,7 @@ rt:Gap	TextureBytes:Multisample	case texture-forms-copied
 rt:Gap	TextureBytes:MultisampleUnrendered	case texture-forms-copied
 rt:Gap	TextureBytes:MultisampleUnread	case texture-forms-copied
 rt:Gap	TextureBytes:YCbCrPlanes	case texture-forms-read
-rt:Gap	TextureCopy	case texture-forms-copied
+rt:Gap	TextureCopy	host ?	a device without maintenance5, or whose driver-bug row refuses a multisample stencil
 rt:Gap	OverlappingCopy	owed
 rt:Gap	TextureOverBuffer	case texture-forms-read
 rt:Gap	HeapTexture	consumer

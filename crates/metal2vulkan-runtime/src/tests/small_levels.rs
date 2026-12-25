@@ -3,7 +3,8 @@
 //! than a block.
 //!
 //! - Its place stops at the level's edge, between textures and between a buffer and a texture,
-//!   either way, and the copy command's extent with it: the blocks are the size's. A size past
+//!   either way, and the copy command's extent with it: the blocks are the size's. Between two
+//!   levels whose places stop at different edges each side keeps its own. A size past
 //!   that block (8 x 4 at a level of 4 x 2), an origin at the edge, and a size of no whole blocks
 //!   past the edge are `Refusal::TextureRegion`.
 //! - Under a device cfg, on every device of the cfg's kind that makes BC1 or BC3 textures: at
@@ -14,7 +15,7 @@
 //!   crate, an Apple M3 Max, macOS 27.0.1, with the validation layer off.
 
 use crate::blit::{buffer_copy, texture_copy, BufferLayout, Lies, Side, TexturePlace};
-use crate::error::{Error, Gap, Refusal};
+use crate::error::Refusal;
 use crate::tests::blit::refused;
 use crate::texture::{CopyUnit, Placed};
 use crate::{PixelFormat, TextureDescriptor, TextureType};
@@ -147,27 +148,36 @@ fn whole_blocks_past_a_level_s_edge_in_its_last_block_place_to_the_edge() {
 }
 
 #[test]
-fn a_copy_between_levels_whose_places_stop_at_different_edges_is_a_gap() {
+fn a_copy_between_levels_whose_places_stop_at_different_edges_keeps_each_side_s() {
     let d = chain();
     let s = side(&d);
-    let gap = Gap::TextureCopy {
-        source: PixelFormat::BC3RGBA,
-        destination: PixelFormat::BC3RGBA,
-    };
+    let block = placed(8, [4, 0, 0], [4, 4, 1]);
     // The block of level 9 (4 x 2) into the second block of level 8 (8 x 4), and back; level 10
     // (2 x 1) the same.
-    for (from, to) in [
-        (at(9, [0; 3]), at(8, [4, 0, 0])),
-        (at(8, [4, 0, 0]), at(9, [0; 3])),
-        (at(10, [0; 3]), at(8, [4, 0, 0])),
-        (at(8, [4, 0, 0]), at(10, [0; 3])),
-    ] {
-        match texture_copy(&s, from, [4, 4, 1], &s, to, false) {
-            Err(Error::Unsupported(found)) => assert_eq!(found, gap, "{from:?} {to:?}"),
-            Err(other) => panic!("{from:?} {to:?}: not a gap: {other}"),
-            Ok(_) => panic!("{from:?} {to:?}: copied"),
+    for (level, edge) in [(9, [4, 2, 1]), (10, [2, 1, 1])] {
+        let small = placed(level, [0; 3], edge);
+        for (from, to, sides) in [
+            (at(level, [0; 3]), at(8, [4, 0, 0]), (small, block)),
+            (at(8, [4, 0, 0]), at(level, [0; 3]), (block, small)),
+        ] {
+            let copy = texture_copy(&s, from, [4, 4, 1], &s, to, true)
+                .expect("a copy")
+                .expect("a block");
+            assert_eq!((copy.from, copy.to), sides, "{from:?} {to:?}");
+            assert!(copy.slabs.is_some(), "{from:?} {to:?}");
         }
     }
+    // Within one level of 8 x 6 texels, its lower left block, which stops at the edge, onto its
+    // upper left one, which does not.
+    let mut short = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BC3RGBA, 8, 6);
+    short.mipmap_level_count = 1;
+    let one = side(&short);
+    let copy = texture_copy(&one, at(0, [0, 4, 0]), [4, 4, 1], &one, at(0, [0; 3]), true)
+        .expect("a copy")
+        .expect("a block");
+    assert_eq!(copy.from, placed(0, [0, 4, 0], [4, 2, 1]));
+    assert_eq!(copy.to, placed(0, [0; 3], [4, 4, 1]));
+    assert!(copy.shared && copy.slabs.is_some());
     // Two levels whose places stop at one edge copy: level 9 of one chain into level 9 of
     // another.
     let other = chain();
@@ -350,6 +360,122 @@ mod on_device {
             });
             bytes_of(&out)
         }
+    }
+
+    /// Level 8 is two blocks and level 9 one, 4 x 2 texels: the block of level 9 lands whole in
+    /// the second block of level 8, and that one in level 9, of a texture and within one, each by
+    /// two copies through the runtime's own memory; and within one level of 8 x 6 texels the lower
+    /// left block, which stops at the edge, lands in the upper left one.
+    #[test]
+    fn every_device_copies_a_block_between_levels_that_end_apart() {
+        each_device(|name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
+            let next = Cell::new(1);
+            for (format, unit) in [(PixelFormat::BC1RGBA, 8), (PixelFormat::BC3RGBA, 16)] {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 8, 6);
+                d.usage = TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Managed;
+                let short = match device.new_texture(&d, Some(next.replace(next.get() + 1))) {
+                    Ok(texture) => texture,
+                    Err(Error::Unsupported(Gap::TextureFormat { .. })) => {
+                        println!("{name}: no {format:?} texture on this device");
+                        continue;
+                    }
+                    Err(error) => panic!("{name}: {format:?}: {error}"),
+                };
+                let run = Run {
+                    name,
+                    device: &device,
+                    queue: &queue,
+                    block: &block,
+                    format,
+                    unit,
+                    next: &next,
+                };
+                let (from, to) = (
+                    run.texture(StorageMode::Private),
+                    run.texture(StorageMode::Private),
+                );
+                let second = TexturePlace {
+                    slice: 0,
+                    level: 8,
+                    origin: [4, 0, 0],
+                };
+                let before = device.counters().metrics().aside_copies;
+                let size = [4, 4, 1];
+                // Out of the small level and into it, between two textures, then within one.
+                run.fill(&from, None);
+                run.fill(&to, Some(0xdd));
+                run.run(|encoder| {
+                    for (from, at, to, onto) in [
+                        (&from, place(9), &to, second),
+                        (&from, second, &to, place(9)),
+                        (&from, place(10), &from, second),
+                    ] {
+                        (encoder.copy_from_texture(from, at, size, to, onto))
+                            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    }
+                });
+                let source = |level| level_bytes(level, unit, None);
+                let other = |level| level_bytes(level, unit, Some(0xdd));
+                let mut want = [other(8)[..unit].to_vec(), source(9)].concat();
+                want.extend_from_slice(&source(8)[unit..]);
+                want.extend([other(10), other(11)].concat());
+                assert_eq!(
+                    run.levels(&to),
+                    want,
+                    "{name}: {format:?}: the other texture"
+                );
+                let mut want = [source(8)[..unit].to_vec(), source(10)].concat();
+                want.extend([source(9), source(10), source(11)].concat());
+                assert_eq!(
+                    run.levels(&from),
+                    want,
+                    "{name}: {format:?}: the one texture"
+                );
+                // Within one level.
+                let bytes: Vec<u8> = (0..4 * unit).map(|k| (5 * k + 7) as u8).collect();
+                let region = Region {
+                    origin: [0; 3],
+                    size: [8, 6, 1],
+                };
+                let row = 2 * unit as u64;
+                (short.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let at = |origin| TexturePlace {
+                    slice: 0,
+                    level: 0,
+                    origin,
+                };
+                let out = run.buffer(0, &vec![0xee; 4 * unit]);
+                run.run(|encoder| {
+                    (encoder.copy_from_texture(&short, at([0, 4, 0]), size, &short, at([0; 3])))
+                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: row,
+                        bytes_per_image: 2 * row,
+                    };
+                    (encoder.copy_from_texture_to_buffer(
+                        &short,
+                        at([0; 3]),
+                        region.size,
+                        &out,
+                        layout,
+                    ))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                });
+                let mut want = bytes.clone();
+                want.copy_within(2 * unit..3 * unit, 0);
+                assert_eq!(bytes_of(&out), want, "{name}: {format:?}: within one level");
+                let asides = device.counters().metrics().aside_copies - before;
+                assert_eq!(asides, 4, "{name}: {format:?}: the copies through a block");
+                println!("{name}: {format:?}: four copies of a block between two edges");
+            }
+            device.release_block(block).expect("the block back");
+        });
     }
 
     /// Plain Metal's FNV-1a 64 of each case's read-back: probe

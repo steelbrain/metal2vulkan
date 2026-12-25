@@ -357,6 +357,7 @@ impl BlitCommandEncoder {
             to,
             aspect: vk::ImageAspectFlags::COLOR,
             shared: false,
+            crosses: false,
             slabs: cut(None, [1; 3], from.size).flatten(),
         };
         let into = destination.copied_into(&to, copy.aspect);

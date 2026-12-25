@@ -696,13 +696,25 @@ fn what_metal_refuses_is_refused_and_what_one_command_does_not_make_is_a_gap() {
     assert!(whole(&alpha_in_red, &alpha_in_red)
         .expect("a copy")
         .is_some());
-    assert_eq!(
-        gap(whole(
-            &side(&line, vk::Format::R8_UNORM, color(1)),
-            &side(&r8, vk::Format::R8_UNORM, color(1))
-        )),
-        not_built(PixelFormat::R8Unorm, PixelFormat::R8Unorm)
-    );
+    // A 1D texture's row and a 2D one's, either way: one region of one row, of images of two types.
+    let line = side(&line, vk::Format::R8_UNORM, color(1));
+    let r8 = side(&r8, vk::Format::R8_UNORM, color(1));
+    for (from, to, crosses) in [
+        (&line, &r8, true),
+        (&r8, &line, true),
+        (&line, &line, false),
+    ] {
+        let copy = copied(texture_copy(
+            from,
+            at(0, 0, [0; 3]),
+            [8, 0, 0],
+            to,
+            at(0, 0, [0; 3]),
+            false,
+        ));
+        assert_eq!((copy.from.size, copy.to.size), ([8, 1, 1], [8, 1, 1]));
+        assert_eq!(copy.crosses, crosses);
+    }
     // A compressed region is whole blocks or reaches the level's edge on both sides.
     assert!(texture_copy(
         &bc1,

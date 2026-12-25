@@ -3690,7 +3690,10 @@ counted! {
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
     /// its counterparts): the first column of a 16-bit depth at an offset that is no multiple of
     /// 4, up to three of a stencil, and the whole region of a compressed colour at an offset or
-    /// with rows of no whole number of its blocks. No Metal counterpart: Metal copies them in one.
+    /// with rows of no whole number of its blocks. And blit copies between textures of compressed
+    /// blocks that end past one level's edge and not past the other's
+    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)),
+    /// which no one copy command names. No Metal counterpart: Metal copies them in one.
     aside_copies: u64 = AsideCopies,
     /// The bytes those parts hold, each copied once more than Metal copies it.
     aside_copy_bytes: u64 = AsideCopyBytes,

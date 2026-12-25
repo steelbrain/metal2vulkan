@@ -4117,14 +4117,6 @@ same colour with the larger mantissas.
   threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to 348.4).
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
-- A blit copy between textures of a compressed region of whole blocks that ends inside one
-  level's last block past its edge and not inside the other's (the one 4 x 4 block of a level of
-  4 x 2 texels into the second block of a level of 8 x 4, or the reverse) is `Gap::TextureCopy`.
-  Metal takes it, with its validation layer and without, and copies the block whole (probe
-  `compressed_copies_of_small_levels.m` in the conformance crate, an Apple M3 Max); one
-  `vkCmdCopyImage` region has one extent, which stops at an image's edge only where that image's
-  region does ("Copy regions for each image must be aligned to a multiple of the texel block extent
-  in each dimension, except at the edges of the image").
 - A texture made for shader writes whose format the device does not store through a storage
   image without a format, or holds through a view of another (`A8Unorm` held in red, an RGBX
   format, either `BGR10_XR` format and `BGRA10_XR` held as the UNORM codes of their bits), has no storage
@@ -6073,11 +6065,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
     level (`VUID-vkCmdCopyImage-dstOffset-00150`).
 - A copy between two multisample textures copies every sample of the region's texels, by one
   `vkCmdCopyImage` between two images of one sample count.
-- Not built (`Gap::TextureCopy`): what one `vkCmdCopyImage` in the floor does not make (one
-  pixel format held in two Vulkan formats by the textures' usages, a 1D
-  texture with another type, and whole blocks that end inside one level's last block past its
-  edge and not inside the other's, as the 4 x 4 block of a level of 4 x 2 texels into a level of
-  8 x 4, which plain Metal copies whole: one extent stops at one image's edge alone).
+- Whole blocks that end inside one level's last block past its edge and not inside the other's, as
+  the 4 x 4 block of a level of 4 x 2 texels into a level of 8 x 4, or back, which plain Metal copies
+  whole: one extent stops at one image's edge alone, so they go through a Private block of the
+  runtime's, out of the source by one command and into the destination by another, a barrier
+  between the two. Counted in `Metrics::aside_copies` and `Metrics::aside_copy_bytes`; a known gap
+  below.
+- A row of a 1D texture into a row of one of another type, or back, is one `vkCmdCopyImage` on a
+  device with `maintenance5` (`VUID-vkCmdCopyImage-srcImage-07743`).
+- Not built (`Gap::TextureCopy`): one pixel format held in two Vulkan formats by the textures'
+  usages, and a 1D texture with another type on a device without `maintenance5`.
 - Within one level and slice of one image (a texture into itself, or a texture and its view,
   which shares its image), regions apart copy with one `vkCmdCopyImage`, that subresource in the
   general layout: one barrier moves it there and one home, the same three barriers as any copy.
@@ -6303,6 +6300,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   every device (`VUID-VkCopyBufferToImageInfo2-dstImage-07975` and `-07978`), and no feature lifts
   it for a queue that draws. Two bytes a row of a 16-bit depth, up to three of a stencil, and the
   whole region of compressed blocks: `Metrics::aside_copy_bytes`.
+- A copy between two textures of compressed blocks that end past one level's edge and not past the
+  other's copies them twice, where Metal copies them once (above): no one extent of Vulkan's copy
+  command names both regions, on any device. `Metrics::aside_copy_bytes` counts the bytes.
 - A run of copies between buffers holds at most 32 byte ranges, on every device: a fixed bound, as
   each copy is compared with every range held. The copy past them waits for the run, where Metal
   may run it at once. The GPU time of 2,000 copies of 256 bytes in one encoder, out of bytes in a
@@ -10716,7 +10716,7 @@ Presenting runs on the runtime's own device.
 | `VK_NV_linear_color_attachment` | device, where listed | an opaque handle's surface planes in place whose `LINEAR` tiling renders as a linear colour attachment alone, through the linear-attachment feature below |
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), with each queue's last command buffers (`DeviceFault::recent`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
-| `VK_KHR_maintenance5` | device, where listed | the granularity of a render pass's area (`Device::render_area_granularity`), and the usage flag of an indirect command buffer's preprocess buffers (`VkBufferUsageFlags2CreateInfoKHR`), through the maintenance feature below (Render area granularity) |
+| `VK_KHR_maintenance5` | device, where listed | the granularity of a render pass's area (`Device::render_area_granularity`), a copy between a 1D texture and one of another type, and the usage flag of an indirect command buffer's preprocess buffers (`VkBufferUsageFlags2CreateInfoKHR`), through the maintenance feature below (Render area granularity) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
 | `VK_EXT_extended_dynamic_state` | device, where listed | no state and no form of the runtime's: every render pipeline's dynamic state is Vulkan 1.3's. Enabled, with the extended-dynamic-state feature below, for a driver that keys work of its own on it (Extended dynamic state, below) |
 | `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
@@ -11561,13 +11561,14 @@ device that does not list the extension. The runtime's own passes do not read it
 to it is 1 by 1, which KosmicKrisp gives too, whose answer to the other is the Apple GPU's tile
 (read in Mesa's source).
 
-The feature chooses no form. Of what else it changes, `vkGetDeviceProcAddr` answers null for a core
+The feature chooses no form: without it a copy between a 1D texture and one of another type is
+refused. Of what else it changes, `vkGetDeviceProcAddr` answers null for a core
 command past the asked Vulkan 1.3, of which the runtime loads none, and a point whose shader writes
 no size is one pixel wide.
 
 | Maintenance feature | Structure | Used for |
 |---|---|---|
-| `maintenance5` | `VkPhysicalDeviceMaintenance5FeaturesKHR` | the granularity of a render pass's area, and the usage flag of an indirect command buffer's preprocess buffers |
+| `maintenance5` | `VkPhysicalDeviceMaintenance5FeaturesKHR` | the granularity of a render pass's area, a copy between a 1D texture and one of another type, and the usage flag of an indirect command buffer's preprocess buffers |
 
 ### Indirect draws
 
