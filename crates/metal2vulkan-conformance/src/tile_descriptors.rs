@@ -146,12 +146,27 @@ pub struct DescriptorSpec<'a> {
     /// `tileFunction`'s entry in the case's library.
     pub tile: &'a str,
     pub shape: Shape,
+    /// Whether the descriptor is given [`AWAY`]'s colours as objects,
+    /// `colorAttachments[i] = attachment`, in place of [`AWAY`]'s fields one by one.
+    ///
+    /// Each object is changed after its assignment, so the answer says what an assignment keeps.
+    pub assigned: bool,
 }
 
 impl<'a> DescriptorSpec<'a> {
     /// The descriptor of `tile`, in `shape`.
     pub const fn new(tile: &'a str, shape: Shape) -> Self {
-        Self { tile, shape }
+        Self {
+            tile,
+            shape,
+            assigned: false,
+        }
+    }
+
+    /// The same descriptor given [`AWAY`]'s colours as objects.
+    pub const fn assigning(mut self) -> Self {
+        self.assigned = true;
+        self
     }
 
     /// The words a case's input fingerprint covers: the function, the shape, and — where the shape
@@ -160,6 +175,10 @@ impl<'a> DescriptorSpec<'a> {
         let mut out = self.tile.as_bytes().to_vec();
         out.push(self.shape.word());
         if self.shape.sets() {
+            out.extend(AWAY.words());
+        }
+        if self.assigned {
+            out.push(0xf6);
             out.extend(AWAY.words());
         }
         out

@@ -1,0 +1,4496 @@
+{
+  "format": 1,
+  "case": "rate-map-layer-descriptor-forms",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "descriptors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5aa94fa673dc1cc39ce3dc72ea2ee659b05d8d2e825bf3aec374c291f9e2c0d1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "coordinate-grid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c4ab259214ef77abad5850fc94fbfffc52fbbb76ca2d37d94bfb3bafe2ffda7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "form-set-layer-at-index",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device-is-ours",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "facts",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "label",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "screen_size",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 256
+                                },
+                                "width": {
+                                  "uint": 256
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_granularity",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 32
+                                },
+                                "width": {
+                                  "uint": 32
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer_count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_size",
+                          "observed": {
+                            "value": {
+                              "uint": 24624
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_align",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 176
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 168
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "coordinates",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "layer-0-probe-0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1065353216,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-2",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1106771968,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-3",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107295521,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-4",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107510981,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-5",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1120075776,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-6",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-7",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1121910816,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-8",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462112,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-9",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-10",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1057097761,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-11",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1098641344,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-12",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099040801,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-13",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099307106,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-14",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1117582385,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-15",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-16",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1124548544,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-17",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462016,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "form-samples-through-storage",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device-is-ours",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "facts",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "label",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "screen_size",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 256
+                                },
+                                "width": {
+                                  "uint": 256
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_granularity",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 32
+                                },
+                                "width": {
+                                  "uint": 32
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer_count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_size",
+                          "observed": {
+                            "value": {
+                              "uint": 24624
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_align",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 176
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 168
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "coordinates",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "layer-0-probe-0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1065353216,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-2",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1106771968,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-3",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107295521,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-4",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107510981,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-5",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1120075776,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-6",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-7",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1121910816,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-8",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462112,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-9",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-10",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1057097761,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-11",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1098641344,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-12",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099040801,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-13",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099307106,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-14",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1117582385,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-15",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-16",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1124548544,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-17",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462016,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "form-samples-by-subscript",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device-is-ours",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "facts",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "label",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "screen_size",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 256
+                                },
+                                "width": {
+                                  "uint": 256
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_granularity",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 32
+                                },
+                                "width": {
+                                  "uint": 32
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer_count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_size",
+                          "observed": {
+                            "value": {
+                              "uint": 24624
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_align",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 176
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 168
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "coordinates",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "layer-0-probe-0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1065353216,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-2",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1106771968,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-3",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107295521,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-4",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107510981,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-5",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1120075776,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-6",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-7",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1121910816,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-8",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462112,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-9",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-10",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1057097761,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-11",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1098641344,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-12",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099040801,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-13",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099307106,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-14",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1117582385,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-15",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-16",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1124548544,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-17",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462016,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "form-sample-count-set",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device-is-ours",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "facts",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "label",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "screen_size",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 256
+                                },
+                                "width": {
+                                  "uint": 256
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_granularity",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 32
+                                },
+                                "width": {
+                                  "uint": 32
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer_count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_size",
+                          "observed": {
+                            "value": {
+                              "uint": 24624
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_align",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 176
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 168
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "coordinates",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "layer-0-probe-0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1065353216,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-2",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1106771968,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-3",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107295521,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-4",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107510981,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-5",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1120075776,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-6",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-7",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1121910816,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-8",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462112,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-9",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-10",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1057097761,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-11",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1098641344,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-12",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099040801,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-13",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099307106,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-14",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1117582385,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-15",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-16",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1124548544,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-17",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462016,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "form-screen-size-set",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "device-is-ours",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "facts",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "label",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "screen_size",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 256
+                                },
+                                "width": {
+                                  "uint": 256
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_granularity",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 32
+                                },
+                                "width": {
+                                  "uint": 32
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer_count",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_size",
+                          "observed": {
+                            "value": {
+                              "uint": 24624
+                            }
+                          }
+                        },
+                        {
+                          "name": "parameter_align",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 176
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "physical_size_for_layer/1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "depth": {
+                                  "uint": 1
+                                },
+                                "height": {
+                                  "uint": 205
+                                },
+                                "width": {
+                                  "uint": 168
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "coordinates",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "layer-0-probe-0",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-1",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1065353216,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-2",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1106771968,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-3",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107295521,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-4",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1107510981,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-5",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1120075776,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-6",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-7",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1121910816,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-0-probe-8",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462112,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-9",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-10",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1057097761,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1058900441,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-11",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1098641344,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100520842,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-12",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099040801,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1100843481,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-13",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1099307106,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1101166120,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-14",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1117582385,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1118753804,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-15",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-16",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1124548544,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1125286808,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "layer-1-probe-17",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "physical_to_screen": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 1132462016,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 1132462080,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "screen_to_physical": {
+                                  "list": [
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    },
+                                    {
+                                      "float": {
+                                        "bits": 0,
+                                        "width": "single"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

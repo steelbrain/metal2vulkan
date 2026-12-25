@@ -258,8 +258,16 @@ const fn draw_fragment(entries: &'static [Entry<'static>]) -> TableSpec<'static>
     draw(Maker::DrawingFragment, FRAGMENT_ENTRY, entries)
 }
 
+/// `spec` with its table bound by the range setter.
+const fn in_range(spec: TableSpec<'static>) -> TableSpec<'static> {
+    TableSpec {
+        binding: Binding::InRange,
+        ..spec
+    }
+}
+
 /// Every case of the family, each named after what it sweeps.
-const CASES: [(&str, TableSpec<'static>); 24] = [
+const CASES: [(&str, TableSpec<'static>); 27] = [
     // The size sweep: every `functionCount` a case may ask, each of which moves the words.
     ("visible-tables-compute-size-0", compute(0, &[])),
     (
@@ -374,6 +382,19 @@ const CASES: [(&str, TableSpec<'static>); 24] = [
             ..draw_fragment(&ADD_MUL)
         },
     ),
+    // The table bound by the range setters: each answers its single setter's words.
+    (
+        "visible-tables-compute-bound-in-a-range",
+        in_range(compute(2, &ADD_MUL)),
+    ),
+    (
+        "visible-tables-draw-vertex-bound-in-a-range",
+        in_range(draw_vertex(&ADD_MUL)),
+    ),
+    (
+        "visible-tables-draw-fragment-bound-in-a-range",
+        in_range(draw_fragment(&ADD_MUL)),
+    ),
 ];
 
 /// A case over one state, one table and one dispatch or draw.
@@ -470,7 +491,11 @@ impl Case for VisibleTablesCase {
             crate::case::made(sites, FUNCTIONS_LIBRARY, side.library(&functions.source()))?;
         match side.visible_function_table(caller, functions, &self.spec) {
             Ok(outcome) => {
-                sites.push(outcome.node(OUTCOME, self.spec.handles));
+                // A range bind asks what the shader then calls; the other cases ask the rest.
+                sites.push(match self.spec.binding {
+                    Binding::InRange => outcome.ran(Node::branch(OUTCOME, Vec::new())),
+                    _ => outcome.node(OUTCOME, self.spec.handles),
+                });
                 Ok(())
             }
             Err(failure) => {

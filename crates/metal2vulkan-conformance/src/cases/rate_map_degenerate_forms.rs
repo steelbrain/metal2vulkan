@@ -255,8 +255,10 @@ mod tests {
     /// Every one-layer route Metal offers is either compared here or compared at this shape
     /// already, so the crossing has no silent hole.
     ///
-    /// The list it is held against is [`RateMapForm`]'s own one-layer routes, so a route added to
-    /// the enum fails here until somebody says where it is compared at a degenerate extent.
+    /// The list it is held against is [`RateMapForm`]'s one-layer routes that differ in how the
+    /// map's descriptor takes its layers. The forms of a layer's own samples and of the screen
+    /// size reach the same object by its setters, and `rate-map-layer-descriptor-forms` compares
+    /// those at an ordinary extent.
     #[test]
     fn every_one_layer_route_is_compared_at_the_degenerate_screen() {
         let every = [

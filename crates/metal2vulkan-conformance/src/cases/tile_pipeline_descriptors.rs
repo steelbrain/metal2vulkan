@@ -38,6 +38,10 @@
 //!     [`TileDescriptorFacts::buffers`](crate::tile_descriptors::TileDescriptorFacts::buffers)
 //!     holds the measurement and how it was narrowed.
 //!
+//! - **the first shape given its colours as objects** (`tile-descriptor-array-writes`):
+//!   `colorAttachments[i] = attachment` for the two stated slots, each object changed after its
+//!   assignment. The answer says whether an assignment copies.
+//!
 //! The runtime has no mutable descriptor, so its `reset` is `TileRenderPipelineDescriptor::new`
 //! again (the coverage map says so), and the case makes our side build the stated descriptor and
 //! then replace it — rather than skip the setting, which would leave nothing for the reset to undo.
@@ -103,6 +107,11 @@ pub fn all() -> Vec<TileDescriptorCase> {
         TileDescriptorCase {
             name: "tile-descriptor-reset",
             spec: DescriptorSpec::new(FIXTURE, Shape::Reset),
+        },
+        // Colour attachments given as objects: every other field is the first case's.
+        TileDescriptorCase {
+            name: "tile-descriptor-array-writes",
+            spec: DescriptorSpec::new(FIXTURE, Shape::Defaults).assigning(),
         },
     ]
 }
@@ -217,9 +226,25 @@ mod tests {
         assert_eq!(formats.len(), AWAY.colors.len());
     }
 
-    /// The three shapes fingerprint differently, so no recording of one is read against another.
+    /// Metal's recording of the colours given as objects: the two stated slots hold the formats
+    /// their objects had when they were assigned, and the third is Metal's default.
     #[test]
-    fn the_three_shapes_have_three_fingerprints() {
+    fn metals_assigned_colours_are_copies() {
+        let formats = |case: &str| {
+            let root = crate::recording::only_outcome(case).root;
+            let facts = root.child(FACTS).expect("facts").clone();
+            let node = facts.child("color_attachment_formats").expect("formats");
+            node.observed.clone()
+        };
+        assert_eq!(
+            formats("tile-descriptor-array-writes"),
+            formats("tile-descriptor-set")
+        );
+    }
+
+    /// The shapes fingerprint differently, so no recording of one is read against another.
+    #[test]
+    fn every_shape_has_its_own_fingerprint() {
         let words: std::collections::BTreeSet<Vec<u8>> =
             all().iter().map(|case| case.spec.words()).collect();
         assert_eq!(words.len(), all().len());

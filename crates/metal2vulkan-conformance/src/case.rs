@@ -2745,7 +2745,7 @@ impl RateMapLayer {
 
 /// How the descriptor a rate map is compiled from is **built**.
 ///
-/// Metal's descriptor is an object with four ways to reach the same state, and a program that
+/// Metal's descriptor is an object with several ways to reach the same state, and a program that
 /// reaches it one way must get the map it would have got another way. The runtime has no descriptor
 /// object — its [`RateMapDescriptor`](metal2vulkan::bind::RateMapDescriptor) is a plain struct a
 /// consumer fills — so a form is a **Metal-side construction path** whose answer the runtime's one
@@ -2779,6 +2779,19 @@ pub enum RateMapForm {
     /// `layerCount` Metal answers 0 for. The runtime's side builds a descriptor of **no** layers,
     /// which is what the case claims the two are.
     Holed,
+    /// [`RateMapForm::ScreenSizeThenSetLayer`], its layers made by `initWithSampleCount:` and
+    /// their samples written through `horizontalSampleStorage` and `verticalSampleStorage`.
+    SampleStorage,
+    /// [`RateMapForm::ScreenSizeThenSetLayer`], its layers made by `initWithSampleCount:` and
+    /// their samples written by subscript through `horizontal` and `vertical`
+    /// (`MTLRasterizationRateSampleArray`).
+    SampleSubscripts,
+    /// [`RateMapForm::SampleStorage`], its layers made with more samples an axis than they keep
+    /// and cut to their own with `setSampleCount:`.
+    SampleCountSet,
+    /// A descriptor made at another screen size, given its own with `setScreenSize:`, then its
+    /// layers as [`RateMapForm::ScreenSizeThenSetLayer`]'s.
+    ScreenSizeSet,
 }
 
 impl RateMapForm {
@@ -2800,6 +2813,10 @@ impl RateMapForm {
             RateMapForm::ScreenSizeLayerCountLayers => "form-with-layer-count-and-layers",
             RateMapForm::LayersSubscript => "form-layers-subscript",
             RateMapForm::Holed => "form-holed-at-index-zero",
+            RateMapForm::SampleStorage => "form-samples-through-storage",
+            RateMapForm::SampleSubscripts => "form-samples-by-subscript",
+            RateMapForm::SampleCountSet => "form-sample-count-set",
+            RateMapForm::ScreenSizeSet => "form-screen-size-set",
         }
     }
 }

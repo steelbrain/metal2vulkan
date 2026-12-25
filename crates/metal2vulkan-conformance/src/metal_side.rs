@@ -98,7 +98,7 @@ use crate::transcript::Value;
 use crate::values::{PurgeableState, SparsePageSize, VisibilityResultType};
 use crate::visible_tables::{
     Asked, Binding, Entry, HandleFacts, LinkedList as SpecLinkedList, Made as MadeTable, Maker,
-    TableFacts, TableOutcome, TableSpec, Writes, FRAGMENT_VERTEX,
+    TableFacts, TableOutcome, TableSpec, Writes, FRAGMENT_VERTEX, RANGE_BINDS,
 };
 use metal2vulkan::library::LibraryType;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
@@ -110,7 +110,8 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, ClassType};
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSObjectProtocol, NSRange, NSString, NSUInteger, NSURL,
+    NSArray, NSDictionary, NSError, NSNumber, NSObjectProtocol, NSRange, NSString, NSUInteger,
+    NSURL,
 };
 use objc2_metal::MTLBlitOption;
 use objc2_metal::MTLGPUFamily;
@@ -132,19 +133,20 @@ use objc2_metal::{
     MTLMultisampleDepthResolveFilter, MTLMultisampleStencilResolveFilter, MTLMutability,
     MTLObjectPayloadBinding, MTLOrigin, MTLPipelineBufferDescriptor,
     MTLPipelineBufferDescriptorArray, MTLPipelineOption, MTLPixelFormat, MTLPointerType,
-    MTLPrimitiveTopologyClass, MTLPrimitiveType, MTLPurgeableState,
+    MTLPrimitiveTopologyClass, MTLPrimitiveType, MTLPurgeableState, MTLRasterizationRateLayerArray,
     MTLRasterizationRateLayerDescriptor, MTLRasterizationRateMap,
-    MTLRasterizationRateMapDescriptor, MTLRegion, MTLRenderCommandEncoder,
-    MTLRenderPassAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptor,
-    MTLRenderPassColorAttachmentDescriptorArray, MTLRenderPassDepthAttachmentDescriptor,
-    MTLRenderPassDescriptor, MTLRenderPassStencilAttachmentDescriptor,
-    MTLRenderPipelineColorAttachmentDescriptor, MTLRenderPipelineColorAttachmentDescriptorArray,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineFunctionsDescriptor, MTLRenderPipelineReflection,
-    MTLRenderPipelineState, MTLRenderStages, MTLResource, MTLResourceOptions,
-    MTLResourceStateCommandEncoder, MTLResourceUsage, MTLSamplePosition, MTLSamplerAddressMode,
-    MTLSamplerBorderColor, MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter,
-    MTLSamplerReductionMode, MTLSamplerState, MTLScissorRect, MTLSharedEvent, MTLSharedEventHandle,
-    MTLSize, MTLSparsePageSize, MTLSparseTextureMappingMode, MTLSparseTextureRegionAlignmentMode,
+    MTLRasterizationRateMapDescriptor, MTLRasterizationRateSampleArray, MTLRegion,
+    MTLRenderCommandEncoder, MTLRenderPassAttachmentDescriptor,
+    MTLRenderPassColorAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptorArray,
+    MTLRenderPassDepthAttachmentDescriptor, MTLRenderPassDescriptor,
+    MTLRenderPassStencilAttachmentDescriptor, MTLRenderPipelineColorAttachmentDescriptor,
+    MTLRenderPipelineColorAttachmentDescriptorArray, MTLRenderPipelineDescriptor,
+    MTLRenderPipelineFunctionsDescriptor, MTLRenderPipelineReflection, MTLRenderPipelineState,
+    MTLRenderStages, MTLResource, MTLResourceOptions, MTLResourceStateCommandEncoder,
+    MTLResourceUsage, MTLSamplePosition, MTLSamplerAddressMode, MTLSamplerBorderColor,
+    MTLSamplerDescriptor, MTLSamplerMinMagFilter, MTLSamplerMipFilter, MTLSamplerReductionMode,
+    MTLSamplerState, MTLScissorRect, MTLSharedEvent, MTLSharedEventHandle, MTLSize,
+    MTLSparsePageSize, MTLSparseTextureMappingMode, MTLSparseTextureRegionAlignmentMode,
     MTLStageInputOutputDescriptor, MTLStencilDescriptor, MTLStencilOperation, MTLStepFunction,
     MTLStorageMode, MTLStoreAction, MTLStoreActionOptions, MTLStructMember, MTLStructType,
     MTLTessellationControlPointIndexType, MTLTessellationFactorFormat,
@@ -1834,6 +1836,21 @@ fn read_compute_supplied(
     }
 }
 
+/// Give a tile render pipeline descriptor [`crate::tile_descriptors::AWAY`]'s colours as objects,
+/// each changed after its assignment.
+fn assign_tile_colors(descriptor: &Retained<MTLTileRenderPipelineDescriptor>) {
+    let colors: Retained<MTLTileRenderPipelineColorAttachmentDescriptorArray> =
+        descriptor.colorAttachments();
+    for (index, format) in TILE_AWAY.colors {
+        let attachment: Retained<MTLTileRenderPipelineColorAttachmentDescriptor> =
+            MTLTileRenderPipelineColorAttachmentDescriptor::new();
+        attachment.setPixelFormat(MTLPixelFormat(format.as_raw() as usize));
+        // SAFETY: the index is below the eight colour attachments every tile descriptor holds.
+        unsafe { colors.setObject_atIndexedSubscript(&attachment, *index as usize) };
+        attachment.setPixelFormat(MTLPixelFormat::R8Unorm);
+    }
+}
+
 /// Set every field [`crate::tile_descriptors::AWAY`] states on a tile render pipeline descriptor.
 ///
 /// `resets` says whether the caller will send `reset` afterwards, because the buffer mutability is
@@ -2829,18 +2846,38 @@ impl Side for MetalSide {
             .ok_or_else(|| Failure::named("NewBuffer", "returned nil".to_owned()))?;
         let bound: Option<&ProtocolObject<dyn MTLVisibleFunctionTable>> =
             (table.as_deref()).filter(|_| spec.binding == Binding::Bound);
+        // The pointers of each range bind, where the case binds by range.
+        let ranges: Vec<[*const ProtocolObject<dyn MTLVisibleFunctionTable>; 2]> = table
+            .as_deref()
+            .filter(|_| spec.binding == Binding::InRange)
+            .map(|table| {
+                RANGE_BINDS
+                    .map(|slots| {
+                        slots.map(|held| match held {
+                            true => table as *const _,
+                            false => std::ptr::null(),
+                        })
+                    })
+                    .to_vec()
+            })
+            .unwrap_or_default();
+        let range = NSRange::new(TABLE_INDEX, 2);
         let command_buffer = match &maker {
             MetalMaker::Compute(state) => {
                 let command_buffer = command_buffer_of(&self.queue)?;
                 let encoder = compute_encoder(&command_buffer)?;
                 encoder.setComputePipelineState(state);
-                // SAFETY: the buffer is `threads * 4` bytes, which is what the kernel writes at
-                // slot 0, the table is this state's own, `TABLE_INDEX` is the index the fixture
+                // SAFETY: `ranges` holds one pointer a slot of `range`, each the table or null; the
+                // buffer is `threads * 4` bytes, which is what the kernel writes at slot 0, the table is this state's own, `TABLE_INDEX` is the index the fixture
                 // declares its `visible_function_table` at, and the encoder outlives the calls.
                 unsafe {
                     encoder.setBuffer_offset_atIndex(Some(&out), 0, 0);
                     if bound.is_some() {
                         encoder.setVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
+                    }
+                    for tables in &ranges {
+                        encoder
+                            .setVisibleFunctionTables_withBufferRange(array_head(tables)?, range);
                     }
                 }
                 encoder.dispatchThreadgroups_threadsPerThreadgroup(
@@ -2865,6 +2902,12 @@ impl Side for MetalSide {
                             encoder
                                 .setFragmentVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
                         }
+                        for tables in &ranges {
+                            encoder.setFragmentVisibleFunctionTables_withBufferRange(
+                                array_head(tables)?,
+                                range,
+                            );
+                        }
                         encoder.drawPrimitives_vertexStart_vertexCount(
                             MTLPrimitiveType::Triangle,
                             0,
@@ -2874,6 +2917,12 @@ impl Side for MetalSide {
                         encoder.setVertexBuffer_offset_atIndex(Some(&out), 0, 0);
                         if bound.is_some() {
                             encoder.setVertexVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
+                        }
+                        for tables in &ranges {
+                            encoder.setVertexVisibleFunctionTables_withBufferRange(
+                                array_head(tables)?,
+                                range,
+                            );
                         }
                         encoder.drawPrimitives_vertexStart_vertexCount(
                             MTLPrimitiveType::Point,
@@ -4408,6 +4457,9 @@ impl Side for MetalSide {
         if spec.shape.sets() {
             state_tile_descriptor(&descriptor, spec.shape.resets());
         }
+        if spec.assigned {
+            assign_tile_colors(&descriptor);
+        }
         if spec.shape.resets() {
             descriptor.reset();
             // SAFETY: as above.
@@ -5661,7 +5713,12 @@ impl Side for MetalSide {
         let layers = request
             .layers
             .iter()
-            .map(layer_descriptor)
+            .map(|layer| match request.form {
+                RateMapForm::SampleStorage
+                | RateMapForm::SampleSubscripts
+                | RateMapForm::SampleCountSet => written_layer_descriptor(layer, request.form),
+                _ => layer_descriptor(layer),
+            })
             .collect::<Answer<Vec<_>>>()?;
         let descriptor = match request.form {
             // The two class methods that take their layers with them. Each is one call, so there
@@ -5702,14 +5759,26 @@ impl Side for MetalSide {
                     Failure::named("RateMapDescriptorWithLayers", "returned nil".to_owned())
                 })?
             }
-            // The three forms that start from an empty descriptor and set their layers into it.
+            // The forms that start from an empty descriptor and set their layers into it.
             _ => {
+                // The size-set form starts one pixel wider and taller, so a setter that changed
+                // nothing compiles another map.
+                let sized = request.form == RateMapForm::ScreenSizeSet;
+                let first = MTLSize {
+                    width: screen.width + usize::from(sized),
+                    height: screen.height + usize::from(sized),
+                    depth: 0,
+                };
                 // SAFETY: as above, the screen size is inside Metal's validation bound.
                 let descriptor = unsafe {
                     MTLRasterizationRateMapDescriptor::rasterizationRateMapDescriptorWithScreenSize(
-                        screen,
+                        first,
                     )
                 };
+                if sized {
+                    // SAFETY: as above.
+                    unsafe { descriptor.setScreenSize(screen) };
+                }
                 let holed = request.form == RateMapForm::Holed;
                 for (at, layer) in layers.iter().enumerate() {
                     // The holed form sets every layer one index up, leaving index 0 nil: the shape
@@ -5752,6 +5821,38 @@ impl Side for MetalSide {
                     "{:?} built a descriptor of {built} layers, not {wanted}",
                     request.form
                 ),
+            ));
+        }
+        // Each layer reads back through both getters.
+        let array: Retained<MTLRasterizationRateLayerArray> = descriptor.layers();
+        for index in 0..built {
+            // SAFETY: the index is below the descriptor's count of layers, and the getter takes
+            // nothing and answers an `MTLSize`.
+            let counts = unsafe {
+                [
+                    array.objectAtIndexedSubscript(index),
+                    descriptor.layerAtIndex(index),
+                ]
+                .map(|layer| {
+                    layer.map(|layer| -> MTLSize { objc2::msg_send![&*layer, sampleCount] })
+                })
+            };
+            let layer = &request.layers[index];
+            let wanted = [layer.horizontal.len(), layer.vertical.len()];
+            for count in counts {
+                if count.map(|count| [count.width, count.height]) != Some(wanted) {
+                    return Err(Failure::named(
+                        "FormBuiltAnotherDescriptor",
+                        format!("{:?} reads layer {index} as {count:?}", request.form),
+                    ));
+                }
+            }
+        }
+        let size = descriptor.screenSize();
+        if (size.width, size.height) != (screen.width, screen.height) {
+            return Err(Failure::named(
+                "FormBuiltAnotherDescriptor",
+                format!("{:?} built a screen of {size:?}", request.form),
             ));
         }
         let map = self
@@ -12960,12 +13061,8 @@ fn clear_pass_attachments(descriptor: &MTLRenderPassDescriptor) {
 /// from `vertical` and answers nil for an axis of none, which is why [`RateMapLayer`] holds at
 /// least one sample on each.
 ///
-/// The other initializer, `initWithSampleCount:`, zero-fills both axes (measured on an Apple M3
-/// Max: `maxSampleCount` and `sampleCount` both read the count it was given, and every sample of
-/// `horizontalSampleStorage` and of `horizontal` reads 0). Nothing here uses it, because a layer
-/// built that way and then filled through `horizontal[i] = q` reaches the same state this reaches
-/// in one call, and a case comparing the two would be comparing two spellings of one Metal state
-/// rather than anything Metal derives.
+/// The other initializer, `initWithSampleCount:`, zero-fills both axes:
+/// [`written_layer_descriptor`] writes a layer made that way.
 fn layer_descriptor(layer: &RateMapLayer) -> Answer<Retained<MTLRasterizationRateLayerDescriptor>> {
     let count = MTLSize {
         width: layer.horizontal.len(),
@@ -12984,6 +13081,85 @@ fn layer_descriptor(layer: &RateMapLayer) -> Answer<Retained<MTLRasterizationRat
                 .ok_or_else(|| Failure::named("NoSamples", "a layer axis of none"))?,
         )
     })
+}
+
+/// A layer made by `initWithSampleCount:`, whose samples are all 0, then written the way `form`
+/// says and read back both ways: through the storage pointers and by subscript.
+///
+/// The layer's own answers are a check on the leg, as [`Side::rate_map`]'s of the descriptor are:
+/// one that reads back another sample or another count fails here, by name.
+fn written_layer_descriptor(
+    layer: &RateMapLayer,
+    form: RateMapForm,
+) -> Answer<Retained<MTLRasterizationRateLayerDescriptor>> {
+    let spare = match form {
+        RateMapForm::SampleCountSet => 2,
+        _ => 0,
+    };
+    let count = |spare: usize| MTLSize {
+        width: layer.horizontal.len() + spare,
+        height: layer.vertical.len() + spare,
+        depth: 0,
+    };
+    // SAFETY: each axis's count is positive: a `RateMapLayer` holds a sample on each.
+    let made = unsafe {
+        MTLRasterizationRateLayerDescriptor::initWithSampleCount(
+            MTLRasterizationRateLayerDescriptor::alloc(),
+            count(spare),
+        )
+    };
+    if spare > 0 {
+        // SAFETY: the new count is below the one the layer was made with.
+        unsafe { made.setSampleCount(count(0)) };
+    }
+    // SAFETY: the getter takes nothing and answers an `MTLSize`; `objc2-metal` binds its setter
+    // alone.
+    let kept: MTLSize = unsafe { objc2::msg_send![&*made, sampleCount] };
+    let most = made.maxSampleCount();
+    if kept != count(0) || most != count(spare) {
+        return Err(Failure::named(
+            "LayerHoldsAnotherCount",
+            format!("{form:?} keeps {kept:?} samples of {most:?}"),
+        ));
+    }
+    let axes = [
+        (
+            &layer.horizontal,
+            made.horizontal(),
+            made.horizontalSampleStorage(),
+        ),
+        (
+            &layer.vertical,
+            made.vertical(),
+            made.verticalSampleStorage(),
+        ),
+    ];
+    for (samples, array, storage) in axes {
+        let array: Retained<MTLRasterizationRateSampleArray> = array;
+        for (at, sample) in samples.iter().enumerate() {
+            // SAFETY: `at` is below the axis's sample count, which bounds both the array and the
+            // storage the live descriptor holds.
+            let (stored, read) = unsafe {
+                match form {
+                    RateMapForm::SampleSubscripts => {
+                        array.setObject_atIndexedSubscript(&NSNumber::new_f32(*sample), at);
+                    }
+                    _ => storage.add(at).write(*sample),
+                }
+                (
+                    storage.add(at).read(),
+                    array.objectAtIndexedSubscript(at).floatValue(),
+                )
+            };
+            if stored != *sample || read != *sample {
+                return Err(Failure::named(
+                    "LayerHoldsAnotherSample",
+                    format!("{form:?} wrote {sample} at {at} and reads {stored} and {read}"),
+                ));
+            }
+        }
+    }
+    Ok(made)
 }
 
 /// What a compute pipeline state answers of itself, read off the state rather than off a handle.

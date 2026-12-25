@@ -44,6 +44,7 @@ pub mod astc_textures;
 pub mod attached_depth_reads;
 pub mod attribute_formats;
 pub mod attribute_strides;
+pub mod bicubic_samples;
 pub mod bicubic_texel_classes;
 pub mod binary_archives;
 pub mod blend_interactions;
@@ -56,6 +57,7 @@ pub mod border_swizzles;
 pub mod buffer_bind_off_alignment;
 pub mod buffer_blits;
 pub mod buffer_depth_samples;
+pub mod buffer_hand_overs;
 pub mod buffer_sibling_reads;
 pub mod buffer_tails;
 pub mod buffer_target_clears;
@@ -94,10 +96,12 @@ pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_facts;
 pub mod draw_state_changes;
+pub mod drawn_textures;
 pub mod drawn_words;
 pub mod dynamic_libraries;
 pub mod edge_functions;
 pub mod empty_command_buffers;
+pub mod encoder_defaults;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
@@ -172,6 +176,7 @@ pub mod mesh_resources;
 pub mod mesh_simd_groups;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
+pub mod nil_texture_slots;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
 pub mod opencl_arguments;
@@ -199,6 +204,7 @@ pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod private_render_state;
 pub mod programs;
+pub mod pull_model_reads;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
@@ -262,6 +268,7 @@ pub mod storage_alias_writes;
 pub mod surface_fills;
 pub mod surface_textures;
 pub mod swizzled_storage;
+pub mod target_views;
 pub mod tessellation_crossings;
 pub mod tessellation_rendered;
 pub mod tessellation_sweeps;
@@ -300,12 +307,14 @@ pub mod vertex_formats;
 pub mod vertex_offset_misaligned;
 pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
+pub mod vertex_unread_attributes;
 pub mod viewport_cuts;
 pub mod viewport_maps;
 pub mod visibility;
 pub mod visibility_fetches;
 pub mod visibility_targets;
 pub mod visible_tables;
+pub mod whole_copy_pairs;
 pub mod wide_int_attributes;
 pub mod wide_points;
 pub mod write_after_read;
@@ -591,6 +600,15 @@ pub fn all() -> Vec<Box<dyn Case>> {
         stencil_resolved_sample::all(),
         boxed([resolve_one_aspect::ResolveOneAspect]),
         boxed([late_aspect_stores::LateAspectStores]),
+        boxed(pull_model_reads::all()),
+        boxed([whole_copy_pairs::WholeCopyPairs]),
+        boxed([vertex_unread_attributes::VertexUnreadAttributes]),
+        target_views::all(),
+        drawn_textures::all(),
+        bicubic_samples::all(),
+        encoder_defaults::all(),
+        buffer_hand_overs::all(),
+        boxed([nil_texture_slots::NilTextureSlots]),
         boxed([descriptor_array_writes::DescriptorArrayWrites]),
         layered_targets::all(),
         pass_attachment_pairs::all(),

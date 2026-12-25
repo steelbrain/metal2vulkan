@@ -6,7 +6,7 @@ use crate::case::{Answer, Failure, Field, Handle, Side};
 use crate::transcript::{Negative, Value};
 use crate::visible_tables::{
     Asked, Binding, Entry, HandleFacts, LinkedList, Made, Maker, StageAsked, TableFacts,
-    TableOutcome, TableSpec, Writes, FRAGMENT_VERTEX,
+    TableOutcome, TableSpec, Writes, FRAGMENT_VERTEX, RANGE_BINDS,
 };
 use metal2vulkan::metal::PrimitiveType;
 use metal2vulkan::pipeline::{LinkedFunctions, Stage};
@@ -221,7 +221,19 @@ impl RtSide<'_> {
         let out = self.zeroed_buffer(threads as usize * 4)?;
         let buffer = self.held(out)?.clone();
         let of_rt = |error: rt::Error| Failure::of_rt(&error);
-        let bound = (table.as_ref().ok()).filter(|_| spec.binding == Binding::Bound);
+        // Each table index with what is bound at it, in order: a range bind is a loop of the
+        // runtime's one setter.
+        let made_table = table.as_ref().ok();
+        let binds: Vec<(Option<&rt::VisibleFunctionTable>, u32)> = match spec.binding {
+            Binding::Unbound => Vec::new(),
+            Binding::Bound => (made_table.iter())
+                .map(|table| (Some(*table), TABLE_INDEX))
+                .collect(),
+            Binding::InRange => (RANGE_BINDS.iter())
+                .flat_map(|slots| slots.iter().zip(TABLE_INDEX..))
+                .map(|(held, index)| (made_table.filter(|_| *held), index))
+                .collect(),
+        };
         let command_buffer = match state {
             State::Compute(state) => {
                 let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
@@ -230,8 +242,8 @@ impl RtSide<'_> {
                 .map_err(of_rt)?;
                 encoder.set_compute_pipeline_state(state).map_err(of_rt)?;
                 encoder.set_buffer(Some(&buffer), 0, 0).map_err(of_rt)?;
-                if bound.is_some() {
-                    (encoder.set_visible_function_table(bound, TABLE_INDEX)).map_err(of_rt)?;
+                for (table, index) in binds {
+                    (encoder.set_visible_function_table(table, index)).map_err(of_rt)?;
                 }
                 (encoder.dispatch_threadgroups([threads, 1, 1], [1, 1, 1])).map_err(of_rt)?;
                 encoder.end_encoding();
@@ -248,16 +260,15 @@ impl RtSide<'_> {
                 encoder.set_render_pipeline_state(state).map_err(of_rt)?;
                 if *asked == StageAsked::Fragment {
                     (encoder.set_fragment_buffer(Some(&buffer), 0, 0)).map_err(of_rt)?;
-                    if bound.is_some() {
-                        (encoder.set_fragment_visible_function_table(bound, TABLE_INDEX))
+                    for (table, index) in binds {
+                        (encoder.set_fragment_visible_function_table(table, index))
                             .map_err(of_rt)?;
                     }
                     encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                 } else {
                     (encoder.set_vertex_buffer(Some(&buffer), 0, 0)).map_err(of_rt)?;
-                    if bound.is_some() {
-                        (encoder.set_vertex_visible_function_table(bound, TABLE_INDEX))
-                            .map_err(of_rt)?;
+                    for (table, index) in binds {
+                        (encoder.set_vertex_visible_function_table(table, index)).map_err(of_rt)?;
                     }
                     encoder.draw_primitives(PrimitiveType::Point, 0, threads, 1, 0)
                 }

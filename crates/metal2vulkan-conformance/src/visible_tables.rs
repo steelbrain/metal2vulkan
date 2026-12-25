@@ -263,7 +263,27 @@ pub enum Binding {
     Bound,
     /// Nothing is bound at the index, which is Metal's null table.
     Unbound,
+    /// `setVisibleFunctionTables:withBufferRange:`, or its vertex or fragment spelling, twice over
+    /// the range from the table's index: [`RANGE_BINDS`].
+    InRange,
 }
+
+impl Binding {
+    /// The byte a case's input fingerprint covers.
+    const fn word(self) -> u8 {
+        match self {
+            Binding::Unbound => 0,
+            Binding::Bound => 1,
+            Binding::InRange => 2,
+        }
+    }
+}
+
+/// The two range binds of [`Binding::InRange`], from the shader's table index up: whether each
+/// slot takes the case's table or nil. The first puts the table one slot past the shader's, the
+/// second moves it back, so a side that dropped either call, or a nil of one, or read the range's
+/// location wrong, calls through another slot.
+pub const RANGE_BINDS: [[bool; 2]; 2] = [[false, true], [true, false]];
 
 /// What one case asks: the state to make, what to link into it, which handles to ask for, the
 /// table to make and fill, and the grid to run.
@@ -317,7 +337,7 @@ impl TableSpec<'_> {
         }
         out.extend(self.writes.words());
         out.push(u8::from(self.second_table));
-        out.push(u8::from(matches!(self.binding, Binding::Bound)));
+        out.push(self.binding.word());
         out.extend(self.threads.unwrap_or(0).to_le_bytes());
         out.push(u8::from(self.threads.is_some()));
         out
@@ -534,15 +554,20 @@ impl TableOutcome {
             "descriptor_function_count",
             Observed::value(Value::Uint(self.descriptor_function_count)),
         ));
-        node = node.with(self.table.node("table"));
-        node = node.with(Node::leaf(
+        self.ran(node.with(self.table.node("table")))
+    }
+
+    /// The sites of a case that asks what a draw or a dispatch called alone: `node` with what each
+    /// entry's write answered, the words the shader wrote and the command buffer's status.
+    pub fn ran(&self, node: Node) -> Node {
+        let node = node.with(Node::leaf(
             "entries_written",
             Observed::value(match &self.entries_written {
                 Ok(()) => Value::ok(Value::Absent),
                 Err(failure) => failure.recorded(),
             }),
         ));
-        node = node.with(Node::leaf(
+        let node = node.with(Node::leaf(
             "words",
             Observed::value(Value::List(
                 self.words

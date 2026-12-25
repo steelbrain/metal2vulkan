@@ -29,6 +29,8 @@
 //!   four levels, every level read back. **The one case here whose answer is a filter's rather
 //!   than a move's**, so it is its own case: an implementation whose box filter rounds otherwise,
 //!   or weights the corners otherwise, diverges here and in none of the others.
+//! - [`generated_slice_mipmaps`]: the same call over an array, a cube and a 3D texture whose slices
+//!   hold one color each: which slices and planes each level is filtered from.
 //! - [`generated_srgb_view_mipmaps`]: the same call over the texture's `RGBA8Unorm_sRGB` view,
 //!   whose texels decode by a curve: Metal averages the view's linear values, not the texture's.
 //! - [`generated_xr_mipmaps`] and [`generated_xra_mipmaps`]: the same filter over a 64 by 64
@@ -700,6 +702,113 @@ static GENERATED_SRGB_VIEW_MIPMAPS: Row = Row {
     },
 };
 
+/// The slices or planes at each level of a texture of [`sliced_specs`], as their slice, level and
+/// `z` and the width of the level.
+fn sliced_regions(spec: &TextureSpec) -> Vec<(u64, u64, u64, u64)> {
+    let mut out = Vec::new();
+    for (level, width) in (0..).zip(level_widths(spec.width, spec.levels)) {
+        for slice in 0..spec.faces() {
+            for plane in 0..(spec.depth >> level).max(1) {
+                out.push((slice, level, plane, width));
+            }
+        }
+    }
+    out
+}
+
+/// An array of three slices, a cube and a 3D texture of four planes, each of three levels.
+fn sliced_specs() -> [(&'static str, TextureSpec); 3] {
+    let flat = TextureSpec {
+        format: PixelFormat::RGBA8Unorm.as_raw(),
+        ..array_spec()
+    };
+    [
+        ("array", flat.array(3)),
+        ("cube", flat.array(1).cube(ARRAY_WIDTH)),
+        ("volume", flat.array(1).volume(ARRAY_WIDTH)),
+    ]
+}
+
+/// The color of every texel of slice `slice` and plane `plane` of level 0. Planes 0 and 1 hold one
+/// color and 2 and 3 another, whose mean is a code of every channel.
+fn sliced_color(slice: u64, plane: u64) -> [u8; 4] {
+    let code =
+        |from: u64, slices: u64, planes: u64| (from + slices * slice + planes * (plane / 2)) as u8;
+    [code(10, 20, 100), code(200, 7, 20), code(5, 30, 64), 255]
+}
+
+/// `generateMipmapsForTexture:` of each of [`sliced_specs`], whose levels under level 0 are written
+/// first with [`BEFORE`]. A level's slices hold one color each, so what a level holds after it says
+/// which slice or planes it was filtered from and rests on no filter's rounding.
+static GENERATED_SLICE_MIPMAPS: Row = Row {
+    case: "blit-generated-mipmaps-of-slices",
+    program: || {
+        let mut work = Work::new();
+        let mut read = Vec::new();
+        let level0 = ARRAY_WIDTH * ARRAY_WIDTH;
+        for (_, spec) in sliced_specs() {
+            let texture = work.add(Resource::Texture { spec });
+            let regions = sliced_regions(&spec);
+            for &(slice, level, plane, width) in &regions {
+                let texel = match level {
+                    0 => sliced_color(slice, plane),
+                    _ => [BEFORE; 4],
+                };
+                let buffer = work.buffer(texel.repeat(level0 as usize));
+                work.step(Step::CopyBufferToTexture {
+                    buffer,
+                    offset: 0,
+                    bytes_per_row: width * ARRAY_TEXEL,
+                    bytes_per_image: 0,
+                    size: [width, width, 1],
+                    texture,
+                    slice,
+                    level,
+                    origin: [0, 0, plane],
+                    plane: Plane::Whole,
+                });
+            }
+            work.step(Step::GenerateMipmaps { texture });
+            let into = work.buffer(read_back(regions.len()));
+            for (at, &(slice, level, plane, width)) in regions.iter().enumerate() {
+                work.step(Step::CopyTextureToBuffer {
+                    texture,
+                    slice,
+                    level,
+                    origin: [0, 0, plane],
+                    size: [width, width, 1],
+                    buffer: into,
+                    offset: slot_at(at),
+                    bytes_per_row: width * ARRAY_TEXEL,
+                    bytes_per_image: 0,
+                    plane: Plane::Whole,
+                });
+            }
+            read.push((into, read_back(regions.len()).len()));
+        }
+        work.step(Step::Commit);
+        for (buffer, length) in read {
+            work.step(Step::ReadBuffer {
+                buffer,
+                offset: 0,
+                length,
+            });
+        }
+        work
+    },
+    sites: |done| {
+        let mut sites: Vec<Node> = (sliced_specs().iter().zip(&done.reads))
+            .map(|((name, _), bytes)| bytes_site(name, bytes.clone()))
+            .collect();
+        sites.push(statuses_site(done.statuses.clone()));
+        sites
+    },
+    parameters: || {
+        b"generateMipmapsForTexture: over 3 levels of a 4x4 RGBA8Unorm array, cube and volume"
+            .to_vec()
+    },
+};
+
 /// The extended-range mipmap cases' texture: 64 by 64, seven levels, the size of the upload whose
 /// round trip and generated levels were reported off Metal's on MoltenVK.
 const XR_MIP_WIDTH: u64 = 64;
@@ -1146,6 +1255,13 @@ pub fn generated_mipmaps() -> BlitEncoderCommands {
     }
 }
 
+/// [`generated_mipmaps`] over textures of several slices and planes.
+pub fn generated_slice_mipmaps() -> BlitEncoderCommands {
+    BlitEncoderCommands {
+        row: &GENERATED_SLICE_MIPMAPS,
+    }
+}
+
 /// [`generated_mipmaps`] over the texture's sRGB view.
 pub fn generated_srgb_view_mipmaps() -> BlitEncoderCommands {
     BlitEncoderCommands {
@@ -1209,6 +1325,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(whole_cube_copies()),
         Box::new(texture_counts_of_none()),
         Box::new(generated_mipmaps()),
+        Box::new(generated_slice_mipmaps()),
         Box::new(generated_srgb_view_mipmaps()),
         Box::new(generated_xr_mipmaps()),
         Box::new(generated_xra_mipmaps()),
@@ -1226,12 +1343,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Every row of the family, for the guards that read each one.
-    const EVERY_ROW: [&Row; 13] = [
+    const EVERY_ROW: [&Row; 14] = [
         &WHOLE_TEXTURE,
         &SLICE_COUNTS,
         &WHOLE_CUBE,
         &COUNTS_OF_NONE,
         &GENERATED_MIPMAPS,
+        &GENERATED_SLICE_MIPMAPS,
         &GENERATED_SRGB_VIEW_MIPMAPS,
         &GENERATED_BGR10_XR_MIPMAPS,
         &GENERATED_BGRA10_XR_MIPMAPS,
@@ -1309,7 +1427,7 @@ mod tests {
                 [
                     (spec.width >> level).max(1),
                     (spec.height >> level).max(1),
-                    1,
+                    (spec.depth >> level).max(1),
                 ]
             };
             for (at, step) in work.steps.iter().enumerate() {

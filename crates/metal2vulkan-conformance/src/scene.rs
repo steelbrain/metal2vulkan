@@ -11,7 +11,9 @@
 //! fingerprint.
 
 use crate::allowance::Allowance;
-use crate::case::{Abort, Answer, Case, Handle, Input, MeshFunctions, MetalSource, Side};
+use crate::case::{
+    Abort, Answer, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
+};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
@@ -19,6 +21,8 @@ use crate::recording::ShaderRef;
 use crate::render::{
     Dispatch, Plane, ReadAt, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
 };
+use crate::texture::TextureRequest;
+use crate::texture_views::ViewRequest;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use std::collections::BTreeMap;
@@ -339,6 +343,27 @@ impl Bench<'_> {
     /// The render target `spec`.
     pub fn target(&mut self, spec: &TargetSpec) -> Result<Handle, Abort> {
         self.make("target", &spec.words(), Handle(0), |side| side.target(spec))
+    }
+
+    /// The texture `request`.
+    pub fn texture(&mut self, request: &TextureRequest<'_>) -> Result<Handle, Abort> {
+        self.make("texture", &request.words(), Handle(0), |side| {
+            side.texture(request)
+        })
+    }
+
+    /// The view `request` of `texture`.
+    pub fn view(&mut self, texture: Handle, request: &ViewRequest) -> Result<Handle, Abort> {
+        self.make("view", &request.words(), Handle(0), |side| {
+            side.texture_view(texture, request)
+        })
+    }
+
+    /// The sampler state `spec`.
+    pub fn sampler(&mut self, spec: &SamplerSpec) -> Result<Handle, Abort> {
+        self.make("sampler", &spec.words(), Handle(0), |side| {
+            side.sampler(spec)
+        })
     }
 
     /// The indirect command buffer of `descriptor`, its commands encoded by the host. A step the side
