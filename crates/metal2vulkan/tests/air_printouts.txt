@@ -593,6 +593,7 @@ tess_indexed_patches.ll d732604a26ec2a79
 tess_primitive_ids.ll f59d42924f0b1521
 tess_rendered_patches.ll b9b88c01395078ea
 tessellation.ll c958a78d77e3a066
+tessellation_literal.ll 5d80a732ce0a5922
 texture_ops.ll 620d94e346277073
 tgp_composite.ll 81aa18f2c92cf575
 tgz_reads.ll b0af357344f462f9
