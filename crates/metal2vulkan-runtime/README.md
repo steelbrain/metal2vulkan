@@ -8107,7 +8107,9 @@ cache is answered compile-required on both.
 - Refused at creation by `Gap::RenderPipeline`, naming its `RenderPipelineKind`: depth and
   stencil attachment formats that differ, as of separate depth and stencil textures
   (`DepthStencilFormats`: Vulkan's pipeline takes one format for both,
-  `VUID-VkGraphicsPipelineCreateInfo-renderPass-06589`), a `rasterSampleCount` that is not a
+  `VUID-VkGraphicsPipelineCreateInfo-renderPass-06589`; Apple's feature set tables of 23 October
+  2026 list separate depth and stencil attachments for Apple GPUs, Apple2 and later, those of 31
+  October 2023, which have a Mac2 column, have no such row, and an Apple M3 Max draws with them), a `rasterSampleCount` that is not a
   power of two from 1 to 64 (`SampleCount`: Vulkan's rasterization takes one of its sample
   count bits), vertex amplification, a post-tessellation vertex function's per-instance factor
   step function or enabled factor scale in a state made for indirect command buffers
@@ -9732,7 +9734,8 @@ cache is answered compile-required on both.
   function again to fetch in the shader (Render pipeline states).
 - Refused by `Gap::RenderPass`, naming its `RenderPassKind`: a depth and a stencil attachment
   that are not one texture's same level and slice (`DepthStencilViews`: Vulkan's rendering takes
-  one view for both), a `Clear` load of a depth attachment whose clear depth is outside `[0, 1]`
+  one view for both; which GPUs Apple lists for it is said of `DepthStencilFormats`, Known gaps of
+  render pipeline states), a `Clear` load of a depth attachment whose clear depth is outside `[0, 1]`
   or NaN (`ClearDepth`: Vulkan clears no such depth without `VK_EXT_depth_range_unrestricted`,
   `VUID-VkClearDepthStencilValue-depth-00022`, which the floor does not require), attachments of
   two sample counts (`SampleCounts`: Vulkan renders one count into every attachment of a pass,
