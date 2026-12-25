@@ -215,6 +215,10 @@ struct Driver {
 #[derive(Default)]
 struct Record {
     named: Vec<Named>,
+    /// The command buffers the runtime submits on its own account (`crate::settle`), whose one
+    /// barrier no count holds: a device that completes nothing for five seconds, on a crowded host,
+    /// has it recorded beside whatever a test then counts. They alone may be pending twice at once.
+    own: HashSet<vk::CommandBuffer>,
     /// Each recorded device's `vkCmdPipelineBarrier2` calls.
     barriers: HashMap<vk::Device, u64>,
     /// Of those, each recorded device's on its submit thread ([`submit_thread_barriers`]).
@@ -1098,6 +1102,12 @@ unsafe extern "system" fn begin_command_buffer(
     record.steps.remove(&command_buffer);
     record.order.remove(&command_buffer);
     record.transfers.remove(&command_buffer);
+    // SAFETY: the caller's begin info.
+    let own = unsafe { (*info).flags }.contains(vk::CommandBufferUsageFlags::SIMULTANEOUS_USE);
+    match own {
+        true => record.own.insert(command_buffer),
+        false => record.own.remove(&command_buffer),
+    };
     drop(record);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.begin_command_buffer)(command_buffer, info) }
@@ -1268,6 +1278,10 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
     info: *const vk::DependencyInfo<'_>,
 ) {
     let (device, driver) = driver_of(command_buffer);
+    if record().own.contains(&command_buffer) {
+        // SAFETY: the caller's arguments, passed on.
+        return unsafe { (driver.cmd_pipeline_barrier2)(command_buffer, info) };
+    }
     *record().barriers.entry(device).or_default() += 1;
     // SAFETY: the caller's dependency info.
     let global = u64::from(unsafe { (*info).memory_barrier_count } > 0);
