@@ -4699,6 +4699,11 @@ impl fmt::Display for Gap {
                 "a view of a texture buffer as another texture type is not built: its texels are read through a buffer view",
             ),
             Gap::TextureView { kind } => write!(f, "a texture view that changes {kind:?} is not built"),
+            Gap::RenderPass {
+                kind: RenderPassKind::ResolveFilter,
+            } => f.write_str(
+                "a render pass with ResolveFilter is not made: this device's resolve modes offer no such depth or stencil resolve",
+            ),
             Gap::RenderPass { kind } => write!(f, "a render pass with {kind:?} is not built"),
             Gap::Draw { kind } => write!(f, "a draw with {kind:?} is not built"),
             Gap::StageSize { weight, cause } => {
