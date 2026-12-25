@@ -47,6 +47,7 @@ mod facts;
 mod fault;
 mod fence;
 mod fill;
+mod first_compile;
 pub mod floor;
 mod function_table;
 mod handed;

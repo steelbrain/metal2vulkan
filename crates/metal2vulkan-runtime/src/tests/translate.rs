@@ -1240,8 +1240,6 @@ mod on_device {
         each_device(|name, _, device| {
             crate::tests::blit::on_device::settled(&device);
             let counters = device.counters();
-            // The process's first compile takes two calls (`crate::cache::First`): it has ended.
-            drop(crate::cache::hold_the_first_compile(&counters));
             let first = counters.metrics();
             let mut made = Vec::new();
             let mut longest_mean = 0;

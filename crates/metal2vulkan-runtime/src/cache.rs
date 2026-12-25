@@ -31,16 +31,6 @@
 //! driver (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
 //! A full part's data is read once, as it fills, and never again.
 //!
-//! **The first compile runs alone** ([`First`]): until a creation that compiles a shader has ended in
-//! the process, on whichever device, each creation asks the driver to fail where it would compile
-//! (`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`). One a cache answers is made by that
-//! call, beside any other. One that would compile is called again with no flag, the first of those
-//! alone, and another thread's waits for it, counted as a wait for a look is. From then on a creation
-//! takes one load and is called once. NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted
-//! inside `vkCreateGraphicsPipelines` where the first ones of a process ran at once, and also where
-//! an earlier one had ended that a cache answered, the driver's own among them. That driver answers
-//! the asking call from its own disk cache too, and refuses it where it would compile.
-//!
 //! **The files of the store.** A lowering's bytes are the translator's self-checking encoding
 //! (`CompiledFunction::to_bytes`), and bytes that do not decode for the key are a miss. A
 //! partial-threadgroups variant the translator refused is kept as a marker of why (the vote word,
@@ -98,8 +88,8 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{
-    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard,
-    RwLockWriteGuard, TryLockError,
+    Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    TryLockError,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1358,6 +1348,11 @@ impl Key {
         self.and(other.hash)
     }
 
+    /// Whether its pipeline takes a shader stage: false of a library that takes none.
+    pub(crate) fn takes_a_shader(self) -> bool {
+        !self.silent
+    }
+
     /// This, of a library that takes no shader stage where `silent`.
     pub(crate) fn silent(self, silent: bool) -> Key {
         Key { silent, ..self }
@@ -1916,103 +1911,6 @@ pub(crate) struct Creation<'a> {
     _shared: RwLockReadGuard<'a, ()>,
 }
 
-/// The process's first compile of a pipeline, which runs alone (the module's doc). One that fails
-/// ends it too: nothing shows that the driver is set up then, but a process whose creates fail does
-/// not go on asking twice for each, and the fault is rare beside a failure that is rare itself.
-pub(crate) struct First {
-    /// Whether a compile has ended.
-    ended: AtomicBool,
-    /// Held by a compile begun while none has ended.
-    running: Mutex<()>,
-}
-
-/// The process's: a static, as what the driver sets up is the process's and not a device's. With
-/// the first creation of the first device alone, a second device's ran at once with no fault.
-static FIRST: First = First::new();
-
-/// [`First::running`] held, and [`First::ended`] set once it is dropped.
-pub(crate) struct Alone<'a> {
-    ended: &'a AtomicBool,
-    _running: MutexGuard<'a, ()>,
-}
-
-impl First {
-    pub(crate) const fn new() -> First {
-        First {
-            ended: AtomicBool::new(false),
-            running: Mutex::new(()),
-        }
-    }
-
-    /// What `create`, a pipeline's create call with the flags it is given, answers: called once,
-    /// with none, where a compile of the process has ended. Until one has, it is called with
-    /// `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` first, beside any other: what a
-    /// cache answers then is its answer, and says nothing of a compile. Where that is `refused`,
-    /// the call that compiles holds the others that compile until it ends, the first of them alone,
-    /// their wait counted (`Metrics::pipeline_cache_lock_wait_nanos`).
-    pub(crate) fn create<T>(
-        &self,
-        counters: &Counters,
-        mut create: impl FnMut(vk::PipelineCreateFlags) -> T,
-        refused: impl FnOnce(&T) -> bool,
-    ) -> T {
-        if self.ended.load(SeqCst) {
-            return create(vk::PipelineCreateFlags::empty());
-        }
-        let asked = create(vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED);
-        if !refused(&asked) {
-            return asked;
-        }
-        let _alone = self.enter(counters);
-        create(vk::PipelineCreateFlags::empty())
-    }
-
-    /// A compile's start: held by the first until it ends, and nothing for every later one, which
-    /// waits here while the first runs.
-    pub(crate) fn enter(&self, counters: &Counters) -> Option<Alone<'_>> {
-        if self.ended.load(SeqCst) {
-            return None;
-        }
-        let running = match self.running.try_lock() {
-            Ok(running) => running,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => waited(counters, || lock(&self.running)),
-        };
-        (!self.ended.load(SeqCst)).then_some(Alone {
-            ended: &self.ended,
-            _running: running,
-        })
-    }
-}
-
-/// [`First::create`] of the process, for a creation of `key`. A link of libraries, which has no
-/// key, and a library that takes no shader stage compile no shader: each is called once, with no
-/// flag, and neither waits nor counts as the first compile.
-pub(crate) fn first_compile_alone<T>(
-    core: &Core,
-    key: Option<Key>,
-    mut create: impl FnMut(vk::PipelineCreateFlags) -> T,
-    refused: impl FnOnce(&T) -> bool,
-) -> T {
-    match key {
-        Some(key) if !key.silent => FIRST.create(&core.counters, create, refused),
-        _ => create(vk::PipelineCreateFlags::empty()),
-    }
-}
-
-/// Makes the process's next compile its first again and holds it, as one that runs, for a test.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) fn hold_the_first_compile(counters: &Counters) -> Alone<'static> {
-    FIRST.ended.store(false, SeqCst);
-    FIRST.enter(counters).expect("no other compile runs")
-}
-
-impl Drop for Alone<'_> {
-    fn drop(&mut self) {
-        self.ended.store(true, SeqCst);
-    }
-}
-
 impl Creation<'_> {
     /// The cache to make the pipeline through; null where the driver made none.
     pub(crate) fn handle(&self) -> vk::PipelineCache {
@@ -2097,8 +1995,9 @@ pub(crate) fn creation(core: &Core, key: Option<Key>) -> Creation<'_> {
     }
 }
 
-/// `take`'s guard of a lock another holds: the wait for it counted.
-fn waited<T>(counters: &Counters, take: impl FnOnce() -> T) -> T {
+/// What `take`, a creation's wait, answers, its time counted
+/// (`Metrics::pipeline_cache_lock_wait_nanos`).
+pub(crate) fn waited<T>(counters: &Counters, take: impl FnOnce() -> T) -> T {
     let start = host_time();
     let guard = take();
     counters.pipeline_cache_lock_wait(host_time().saturating_sub(start));

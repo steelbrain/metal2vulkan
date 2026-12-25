@@ -6761,14 +6761,14 @@ creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
-The process's first compile runs alone, on whichever device. Until a creation that compiles a shader
-has ended, each creation first asks the driver to fail where it would compile
-(`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`): what a cache answers is made by that
-call, beside any other, and what would compile is called again, one at a time until the first of them
-has ended, the wait counted the same way. After that every creation is one call and runs beside
-others. Vulkan lets threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has
-faulted inside `vkCreateGraphicsPipelines` where a process's first ones ran at once, and where only
-creations that a cache answered, the driver's own disk cache among them, had ended before.
+The process's first compile is a small kernel of the runtime's own, made alone before the first
+pipeline of the process that takes a shader, on whichever device, and destroyed at once. Its shader
+holds a constant new in each process and its creation names no pipeline cache, so no cache answers
+it and no file here holds it. The creation that makes it and those begun meanwhile wait for it, the
+waits counted the same way; after that creations run beside each other. Vulkan lets threads create at
+once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
+`vkCreateGraphicsPipelines` where a process's first ones ran at once, and where only creations that a
+cache answered, the driver's own disk cache among them, had ended before.
 The device's drop writes the open part once more where its size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
@@ -7056,15 +7056,10 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
-- The process's first pipeline creation, a kernel's or a render pipeline's, runs alone, and one
-  begun meanwhile on another thread waits until it has ended (the pipeline cache, above). Metal
-  promises neither order nor time there. It costs about one creation's time, once for a process, and
-  only where several threads create at its start; behind a first pipeline that takes long to compile
-  the others wait as long. From the first device's making to the first and the tenth pipeline of ten
-  small kernels, in a new process with an empty driver cache, medians with and without the rule: on
-  an RTX 2080 (620.85.02), four threads 10.8 and 37.3 ms against 9.5 and 27.2 ms, one thread 11.8
-  and 77.2 ms against 12.0 and 77.4 ms; on an RX 7900 XTX (RADV, Mesa 26.3.2), four threads 3.2 and
-  8.7 ms against 2.9 and 6.1 ms, one thread 3.4 and 17.2 ms against 3.6 and 17.4 ms.
+- Before the process's first pipeline that takes a shader, the runtime makes and destroys a small
+  kernel of its own, alone (the pipeline cache, above). Metal makes none. It costs one small
+  creation's time, once for a process, and pipelines begun meanwhile on other threads wait for it.
+  Where the driver keeps a disk cache of its own, each process leaves that kernel's entry in it.
 - On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
   small constant-space arguments are read through uniform buffers (Constant views) runs 4.0% slower
   in GPU time than through storage buffers (7.400 against 7.118 µs a dispatch); its compiled code is
@@ -10589,7 +10584,7 @@ Presenting runs on the runtime's own device.
 | `synchronization2` | `VkPhysicalDeviceVulkan13Features` | barriers, layout changes and submission |
 | `maintenance4` | `VkPhysicalDeviceVulkan13Features` | nothing of the runtime's own; Vulkan 1.3 requires it, and the translator's description states it enabled, so its modules are valid under it (`spirv-val --allow-localsizeid`) |
 | `dynamicRendering` | `VkPhysicalDeviceVulkan13Features` | render passes |
-| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process (Kernels past the stage bound), and the caches asked alone until the process's first compile has ended (The cache directory); Vulkan 1.3 requires it |
+| `pipelineCreationCacheControl` | `VkPhysicalDeviceVulkan13Features` | a kernel past the stage bound created from its helper's cache data alone, never compiled in the process (Kernels past the stage bound); Vulkan 1.3 requires it |
 
 ### Portability features
 

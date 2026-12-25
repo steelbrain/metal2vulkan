@@ -1,84 +1,83 @@
-//! The process's first compile of a pipeline runs alone (`crate::cache::First`). Until one has
-//! ended, a creation asks the driver to fail where it would compile: one a cache answers is made at
-//! once and opens nothing, and one that would compile is called again, the first of those alone.
-//! From then on a creation is one call, beside any other.
+//! The process's first compile of a shader is the runtime's own kernel, made alone before any
+//! pipeline that takes a shader (`crate::first_compile`), and no creation but a kernel's past the
+//! stage bound asks the driver to fail where it would compile.
 //!
-//! The rule is held without a device. Under a device cfg, on every device of the cfg's kind, of a
-//! kernel whose stored constant is new in each run, so no cache holds it: while the process's first
-//! compile runs, on that device or on another, the kernel's pipeline is not made, and its wait is
-//! counted; a pipeline the device's pipeline cache answers is made meanwhile; and once a compile has
-//! ended, a creation held open keeps no other from its end.
+//! The rule is held without a device. Under a device cfg, on every device of the cfg's kind: while
+//! that compile runs, no device's kernel is made, and the waits are counted; from its end on, a
+//! creation held open keeps no other from its end; and a kernel the driver's own disk cache holds
+//! is made twice at the process's start, both `VkPipeline`s living, on a device whose pipeline cache
+//! holds it not.
 
-use crate::cache::First;
 use crate::counters::Counters;
-use ash::vk::PipelineCreateFlags as Flags;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Barrier, Mutex};
+use crate::first_compile::{First, UNIQUE, WORDS};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::Barrier;
 use std::time::Duration;
 
-/// Each call a creation through `first` makes, of a pipeline a cache holds or not: whether it asks
-/// the driver to fail where it would compile.
-fn calls(first: &First, held: bool) -> Vec<bool> {
-    let mut calls = Vec::new();
-    let create = |flags: Flags| {
-        calls.push(flags == Flags::FAIL_ON_PIPELINE_COMPILE_REQUIRED);
-        held || flags.is_empty()
-    };
-    assert!(
-        first.create(&Counters::new(), create, |&made| !made),
-        "made"
-    );
-    calls
-}
-
-/// Creations that caches answer leave the first compile still to come, however many end; after one
-/// that compiled, none asks.
+/// Of threads that each create at once, one makes the first compile, which has ended before any
+/// passes, and each that waited is counted; a later creation neither makes one nor waits.
 #[test]
-fn a_creation_a_cache_answers_is_not_the_first_compile() {
-    let first = First::new();
-    assert_eq!(calls(&first, true), [true], "a cache's answer");
-    assert_eq!(calls(&first, true), [true], "a second one");
-    assert_eq!(calls(&first, false), [true, false], "a compile");
-    assert_eq!(calls(&first, false), [false], "a later compile");
-    assert_eq!(calls(&first, true), [false], "a later answer");
-}
-
-/// Of threads that each create at once after a cache answered one creation, the first to compile has
-/// ended before another compiles, and those that wait for it are counted.
-#[test]
-fn the_first_compile_is_alone_after_a_cache_s_answer() {
+fn the_first_compile_is_made_once_before_any_creation() {
     const THREADS: usize = 8;
     let (first, counters, gate) = (First::new(), Counters::new(), Barrier::new(THREADS));
-    let (inside, most_beside_the_first) = (AtomicUsize::new(0), Mutex::new(None));
-    calls(&first, true);
+    let (compiles, ended) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let compile = || {
+        compiles.fetch_add(1, SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        ended.store(true, SeqCst);
+    };
     std::thread::scope(|scope| {
         for _ in 0..THREADS {
             scope.spawn(|| {
                 gate.wait();
-                let create = |flags: Flags| {
-                    if !flags.is_empty() {
-                        return false;
-                    }
-                    inside.fetch_add(1, SeqCst);
-                    std::thread::sleep(Duration::from_millis(20));
-                    let mut most = most_beside_the_first.lock().expect("no panic");
-                    most.get_or_insert(inside.load(SeqCst));
-                    inside.fetch_sub(1, SeqCst);
-                    true
-                };
-                assert!(first.create(&counters, create, |&made| !made));
+                first.before(&counters, compile);
+                assert!(ended.load(SeqCst), "a creation beside the first compile");
             });
         }
     });
-    let most = *most_beside_the_first.lock().expect("no panic");
-    assert_eq!(most, Some(1), "compiles running as the first ended");
-    let waits = counters.metrics().pipeline_cache_lock_waits;
+    assert_eq!(compiles.load(SeqCst), 1, "the first compiles");
+    let metrics = counters.metrics();
+    let (waits, longest) = (
+        metrics.pipeline_cache_lock_waits,
+        metrics.pipeline_cache_lock_wait_max_nanos,
+    );
     assert!(waits >= 1, "the waits for it: {waits}");
+    assert!(longest >= 20_000_000, "the longest: {longest} ns");
+    first.before(&counters, compile);
+    assert_eq!(compiles.load(SeqCst), 1, "a later creation");
+    assert_eq!(counters.metrics().pipeline_cache_lock_waits, waits);
+}
+
+/// The kernel's words hold the constant each process replaces once, as a constant's literal.
+#[test]
+fn the_first_compile_s_kernel_holds_its_constant_once() {
+    let at: Vec<usize> = (0..WORDS.len()).filter(|&at| WORDS[at] == UNIQUE).collect();
+    let [at] = at[..] else {
+        panic!("the constant at {at:?}");
+    };
+    // `OpConstant`, four words long: its type, its result and its literal.
+    assert_eq!(WORDS[at - 3], 4 << 16 | 43);
+}
+
+/// `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` is in one create alone, of a kernel
+/// past the stage bound (`crate::stage::made`).
+#[test]
+fn one_create_alone_asks_to_fail_where_it_would_compile() {
+    let asks: Vec<(String, usize)> = (crate::tests::product_sources().into_iter())
+        .map(|(file, text)| {
+            let code = (text.lines()).filter(|line| !line.trim_start().starts_with("//"));
+            let asks = code.filter(|line| line.contains("FAIL_ON_PIPELINE_COMPILE_REQUIRED"));
+            (file, asks.count())
+        })
+        .filter(|&(_, asks)| asks > 0)
+        .collect();
+    assert_eq!(asks, [("pipeline.rs".to_owned(), 1)]);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::cache::{creation, hold_the_first_compile};
+    use crate::cache::creation;
+    use crate::first_compile::hold;
     use crate::tests::command::on_device::within;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
@@ -114,16 +113,26 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
 
     /// [`KERNEL`] with a constant no earlier run had.
     fn unique() -> ComputePipelineDescriptor {
+        named("unique_kernel", constant())
+    }
+
+    /// A constant no earlier run had.
+    fn constant() -> i32 {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let now = std::time::UNIX_EPOCH.elapsed().expect("a time after 1970");
         let constant = (now.as_micros() as u32)
             .wrapping_mul(64)
             .wrapping_add(NEXT.fetch_add(1, SeqCst));
-        // An odd number, as `i32` prints it.
-        let text = KERNEL.replace("$UNIQUE", &((constant | 1) as i32).to_string());
+        (constant | 1) as i32
+    }
+
+    /// [`KERNEL`] named `name`, with `constant`.
+    fn named(name: &str, constant: i32) -> ComputePipelineDescriptor {
+        let text =
+            (KERNEL.replace("$UNIQUE", &constant.to_string())).replace("unique_kernel", name);
         let library = Library::from_air(&metal2vulkan_devtools::llvm_assemble_text(&text))
             .expect("the library");
-        let function = library.function("unique_kernel").expect("the kernel");
+        let function = library.function(name).expect("the kernel");
         ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)))
     }
 
@@ -141,8 +150,8 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
     }
 
     #[test]
-    fn no_pipeline_is_compiled_beside_the_process_s_first() {
-        /// How long the first compile runs while another waits.
+    fn no_pipeline_is_made_beside_the_process_s_first_compile() {
+        /// How long the first compile runs while the others wait.
         const HELD: Duration = Duration::from_millis(100);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -152,69 +161,92 @@ define void @unique_kernel(ptr addrspace(1) %out, i32 %t) {
                 Device::new(physical, DeviceOptions::default())
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            let (device, other) = (open(), open());
-            let counters = device.counters();
-            let held = unique();
-            drop(made(name, &device, &held));
-            for (at, on) in [("its device", &device), ("another device", &other)] {
-                let first = hold_the_first_compile(&on.counters());
-                let before = counters.metrics();
-                let kernel = unique();
-                let (state, during) = std::thread::scope(|scope| {
-                    let making = scope.spawn(|| made(name, &device, &kernel));
-                    std::thread::sleep(HELD);
-                    let during = counters.metrics().pipelines_created;
-                    drop(first);
-                    (making.join().expect("the kernel's pipeline"), during)
-                });
-                let after = counters.metrics();
+            let devices = [open(), open()];
+            let counters = devices.each_ref().map(Device::counters);
+            let read = || counters.each_ref().map(|counters| counters.metrics());
+            let first = hold();
+            let before = read();
+            let during = std::thread::scope(|scope| {
+                for device in &devices {
+                    scope.spawn(|| drop(made(name, device, &unique())));
+                }
+                std::thread::sleep(HELD);
+                let during = read();
+                drop(first);
+                during
+            });
+            let after = read();
+            for at in 0..2 {
+                let made = [&before, &during, &after].map(|metrics| metrics[at].pipelines_created);
                 assert_eq!(
-                    during, before.pipelines_created,
-                    "{name}: a pipeline compiled beside the process's first compile, on {at}"
+                    made,
+                    [made[0], made[0], made[0] + 1],
+                    "{name}: device {at}'s pipelines before the first compile, during and after"
                 );
-                assert_eq!(after.pipelines_created, during + 1, "{name}: then made");
-                let waited =
-                    after.pipeline_cache_lock_wait_nanos - before.pipeline_cache_lock_wait_nanos;
-                assert!(waited > 0, "{name}: its wait counted, on {at}");
-                println!("{name}: a compile waited {waited} ns for the first, on {at}");
-                drop(state);
+                let waited = after[at].pipeline_cache_lock_wait_nanos
+                    - before[at].pipeline_cache_lock_wait_nanos;
+                assert!(waited > 0, "{name}: device {at}'s wait counted");
             }
-            answered_meanwhile(name, &device, &held);
-            // A compile has ended: a creation held open keeps no other from its end.
+            let [device, other] = &devices;
+            // A creation that finds no compile ended makes one, and its time is the wait counted.
+            drop(hold());
+            let before = counters[0].metrics();
+            drop(made(name, device, &unique()));
+            let after = counters[0].metrics();
+            let waits = after.pipeline_cache_lock_waits - before.pipeline_cache_lock_waits;
+            assert_eq!(waits, 1, "{name}: the first compile is one wait");
+            println!(
+                "{name}: the first compile took {} ns",
+                after.pipeline_cache_lock_wait_nanos - before.pipeline_cache_lock_wait_nanos
+            );
+            // It has ended: a creation held open keeps no other from its end.
             let open = creation(device.core(), None);
-            let before = counters.metrics().pipelines_created;
-            drop(made(name, &device, &unique()));
-            assert_eq!(counters.metrics().pipelines_created, before + 1, "{name}");
+            let before = counters[0].metrics();
+            drop(made(name, device, &unique()));
+            let after = counters[0].metrics();
+            assert_eq!(after.pipelines_created, before.pipelines_created + 1);
             drop(open);
-            drop((device, other));
-            within("the teardown", || counters.gauges() == Gauges::default());
+            drop(made(name, other, &unique()));
+            drop(devices);
+            within("the teardown", || {
+                (counters.iter()).all(|counters| counters.gauges() == Gauges::default())
+            });
         }
     }
 
-    /// While the process's first compile runs, the pipeline of `held`, which `device` made once and
-    /// dropped, is made where the pipeline cache answers it.
-    fn answered_meanwhile(name: &str, device: &Device, held: &ComputePipelineDescriptor) {
-        let counters = device.counters();
-        let first = hold_the_first_compile(&counters);
-        let before = counters.metrics();
-        let answered = std::thread::scope(|scope| {
-            let making = scope.spawn(|| drop(made(name, device, held)));
-            let deadline = std::time::Instant::now() + Duration::from_secs(1);
-            while !making.is_finished() && std::time::Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let answered = making.is_finished();
-            drop(first);
-            making.join().expect("the kernel's pipeline");
-            answered
-        });
-        let hits = counters.metrics().pipeline_cache_hits - before.pipeline_cache_hits;
-        assert!(
-            answered || hits == 0,
-            "{name}: a pipeline the cache answered waited for the first compile"
-        );
-        println!(
-            "{name}: made beside the first compile: {answered}, answered from the cache: {hits}"
-        );
+    /// Two functions of one body are two contents of the same words. The driver's own disk cache,
+    /// where it keeps one, holds them once another device has made one; a fresh device's pipeline
+    /// cache does not. Its two `VkPipeline`s, the first a living one as the second is made, are the
+    /// process's first: in a create that asks to fail where it would compile, Intel's Windows driver
+    /// (101.2145) reads address 0 for the second.
+    #[test]
+    fn two_living_pipelines_of_the_same_words_are_made_at_a_process_s_start() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let open = || {
+                Device::new(physical, DeviceOptions::default())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let constant = constant();
+            let kernels = ["one_kernel", "two_kernel"].map(|name| named(name, constant));
+            let earlier = open();
+            drop(made(name, &earlier, &kernels[0]));
+            drop(earlier);
+            drop(hold());
+            let device = open();
+            let before = device.counters().metrics();
+            let states = kernels.each_ref().map(|kernel| made(name, &device, kernel));
+            let words = (states.each_ref()).map(|state| state.inner.compiled.whole.words());
+            assert_eq!(words[0], words[1], "{name}: the two contents' words");
+            let after = device.counters().metrics();
+            let made = after.pipelines_created - before.pipelines_created;
+            assert_eq!(made, 2, "{name}: a content each");
+            println!(
+                "{name}: two pipelines of the same words, {} answered from the pipeline cache",
+                after.pipeline_cache_hits - before.pipeline_cache_hits
+            );
+        }
     }
 }

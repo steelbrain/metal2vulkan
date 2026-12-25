@@ -299,9 +299,8 @@ fn kernel_pipeline(
         .stage(stage)
         .layout(layout);
     let (key, call) = (Some(Key::of(&words)), "vkCreateComputePipelines");
-    let pipeline = made_through_cache(core, &OWN, key, call, |cache, flags, feedback| {
-        let mut info = info.push_next(feedback);
-        info.flags |= flags;
+    let pipeline = made_through_cache(core, &OWN, key, call, |cache, feedback| {
+        let info = info.push_next(feedback);
         // SAFETY: the module, the layout and the cache are the device's; the feedback is
         // Vulkan 1.3's.
         unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
@@ -402,9 +401,8 @@ fn draw_pipeline(
     let key = (Key::of(&words.vertex).with(Key::of(&words.fragment)))
         .and(format.as_raw() as u64)
         .and(u64::from(samples.as_raw()));
-    let pipeline = made_through_cache(core, &OWN, Some(key), call, |cache, flags, feedback| {
-        let mut info = info.push_next(feedback);
-        info.flags |= flags;
+    let pipeline = made_through_cache(core, &OWN, Some(key), call, |cache, feedback| {
+        let info = info.push_next(feedback);
         // SAFETY: the modules, the layout and the cache are the device's; the rendering's formats
         // are the attachments', which render the states' samples; the feedback is Vulkan 1.3's.
         unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }

@@ -2420,10 +2420,11 @@ counted! {
     render_content_make_max_nanos: u64 = RenderContentMakeMaxNanos,
     /// The nanoseconds of [`host_time`](crate::host_time) the `vkCreateComputePipelines` and
     /// `vkCreateGraphicsPipelines` calls took, from each call to its return, in total, those that
-    /// failed among them: the driver's side of a pipeline's make. Until the process's first compile
-    /// has ended, a pipeline no cache holds takes two calls, the first of which fails and counts its
-    /// time alone, no hit and no miss. Calls on several threads at once each count their own time,
-    /// so where they overlap the total passes the time that went by.
+    /// failed among them: the driver's side of a pipeline's make. The process's first compile, a
+    /// kernel of the runtime's own, is not among them
+    /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits)). Calls on several threads
+    /// at once each count their own time, so where they overlap the total passes the time that went
+    /// by.
     pipeline_creation_nanos: u64 = PipelineCreationNanos,
     /// No Metal counterpart: the longest of those calls, in nanoseconds, a compute or a graphics
     /// pipeline's, a graphics pipeline library's and a link's included, one that failed too: the
@@ -2869,8 +2870,10 @@ counted! {
     /// waits for one, so it looks again once creation is quiet again.
     pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
     /// Creations through the pipeline cache that waited for a look of the reaper's at it, or for
-    /// the process's first compile, which runs alone: a creation that begins during a look waits
-    /// for that look's reads alone. Their time is in
+    /// the process's first compile, a small kernel of the runtime's own that runs alone before the
+    /// first pipeline of the process that takes a shader is made: the creation that makes it counts
+    /// as one that waited. A creation that begins during a look waits for that look's reads alone.
+    /// Their time is in
     /// [`pipeline_cache_lock_wait_nanos`](Self::pipeline_cache_lock_wait_nanos), the longest in
     /// [`pipeline_cache_lock_wait_max_nanos`](Self::pipeline_cache_lock_wait_max_nanos).
     pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
