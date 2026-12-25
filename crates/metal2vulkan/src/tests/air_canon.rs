@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use crate::air::error::Error;
+use crate::air::error::{Error, RequestError};
 use crate::air::ir::print::print;
 use crate::air::{decode, specialize, ConstValue, Decoded, Entry, SpecRequest};
 use crate::budget::{Budget, Meter};
@@ -137,9 +137,12 @@ fn every_public_entry_specializes_or_is_refused_typed() {
                     ok += 1;
                 }
                 Err(Error::Internal(e)) => panic!("{ll:?} {name}: internal error {e}"),
-                Err(Error::Unsupported(_) | Error::NeedsInput(_) | Error::InvalidInput(_)) => {
-                    refused += 1
-                }
+                Err(
+                    Error::Unsupported(_)
+                    | Error::NeedsInput(_)
+                    | Error::InvalidInput(_)
+                    | Error::InvalidRequest(RequestError::OverlappingArgument { .. }),
+                ) => refused += 1,
                 Err(e) => panic!("{ll:?} {name}: unexpected {e}"),
             }
         }

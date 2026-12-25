@@ -13,6 +13,7 @@
 //! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, converted to an integer and back, and recursing; and the same of functions that are not visible |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
+//! | [`OVERLAPPING_ARGUMENTS`] | two arguments at overlapping indices, each there by a constant: buffers, an argument buffer or a function table beside a buffer, samplers, a texture in an array's range, threadgroup memory, two no code uses; refused where both are there, made with either alone or none; arguments of four tables at one index; and a buffer whose index a constant sets, or no value does |
 //!
 //! No run makes a pipeline of a kernel that declares constants and was made by
 //! `newFunctionWithName:`, where Metal ends the process.
@@ -39,6 +40,7 @@ pub const PASSED_ON: &str = "functions-passed-to-functions";
 pub const CHOSEN: &str = "functions-chosen-at-run-time";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
+pub const OVERLAPPING_ARGUMENTS: &str = "function-constants-overlapping-arguments";
 
 /// The threads of a dispatch, but for the kernels that write two words from one thread.
 const THREADS: u32 = 8;
@@ -53,7 +55,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 10] {
+pub fn all() -> [LinkedFunctions; 11] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -114,6 +116,12 @@ pub fn all() -> [LinkedFunctions; 10] {
             caller: "overlapping_slots",
             functions: "overlapping_slots",
             runs: overlapping_slots,
+        },
+        LinkedFunctions {
+            name: OVERLAPPING_ARGUMENTS,
+            caller: "placed_arguments",
+            functions: "placed_arguments",
+            runs: overlapping_arguments,
         },
     ]
 }
@@ -453,6 +461,54 @@ fn overlapping_slots() -> Vec<(String, LinkedRun)> {
     [0, 1, 2].map(at).to_vec()
 }
 
+/// Every run makes the pipeline alone.
+fn overlapping_arguments() -> Vec<(String, LinkedRun)> {
+    let run = |entry, values| LinkedRun {
+        made: MadeBy::Constants(values),
+        ..LinkedRun::new(entry, 0)
+    };
+    let there = |index, value: bool| ConstantValue {
+        at: ConstantAt::Index(index),
+        data_type: DataType::Bool,
+        bytes: vec![value.into()],
+    };
+    let mut runs = Vec::new();
+    for entry in [
+        "placed_buffers",
+        "placed_unused",
+        "placed_argument_buffer",
+        "placed_table",
+        "placed_samplers",
+        "placed_texture_array",
+        "placed_threadgroup",
+    ] {
+        for (row, first, second) in [
+            ("neither", false, false),
+            ("first", true, false),
+            ("second", false, true),
+            ("both", true, true),
+        ] {
+            let values = vec![there(0, first), there(1, second)];
+            runs.push((format!("{entry}/{row}"), run(entry, values)));
+        }
+    }
+    runs.push(("placed_apart".to_owned(), run("placed_apart", Vec::new())));
+    for place in [None, Some(0u32), Some(1), Some(2)] {
+        let entry = "placed_by_a_constant";
+        let row = place.map_or("unset".to_owned(), |place| format!("at-{place}"));
+        let value = place.map(|place| ConstantValue {
+            at: ConstantAt::Index(2),
+            data_type: DataType::UInt,
+            bytes: place.to_le_bytes().to_vec(),
+        });
+        runs.push((
+            format!("{entry}/{row}"),
+            run(entry, value.into_iter().collect()),
+        ));
+    }
+    runs
+}
+
 impl Case for LinkedFunctions {
     fn name(&self) -> &'static str {
         self.name
@@ -675,7 +731,12 @@ mod tests {
                 if run.threads == 0 {
                     let node = root.child(&site).expect("the run");
                     let refused = node.child("creation-refused").expect("the creation");
-                    assert_eq!(refused.observed.value, Value::Bool(false), "{label}");
+                    let refuses = match site.split_once('/') {
+                        Some(("placed_by_a_constant", row)) => row != "at-2",
+                        Some((_, row)) => case.name == OVERLAPPING_ARGUMENTS && row == "both",
+                        None => false,
+                    };
+                    assert_eq!(refused.observed.value, Value::Bool(refuses), "{label}");
                     assert!(node.child("words").is_none(), "{label}");
                     continue;
                 }
