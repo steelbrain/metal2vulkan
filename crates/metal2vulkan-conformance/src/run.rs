@@ -36,6 +36,9 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// mean anything: a second process would differ in its caches, its pools and its shader compiles.
 /// `runs` of 1 is the default replay: one pass, nothing compared.
 ///
+/// Each case is named on the standard error stream before it starts, so a run that hangs or dies
+/// in a case names it.
+///
 /// A case that made exported surfaces prints how many of each form it made
 /// (`Metrics::surfaces_in_place`, `Metrics::surfaces_copied`), which is the evidence of the form a
 /// venue's surfaces took, and a case whose whole grids ran an observing kernel's
@@ -63,6 +66,9 @@ pub fn replay_rt_on_under(
         let mut report = Report::new();
         let start = counters.metrics();
         for case in cases {
+            // Before the case's first call, on the unbuffered stream: where the case hangs the
+            // device or ends the process, this line is the last and names it.
+            eprintln!("replaying {}", case.name());
             let began = std::time::Instant::now();
             let before = counters.metrics();
             let gauges_before = counters.gauges();

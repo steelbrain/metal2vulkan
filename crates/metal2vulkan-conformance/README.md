@@ -72,6 +72,10 @@ way where the device refused the work of Metal's size as its gap: a tile state w
 states no limit answers the device's `maxTotalThreadsPerThreadgroup`, below Metal's 1024 where the
 device holds fewer threads of the pipeline, and its tile dispatch of Metal's threadgroup is refused.
 
+A replay names each case on the standard error stream before it starts (`replaying CASE`): where a
+case hangs the device or ends the process, the last such line names it. The report itself is
+printed when the last case has ended.
+
 ## Does it answer the same thing twice?
 
 ```sh
