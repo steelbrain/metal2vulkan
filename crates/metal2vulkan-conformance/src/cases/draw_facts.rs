@@ -3,6 +3,14 @@
 //!
 //! - `draw-facts-facing`: `[[front_facing]]` of points, lines and line strips, true under either
 //!   winding, and drawn under every cull mode, beside a triangle's own.
+//! - `draw-facts-edge-facing`: the same of a triangle's edge under the fill mode Lines, which is
+//!   the triangle's own under each winding, and not drawn where the cull mode takes its triangle.
+//! - `draw-facts-clip-distances`: what a vertex function's two `[[clip_distance]]`s keep of a
+//!   triangle, a line and points: the pixels where both are 0 or more, with the flat inputs of the
+//!   primitive's first vertex, that one cut away or not.
+//! - `draw-facts-point-coordinates`: `[[point_coord]]` over points of five sizes, from the
+//!   upper-left corner on, in a point the target's edge or a scissor cuts, and in one whose vertex
+//!   function writes no size, which covers one pixel.
 //! - `draw-facts-inputs`: `[[amplification_count]]` where no amplification is set; the barycentric
 //!   weights, the flat inputs and the primitive ID of a triangle; and buffers bound at offsets of
 //!   four bytes below their arguments' alignment.
@@ -44,8 +52,9 @@ use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
 use crate::values::VisibilityResultMode;
 use metal2vulkan::metal::{
-    BarrierScope, CullMode, IndexType, IndirectCommandType, PixelFormat, PrimitiveType,
-    RenderStages, TessellationPartitionMode, VertexFormat, VertexStepFunction, Winding,
+    BarrierScope, CullMode, IndexType, IndirectCommandType, PixelFormat, PrimitiveTopologyClass,
+    PrimitiveType, RenderStages, TessellationPartitionMode, TriangleFillMode, VertexFormat,
+    VertexStepFunction, Winding,
 };
 
 /// Every case of the family.
@@ -53,6 +62,12 @@ pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(
             Scene::new("draw-facts-facing", facing).announcing(&[Degradation::DevicePointSize]),
+        ),
+        Box::new(Scene::new("draw-facts-edge-facing", edge_facing)),
+        Box::new(Scene::new("draw-facts-clip-distances", clip_distances)),
+        Box::new(
+            Scene::new("draw-facts-point-coordinates", point_coordinates)
+                .announcing(&[Degradation::DevicePointSize]),
         ),
         Box::new(
             Scene::new("draw-facts-inputs", inputs).announcing(&[Degradation::DeviceInterpolation]),
@@ -174,6 +189,187 @@ fn facing(b: &mut Bench<'_>) {
                 RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(steps),
             )])?;
             b.shows_texels("front", target, size, Element::U8, 1)
+        });
+    }
+}
+
+// ---- The facing of a triangle's edges ------------------------------------------------------------
+
+fn edge_facing(b: &mut Bench<'_>) {
+    const TILE: [u32; 2] = [24, 16];
+    let format = PixelFormat::R8Unorm;
+    // The top edge along a row of centres, the scissor's columns clear of the two others.
+    let list: &[f32] = &[2.0625, 4.5, 20.0625, 4.5, 2.0625, 14.5];
+    // The strip's second triangle, whose own edge that is, turns the other way round in its order.
+    let strip: &[f32] = &[2.0625, 14.5, 2.0625, 4.5, 20.0625, 14.5, 20.0625, 4.5];
+    for (name, primitive, points) in [
+        ("list", PrimitiveType::Triangle, list),
+        ("strip", PrimitiveType::TriangleStrip, strip),
+    ] {
+        b.row(name, |b| {
+            // Tile `x` of the target draws under its own winding and cull mode.
+            let size = [6 * TILE[0], TILE[1]];
+            let of = b.library("a2_front_facing")?;
+            let colors = [Some(ColorState::new(format))];
+            let vertex = StageFunction::named("pi_place");
+            let fragment = StageFunction::of(of, "a2_front_facing");
+            let spec = RenderPipelineSpec::of(vertex, Some(fragment), &colors);
+            let pipeline = b.pipeline(PLACED, &spec)?;
+            let target = b.target(&TargetSpec::plain(format, size))?;
+            let held = [b.floats(points)?, frame(b, TILE)?];
+            // A front face draws 1, a back face the code 51.
+            let faces = b.floats(&[1.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.0, 1.0])?;
+            let mut steps = placed(pipeline, held).to_vec();
+            steps.push(RenderStep::fragment_buffer(faces, 0));
+            steps.push(RenderStep::FillMode(TriangleFillMode::Lines));
+            let tile = TILE.map(f64::from);
+            let mut at = 0;
+            for winding in [Winding::Clockwise, Winding::CounterClockwise] {
+                for cull in [CullMode::None, CullMode::Front, CullMode::Back] {
+                    steps.extend([
+                        RenderStep::Viewport(ViewportRect::new([f64::from(at), 0.0], tile)),
+                        RenderStep::Scissor(ScissorBox::new(u64::from(at) + 5, 1, 5, 4)),
+                        RenderStep::FrontFacing(winding),
+                        RenderStep::Cull(cull),
+                        draw(primitive, points.len() as u32 / 2),
+                    ]);
+                    at += TILE[0];
+                }
+            }
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(steps),
+            )])?;
+            b.shows_texels("front", target, size, Element::U8, 1)
+        });
+    }
+}
+
+// ---- The clip distances and the point's coordinate -----------------------------------------------
+
+/// The fixture of vertices of four floats: a place in pixels and two clip distances or a size.
+const VERTICES: &str = "draw_inputs";
+/// The sides of what its draws go to.
+const FIELD: [u32; 2] = [32, 16];
+
+/// Emit the four words a texel holds after `steps` draw `vertices` through `vertex` and `fragment`.
+fn shows_vertices(
+    b: &mut Bench<'_>,
+    name: &str,
+    spec: &RenderPipelineSpec<'_>,
+    vertices: &[[f32; 4]],
+    steps: &[RenderStep],
+) -> Result<(), Abort> {
+    let pipeline = b.pipeline(VERTICES, spec)?;
+    let held = [b.floats(vertices.as_flattened())?, frame(b, FIELD)?];
+    let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, FIELD))?;
+    let mut all = placed(pipeline, held).to_vec();
+    all.extend_from_slice(steps);
+    b.render(&[RenderWork::Pass(
+        RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(all),
+    )])?;
+    // Every word is below 256.
+    let texels = b.texels(target, FIELD, Element::U32, 4)?;
+    let codes = texels.as_chunks::<4>().0.iter().map(|word| word[0]);
+    b.shows(name, codes.collect(), Element::U8, FIELD[0] * 4);
+    Ok(())
+}
+
+fn clip_distances(b: &mut Bench<'_>) {
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    // A triangle over the whole field, whose vertices lie at `[0, 0]`, `[64, 0]` and `[0, 32]`: the
+    // distances `[x - left, y - top]`, each edge between two rows or columns of centres.
+    let past = |left: f32, top: f32| {
+        [[0.0, 0.0], [64.0, 0.0], [0.0, 32.0]].map(|[x, y]: [f32; 2]| [x, y, x - left, y - top])
+    };
+    let whole = [[0.0, 0.0], [64.0, 0.0], [0.0, 32.0]];
+    let alike = |first: f32, second: f32| whole.map(|[x, y]| [x, y, first, second]);
+    for (name, vertices) in [
+        ("both-above-0", alike(1.0, 1.0)),
+        ("both-0", alike(0.0, 0.0)),
+        ("the-first-below-0", alike(-1.0, 1.0)),
+        ("the-second-below-0", alike(1.0, -1.0)),
+        ("right-of-a-column", past(11.0, -1.0)),
+        ("below-a-row", past(-1.0, 5.0)),
+        ("both-cut", past(11.0, 5.0)),
+        ("apart", past(40.0, -1.0)),
+    ] {
+        b.row(name, |b| {
+            let spec = RenderPipelineSpec::new("di_clipped", "di_vertex", &colors);
+            let steps = [draw(PrimitiveType::Triangle, 3)];
+            shows_vertices(b, "vertex", &spec, &vertices, &steps)
+        });
+    }
+    // Lines along rows of centres, cut at a column's edge from either end and between two cuts.
+    b.row("lines", |b| {
+        let spec = RenderPipelineSpec::new("di_clipped", "di_vertex", &colors);
+        let line = |y: f32, first: [f32; 2], last: [f32; 2]| {
+            [
+                [2.0625, y, first[0], first[1]],
+                [18.0625, y, last[0], last[1]],
+            ]
+        };
+        let vertices = [
+            line(1.5, [1.0, 1.0], [1.0, 1.0]),
+            line(4.5, [-4.0, 1.0], [12.0, 1.0]),
+            line(7.5, [12.0, 1.0], [-4.0, 1.0]),
+            line(10.5, [-4.0, 12.0], [12.0, -4.0]),
+            line(13.5, [-1.0, 1.0], [-1.0, 1.0]),
+        ];
+        let steps = [draw(PrimitiveType::Line, 10)];
+        shows_vertices(b, "vertex", &spec, vertices.as_flattened(), &steps)
+    });
+    // Points of one pixel: each is drawn or not by its own vertex's distances.
+    b.row("points", |b| {
+        let spec = RenderPipelineSpec::new("di_clipped", "di_vertex", &colors)
+            .topology_class(PrimitiveTopologyClass::Point);
+        let vertices = [
+            [2.5, 2.5, 1.0, 1.0],
+            [6.5, 2.5, -1.0, 1.0],
+            [10.5, 2.5, 1.0, -1.0],
+            [14.5, 2.5, 0.0, 0.0],
+        ];
+        let steps = [draw(PrimitiveType::Point, 4)];
+        shows_vertices(b, "vertex", &spec, &vertices, &steps)
+    });
+}
+
+fn point_coordinates(b: &mut Bench<'_>) {
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    // Each point's edges lie on pixels' edges: about a centre where its size is odd.
+    let sizes: &[[f32; 4]] = &[
+        [2.5, 2.5, 1.0, 0.0],
+        [6.0, 3.0, 2.0, 0.0],
+        [12.0, 4.0, 4.0, 0.0],
+        [18.5, 4.5, 5.0, 0.0],
+        [27.0, 5.0, 8.0, 0.0],
+    ];
+    let points = |count| draw(PrimitiveType::Point, count);
+    for (name, vertex, vertices, steps) in [
+        ("sizes", "di_point", sizes, vec![points(5)]),
+        // Over the target's corners, their centres inside it.
+        (
+            "past-the-target",
+            "di_point",
+            &[[1.0, 1.0, 6.0, 0.0], [30.0, 15.0, 8.0, 0.0]],
+            vec![points(2)],
+        ),
+        (
+            "in-a-scissor",
+            "di_point",
+            &[[8.0, 8.0, 8.0, 0.0]],
+            vec![RenderStep::Scissor(ScissorBox::new(6, 7, 20, 3)), points(1)],
+        ),
+        (
+            "without-a-size",
+            "di_pixel",
+            &[[2.5, 2.5, 0.0, 0.0], [9.5, 7.5, 0.0, 0.0]],
+            vec![points(2)],
+        ),
+    ] {
+        b.row(name, |b| {
+            let spec = RenderPipelineSpec::new(vertex, "di_point_coordinate", &colors)
+                .topology_class(PrimitiveTopologyClass::Point);
+            shows_vertices(b, "half-pixels", &spec, vertices, &steps)
         });
     }
 }

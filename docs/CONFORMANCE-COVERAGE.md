@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 329 |
 | of those exercised, a case reaching it loosens some site | 306 |
 | case modules | 278 |
-| committed recordings | 1909 |
+| committed recordings | 1912 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 837 |
 | of those, reached only where this cannot name the family | 3 |
@@ -391,12 +391,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 278 |
-| committed recordings | 1909 |
+| committed recordings | 1912 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1400 |
-| cases whose Metal answer is `metal_run` | 1795 |
+| cases running a committed shader fixture | 1403 |
+| cases whose Metal answer is `metal_run` | 1798 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 28 |
@@ -412,7 +412,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1998 |
 | distinct selectors the leg sends | 701 |
 | of those, resolved to an item of the coverage map | 681 |
-| oracles the recordings name | `apple-m3-max` ×1909 |
+| oracles the recordings name | `apple-m3-max` ×1912 |
 
 ## By family
 
@@ -475,7 +475,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `depth_texel_reads` | 1 | 1 | 0 | every field | 49 |
 | `device_queries` | 6 | 6 | 3 | every field | 4 |
 | `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 143 |
-| `draw_facts` | 10 | 10 | 0 | every field | 0 |
+| `draw_facts` | 13 | 13 | 0 | every field | 0 |
 | `draw_state_changes` | 1 | 1 | 0 | every field | 145 |
 | `drawn_words` | 4 | 4 | 0 | every field | 126 |
 | `dynamic_libraries` | 3 | 3 | 3 | nothing | 9 |
