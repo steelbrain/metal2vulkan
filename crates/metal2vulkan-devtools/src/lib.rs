@@ -58,29 +58,48 @@ mod tests;
 /// A 32 KiB threadgroup array live across two masked half4 sums.
 pub const FULL_ARENA: &str = include_str!("full_arena.ll");
 
-/// The workspace's root (read-only), as the test runner names it as a test runs: two levels above
-/// the manifest directory it names (`cargo test` and `cargo nextest` name the test's crate,
+/// The workspace's root (read-only), found as the program runs: two levels above the manifest
+/// directory the test runner names (`cargo test` and `cargo nextest` name the test's crate,
 /// `crates/<name>`; a run of a nextest archive on another machine names it in that machine's
-/// checkout, `--workspace-remap`) where that root holds the validation crate's fixtures, else above
-/// this crate as it was built (a binary run outside cargo, which names no manifest directory).
+/// checkout, `--workspace-remap`), else, for a binary run outside cargo, which names none, the
+/// nearest directory above the binary, then the nearest at or above the working directory. Each is
+/// taken only where it holds the validation crate's fixtures.
 /// Tests, and the validation library's paths to committed files (its profiles, corpus and lists),
 /// read the checkout through it and the helpers on it ([`validation_dir`], [`fixtures_dir`],
-/// [`engine_dir`]), never through a path the build baked in (`env!("CARGO_MANIFEST_DIR")`), which
-/// names the build machine's checkout.
+/// [`engine_dir`]), never through a path the build baked in. A baked path names the build machine's
+/// checkout, and it is an input of the crate's compile: a compiler cache then finds neither this
+/// crate nor any that links it in another worktree.
+///
+/// # Panics
+///
+/// Where none of the three lies in a checkout.
 pub fn workspace_dir() -> PathBuf {
-    let root = |manifest: &Path| {
-        manifest
-            .parent()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-    };
-    let running = std::env::var_os("CARGO_MANIFEST_DIR")
-        .and_then(|manifest| root(Path::new(&manifest)))
-        .filter(|root| root.join(VALIDATION).join(FIXTURES).is_dir());
-    running.unwrap_or_else(|| {
-        root(Path::new(env!("CARGO_MANIFEST_DIR")))
-            .expect("the dev-tools crate lies in the workspace's crates/")
-    })
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let program = std::env::current_exe().ok();
+    let working = std::env::current_dir().ok();
+    find_workspace(manifest.as_deref(), program.as_deref(), working.as_deref()).unwrap_or_else(
+        || {
+            panic!(
+                "no metal2vulkan checkout above the manifest directory ({manifest:?}), the program \
+                 ({program:?}) or the working directory ({working:?}): run it from a checkout"
+            )
+        },
+    )
+}
+
+/// [`workspace_dir`]'s search, over the directories it reads from the process.
+fn find_workspace(
+    manifest: Option<&Path>,
+    program: Option<&Path>,
+    working: Option<&Path>,
+) -> Option<PathBuf> {
+    let holds = |root: &&Path| root.join(VALIDATION).join(FIXTURES).is_dir();
+    let above = |path: &Path| path.ancestors().find(holds).map(Path::to_path_buf);
+    (manifest.and_then(Path::parent).and_then(Path::parent))
+        .filter(holds)
+        .map(Path::to_path_buf)
+        .or_else(|| program.and_then(above))
+        .or_else(|| working.and_then(above))
 }
 
 /// The validation crate, relative to the workspace.

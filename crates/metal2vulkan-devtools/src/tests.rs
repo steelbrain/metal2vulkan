@@ -3,15 +3,15 @@
 use std::path::{Path, PathBuf};
 
 /// The trees whose tests a nextest archive carries from the machine that built it to one that runs
-/// them: every crate's sources and integration tests but this one's, whose own library holds the
-/// reader.
-const CARRIED: [&str; 11] = [
+/// them: every crate's sources and integration tests, this one's among them.
+const CARRIED: [&str; 12] = [
     "crates/metal2vulkan/src",
     "crates/metal2vulkan/tests",
     "crates/metal2vulkan-air/src",
     "crates/metal2vulkan-air/tests",
     "crates/metal2vulkan-conformance/src",
     "crates/metal2vulkan-conformance/tests",
+    "crates/metal2vulkan-devtools/src",
     "crates/metal2vulkan-harness/src",
     "crates/metal2vulkan-harness/tests",
     "crates/metal2vulkan-runtime/src",
@@ -30,12 +30,13 @@ fn sources(path: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `env!("CARGO_MANIFEST_DIR")` is the directory the test binary was built in. A carried archive
+/// `env!` of `CARGO_MANIFEST_DIR` is the directory the test binary was built in. A carried archive
 /// runs where that directory does not exist, so a test that reads a fixture, a committed case, a
 /// profile or a source file by it fails there ("No such file or directory"), or finds nothing to
 /// read. The carried trees read the checkout through [`crate::workspace_dir`] and the helpers on it,
 /// which take the directory the test runner names as the test runs; this lists every baked site
-/// left, as `file:line`.
+/// left, as `file:line`. One in this crate also makes every crate that links it compile again in
+/// each new worktree, as the path is an input of its compile.
 #[test]
 fn the_carried_tests_read_the_checkout_where_the_runner_names_it() {
     let root = crate::workspace_dir();
@@ -64,6 +65,39 @@ fn the_carried_tests_read_the_checkout_where_the_runner_names_it() {
         baked.len(),
         baked.join("\n")
     );
+}
+
+/// The checkout is the runner's where it names one, else the program's, else the working
+/// directory's, and none where no directory holds the fixtures.
+#[test]
+fn the_checkout_is_found_from_the_runner_then_the_program_then_the_working_directory() {
+    let scratch = crate::scratch::Owned::made("find-workspace").unwrap();
+    let tree = |name: &str| {
+        let root = scratch.path().join(name);
+        std::fs::create_dir_all(root.join(crate::VALIDATION).join(crate::FIXTURES)).unwrap();
+        root
+    };
+    let (named, built, stood) = (tree("named"), tree("built"), tree("stood"));
+    let elsewhere = scratch.path().join("elsewhere/crates/other");
+    let manifest = named.join("crates/metal2vulkan");
+    let program = built.join("target/debug/deps/program");
+    let working = stood.join("crates");
+    let find = crate::find_workspace;
+    assert_eq!(
+        find(Some(&manifest), Some(&program), Some(&working)),
+        Some(named)
+    );
+    // Another workspace's runner names a directory that is no checkout of this one.
+    assert_eq!(
+        find(Some(&elsewhere), Some(&program), Some(&working)),
+        Some(built)
+    );
+    assert_eq!(
+        find(None, Some(&elsewhere), Some(&working)),
+        Some(stood.clone())
+    );
+    assert_eq!(find(None, None, Some(&stood)), Some(stood));
+    assert_eq!(find(Some(&elsewhere), Some(&elsewhere), None), None);
 }
 
 /// The driver-bug repro's shaders (`examples/pipeline_library_repro/shaders.rs`), as the program
