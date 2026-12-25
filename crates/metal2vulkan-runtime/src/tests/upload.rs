@@ -57,7 +57,7 @@ mod on_device {
         TextureDescriptor, TexturePlace, TextureType,
     };
     use std::sync::atomic::Ordering;
-    use std::sync::{Arc, Barrier};
+    use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -652,7 +652,7 @@ mod on_device {
 
     /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit go
     /// in the submission that carries the next commit, not in that of the one before, though the
-    /// submit thread, parked in a scheduled handler, has not taken that one by the calls. The first
+    /// submit thread, paused, has not taken that one by the calls. The first
     /// command buffer copies out the texture's bytes from before the later call, the next its bytes
     /// after it, and the new texture's move home completes with the next one's submission.
     #[test]
@@ -674,24 +674,12 @@ mod on_device {
             let texture = (device.new_texture(&square(side), Some(4096)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
-            // A command buffer of another queue, with nothing for the GPU, whose scheduled handler
-            // parks the submit thread until the calls are made.
-            let park = Arc::new(Barrier::new(2));
-            let parked = device.new_command_queue(1).expect("a queue");
-            let parked = parked.command_buffer().expect("a command buffer");
-            let gate = Arc::clone(&park);
-            (parked.add_scheduled_handler(move |_: &CommandBuffer| {
-                gate.wait();
-                gate.wait();
-            }))
-            .expect("a handler");
-
             replace(name, &texture, side, 0xA1);
             let before = core.work.ready_point();
             let first = queue.command_buffer().expect("a command buffer");
             copy_out(name, &first, &texture, side, &first_out);
-            parked.commit().expect("a commit");
-            park.wait();
+            core.work.pause();
+            let resume = Resume(&core.work);
             first.commit().expect("a commit");
             // After the commit, the first command buffer not yet taken.
             replace(name, &texture, side, 0xB2);
@@ -703,7 +691,7 @@ mod on_device {
                 CommandBufferStatus::Committed,
                 "{name}: the submit thread has not taken the first command buffer"
             );
-            park.wait();
+            drop(resume);
             finished(name, &first);
             let next = queue.command_buffer().expect("a command buffer");
             copy_out(name, &next, &texture, side, &next_out);
@@ -739,9 +727,7 @@ mod on_device {
                 bytes_of(&next_out) == vec![0xB2; len as usize],
                 "{name}: the next command buffer reads the bytes of the later call"
             );
-            drop((
-                first, next, parked, queue, made, texture, first_out, next_out,
-            ));
+            drop((first, next, queue, made, texture, first_out, next_out));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
@@ -961,11 +947,10 @@ mod on_device {
         });
     }
 
-    /// A `get_bytes` whose copy is flushed while the submit thread runs a scheduled handler, after
-    /// its pass, and then a quiesce from that handler: the submit thread submits what is ready
-    /// before it ends ([`Device::quiesce`]), the copy among it, so the call returns the texture's
-    /// bytes. The command buffer whose handler it is waits for room in its queue, so its handler
-    /// runs once the pass that staged it is done.
+    /// A `get_bytes` whose copy is flushed while a scheduled handler runs, the submit thread paused,
+    /// and then a quiesce from that handler: the submit thread submits what is ready before it ends
+    /// ([`Device::quiesce`]), the copy among it, so the call returns the texture's bytes. The command
+    /// buffer whose handler it is waits for room in its queue.
     #[test]
     fn every_device_ends_a_read_flushed_before_a_quiesce_in_a_scheduled_handler() {
         use std::sync::mpsc::channel;
@@ -985,6 +970,8 @@ mod on_device {
                 let (answered, answer) = channel();
                 let quiescing = device.clone();
                 (held.add_scheduled_handler(move |_| {
+                    // The flush waits for the submit thread until the quiesce ends the pause.
+                    quiescing.core().work.pause();
                     let _ = entered.send(());
                     let deadline = Instant::now() + PATIENCE;
                     while !quiescing.core().work.flushing() && Instant::now() < deadline {
@@ -1028,12 +1015,12 @@ mod on_device {
     /// A texture's image that the upload of its move home holds past the texture's release goes by
     /// the release's own mark (`crate::reaching`), the commits made by then, not by the
     /// commits made by the time that upload retires. Each command buffer is of a queue of its own,
-    /// and each fills four bytes of a Shared buffer, so each takes a submission. The first's completed
-    /// handler holds the completion thread. A new Private texture's zeroing upload goes with the
-    /// carrier, the next commit, whose scheduled handler marks the upload taken; the texture, at an
+    /// and each fills four bytes of a Shared buffer, so each takes a submission. The completion
+    /// side's rounds are held (`Done::hold_rounds`). A new Private texture's zeroing upload goes with
+    /// the carrier, the next commit, whose submission marks the upload taken; the texture, at an
     /// index, is released then, under the carrier. A later command buffer is held between its close and its
-    /// submission by its scheduled handler, so the last submission made is the later one's and
-    /// cannot complete. Once the completion thread goes on, the carrier's submission retires with
+    /// submission at a gate (`GateAt::Submitting`), so the last submission made is the later one's and
+    /// cannot complete. Once the rounds go on, the carrier's submission retires with
     /// its upload, and the image goes while the later one is held: the release's mark answers the
     /// carrier's submission, which completed.
     #[test]
@@ -1047,9 +1034,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let bytes = (device.new_buffer(block.id, 0, 4096, None))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let queues: Vec<_> = (0..3)
-                .map(|_| device.new_command_queue(1).expect("a queue"))
-                .collect();
+            let queues = [(); 2].map(|()| device.new_command_queue(1).expect("a queue"));
             let filling = |queue: &crate::CommandQueue, at: u64| {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
@@ -1058,17 +1043,7 @@ mod on_device {
                 encoder.end_encoding();
                 command_buffer
             };
-            // The completion thread holds in the first's completed handler until `resume` drops.
-            let (entered, inside) = channel::<()>();
-            let (resume, parked) = channel::<()>();
-            let first = filling(&queues[0], 0);
-            (first.add_completed_handler(move |_| {
-                let _ = entered.send(());
-                let _ = parked.recv();
-            }))
-            .expect("a completed handler");
-            first.commit().expect("a commit");
-            (inside.recv_timeout(PATIENCE)).expect("the first's completed handler");
+            let rounds = device.core().done.hold_rounds();
             let live = counters.gauges().textures;
             let cleared = counters.metrics().texture_clear_bytes;
             let mut d =
@@ -1076,33 +1051,24 @@ mod on_device {
             d.storage_mode = StorageMode::Private;
             let texture =
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let carrier = filling(&queues[1], 1);
-            let (taken, carried) = channel::<()>();
-            (carrier.add_scheduled_handler(move |_| {
-                let _ = taken.send(());
-            }))
-            .expect("a scheduled handler");
+            let carrier = filling(&queues[0], 1);
             carrier.commit().expect("a commit");
-            (carried.recv_timeout(PATIENCE)).expect("the carrier's scheduled handler");
+            within("the carrier's submission", || {
+                device.core().done.command_buffers_in_flight() == 1
+            });
             drop(texture);
-            // The later one's scheduled handler holds the submit thread past its close until `go`
-            // drops.
-            let later = filling(&queues[2], 2);
+            // The gate holds the submit thread past the later one's close until `go` drops.
+            let later = filling(&queues[1], 2);
             let (entered, inside) = channel::<()>();
             let (go, held) = channel::<()>();
-            (later.add_scheduled_handler(move |_| {
-                let _ = entered.send(());
-                let _ = held.recv();
-            }))
-            .expect("a scheduled handler");
+            (device.core().pool).gate(crate::memory::GateAt::Submitting, (entered, held));
             later.commit().expect("a commit");
-            (inside.recv_timeout(PATIENCE)).expect("the later's scheduled handler");
+            (inside.recv_timeout(PATIENCE)).expect("the later one at its gate");
             // The carrier's submission, which records its upload's moves home off the work lock,
             // went before the later one's close.
             let zeroed = counters.metrics().texture_clear_bytes - cleared;
             assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
-            drop(resume);
-            finished(name, &first);
+            drop(rounds);
             finished(name, &carrier);
             within("the image under the later submission", || {
                 let gauges = counters.gauges();
@@ -1119,7 +1085,7 @@ mod on_device {
                 "upload held image: {name}: an image of {zeroed} zeroed bytes its upload held past \
                  its release went under a later submission"
             );
-            drop((first, carrier, later, queues, bytes));
+            drop((carrier, later, queues, bytes));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

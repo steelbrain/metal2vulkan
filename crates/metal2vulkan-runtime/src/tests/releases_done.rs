@@ -4,14 +4,14 @@
 //! block-maker thread has freed it and run its release; and a texture's image that an upload holds
 //! past the texture's release counts until the upload retired and the image is freed. Each thread is
 //! held while the test reads: the reaper in its look at the pipeline cache, the block-maker parked
-//! before its first work, the completion thread in a listener. So
+//! before its first work, the completion side with its rounds held. So
 //! a read of no release waiting with no command buffer live, which the harness's churn rows and
 //! the replay player's settled reads take for every release done, comes after the frees.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::memory::MakerTest;
-    use crate::tests::command::on_device::{shared_event, within, Release as Unpark, PATIENCE};
+    use crate::tests::command::on_device::{within, Release as Unpark};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
     use crate::tests::skips::skipped;
@@ -19,7 +19,6 @@ mod on_device {
         Device, DeviceOptions, IndexClass, PixelFormat, StorageMode, TextureDescriptor, TextureType,
     };
     use std::sync::atomic::Ordering;
-    use std::sync::mpsc::channel;
     use std::sync::{Arc, Barrier};
 
     /// The reaper held in its look at the pipeline cache until this drops, so a failed assertion
@@ -99,9 +98,9 @@ mod on_device {
     }
 
     /// A texture released while the upload of its move home, complete on the GPU, still holds its
-    /// image: the completion thread, held in a listener, has not retired the upload, so the image
+    /// image: no round runs (`Done::hold_rounds`), so none has retired the upload, so the image
     /// lives and the textures gauge counts it, and with no command buffer live and the reaper
-    /// through every job given it, its release counts as waiting. Let go, the thread retires the
+    /// through every job given it, its release counts as waiting. Let go, a round retires the
     /// upload, and the image and its release leave the gauges together.
     #[test]
     fn every_device_counts_an_image_its_upload_still_holds_as_a_release_waiting() {
@@ -114,17 +113,7 @@ mod on_device {
             let (core, counters) = (device.core(), device.counters());
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let (entered, inside) = channel::<()>();
-            let (resume, parked) = channel::<()>();
-            let event = shared_event(&device);
-            event
-                .notify_listener(1, move |_| {
-                    let _ = entered.send(());
-                    let _ = parked.recv();
-                })
-                .expect("a listener");
-            event.set_signaled_value(1);
-            (inside.recv_timeout(PATIENCE)).expect("the listener");
+            let rounds = core.done.hold_rounds();
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
             d.storage_mode = StorageMode::Private;
@@ -148,14 +137,14 @@ mod on_device {
                 before.releases_waiting + 1,
                 "{name}: the release of an image its upload holds"
             );
-            drop(resume);
+            drop(rounds);
             within("the image's free", || {
                 let gauges = counters.gauges();
                 gauges.textures + 1 == before.textures
                     && gauges.releases_waiting == before.releases_waiting
             });
             println!("releases_done: {name}: an image its upload held counted as waiting");
-            drop((event, device));
+            drop(device);
         }
     }
 

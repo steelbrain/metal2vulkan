@@ -332,14 +332,14 @@ pub enum Refusal {
     /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
     /// twins of a texture in place over host memory's import, whose make waits for the submission
     /// that carries its restore).
-    /// Refused on every device. Both kinds of handler run on the submit thread and each call may wait
-    /// for that thread to submit. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
+    /// Refused on every device: each call may wait for the submit thread or for the completion side,
+    /// one of whose threads the handler runs on. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
     /// `cross_queue_handler_waits`, 10 runs a case), a scheduled handler that waits for another
     /// queue's completed handler holds neither queue back, and one queue's handlers run one at a
     /// time, on one thread.
     ///
-    /// Basis: ours (the consumer's scheduled and submitted handlers run on the submit thread.
-    /// A guest's scheduled handler runs in the guest).
+    /// Basis: ours (a refusal of the runtime's, not Metal's. A guest's scheduled handler runs in the
+    /// guest).
     InScheduledHandler,
     /// A wait, in a handler or a listener, for what the runtime thread that runs it would have to
     /// do first, so it would never end: on the completion thread (a completed handler or a
@@ -3990,7 +3990,7 @@ impl fmt::Display for Refusal {
             ),
             Refusal::Committed => f.write_str("the command buffer is already committed"),
             Refusal::InScheduledHandler => f.write_str(
-                "this handler runs on the submit thread, and this call may wait for it",
+                "this call may wait for the runtime's own threads, one of which runs this handler",
             ),
             Refusal::WaitOnOwnThread => f.write_str(
                 "this wait, in a handler or a listener, waits for what its own thread does next",

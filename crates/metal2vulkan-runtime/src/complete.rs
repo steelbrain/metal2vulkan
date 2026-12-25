@@ -2,18 +2,34 @@
 //! their completed handlers, follows the event signals submitted and runs listeners, and ends the
 //! work in flight at a loss, a round at a time ([`round`]).
 //!
-//! **Two threads, one round at a time.** The completion thread ([`run`]) waits for one thing at a
-//! time: with work in flight, for the progress semaphore to reach the oldest of it, the one
-//! semaphore of its one `vkWaitSemaphores`; with none, for a change on the host. A wait for any
-//! of several semaphores could end for either, but a driver with no such wait of its own spins in
-//! it (Mesa's common runtime does), for as long as the GPU has work. So a change
-//! the host makes while that thread waits on the GPU (a listener a host value reaches, a command
-//! buffer that ends with nothing in flight, a loss) is the host thread's ([`run_host`]): it sleeps
-//! until one comes, runs the rounds it asks for, and sleeps again. A thread runs a round only as it
-//! holds [`Done::rounds`], so rounds, and the handlers and listeners they run, follow one another
-//! as on one thread: a round retires what the GPU completed, in commit order, before it runs a
-//! listener, whichever thread it is on. Elsewhere "the completion thread" stands for the one that
-//! runs the round.
+//! **One thread leads.** The thread that leads ([`lead`]) waits for one thing at a time: with work in
+//! flight, for the progress semaphore to reach the oldest of it, the one semaphore of its one
+//! `vkWaitSemaphores`; with none, for a change on the host. A wait for any of several semaphores
+//! could end for either, but a driver with no such wait of its own spins in it (Mesa's common
+//! runtime does), for as long as the GPU has work. So a change the host makes while that thread
+//! waits on the GPU (a listener a host value reaches, a scheduled handler, a command buffer that
+//! ends with nothing in flight, a loss) is a standby's ([`stand_by`]): it sleeps until one comes,
+//! runs the rounds it asks for, and sleeps again. The completion thread ([`run`]) begins as the
+//! one that leads and the host thread ([`run_host`]) as the standby.
+//!
+//! **A round, and the lines.** A round takes what is due under [`Done::rounds`], in order: scheduled
+//! handlers as the submit thread handed them over, command buffers as the GPU completed them, in
+//! commit order, then listeners. The lock is let go while the program's code runs, so any thread
+//! may take what is due next. What keeps a queue's handlers one at a time and in order is its line
+//! ([`Line`]): while one of them runs, whatever else of the queue comes due is put behind it, and
+//! the thread it runs on goes on with that as it returns. The device's listeners are one line too.
+//! So a handler that does not return holds back its own line alone. A line stands only while a
+//! handler runs, and a command buffer without a handler, of a queue without a line, makes none.
+//!
+//! **A handler that stays.** The thread that leads runs handlers itself, so none waits for another
+//! thread to wake; while it is inside one it neither waits on the GPU nor takes what is due. Where
+//! something may be held back so (more is due or in flight as the handler begins, or comes during
+//! it), a standby is woken for one timed wait of [`STAYS`], and where the same handler still runs
+//! as that ends, the standby leads from then on ([`Done::lead`]). The thread the handler was on
+//! ends that queue's line as it returns, and stands by. A thread that goes into a handler with no
+//! standby left starts one, so there is always one while handlers run, up to
+//! [`COMPLETION_THREADS`]; past that a handler that stays holds back what is behind it (the
+//! runtime's README, Known gaps). A standby ends once another has slept beside it for [`SPARE`].
 //!
 //! **What a value seen on the host means.** A retirement, a host read of bytes the GPU wrote, a
 //! value the guest sees that a GPU signal raised, and a free are gated by a host wait on the
@@ -46,8 +62,10 @@
 //! where a command buffer the wait reported complete lacks the timestamps its work writes.
 
 use crate::capture::CopyIn;
-use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handlers, Pending};
-use crate::counters::{Gauge, Metric, HANDLER_STEPS};
+use crate::command::{
+    self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handler, Handlers, Pending,
+};
+use crate::counters::{os_thread_id, Counters, Gauge, Metric, HANDLER_STEPS};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::event::{EventInner, Listener};
@@ -58,7 +76,7 @@ use crate::submit::{Ended, Finished, Unsignalled, Upload, UPLOADS_KEPT};
 use crate::times::{self, Calibration, Pair, Spans};
 use ash::vk;
 use std::collections::VecDeque;
-use std::sync::atomic::{fence, AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -72,6 +90,18 @@ pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 /// off (NVIDIA's; the runtime's README, Known gaps). Work that runs longer than this takes one
 /// command buffer that does no work behind it for each.
 const LOSS_ASK: Duration = Duration::from_secs(5);
+
+/// How long a handler runs on the thread that leads before a standby leads in its place, at most
+/// twice this: the module doc. Long beside the handlers of a program that hands work on, short
+/// beside a wait someone notices.
+pub(crate) const STAYS: Duration = Duration::from_millis(10);
+
+/// The most threads of the completion side: as many handlers may stay inside at once, but one, and
+/// every other queue's go on.
+pub(crate) const COMPLETION_THREADS: u32 = 64;
+
+/// How long a standby sleeps beside another before it ends.
+const SPARE: Duration = Duration::from_secs(1);
 
 /// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the driver
 /// answers it `VK_ERROR_DEVICE_LOST`, after which nothing is pending (Lost Device: "a return value
@@ -103,16 +133,30 @@ pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk:
     }
 }
 
-/// The completion side: what its two threads have to do, and the device's progress semaphore.
+/// The completion side: what its threads have to do, and the device's progress semaphore.
 pub(crate) struct Done {
-    /// What a round carries to the next one, held by the thread that runs one, handlers and
-    /// listeners included. Taken before `state`, never under it.
+    /// What is due and what a round carries to the next one, held by the thread that runs one but
+    /// while the program's code runs. Taken before `state`, never under it.
     rounds: Mutex<Rounds>,
     state: Mutex<DoneState>,
-    /// Wakes the completion thread while it waits on the host.
+    /// Wakes the thread that leads while it waits on the host.
     changed: Condvar,
-    /// Wakes the host thread, once `DoneState::asked` or `DoneState::over` is set.
+    /// Wakes a standby, once `DoneState::asked`, `Done::watch` or `DoneState::over` is set.
     asked: Condvar,
+    /// Which thread leads, and whether it is inside a handler: odd while it is. Only the thread
+    /// that leads makes it odd, and whoever makes it even again leads: that thread as its handler
+    /// returns, or the standby that takes its place, one exchange either way.
+    lead: AtomicU64,
+    /// The standbys asleep, written under `state`.
+    standing: AtomicU32,
+    /// The completion side's threads.
+    threads: AtomicU32,
+    /// A standby is to look, [`STAYS`] from now, whether the handler the thread that leads is
+    /// inside is still the same.
+    watch: AtomicBool,
+    /// How many times something was handed to the completion side, written under `state`: a thread
+    /// that goes into a handler finds what came since it last read the state.
+    handed: AtomicU64,
     /// Each batch signals its value when it completes.
     pub(crate) progress: vk::Semaphore,
     /// The highest progress value handed over ([`Done::submitted`]) that the completion thread has
@@ -126,6 +170,9 @@ pub(crate) struct Done {
     /// can be above every value the GPU was given to signal, never below one: [`judge`] is then
     /// the more lenient, and takes no live device for a lost one.
     submitted: AtomicU64,
+    /// For the device tests: the timed waits a standby began to watch a handler ([`Done::watch`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    watches: AtomicU64,
     /// For the device tests: the step of its round the completion thread last entered
     /// ([`Done::enter`], [`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -137,6 +184,8 @@ pub(crate) struct Done {
 }
 
 struct DoneState {
+    /// Scheduled and submitted handlers to run, in the order the submit thread came to them.
+    told: Vec<Told>,
     /// Work submitted, by progress value: each retires once the progress semaphore reaches it.
     flight: VecDeque<Retiree>,
     /// Command buffers that ended without anything in flight: they retire at once.
@@ -146,12 +195,16 @@ struct DoneState {
     /// Events whose listeners a host value may reach.
     fire: Vec<Arc<EventInner>>,
     waiting: Waiting,
-    /// The host thread has a round to run: a change came while the completion thread waited on the
-    /// GPU ([`Done::wake`]).
+    /// A standby has a round to run: a change came while the thread that leads waited on the GPU or
+    /// was inside a handler ([`Done::wake`]).
     asked: bool,
-    /// The completion thread has ended, and the host thread ends too: nothing takes `fire` any
-    /// more.
+    /// A standby sleeps the timed wait `Done::watch` asked for.
+    watching: bool,
+    /// The thread that led has ended, and every standby ends too: nothing takes `fire` any more.
     over: bool,
+    /// The ids of the completion side's threads that found no slot of `Gauges::threads` free
+    /// ([`Done::joins`]).
+    slotless: Vec<u64>,
     /// A value the counter read and the host wait then reported not reached: the next GPU wait is
     /// for it, so the thread sleeps until the wait agrees rather than reading the counter again.
     behind: Option<u64>,
@@ -173,7 +226,16 @@ struct DoneState {
     waits_for: u64,
 }
 
-/// Where the completion thread waits.
+/// Handlers the submit thread hands to the completion side ([`Done::tell`]).
+pub(crate) enum Told {
+    /// A command buffer scheduled whose status or handlers its queue's line gives
+    /// (`command::run_scheduled`).
+    Scheduled(Arc<CbInner>, Vec<Handler>),
+    /// Its submitted handlers.
+    Submitted(Arc<CbInner>, Vec<Handler>),
+}
+
+/// Where the thread that leads waits.
 #[derive(Clone, Copy)]
 enum Waiting {
     /// It does not: it reads the state before it next waits.
@@ -365,13 +427,16 @@ impl Done {
         Ok(Done {
             rounds: Mutex::new(Rounds::new()),
             state: Mutex::new(DoneState {
+                told: Vec::new(),
                 flight: VecDeque::new(),
                 ended: Vec::new(),
                 watched: Vec::new(),
                 fire: Vec::new(),
                 waiting: Waiting::Not,
                 asked: false,
+                watching: false,
                 over: false,
+                slotless: Vec::new(),
                 behind: None,
                 stop: false,
                 lost: false,
@@ -383,10 +448,17 @@ impl Done {
             }),
             changed: Condvar::new(),
             asked: Condvar::new(),
+            lead: AtomicU64::new(0),
+            standing: AtomicU32::new(0),
+            threads: AtomicU32::new(0),
+            watch: AtomicBool::new(false),
+            handed: AtomicU64::new(0),
             progress,
             completed: AtomicU64::new(0),
             confirmed: AtomicU64::new(0),
             submitted: AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            watches: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             step: Mutex::new("none yet".to_owned()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -414,9 +486,16 @@ impl Done {
         self.completed.load(Ordering::SeqCst)
     }
 
-    /// Whether the completion thread waits on the GPU.
+    /// Whether the thread that leads waits on the GPU.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn waits_on_gpu(&self) -> bool {
         matches!(self.lock().waiting, Waiting::Gpu)
+    }
+
+    /// Whether the thread that leads waits on the GPU or is inside a handler, so a round is a
+    /// standby's.
+    fn away(&self) -> bool {
+        matches!(self.lock().waiting, Waiting::Gpu) || self.lead.load(Ordering::SeqCst) & 1 == 1
     }
 
     /// Waits on the calling thread, up to `limit`, until progress `value` is reached, and confirms
@@ -532,6 +611,25 @@ impl Done {
         *lock(&self.step) = step;
     }
 
+    /// For the device tests: how many times a standby watched a handler for [`STAYS`].
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn watches(&self) -> u64 {
+        self.watches.load(Ordering::SeqCst)
+    }
+
+    /// For the device tests: no round begins, nor goes on past the handler it is in, until what this
+    /// answers drops: the completion side as a host that runs its threads late leaves it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_rounds(&self) -> MutexGuard<'_, Rounds> {
+        lock(&self.rounds)
+    }
+
+    /// For the device tests: whether the thread that leads is inside a handler.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn inside_one(&self) -> bool {
+        self.lead.load(Ordering::SeqCst) & 1 == 1
+    }
+
     /// For the device tests: the progress value the completion thread waits on the GPU for, where
     /// it does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -622,13 +720,26 @@ impl Done {
         )
     }
 
-    /// Has a round run for a change of the state: the completion thread's where it waits on the
-    /// host or waits for nothing, as it reads the state before it next waits, and the host
-    /// thread's where the completion thread waits on the GPU, which nothing but the GPU ends. With
+    /// Has a round run for a change of the state: by the thread that leads where it waits on the host
+    /// or waits for nothing, as it reads the state before it next waits, and by a standby where that
+    /// thread waits on the GPU, which nothing but the GPU ends, or is inside a handler. With
     /// `flight_only` (the change is only more work in flight, or what is seen complete no earlier
-    /// than the work that thread waits for) such a wait needs no round: its end brings one.
+    /// than the work that thread waits for) a wait on the GPU needs no round, its end brings one,
+    /// and a handler is watched ([`watch`](Self::watch)), as nobody waits for that work while
+    /// it runs.
     fn wake(&self, state: &mut DoneState, flight_only: bool) {
+        // Before `lead` is read, as a thread that goes into a handler makes that odd before it reads
+        // this: one of the two finds the other.
+        let handed = self.handed.load(Ordering::Relaxed);
+        self.handed.store(handed + 1, Ordering::SeqCst);
+        let inside = || self.lead.load(Ordering::SeqCst) & 1 == 1;
         match state.waiting {
+            Waiting::Not if inside() => {
+                state.asked |= !flight_only;
+                if !self.watch.swap(true, Ordering::SeqCst) || !flight_only {
+                    self.asked.notify_one();
+                }
+            }
             Waiting::Not => {}
             Waiting::Host => {
                 state.waiting = Waiting::Not;
@@ -640,6 +751,92 @@ impl Done {
                 self.asked.notify_one();
             }
         }
+    }
+
+    /// Runs `run`, the program's code, with no lock held; `leads` says whether this thread leads,
+    /// and is answered again as `run` returned: a standby may lead in its place by then. Where
+    /// something may be held back meanwhile (`wary`), a standby watches.
+    fn inside(&self, core: &Arc<Core>, leads: bool, wary: Wary, run: impl FnOnce()) -> bool {
+        let mut at = 0;
+        if leads {
+            at = self.lead.load(Ordering::Relaxed) + 1;
+            self.lead.store(at, Ordering::SeqCst);
+        }
+        if self.standing.load(Ordering::SeqCst) == 0 {
+            crate::device::stand_by(core);
+        }
+        let held = || wary.more || self.handed.load(Ordering::SeqCst) != wary.heard;
+        // Under the lock, so a standby between its look at the state and its sleep is woken.
+        if !leads && wary.left {
+            let mut state = self.lock();
+            state.asked = true;
+            self.asked.notify_one();
+        } else if leads && held() && !self.watch.swap(true, Ordering::SeqCst) {
+            let state = self.lock();
+            self.asked.notify_one();
+            drop(state);
+        }
+        run();
+        leads
+            && (self.lead)
+                .compare_exchange(at, at + 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+    }
+
+    /// Counts one more thread of the completion side; false where there are [`COMPLETION_THREADS`].
+    pub(crate) fn one_more(&self, counters: &Counters) -> bool {
+        (self.threads)
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |threads| {
+                (threads < COMPLETION_THREADS).then_some(threads + 1)
+            })
+            .inspect(|_| counters.rise(Gauge::CompletionThreads))
+            .is_ok()
+    }
+
+    /// One thread of the completion side less.
+    pub(crate) fn one_less(&self, counters: &Counters) {
+        self.threads.fetch_sub(1, Ordering::SeqCst);
+        counters.fall(Gauge::CompletionThreads);
+    }
+
+    /// The calling thread, counted, joins the completion side. One that found no slot of
+    /// `Gauges::threads` free takes that of the next of the side's threads that ends
+    /// ([`leaves`](Self::leaves)), so the threads that stay are the ones listed.
+    fn joins(&self, counters: &Counters) {
+        let id = os_thread_id();
+        if !counters.has_slot(id) {
+            self.lock().slotless.push(id);
+        }
+    }
+
+    /// The calling thread leaves the completion side as it ends.
+    fn leaves(&self, counters: &Counters) {
+        let id = os_thread_id();
+        let mut state = self.lock();
+        match state.slotless.iter().position(|&other| other == id) {
+            Some(at) => {
+                state.slotless.swap_remove(at);
+            }
+            None => {
+                if let Some(next) = state.slotless.pop() {
+                    counters.slot_of(id, next);
+                }
+            }
+        }
+        drop(state);
+        self.one_less(counters);
+    }
+
+    /// From the submit thread: handlers it came to, in their order, each command buffer's before
+    /// the submission it is in is handed over ([`submitted`](Self::submitted)) or it is ended
+    /// ([`end_all`](Self::end_all)), so its completed handlers come behind them.
+    pub(crate) fn tell(&self, told: &mut Vec<Told>) {
+        if told.is_empty() {
+            return;
+        }
+        let mut state = self.lock();
+        state.told.append(told);
+        self.wake(&mut state, false);
     }
 
     /// Waits until the progress semaphore reaches `value`, or the device is lost by a call of
@@ -923,9 +1120,14 @@ impl Recycle {
 }
 
 impl Retiree {
-    /// Retires it, a command buffer by its `completion`. Answers what it gives back once the
-    /// round's handlers returned.
-    fn retire(self, core: &Core, completion: Completion<'_>) -> Recycle {
+    /// Retires it, a command buffer by its `completion`, but for its handlers and what comes after
+    /// them. What anything else gives back once the round's handlers returned joins `recycles`.
+    fn retire(
+        self,
+        core: &Core,
+        completion: Completion<'_>,
+        recycles: &mut Vec<Recycle>,
+    ) -> Option<command::Retired> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.done.enter(format!(
             "retiring {} of progress {}",
@@ -946,13 +1148,15 @@ impl Retiree {
                 stamps,
                 reaches: _,
             } => {
-                let recorder = command::retire(core, cb, gpu, handlers, error, stamps, completion);
-                Recycle { recorder }
+                return Some(command::retire(
+                    core, cb, gpu, handlers, error, stamps, completion,
+                ))
             }
-            Item::Upload(upload) => upload.answer(),
-            Item::CopyIn(copy_in) => copy_in.answer(),
-            Item::Part => Recycle::default(),
+            Item::Upload(upload) => recycles.push(upload.answer()),
+            Item::CopyIn(copy_in) => recycles.push(copy_in.answer()),
+            Item::Part => {}
         }
+        None
     }
 
     /// A completed command buffer's two timestamps, where it recorded both: the read does not
@@ -1019,6 +1223,7 @@ impl Retiree {
 
 /// The host times of a round of the completion thread's steps, which split each of its command
 /// buffers' spans from their GPU end to their handlers (`Metrics::gpu_end_to_handler_steps_nanos`).
+#[derive(Clone, Copy)]
 pub(crate) struct Round {
     /// The thread saw the round's completions.
     seen: u64,
@@ -1135,8 +1340,135 @@ fn reached_within(core: &Core, value: u64, limit: Duration) -> Result<bool, Devi
     }
 }
 
-/// What a round carries to the next, whichever thread runs it ([`Done::rounds`]).
-struct Rounds {
+/// What a thread that goes into a handler knows of the rest ([`Done::inside`]).
+#[derive(Clone, Copy)]
+struct Wary {
+    /// Something else is due or in flight.
+    more: bool,
+    /// Something is due of another line, which this thread leaves there: where it does not lead, the
+    /// thread that does may wait on the GPU for long, so another standby takes it.
+    left: bool,
+    /// [`Done::handed`] as the state was last read.
+    heard: u64,
+}
+
+/// What retires, with its timestamps where it wrote both, in the round that saw it complete.
+struct Retiring {
+    retiree: Retiree,
+    stamps: Option<(u64, u64)>,
+    round: Round,
+}
+
+/// A listener with the value it is told, the round's first where so marked.
+struct Hears {
+    listener: Listener,
+    value: u64,
+    first: bool,
+}
+
+/// Whose handlers run one at a time, in order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Of {
+    /// The queue at this address, which what is in its line keeps.
+    Queue(usize),
+    /// The device's listeners.
+    Listeners,
+}
+
+/// A queue one of whose handlers runs, or the listeners as one of them does, and what came due of
+/// it meanwhile, in its order.
+struct Line {
+    of: Of,
+    behind: VecDeque<Due>,
+}
+
+/// What waits in a line.
+enum Due {
+    Told(Told),
+    Retiring(Box<Retiring>),
+    Hears(Hears),
+}
+
+impl Told {
+    fn of(&self) -> Of {
+        let (Told::Scheduled(cb, _) | Told::Submitted(cb, _)) = self;
+        Of::queue(cb)
+    }
+}
+
+impl Retiring {
+    /// The line it takes its place in; None for what is no command buffer's.
+    fn of(&self) -> Option<Of> {
+        match &self.retiree.item {
+            Item::Command { cb, .. } => Some(Of::queue(cb)),
+            _ => None,
+        }
+    }
+}
+
+impl Of {
+    fn queue(cb: &CbInner) -> Of {
+        Of::Queue(Arc::as_ptr(&cb.queue) as usize)
+    }
+}
+
+/// The program's code due, once what comes before it under [`Done::rounds`] is done.
+enum Hand {
+    Told(Told),
+    Retired(Box<command::Retired>),
+    Listener(Listener, u64),
+}
+
+impl Hand {
+    /// The queue whose line it is in; None for a listener.
+    fn queue(&self) -> Option<Arc<QueueInner>> {
+        match self {
+            Hand::Told(Told::Scheduled(cb, _) | Told::Submitted(cb, _)) => Some(cb.queue.clone()),
+            Hand::Retired(retired) => Some(retired.queue().clone()),
+            Hand::Listener(..) => None,
+        }
+    }
+
+    /// Runs it. Answers what goes back once nothing more is due.
+    fn run(self, core: &Core) -> Recycle {
+        let recorder = match self {
+            Hand::Told(Told::Scheduled(cb, handlers)) => {
+                command::run_scheduled(cb, handlers);
+                None
+            }
+            Hand::Told(Told::Submitted(cb, handlers)) => {
+                command::run_submit_handlers(cb, handlers);
+                None
+            }
+            Hand::Retired(retired) => retired.hand_over(core),
+            Hand::Listener(listener, value) => {
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                core.done.enter(format!("a listener of the value {value}"));
+                command::run_handler(|| listener(value));
+                None
+            }
+        };
+        Recycle { recorder }
+    }
+}
+
+/// What is due, and what a round carries to the next, whichever thread runs it
+/// ([`Done::rounds`]).
+pub(crate) struct Rounds {
+    /// What the last round took and no thread has come to, each in its order, and these in this
+    /// one.
+    told: VecDeque<Told>,
+    retiring: VecDeque<Retiring>,
+    hearing: VecDeque<Hears>,
+    /// The lines that stand.
+    lines: Vec<Line>,
+    /// Work was in flight as the state was last read, and [`Done::handed`] then.
+    flying: bool,
+    heard: u64,
+    /// What goes back once nothing is due: the recorders of what retired, and the events the round
+    /// is done with.
+    recycles: Vec<Recycle>,
+    gone: Vec<Arc<EventInner>>,
     /// The pairing of the GPU's clock with the host's: on a device with clock calibration, read as
     /// the device starts and again at a completion once the period has passed since the last; on
     /// one without, taken at its first completion and again at a completion once the period has
@@ -1159,6 +1491,14 @@ struct Rounds {
 impl Rounds {
     fn new() -> Rounds {
         Rounds {
+            told: VecDeque::new(),
+            retiring: VecDeque::new(),
+            hearing: VecDeque::new(),
+            lines: Vec::new(),
+            flying: false,
+            heard: 0,
+            recycles: Vec::new(),
+            gone: Vec::new(),
             calibration: None,
             last_end: None,
             gapped: 0,
@@ -1166,34 +1506,229 @@ impl Rounds {
             spans: Spans::new(),
         }
     }
+
+    /// Whether nothing is due.
+    fn done(&self) -> bool {
+        self.told.is_empty() && self.retiring.is_empty() && self.hearing.is_empty()
+    }
+
+    /// Whether something is due that is not in the line `of`.
+    fn beside(&self, of: Of) -> bool {
+        self.told.iter().any(|told| told.of() != of)
+            || self
+                .retiring
+                .iter()
+                .any(|retiring| retiring.of() != Some(of))
+            || of != Of::Listeners && !self.hearing.is_empty()
+    }
+
+    /// The line `of`, where it stands.
+    fn line(&mut self, of: Of) -> Option<&mut Line> {
+        self.lines.iter_mut().find(|line| line.of == of)
+    }
+
+    /// Does what is due in its order up to the program's next code, which it answers with its line;
+    /// what has its place in a line that stands goes there.
+    fn next(&mut self, core: &Core) -> Option<(Of, Hand)> {
+        while let Some(told) = self.told.pop_front() {
+            let of = told.of();
+            if let Some(line) = self.line(of) {
+                line.behind.push_back(Due::Told(told));
+            } else if let Some(hand) = self.tell(told) {
+                return Some((of, hand));
+            }
+        }
+        while let Some(retiring) = self.retiring.pop_front() {
+            let of = retiring.of();
+            if let Some(line) = of.and_then(|of| self.line(of)) {
+                line.behind.push_back(Due::Retiring(Box::new(retiring)));
+            } else if let (Some(hand), Some(of)) = (self.retire(core, retiring), of) {
+                return Some((of, hand));
+            }
+        }
+        while let Some(hears) = self.hearing.pop_front() {
+            if let Some(line) = self.line(Of::Listeners) {
+                line.behind.push_back(Due::Hears(hears));
+            } else {
+                return Some((Of::Listeners, self.hear(core, hears)));
+            }
+        }
+        None
+    }
+
+    /// The next of the line `of`, once what ran of it returned: does what comes before the program's
+    /// code, and ends the line where nothing more is in it.
+    fn next_in(&mut self, of: Of, core: &Core) -> Option<Hand> {
+        loop {
+            let at = self.lines.iter().position(|line| line.of == of)?;
+            let Some(due) = self.lines[at].behind.pop_front() else {
+                self.lines.swap_remove(at);
+                return None;
+            };
+            let hand = match due {
+                Due::Told(told) => self.tell(told),
+                Due::Retiring(retiring) => self.retire(core, *retiring),
+                Due::Hears(hears) => Some(self.hear(core, hears)),
+            };
+            if hand.is_some() {
+                return hand;
+            }
+        }
+    }
+
+    /// Handlers told; a command buffer scheduled without one is told here, for its status alone.
+    fn tell(&mut self, told: Told) -> Option<Hand> {
+        match told {
+            Told::Scheduled(cb, handlers) if handlers.is_empty() => {
+                command::run_scheduled(cb, handlers);
+                None
+            }
+            told => Some(Hand::Told(told)),
+        }
+    }
+
+    /// A listener due. The GPU's writes before the signals the listeners see are the host's first:
+    /// the Shared memory the command buffers in flight may write is settled (`crate::coherence`).
+    fn hear(&mut self, core: &Core, hears: Hears) -> Hand {
+        if let (Some(coherence), true) = (&core.coherence, hears.first) {
+            coherence.signal_seen(core);
+        }
+        Hand::Listener(hears.listener, hears.value)
+    }
+
+    /// Retires what `retiring` holds, a command buffer that completed with its times, its stamps
+    /// placed on the host clock, up to its handlers, and all of it where it has none.
+    fn retire(&mut self, core: &Core, retiring: Retiring) -> Option<Hand> {
+        let Retiring {
+            retiree,
+            stamps,
+            round,
+        } = retiring;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some((start, end)) = stamps {
+            lock(&core.stands.stamped).push(times::Stamped { start, end });
+        }
+        if let Some((start, end)) = stamps {
+            // Retirees come in submission order: the first of a held group's command
+            // buffers with both timestamps starts the GPU's time behind it, from the
+            // latest end before it where the start is the later.
+            if retiree.held && retiree.last != self.gapped {
+                self.gapped = retiree.last;
+                if let Some(last) = self.last_end {
+                    let gap = core.ticks.span(last, start);
+                    core.counters.count_by(Metric::HeldStartGapNanos, gap);
+                }
+            }
+            if (self.last_end).is_none_or(|last| core.ticks.span(last, end) > 0) {
+                self.last_end = Some(end);
+            }
+        }
+        let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
+        let times = (stamps.zip(gpu_run)).zip(self.calibration.as_mut()).map(
+            |((stamps, run), calibration)| {
+                let within = (retiree.earliest_start(run), round.seen);
+                calibration.place(&core.ticks, stamps, within)
+            },
+        );
+        let early = retiree.value < retiree.last;
+        if !early {
+            for (queue, run) in self.deferred.drain(..) {
+                queue.ran(run);
+            }
+        } else if let (Item::Command { cb, .. }, Some(run)) = (&retiree.item, gpu_run) {
+            self.deferred.push((cb.queue.clone(), run));
+        }
+        let completion = Completion {
+            gpu_times: times,
+            gpu_run,
+            round: &round,
+            spans: &self.spans,
+            expects: !early,
+        };
+        let retired = retiree.retire(core, completion, &mut self.recycles);
+        // A command buffer's GPU span joins those the later ones' spans lie under.
+        if let Some(span) = times {
+            self.spans.push(span);
+        }
+        let retired = retired?;
+        if retired.calls() {
+            return Some(Hand::Retired(Box::new(retired)));
+        }
+        let recorder = retired.hand_over(core);
+        self.recycles.push(Recycle { recorder });
+        None
+    }
 }
 
-/// Ends the host thread as the completion thread ends, after its body, a handler's panic included,
-/// which left `DoneState::over` unset.
+/// Ends the standbys where the thread that leads unwinds, which left `DoneState::over` unset.
 struct Over<'a>(&'a Done);
 
 impl Drop for Over<'_> {
     fn drop(&mut self) {
-        self.0.lock().over = true;
-        self.0.asked.notify_one();
+        if std::thread::panicking() {
+            self.0.lock().over = true;
+            self.0.asked.notify_all();
+        }
     }
 }
 
-/// The completion thread, until it is stopped: rounds until one finds nothing to do, then one wait,
-/// on the GPU for the oldest work in flight, or on the host with none.
+/// The completion thread, until it is stopped: it leads first.
 pub(crate) fn run(core: Arc<Core>) {
+    core.done.one_more(&core.counters);
+    lock(&core.done.rounds).calibration = Calibration::read(&core);
+    serve(&core, true);
+}
+
+/// The host thread, until the completion side is stopped: it stands by first.
+pub(crate) fn run_host(core: Arc<Core>) {
+    core.done.one_more(&core.counters);
+    serve(&core, false);
+}
+
+/// A standby started for a handler that may stay (`crate::device::stand_by`, which counted it).
+pub(crate) fn run_standby(core: Arc<Core>) {
+    serve(&core, false);
+}
+
+/// A thread of the completion side, until that is stopped or this thread is not needed: it leads,
+/// or stands by.
+fn serve(core: &Arc<Core>, mut leads: bool) {
+    let _over = Over(&core.done);
+    core.done.joins(&core.counters);
+    loop {
+        if leads && lead(core) || !stand_by(core) {
+            return core.done.leaves(&core.counters);
+        }
+        leads = true;
+    }
+}
+
+/// What a round came to.
+enum Turn<'a> {
+    /// It did something, and more may have come since.
+    Did,
+    /// This thread led as the round began, and another does by now.
+    Led,
+    /// Nothing was due: the state it read, still locked, so no change comes between it and a wait of
+    /// the caller's, and whether a line stands.
+    Idle(MutexGuard<'a, DoneState>, bool),
+}
+
+/// Leads: rounds until one finds nothing to do, then one wait, on the GPU for the oldest work in
+/// flight, or on the host with none. True once the completion side is stopped and nothing is left
+/// of it, false once another thread leads.
+fn lead(core: &Arc<Core>) -> bool {
     let done = &core.done;
-    let _over = Over(done);
-    lock(&done.rounds).calibration = Calibration::read(&core);
     let (watched, fired) = loop {
-        let mut rounds = lock(&done.rounds);
-        let Some(mut state) = round(&core, &mut rounds) else {
-            continue;
+        let (mut state, lines) = match round(core, true) {
+            Turn::Did => continue,
+            Turn::Led => return false,
+            Turn::Idle(state, lines) => (state, lines),
         };
-        drop(rounds);
-        if state.stop && state.flight.is_empty() {
+        if state.stop && state.flight.is_empty() && !lines {
             // Under the lock these are taken under, so no event comes behind them (`Done::fire`).
             state.over = true;
+            done.asked.notify_all();
             break (
                 std::mem::take(&mut state.watched),
                 std::mem::take(&mut state.fire),
@@ -1220,7 +1755,7 @@ pub(crate) fn run(core: Arc<Core>) {
         // The wait's start, which a loss at it names: how long the failing wait was in the driver
         // (`LossTiming::call_nanos`), a read at the loss alone giving its end.
         let began = times::host_time();
-        let result = done.wait_gpu(&core, value);
+        let result = done.wait_gpu(core, value);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.counters.event_read(crate::counters::event_step::WAKE);
         let mut state = done.lock();
@@ -1229,8 +1764,8 @@ pub(crate) fn run(core: Arc<Core>) {
         if let Err(result) = result {
             let nanos = times::host_time().saturating_sub(began);
             let met_free = None;
-            lose(&core, Some(Timed { nanos, met_free }), || {
-                fault::report(&core, DeviceLoss::of("vkWaitSemaphores")(result))
+            lose(core, Some(Timed { nanos, met_free }), || {
+                fault::report(core, DeviceLoss::of("vkWaitSemaphores")(result))
             });
         }
     };
@@ -1238,47 +1773,173 @@ pub(crate) fn run(core: Arc<Core>) {
     crate::encoded::at(&done.last_take);
     // Outside the lock: the last handle of an event's device may go with it.
     drop((watched, fired));
+    true
 }
 
-/// The host thread, until the completion thread ends: the rounds asked for while that thread waits
-/// on the GPU ([`Done::wake`]). Once it no longer waits there, it reads every change itself.
-pub(crate) fn run_host(core: Arc<Core>) {
+/// Stands by: sleeps until a round is asked for, which it runs, or a handler is to be watched
+/// ([`Done::watch`]). True once this thread leads in the place of one that stays inside a handler;
+/// false once the completion side is stopped, or once this thread has slept beside another for
+/// [`SPARE`], whichever of them was there first.
+fn stand_by(core: &Arc<Core>) -> bool {
     let done = &core.done;
-    loop {
-        let mut state = done.lock();
-        while !state.asked && !state.over {
-            state = (done.asked.wait(state)).unwrap_or_else(PoisonError::into_inner);
-        }
+    let standing = |by: u32| done.standing.store(by, Ordering::SeqCst);
+    let mut state = done.lock();
+    standing(done.standing.load(Ordering::SeqCst) + 1);
+    let leads = loop {
         if state.over {
-            return;
+            break false;
         }
-        state.asked = false;
-        drop(state);
-        let mut rounds = lock(&done.rounds);
-        while done.waits_on_gpu() {
+        if std::mem::take(&mut state.asked) {
+            standing(done.standing.load(Ordering::SeqCst) - 1);
+            drop(state);
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            (core.pool).meet(|at| matches!(at, crate::memory::GateAt::HostRound));
-            if round(&core, &mut rounds).is_some() {
-                break;
+            if done.waits_on_gpu() {
+                (core.pool).meet(|at| matches!(at, crate::memory::GateAt::HostRound));
+            }
+            // One round whatever the thread that leads does by now: it may be in the driver's report
+            // of a loss. More only while it waits on the GPU or is inside a handler, as it reads
+            // every change itself else.
+            while matches!(round(core, false), Turn::Did) && done.away() {}
+            state = done.lock();
+            standing(done.standing.load(Ordering::SeqCst) + 1);
+            continue;
+        }
+        if !state.watching && done.watch.load(Ordering::SeqCst) {
+            let at = done.lead.load(Ordering::SeqCst);
+            // Asked before the handler began, or after it returned: the next one asks again.
+            done.watch.store(at & 1 == 1, Ordering::SeqCst);
+            if at & 1 == 0 {
+                if done.lead.load(Ordering::SeqCst) != at {
+                    done.watch.store(true, Ordering::SeqCst);
+                }
+                continue;
+            }
+            state.watching = true;
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            done.watches.fetch_add(1, Ordering::SeqCst);
+            let (after, slept) = (done.asked)
+                .wait_timeout_while(state, STAYS, |state| !state.over && !state.asked)
+                .unwrap_or_else(PoisonError::into_inner);
+            state = after;
+            state.watching = false;
+            if !slept.timed_out() {
+                continue;
+            }
+            // The same handler still runs: this thread leads now, unless it returns first.
+            if (done.lead)
+                .compare_exchange(at, at + 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                done.watch.store(false, Ordering::SeqCst);
+                break true;
+            }
+            continue;
+        }
+        state = match done.standing.load(Ordering::SeqCst) > 1 {
+            true => {
+                let slept = done.asked.wait_timeout(state, SPARE);
+                let (state, slept) = slept.unwrap_or_else(PoisonError::into_inner);
+                if slept.timed_out() && done.standing.load(Ordering::SeqCst) > 1 {
+                    let _state = state;
+                    standing(done.standing.load(Ordering::SeqCst) - 1);
+                    return false;
+                }
+                state
+            }
+            false => (done.asked.wait(state)).unwrap_or_else(PoisonError::into_inner),
+        };
+    };
+    let left = done.standing.load(Ordering::SeqCst) - 1;
+    standing(left);
+    drop(state);
+    if leads && left == 0 {
+        crate::device::stand_by(core);
+    }
+    leads
+}
+
+/// A round: takes what the submit thread told, what the GPU completed and what a loss ends, and the
+/// listeners due ([`due`]), then does each in turn, the program's code with no lock held. `leads`
+/// says whether this thread leads.
+fn round(core: &Arc<Core>, mut leads: bool) -> Turn<'_> {
+    let done = &core.done;
+    let led = leads;
+    let mut rounds = lock(&done.rounds);
+    // Something is due already where the thread that took it has not come to it: it is inside a
+    // handler.
+    if rounds.done() {
+        if let Some(state) = due(core, &mut rounds) {
+            return Turn::Idle(state, !rounds.lines.is_empty());
+        }
+    }
+    while let Some((of, mut hand)) = rounds.next(core) {
+        let queue = hand.queue();
+        if let Some(queue) = &queue {
+            queue.in_line.store(true, Ordering::Release);
+        }
+        rounds.lines.push(Line {
+            of,
+            behind: VecDeque::new(),
+        });
+        loop {
+            let wary = Wary {
+                more: rounds.flying || !rounds.done(),
+                left: rounds.beside(of),
+                heard: rounds.heard,
+            };
+            drop(rounds);
+            let mut recycle = Recycle::default();
+            leads = done.inside(core, leads, wary, || recycle = hand.run(core));
+            rounds = lock(&done.rounds);
+            rounds.recycles.push(recycle);
+            match rounds.next_in(of, core) {
+                Some(next) => hand = next,
+                None => break,
             }
         }
+        if let Some(queue) = &queue {
+            queue.in_line.store(false, Ordering::Release);
+        }
+        if led && !leads {
+            break;
+        }
+    }
+    // Once nothing is due: the recorders go back with every handler and listener of the round
+    // returned but one that stays, so none of them waited for it: their command pools reset.
+    if rounds.done() {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter("dropping the events the round is done with".to_owned());
+        drop(std::mem::take(&mut rounds.gone));
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        done.enter(format!("recycling {} retirees", rounds.recycles.len()));
+        let recycles = std::mem::take(&mut rounds.recycles);
+        for recycle in recycles {
+            recycle.run(core);
+        }
+    }
+    drop(rounds);
+    if leads {
+        return Turn::Did;
+    }
+    // The thread that leads may wait on the host for this line, at a stop.
+    let mut state = done.lock();
+    if state.stop {
+        done.wake(&mut state, true);
+    }
+    match led {
+        true => Turn::Led,
+        false => Turn::Did,
     }
 }
 
-/// A round: retires what the GPU completed, ends what a loss ends, runs the handlers and listeners
-/// due and drops the events it is done with, with no lock held but `rounds`. Answers None where it
-/// did any of that, as more may have come since, else the state it read, still locked, so no change
-/// comes between it and a wait of its caller's.
-fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, DoneState>> {
+/// Takes what is due: the handlers the submit thread told, what the GPU completed, what a loss
+/// ends, and the listeners due. Answers None where there was any of that, or an event it is done
+/// with, as more may have come since, else the state it read, still locked.
+fn due<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, DoneState>> {
     let done = &core.done;
-    let Rounds {
-        calibration,
-        last_end,
-        gapped,
-        deferred,
-        spans,
-    } = rounds;
+    let calibration = &mut rounds.calibration;
     let mut state = done.lock();
+    rounds.told.extend(state.told.drain(..));
     let mut retire = std::mem::take(&mut state.ended);
     // Those from here on retire from what was in flight, but at a loss, where that goes first.
     let ended = retire.len();
@@ -1393,6 +2054,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
         event.observe(done.completed(), &mut fire);
     }
     gone.extend(fired);
+    rounds.flying = !state.flight.is_empty();
+    rounds.heard = done.handed.load(Ordering::Relaxed);
     if newly_lost.is_some() || !retire.is_empty() || !fire.is_empty() {
         drop(state);
         if let Some(loss) = newly_lost {
@@ -1415,7 +2078,6 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             _ => None,
         }));
         core.pool.retired();
-        // Handlers and listeners run with no lock held.
         // Each completed command buffer's timestamps are placed on the host clock by the
         // last pairing, taken again first where the period has passed since it, moved
         // earlier where it would place an end after the host time the thread saw it complete,
@@ -1478,81 +2140,22 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             calibration.bound(&core.ticks, ends, seen);
         }
         let round = Round::at(seen, read, stamped, calibrated);
-        let mut recycles = Vec::with_capacity(retire.len());
-        for (retiree, stamps) in retire.into_iter().zip(stamps) {
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            if let Some((start, end)) = stamps {
-                lock(&core.stands.stamped).push(times::Stamped { start, end });
-            }
-            if let Some((start, end)) = stamps {
-                // Retirees come in submission order: the first of a held group's command
-                // buffers with both timestamps starts the GPU's time behind it, from the
-                // latest end before it where the start is the later.
-                if retiree.held && retiree.last != *gapped {
-                    *gapped = retiree.last;
-                    if let Some(last) = *last_end {
-                        let gap = core.ticks.span(last, start);
-                        core.counters.count_by(Metric::HeldStartGapNanos, gap);
-                    }
-                }
-                if last_end.is_none_or(|last| core.ticks.span(last, end) > 0) {
-                    *last_end = Some(end);
-                }
-            }
-            let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
-            let times = (stamps.zip(gpu_run)).zip(calibration.as_mut()).map(
-                |((stamps, run), calibration)| {
-                    let within = (retiree.earliest_start(run), seen);
-                    calibration.place(&core.ticks, stamps, within)
-                },
-            );
-            let early = retiree.value < retiree.last;
-            if !early {
-                for (queue, run) in deferred.drain(..) {
-                    queue.ran(run);
-                }
-            } else if let (Item::Command { cb, .. }, Some(run)) = (&retiree.item, gpu_run) {
-                deferred.push((cb.queue.clone(), run));
-            }
-            let completion = Completion {
-                gpu_times: times,
-                gpu_run,
-                round: &round,
-                spans,
-                expects: !early,
-            };
-            recycles.push(retiree.retire(core, completion));
-            // A command buffer's GPU span joins those the later ones' spans lie under.
-            if let Some(span) = times {
-                spans.push(span);
-            }
-        }
-        // The GPU's writes before the signals the listeners see are the host's first: the
-        // Shared memory the command buffers in flight may write is settled
-        // (`crate::coherence`).
-        if let Some(coherence) = &core.coherence {
-            if !fire.is_empty() {
-                coherence.signal_seen(core);
-            }
-        }
-        for (listener, value) in fire {
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            done.enter(format!("a listener of the value {value}"));
-            command::run_handler(|| listener(value));
-        }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        done.enter("dropping the events the round is done with".to_owned());
-        drop(gone);
-        // The round's recorders go back once its handlers and listeners returned, so none of them
-        // waited for it: their command pools reset.
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        done.enter(format!("recycling {} retirees", recycles.len()));
-        for recycle in recycles {
-            recycle.run(core);
-        }
+        let retired = retire.into_iter().zip(stamps);
+        (rounds.retiring).extend(retired.map(|(retiree, stamps)| Retiring {
+            retiree,
+            stamps,
+            round,
+        }));
+        let fired = fire.into_iter().enumerate();
+        (rounds.hearing).extend(fired.map(|(at, (listener, value))| Hears {
+            listener,
+            value,
+            first: at == 0,
+        }));
+        rounds.gone.append(&mut gone);
         return None;
     }
-    if !gone.is_empty() {
+    if !gone.is_empty() || !rounds.told.is_empty() {
         drop(state);
         drop(gone);
         return None;

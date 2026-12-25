@@ -194,7 +194,7 @@ impl Event {
         }
         let work = &inner.core.work;
         // What the CPU set of indirect command buffers' commands goes in an upload ahead of them
-        // too. A scheduled handler runs on the submit thread, where a full upload cannot wait.
+        // too. A scheduled handler takes no upload.
         if let Some(indirect) = &inner.core.indirect {
             if crate::command::not_in_scheduled_handler().is_ok() {
                 // Where it fails, what was set waits for the next commit, whose call answers it.

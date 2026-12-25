@@ -178,15 +178,16 @@ them over this crate's items:
 
 ### Teardown
 
-The runtime runs five threads per device: the block-maker, which makes the pool's allocations
-ahead of need and the runtime's fixed-size internals off every caller's thread (Memory blocks and
-buffers) and frees device memory, the submit thread, the completion thread, the host thread, which
-runs the completion thread's rounds for what the host makes due while that thread waits on the GPU
-(Queues, command buffers and events), and the reaper, which
-frees the command pools the others give up, one at a time in the order given, so no
-driver free runs on the completion thread. On macOS the submit, completion and host threads run at
-the user-initiated quality-of-service class; elsewhere, and for the other two, a thread runs as the
-system starts it. A job given wakes the reaper only while it waits, and woken it takes every job
+The runtime runs five threads per device, and more only while handlers that stay hold some: the
+block-maker, which makes the pool's allocations ahead of need and the runtime's fixed-size internals
+off every caller's thread (Memory blocks and buffers) and frees device memory, the submit thread,
+the completion thread, the host thread, which runs the completion thread's rounds for what the host
+makes due while that thread waits on the GPU or is inside a handler that stays (Queues, command
+buffers and events), and the reaper, which frees the command pools the others give up, one at a time
+in the order given, so no driver free runs on the completion thread. On macOS the submit thread and
+the completion side's threads run at the user-initiated quality-of-service class; elsewhere, and for
+the other two, a thread runs as the system starts it. A job given wakes the reaper only while it
+waits, and woken it takes every job
 queued. The device memory of a texture's allocation of its own and a surface plane's import goes
 from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
@@ -624,7 +625,7 @@ in its memory.
   `Metrics::longest_unsubmitted_at` the host time of that commit and
   `Metrics::longest_unsubmitted_cause` what took the most of it: an event no committed command
   buffer was to signal, an event whose signaller was committed and waited itself, a command buffer
-  enqueued ahead and not committed, scheduled handlers, an earlier submission, or memory. The
+  enqueued ahead and not committed, an earlier submission, or memory. The
   texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
@@ -1433,7 +1434,7 @@ wrote, are what the image holds after it (the save runs on the GPU after the sub
 queue touches. Metal's make touches no bytes, and a CPU write to a Shared buffer that no pending GPU
 command uses is defined; a save and write-back at a later submission would let one thread's commit
 revert another thread's write. The make waits for the GPU work already submitted, so it is refused
-in a scheduled handler, which runs on the submit thread (`Refusal::InScheduledHandler`). Its wait
+in a scheduled handler (`Refusal::InScheduledHandler`). Its wait
 for the batch returns only once the batch completed or the device is lost: a `vkWaitSemaphores` that
 fails for want of memory or with `VK_ERROR_UNKNOWN` leaves the batch pending, so the call is made
 again, and no write-back runs after the make returns, with an error or without. The two
@@ -4987,58 +4988,63 @@ same colour with the larger mantissas.
   barrier that orders all it wrote before every later command of that queue. A scheduled
   writer can still be held for room. A submitted writer may still be running, so host reads
   still need completion.
-  Submitted handlers run on the submit thread after the scheduled handlers and before
-  the completed handlers. The same calls are refused as in a scheduled handler. Hand off
+  Submitted handlers run after the scheduled handlers and before the completed handlers, in the
+  same line (below). The same calls are refused as in a scheduled handler. Hand off
   work to the consumer's own thread. A buffer without GPU work runs these handlers at
   scheduling. One that ends before its final segment is submitted drops them uncalled.
-- A command buffer's scheduled handlers run on the submit thread, once it is scheduled and before
-  its submission goes to the driver (one that presents a drawable: after, before the completion
-  thread learns of it; one that ends without a submission: once it ends, before it retires), with
-  no lock of the runtime's held. In the handler its status is `Scheduled` and its kernel times are
-  set, and it runs before the command buffer's completed handlers. `wait_until_scheduled` returns
-  once the scheduled handlers have returned, as Metal's does: Apple's page for
-  `waitUntilScheduled` names both events, the command buffer scheduled and its scheduled
-  handlers invoked. Every queue's later submissions wait while it runs, those of command buffers
-  held in a group or for room included, so a scheduled handler that blocks outside the runtime
-  until such a command buffer completes, or on a lock held by a thread inside a call that waits for
-  a submission (an upload, a readback, `wait_until_completed`), never returns, where Metal, running
-  it on a thread of its own, would go on: a known gap. While the completion thread runs a round it
-  sees no completion, so work held for room waits for the round's end, or until nothing was seen
-  complete for 15 seconds: a completed handler or listener that runs longer than the work in flight
-  leaves the GPU idle until then, and one that blocks outside the runtime until another handler or
-  listener has run, or until any command buffer of the device completes, never returns, and nothing
-  of the device completes after it, where Metal, running each queue's handlers on threads of their
-  own, would go on: a known gap. A scheduled handler may run
-  while another command buffer's completed handler runs on the completion thread. A scheduled
-  handler may read the command buffer's status and times, enqueue command buffers, make objects that
-  take no upload, and do the consumer's own work. Each call that may wait for the submit thread is
-  `Refusal::InScheduledHandler` in it, on every device: `commit`, the waits (`wait_until_scheduled`,
-  `wait_until_completed`, `wait_until_signaled_value`), the uploads and readbacks (`replace_region`,
-  `get_bytes`, `zero_block_range`), and the objects that take an upload (`new_managed_buffer`, and
-  `new_buffer` zeroing a buffer in a Private block). Metal runs a scheduled handler on a thread of
-  its own, where those calls run. The submit thread wakes no other thread for a scheduled handler.
-- The completion thread retires command buffers as the progress semaphore reaches them, a
-  submission's in commit order: each one's status, the blocks it kept and its place in the queue,
-  then its completed handlers, then what it used goes back: its timestamp queries are reset, and its
+- What a program may count on of a command buffer's scheduled handlers: they run once it is
+  scheduled, in the queue's commit order, one at a time, before its completed handlers; its status
+  is `Scheduled` in them and its kernel times are set; and `wait_until_scheduled` returns once they
+  have returned, as Metal's does (Apple's page for `waitUntilScheduled` names both events, the
+  command buffer scheduled and its scheduled handlers invoked). They do not hold its submission
+  back, so its work may already run on the GPU as they do, as on Metal. One that presents a drawable
+  is scheduled once its submission has passed `vkQueueSubmit2`; one that ends without a submission
+  runs them as it retires. A scheduled handler may read the command buffer's status and times,
+  enqueue command buffers, make objects that take no upload, and do the consumer's own work. Each
+  call that may wait for the submit thread is `Refusal::InScheduledHandler` in it, on every device:
+  `commit`, the waits (`wait_until_scheduled`, `wait_until_completed`, `wait_until_signaled_value`),
+  the uploads and readbacks (`replace_region`, `get_bytes`, `zero_block_range`), and the objects
+  that take an upload (`new_managed_buffer`, and `new_buffer` zeroing a buffer in a Private block).
+  Metal runs those calls there.
+- The completion side retires command buffers as the progress semaphore reaches them, a submission's
+  in commit order: each one's status, the blocks it kept and its place in the queue, then its
+  completed handlers, then what it used goes back: its timestamp queries are reset, and its
   parameter ring chunks, occlusion query pools and descriptor sets go back. A wait for its
-  completion (`wait_until_completed`) returns after that, before the later ones' handlers begin. The
-  round's command pools, those of the runtime's own uploads and copy-ins too, are reset once its
-  last handler and listener returned: the reset of a long command buffer's takes as long as its
-  commands are many (with 2 MiB of them 0.15 to 0.18 ms on a Radeon 780M and 0.06 to 0.09 ms on an
-  RX 7900 XTX, RADV, Mesa 26.3.2), and no wait and no handler of the round stands behind it. The
-  next round begins after it. So a program that commits one command buffer at a time and waits for
-  each takes two recorders in turn, where a later commit finds the earlier one's pool not yet reset.
-  Completed handlers and listeners run on it, in turn, so a slow completed handler delays the later
-  command buffers' retirement, status and handlers, in that order, and the held work their
-  completions would send (above). With work in flight the thread waits for the progress semaphore to
-  reach the oldest of it, one semaphore in one `vkWaitSemaphores`, a tenth of a second at a time: a
-  wait for any of several, which could end for the host too, spins in a driver that has no such wait
-  of its own. What the host makes due meanwhile (a listener a host value reaches, a command buffer
-  with nothing for the GPU and nothing ahead of it, a loss) the host thread, `m2v-host`, runs at
-  once in its place. The two run a round each at a time under one lock, a round's completed handlers
-  in commit order and then its
-  listeners, so no handler or listener runs beside another. In this section "the completion thread"
-  is whichever runs the round. A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
+  completion (`wait_until_completed`) returns after that, before the handlers of the queue's later
+  ones begin. The round's command pools, those of the runtime's own uploads and copy-ins too, are
+  reset once its last handler and listener returned, but one that stays: the reset of a long command buffer's takes as
+  long as its commands are many (with 2 MiB of them 0.15 to 0.18 ms on a Radeon 780M and 0.06 to
+  0.09 ms on an RX 7900 XTX, RADV, Mesa 26.3.2), and no wait and no handler of the round stands
+  behind it. The next round begins after it. So a program that commits one command buffer at a time
+  and waits for each takes two recorders in turn, where a later commit finds the earlier one's pool
+  not yet reset.
+- One thread of the completion side leads: at first the completion thread. With work in flight it
+  waits for the progress semaphore to reach the oldest of it, one semaphore in one
+  `vkWaitSemaphores`, a tenth of a second at a time: a wait for any of several, which could end for
+  the host too, spins in a driver that has no such wait of its own. What the host makes due
+  meanwhile (a scheduled handler, a listener a host value reaches, a command buffer with nothing for
+  the GPU and nothing ahead of it, a loss) a standby, at first the host thread `m2v-host`, runs at
+  once in its place.
+- Handlers of one queue, of every kind, run one at a time, in one line, as on Metal: a scheduled
+  handler where the command buffer is scheduled, a completed one where it completed. A handler that
+  does not return holds back its own queue alone: the queue's later command buffers still run on the
+  GPU, keep their status (`Committed` for one not yet scheduled as the handler began), run no
+  handler, and give nothing back, their places in the queue included, until it returns; every other
+  queue's go on. The device's listeners are one line of their own, where Metal gives each
+  `MTLSharedEventListener` its own dispatch queue: a listener that does not return holds back the
+  other listeners of the device, and no handler.
+- A handler runs on the thread that has it due, without waking another, but for a scheduled handler
+  while the leading thread waits on the GPU, which wakes the standby. Where the leading thread's own
+  handler runs on for 10 to 20 ms with something else due, in flight or handed in, the standby leads
+  from then on, so what another queue completes meanwhile is seen up to that much later. It sleeps
+  that time once, asked as the handler begins or as the other work comes, and not at all while
+  nothing can be held back. The thread the handler was on ends its queue's line and stands by. There
+  is always a standby while handlers run: one is started (`m2v-standby`) where none is left, and
+  ends once another has slept beside it for a second. The completion side has at most 64 threads
+  (`complete::COMPLETION_THREADS`), so with 64 handlers inside at once that do not return nothing of
+  the device completes until one does: a known gap. In this section "the completion thread" is
+  whichever thread runs the round.
+- A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
   already met answers at once: `wait_until_completed` for a command buffer not yet completed (its
   own handler's command buffer has), `wait_until_scheduled` for one not yet scheduled,
   `wait_until_signaled_value` for a value not yet reached (a timed wait too: it is refused, never
@@ -5361,9 +5367,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `vkQueueSubmit2` call at a time (Vulkan requires a queue's host access to be externally
   synchronized), all of them made by the device's one submit thread. A command buffer is
   scheduled (its status, its scheduled handlers, `wait_until_scheduled`) by that thread once it
-  is free: its earlier calls have returned, whichever queue they were for, and so have the
-  scheduled handlers it runs. So one long driver call, or one long scheduled handler, delays
-  every queue's scheduling by its length (docs/API.md, accepted differences). Measured on an Iris Xe
+  is free: its earlier calls have returned, whichever queue they were for. So one long driver call
+  delays every queue's scheduling by its length (docs/API.md, accepted differences). Measured on an Iris Xe
   (RPL-P, Mesa's ANV): the device's first submission, one command buffer filling a new 256 MiB block
   192 times, spent 27 to 30 ms in the call, and another queue's command buffer whose wait that
   submission's signal met, committed 0.05 ms after it, was scheduled 0.02 ms after the call
@@ -10467,9 +10472,8 @@ renders into the swapchain's images. Nothing is exported, imported or copied.
   to the driver at once. The command buffer is scheduled once that submission has passed
   `vkQueueSubmit2`: its status, its kernel times, its scheduled handlers and `wait_until_scheduled`
   all follow the call, so a present made from then waits on a signal already submitted, as Vulkan
-  requires. A present from the command buffer's own scheduled handler is valid, but that handler
-  runs on the submit thread, whose later submissions wait while a present blocks: the consumer
-  presents from its own thread. The drawable is presented at the commit, the presentation engine's
+  requires. A present from the command buffer's own scheduled handler is valid; one that blocks holds
+  back the queue's later handlers, as any handler does, and no submission. The drawable is presented at the commit, the presentation engine's
   until the next acquire. A command buffer may present several drawables, each with a semaphore of
   its own; the same semaphore twice is `Refusal::DrawableSemaphoreRepeated`. A present of a
   drawable not acquired since its last present, or that a command buffer (this one too) already

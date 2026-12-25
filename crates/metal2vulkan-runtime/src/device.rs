@@ -112,12 +112,15 @@ enum Role {
     /// Not a runtime thread.
     None,
     Blocks,
-    /// The submit thread: it runs the consumer's scheduled handlers.
+    /// The submit thread, which runs none of the consumer's code.
     Submit,
-    /// The completion thread: it runs the consumer's completed handlers and listeners.
+    /// The completion thread: it runs the consumer's handlers and listeners.
     Complete,
-    /// The host thread: it runs them while the completion thread waits on the GPU.
+    /// The host thread: it runs them while the completion thread waits on the GPU or is inside one
+    /// that stays.
     Host,
+    /// A thread started for a handler that may stay ([`stand_by`]).
+    Standby,
     Reaper,
 }
 
@@ -225,29 +228,21 @@ thread_local! {
 }
 
 impl Role {
-    /// Whether the thread runs the completion side's rounds (`crate::complete`): one of the two
-    /// that do is behind the other while it runs one.
+    /// Whether the thread is one of the completion side's (`crate::complete`), which run the
+    /// consumer's handlers and listeners: none of them ends before each has returned from its own.
     fn completes(self) -> bool {
-        matches!(self, Role::Complete | Role::Host)
+        matches!(self, Role::Complete | Role::Host | Role::Standby)
     }
 }
 
-/// Whether this thread is one of the two of `core`'s that run its completed handlers and its
-/// listeners: the completion thread, or the host thread in its place.
+/// Whether this thread is one of `core`'s completion side, which run its handlers and its listeners.
 pub(crate) fn on_completion_thread(core: &Arc<Core>) -> bool {
     role(core).completes()
 }
 
-/// Whether this thread is one of `core`'s threads that run the consumer's code: the submit thread
-/// (its scheduled handlers) or those of the completed handlers and listeners.
-pub(crate) fn on_handler_thread(core: &Arc<Core>) -> bool {
-    role(core) == Role::Submit || on_completion_thread(core)
-}
-
 /// Whether this thread runs the handlers or listeners of any device.
 fn runs_handlers() -> bool {
-    let (_, role) = SERVES.get();
-    role == Role::Submit || role.completes()
+    SERVES.get().1.completes()
 }
 
 /// The role of this thread for `core`.
@@ -294,6 +289,9 @@ pub(crate) struct Core {
     /// allocation from one of these, preferring `device_local`.
     pub(crate) lazily_allocated: u32,
     unified_memory: bool,
+    /// The completion side's threads beside its two, each until one after it starts or the teardown
+    /// joins it ([`stand_by`]).
+    standbys: Mutex<Vec<Runner>>,
     pub(crate) counters: Counters,
     /// What the device's timestamps count.
     pub(crate) ticks: Ticks,
@@ -1046,6 +1044,7 @@ impl Device {
             device_local,
             lazily_allocated,
             unified_memory,
+            standbys: Mutex::new(Vec::new()),
             render_area_granularity,
             counters,
             ticks,
@@ -1674,8 +1673,7 @@ impl Device {
     /// No Metal counterpart: stops the runtime's threads and its GPU work, for a process that must
     /// end while a handle of the device is still out. True once the GPU went idle and every thread
     /// ended within `timeout`; false where the timeout passed first, or the call ran in a handler
-    /// or a listener (the submit thread, which runs the scheduled handlers, and the completion
-    /// thread, which runs the completed handlers and listeners, cannot wait for themselves).
+    /// or a listener (the completion side, whose threads run them, ends after they return).
     ///
     /// In order, each wait bounded by `timeout`: the submit thread submits what is ready, ends
     /// every command buffer it holds or has not yet submitted with
@@ -1814,23 +1812,50 @@ fn user_initiated() {
     let _ = unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
 }
 
+/// Starts one more standby of the completion side, for a handler that may stay
+/// ([`crate::complete`]), and joins those started before that have ended. None where there are as
+/// many threads as the completion side takes, or the system starts no more.
+pub(crate) fn stand_by(core: &Arc<Core>) {
+    if !core.done.one_more(&core.counters) {
+        return;
+    }
+    match spawn("m2v-standby", core, Role::Standby, complete::run_standby) {
+        Ok(runner) => {
+            let ended: Vec<Runner> = {
+                let mut standbys = lock(&core.standbys);
+                let ended = standbys.extract_if(.., |kept| kept.handle.is_finished());
+                let ended = ended.collect();
+                standbys.push(runner);
+                ended
+            };
+            for kept in ended {
+                // A thread that panicked has ended all the same.
+                let _ = kept.handle.join();
+            }
+        }
+        Err(_) => core.done.one_less(&core.counters),
+    }
+}
+
 /// Starts a runtime thread that serves `core` in `role`. One that runs the consumer's handlers or
-/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state, and on macOS the
-/// user-initiated class (`user_initiated`): a commit and the handlers that follow it wait for it.
+/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state. On macOS those and the
+/// submit thread have the user-initiated class (`user_initiated`): a commit and the handlers that
+/// follow it wait for them.
 fn spawn(name: &str, core: &Arc<Core>, role: Role, body: fn(Arc<Core>)) -> Result<Runner, Error> {
     let ended = Arc::new(Ended::default());
     let ending = Ending(Arc::clone(&ended));
     let core = Arc::clone(core);
     let counters = core.counters.clone();
     let mut builder = thread::Builder::new().name(name.to_string());
-    let hands_on = role == Role::Submit || role.completes();
-    if hands_on {
+    if role.completes() {
         builder = builder.stack_size(COMPILE_STACK);
     }
+    #[cfg(target_os = "macos")]
+    let awaited = role == Role::Submit || role.completes();
     let handle = start(builder, &counters, move || {
         let _ending = ending;
         #[cfg(target_os = "macos")]
-        if hands_on {
+        if awaited {
             user_initiated();
         }
         SERVES.set((Arc::as_ptr(&core) as usize, role));
@@ -1929,16 +1954,16 @@ fn halt(
         reaper,
     } = threads;
     let mut left = Threads::default();
-    // Where a scheduled handler quiesces, on the submit thread, the thread's own submission and
-    // the completion thread wait for the handler to return: neither is waited for.
-    let on_submit = role(core) == Role::Submit;
     // Submission stops: what is ready goes, and what is held ends.
     core.work.stop();
     let submitted = finish(submit, core, deadline, &mut left.submit);
     let mut idle = submitted;
     core.pool.stop();
     idle &= finish(blocks, core, deadline, &mut left.blocks);
-    if quiesce && !on_submit {
+    // A scheduled or a submitted handler's quiesce answers false at once: what runs on the GPU may
+    // wait for what the program does once that handler returned.
+    let ahead = role(core).completes() && crate::command::not_in_scheduled_handler().is_err();
+    if quiesce && !ahead {
         idle &= core.wait_progress(core.work.progress(), deadline);
     }
     // The submit thread stops the completion thread as it ends; here only where it has ended, or
@@ -1946,14 +1971,10 @@ fn halt(
     if submitted {
         core.done.stop();
     }
-    match on_submit {
-        // The completion thread's end ends the host thread.
-        false => {
-            idle &= finish(complete, core, deadline, &mut left.complete);
-            idle &= finish(host, core, deadline, &mut left.host);
-        }
-        true => (left.complete, left.host) = (complete, host),
-    }
+    // The one of the completion side's threads that ends last, whichever it is, ends the others.
+    idle &= finish(complete, core, deadline, &mut left.complete);
+    idle &= finish(host, core, deadline, &mut left.host);
+    idle &= finish_standbys(core, deadline);
     core.reaper.stop(deadline);
     idle &= finish(reaper, core, deadline, &mut left.reaper);
     // What the block-maker thread had not freed as it stopped goes here, an import's release with
@@ -1971,10 +1992,9 @@ fn halt(
 
 /// Waits for a thread to end, up to `deadline`, and joins it once it has: true. A thread past the
 /// deadline is left running, not joined, its handle put in `left` for the teardown to join; so is
-/// this thread's own, which is never waited for by itself (the completion thread and the host
-/// thread where a completed handler or a listener quiesces on either, as the other's next round is
-/// behind the one that runs it, the submit thread where a scheduled handler does,
-/// the reaper where it runs a teardown) and ends once the call returns.
+/// this thread's own, which is never waited for by itself (every thread of the completion side where
+/// a handler or a listener quiesces on one, as none ends before it returns, and the reaper where it
+/// runs a teardown) and ends once the call returns.
 fn finish(
     runner: Option<Runner>,
     core: &Arc<Core>,
@@ -1993,6 +2013,23 @@ fn finish(
     // A thread that panicked has ended all the same.
     let _ = runner.handle.join();
     true
+}
+
+/// [`finish`] of every standby started ([`stand_by`]), those another starts before it ends among them:
+/// one not joined stays in the core's list.
+fn finish_standbys(core: &Arc<Core>, deadline: Option<Instant>) -> bool {
+    let mut kept = Vec::new();
+    loop {
+        let Some(runner) = lock(&core.standbys).pop() else {
+            break;
+        };
+        let mut left = None;
+        finish(Some(runner), core, deadline, &mut left);
+        kept.extend(left);
+    }
+    let all = kept.is_empty();
+    lock(&core.standbys).extend(kept);
+    all
 }
 
 /// Joins each thread a stop left running ([`halt`]), with no deadline, before the teardown
@@ -2015,6 +2052,7 @@ fn join(core: &Arc<Core>, threads: Threads) {
             core.instance.teardowns().hand(own);
         }
     }
+    finish_standbys(core, None);
 }
 
 /// The description of `raw` the translator is made of, with what device creation enables of

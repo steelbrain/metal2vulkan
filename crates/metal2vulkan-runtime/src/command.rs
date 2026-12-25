@@ -877,6 +877,14 @@ pub(crate) struct Handlers {
     pub(crate) completed: Vec<Handler>,
 }
 
+impl Handlers {
+    /// Whether its retirement runs any of the program's code: a handler, or the drop of a submitted
+    /// one it never runs.
+    pub(crate) fn any(&self) -> bool {
+        !(self.completed.is_empty() && self.scheduled.is_empty() && self.submitted.is_empty())
+    }
+}
+
 /// A committed command buffer on its way through the submit thread.
 pub(crate) struct Pending {
     /// Its place in the device's commit order.
@@ -1316,27 +1324,24 @@ impl CommandBuffer {
         self.state().submitted_binary_waits.contains(&wait)
     }
 
-    /// `addScheduledHandler:`: runs on the submit thread once the command buffer is scheduled,
-    /// before its submission goes to the driver, or for one that ends without running once it
-    /// ends, before it retires. For one that presents a drawable
-    /// ([`present_drawable`](Self::present_drawable)) it runs once its submission has passed
-    /// `vkQueueSubmit2`, and is not yet in flight for the completion thread. In the handler the
-    /// command buffer's status is
+    /// `addScheduledHandler:`: runs once the command buffer is scheduled, or for one that ends
+    /// without running once it ends. One that presents a drawable
+    /// ([`present_drawable`](Self::present_drawable)) is scheduled once its submission has passed
+    /// `vkQueueSubmit2`. In the handler the command buffer's status is
     /// [`CommandBufferStatus::Scheduled`] and its kernel times are set, and it runs before the
-    /// command buffer's completed handlers. The device has one submit thread, so its later
-    /// submissions, of every queue, wait while it runs, and it may run while another command
-    /// buffer's completed handler runs on the completion thread.
+    /// command buffer's completed handlers. It holds no submission back, so the command buffer's
+    /// work may already run on the GPU, as on Metal. A queue's handlers, of every kind, run one at a
+    /// time, in the order their command buffers are scheduled and complete, and one that does not
+    /// return holds back its own queue's alone.
     ///
     /// A scheduled handler may read the command buffer's status and times, enqueue command
     /// buffers, make objects that take no upload, and do the consumer's own work. Each call that
-    /// may wait for the submit thread is [`Refusal::InScheduledHandler`] in it, on every device:
+    /// may wait for the runtime's threads is [`Refusal::InScheduledHandler`] in it, on every device:
     /// [`commit`](Self::commit), the waits, the uploads and readbacks, and the objects that take
     /// an upload. [`Device::quiesce`](crate::Device::quiesce) answers false in it, and a device
     /// whose last handle drops in it ends once the handler returns, as in a completed handler.
-    /// Those calls are refused because the handler runs on the submit thread, the one they would
-    /// wait for. For the same reason a handler that waits outside the runtime, on a lock or a
-    /// semaphore, for a thread inside one of those calls, or for a command buffer's completion,
-    /// never returns.
+    /// A handler that waits outside the runtime, on a lock or a semaphore, for a later handler of its
+    /// own queue, or for the completion of a command buffer of it, never returns, as on Metal.
     ///
     /// It may be added while an encoder of the command buffer is open, as every handler and
     /// [`enqueue`](Self::enqueue) may: an Apple M3 Max (macOS 27.0.1) takes a scheduled and a
@@ -1354,7 +1359,7 @@ impl CommandBuffer {
         Ok(())
     }
 
-    /// Runs on the submit thread after the last segment has passed `vkQueueSubmit2`.
+    /// Runs after the last segment has passed `vkQueueSubmit2`.
     /// A consumer can then commit a read on another queue from its own thread. All queues
     /// submit to the device's one Vulkan queue and each segment ends with a global barrier.
     /// A scheduled buffer can still be held for room. This hook has no Metal counterpart.
@@ -1366,8 +1371,7 @@ impl CommandBuffer {
     /// or success.
     ///
     /// The restrictions on calls from [`add_scheduled_handler`](Self::add_scheduled_handler)
-    /// apply here too ([`Refusal::InScheduledHandler`]). Later submissions on every queue wait
-    /// for the handler.
+    /// apply here too ([`Refusal::InScheduledHandler`]).
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_submitted_handler(
@@ -1379,15 +1383,15 @@ impl CommandBuffer {
         Ok(())
     }
 
-    /// `addCompletedHandler:`: runs on the completion thread once the command buffer has
-    /// completed or ended, after its scheduled and any submitted handlers. The device has one
-    /// completion thread,
-    /// which runs the completed handlers and listeners of all its queues in turn, so a wait in one
-    /// for what that thread has not yet done is [`Refusal::WaitOnOwnThread`], and one already met
-    /// answers at once. The runtime cannot see a lock or a semaphore of the program's own: a
-    /// handler or a listener that waits there for another handler, a listener or the completion of
-    /// any command buffer of the device never returns, and nothing of the device completes after
-    /// it, where Metal runs the other queues' handlers on.
+    /// `addCompletedHandler:`: runs once the command buffer has
+    /// completed or ended, after its scheduled and any submitted handlers, one at a time with every
+    /// handler of its queue, in the queue's order. A wait of the runtime's in one for what has not
+    /// yet completed is [`Refusal::WaitOnOwnThread`], whichever queue's it is, and one already met
+    /// answers at once. The runtime cannot see a lock or a semaphore of the program's own: a handler
+    /// that waits there for a later handler of its own queue, or for the completion of a command
+    /// buffer of it, never returns, as on Metal, and holds back that queue alone. Every other
+    /// queue's handlers run on, up to 63 queues held so at once (the runtime's README, Queues,
+    /// command buffers and events).
     ///
     /// Err: [`Refusal::Committed`].
     pub fn add_completed_handler(
@@ -1662,12 +1666,11 @@ impl CommandBuffer {
     /// scheduled handlers, before this returns. It sends nothing: a command buffer held in a group
     /// or for room is scheduled already, and one that presents a drawable
     /// ([`present_drawable`](Self::present_drawable)) is scheduled once its submission has passed
-    /// `vkQueueSubmit2`. In a completed handler or a listener of its device, on the completion
-    /// thread, it waits for a scheduled command buffer's handlers, which run on the submit thread.
+    /// `vkQueueSubmit2`. In a completed handler or a listener of its device it waits for the
+    /// scheduled handlers of a command buffer of another queue where they run.
     ///
     /// A call from inside its own scheduled handler keeps the answer every scheduled handler
-    /// gets, [`Refusal::InScheduledHandler`]: the submit thread that runs the handler is the one
-    /// the wait would wait for.
+    /// gets, [`Refusal::InScheduledHandler`].
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`]
     /// in a completed handler or a listener of its device for one not yet scheduled.
@@ -1705,9 +1708,8 @@ impl CommandBuffer {
     /// handlers to return, as Metal's does: on an Apple M3 Max (macOS 27.0.1), a thread that held a
     /// lock across the commit and `waitUntilCompleted`, with the command buffer's completed handler
     /// taking that lock, did not return within 10 s, and the same program without the handler's
-    /// lock ended in 15 to 69 ms. They run on the device's one completion thread, which runs every
-    /// queue's completed handlers and listeners in turn: a handler or listener of any queue that
-    /// runs before them and waits for a lock this call's thread holds never lets the call return.
+    /// lock ended in 15 to 69 ms. A handler of its queue that runs before them and waits for a lock
+    /// this call's thread holds never lets the call return.
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`]
     /// in a completed handler or a listener of its device for one not yet completed or ended.
@@ -1733,7 +1735,7 @@ impl CommandBuffer {
         Ok(())
     }
 
-    /// Whether this thread is the completion thread of the command buffer's device.
+    /// Whether this thread is of the completion side of the command buffer's device.
     fn on_completion_thread(&self) -> bool {
         (self.inner.queue.core()).is_some_and(|core| crate::device::on_completion_thread(&core))
     }
@@ -4394,18 +4396,16 @@ impl Building {
 impl CbInner {
     /// The last segment joined a submission at `now`: passed to `vkQueueSubmit2` at once, or held
     /// in its queue's group; or for one that presents a drawable, went in the calls begun at `now`,
-    /// which returned. With `handlers`, its scheduled handlers are still to run
-    /// ([`run_scheduled`]), and a wait for its scheduling waits for them. `cause` answers what it
-    /// waited for since its commit, asked only where no command buffer has waited longer.
-    pub(crate) fn scheduled(
-        &self,
-        now: u64,
-        handlers: bool,
-        cause: impl FnOnce() -> UnsubmittedCause,
-    ) {
+    /// which returned. With `told`, the completion side makes its status `Scheduled` and runs its
+    /// scheduled handlers in its queue's line ([`run_scheduled`]), and a wait for its scheduling
+    /// waits for that. `cause` answers what it waited for since its commit, asked only where no
+    /// command buffer has waited longer.
+    pub(crate) fn scheduled(&self, now: u64, told: bool, cause: impl FnOnce() -> UnsubmittedCause) {
         let mut state = lock(&self.state);
-        state.status = CommandBufferStatus::Scheduled;
-        state.scheduled_ran = !handlers;
+        if !told {
+            state.status = CommandBufferStatus::Scheduled;
+            state.scheduled_ran = true;
+        }
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
@@ -4448,8 +4448,8 @@ thread_local! {
     static IN_SCHEDULED_HANDLER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// [`Refusal::InScheduledHandler`] in a scheduled or submitted handler. The calls that may
-/// wait for the submit thread, which runs it, refuse there on every device.
+/// [`Refusal::InScheduledHandler`] in a scheduled or submitted handler: a commit, the waits and the
+/// calls that take an upload refuse there on every device.
 pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
     match IN_SCHEDULED_HANDLER.get() {
         true => Err(Error::Refused(Refusal::InScheduledHandler)),
@@ -4457,10 +4457,11 @@ pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
     }
 }
 
-/// On the submit thread, with no lock of the runtime's held: runs the scheduled handlers of a
-/// command buffer scheduled, before its submission goes to the driver (after, for one that
-/// presents a drawable) and before it is handed on to the completion thread.
+/// On the completion side, in the command buffer's place in its queue's line
+/// (`crate::complete`), with no lock of the runtime's held: tells a command buffer scheduled, runs
+/// its scheduled `handlers`, and lets a wait for its scheduling return.
 pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
+    lock(&inner.state).status = CommandBufferStatus::Scheduled;
     run_submit_handlers(Arc::clone(&inner), handlers);
     let mut state = lock(&inner.state);
     state.scheduled_ran = true;
@@ -4469,8 +4470,8 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
     }
 }
 
-/// Runs handlers on the submit thread, outside all runtime locks. Scheduled and submitted
-/// handlers must both refuse calls that could wait for this thread.
+/// Runs scheduled or submitted handlers, as [`run_scheduled`]: the calls [`not_in_scheduled_handler`]
+/// refuses are refused in both.
 pub(crate) fn run_submit_handlers(
     inner: Arc<CbInner>,
     handlers: impl IntoIterator<Item = Handler>,
@@ -4492,13 +4493,10 @@ pub(crate) fn run_handler(handler: impl FnOnce()) {
     )));
 }
 
-/// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
-/// times where they were read (`completion`), or ended, giving up its blocks and its place in the
-/// queue, then runs its handlers, then gives back its pair of timestamp queries (`stamps`) with
-/// those of them a submission wrote reset, its ring chunks, its occlusion queries' pools and its
-/// sets; a wait for its completion returns after that ([`finish`]), before any later command
-/// buffer's handlers. Answers its recorder, which goes back at the round's end
-/// (`complete::Recycle`).
+/// On the completion side, in the command buffer's place in its queue's line: retires one that
+/// completed (`error` None), with its GPU times where they were read (`completion`), or ended,
+/// giving up its blocks and its place in the queue. What is left of it is [`Retired::hand_over`]'s,
+/// which the caller runs next, on this thread.
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
@@ -4507,7 +4505,7 @@ pub(crate) fn retire(
     error: Option<CommandBufferError>,
     stamps: Option<(Pair, u32)>,
     completion: Completion<'_>,
-) -> Option<Recorder> {
+) -> Retired {
     let Completion {
         gpu_times,
         gpu_run,
@@ -4581,7 +4579,7 @@ pub(crate) fn retire(
         }
         stages
     };
-    let mut used = gpu.clear();
+    let used = gpu.clear();
     inner.queue.release(gpu);
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the
@@ -4597,45 +4595,87 @@ pub(crate) fn retire(
         counters.stage(Stage::GpuEndToHandler, span);
         counters.handler_steps(span, round.steps(end, retiring, handled));
     }
-    // On an early end, release the consumer's uncalled handlers before announcing the end
-    // to its completed handlers. They may use a channel the submitted handler held open.
-    drop(handlers.submitted);
-    let handle = CommandBuffer { inner };
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let (scheduled, completed, mut at) = (handlers.scheduled.len(), handlers.completed.len(), 0);
-    for handler in handlers.scheduled.into_iter().chain(handlers.completed) {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        {
-            at += 1;
-            core.done.enter(format!(
-                "retiring a command buffer: its handler {at} of {scheduled} scheduled and \
-                 {completed} completed ones"
-            ));
-        }
-        run_handler(|| handler(&handle));
+    Retired {
+        inner,
+        used,
+        handlers,
+        stamps,
     }
-    // What it used goes back once its own handlers returned, so they waited for none of it, and
-    // before a wait for its completion returns, so the waiter's next commit takes it again. But its
-    // recorder goes back at the round's end (`complete::Recycle`): the reset of a long one's command
-    // pool frees what the driver held of it, which its wait and the next command buffer's handlers
-    // would stand behind.
-    let recorder = used.recorder.take();
-    used.give_back(core);
-    if let Some((pair, written)) = stamps {
-        times::recycle(core, pair, written);
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        {
-            lock(&handle.inner.state).queries_reset = Some(written);
-        }
-    }
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    core.done
-        .enter("retiring a command buffer: marking it finished".to_owned());
-    finish(&handle.inner);
-    recorder
 }
 
-/// On the completion thread, once the command buffer's handlers returned and what it used went
+/// A command buffer retired ([`retire`]) whose handlers have not run.
+pub(crate) struct Retired {
+    inner: Arc<CbInner>,
+    used: Used,
+    handlers: Handlers,
+    stamps: Option<(Pair, u32)>,
+}
+
+impl Retired {
+    /// Whether it has handlers ([`Handlers::any`]).
+    pub(crate) fn calls(&self) -> bool {
+        self.handlers.any()
+    }
+
+    /// Its queue.
+    pub(crate) fn queue(&self) -> &Arc<QueueInner> {
+        &self.inner.queue
+    }
+
+    /// With no lock of the runtime's held where it has handlers ([`Handlers::any`]): runs them,
+    /// then gives back its pair of timestamp queries (`stamps`) with those of them a submission
+    /// wrote reset, its ring chunks, its occlusion queries' pools and its sets; a wait for its
+    /// completion returns after that ([`finish`]), before the handlers of any later command buffer
+    /// of its queue. Answers its recorder, which goes back at the round's end
+    /// (`complete::Recycle`).
+    pub(crate) fn hand_over(self, core: &Core) -> Option<Recorder> {
+        let Retired {
+            inner,
+            mut used,
+            handlers,
+            stamps,
+        } = self;
+        // On an early end, release the consumer's uncalled handlers before announcing the end
+        // to its completed handlers. They may use a channel the submitted handler held open.
+        drop(handlers.submitted);
+        let handle = CommandBuffer { inner };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let (scheduled, completed, mut at) =
+            (handlers.scheduled.len(), handlers.completed.len(), 0);
+        for handler in handlers.scheduled.into_iter().chain(handlers.completed) {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                at += 1;
+                core.done.enter(format!(
+                    "retiring a command buffer: its handler {at} of {scheduled} scheduled and \
+                 {completed} completed ones"
+                ));
+            }
+            run_handler(|| handler(&handle));
+        }
+        // What it used goes back once its own handlers returned, so they waited for none of it, and
+        // before a wait for its completion returns, so the waiter's next commit takes it again. But its
+        // recorder goes back at the round's end (`complete::Recycle`): the reset of a long one's command
+        // pool frees what the driver held of it, which its wait and the next command buffer's handlers
+        // would stand behind.
+        let recorder = used.recorder.take();
+        used.give_back(core);
+        if let Some((pair, written)) = stamps {
+            times::recycle(core, pair, written);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                lock(&handle.inner.state).queries_reset = Some(written);
+            }
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        core.done
+            .enter("retiring a command buffer: marking it finished".to_owned());
+        finish(&handle.inner);
+        recorder
+    }
+}
+
+/// On the completion side, once the command buffer's handlers returned and what it used went
 /// back: a wait for its completion returns ([`CommandBuffer::wait_until_completed`]), before the
 /// round's later command buffers run their handlers.
 fn finish(inner: &CbInner) {

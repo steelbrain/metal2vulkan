@@ -1298,6 +1298,15 @@ pub(crate) enum GateAt {
     HostRound,
     /// A loss the runtime met itself, before its report is read ([`crate::fault::report`]).
     LossReport,
+    /// The submit thread at a command buffer it schedules for the completion side to tell, before it
+    /// says so of the queue (`QueueInner::in_line`), with the work lock held.
+    Telling,
+    /// The submit thread with a submission closed and its scheduled handlers told, before its
+    /// `vkQueueSubmit2`.
+    Submitting,
+    /// The submit thread with a submission passed to `vkQueueSubmit2`, before it hands it to the
+    /// completion side ([`crate::complete::Done::submitted`]).
+    HandOver,
     /// The submit thread with command buffers that end with no submission of their own, before it
     /// hands them to the completion side ([`crate::complete::Done::end_all`]).
     Ended,

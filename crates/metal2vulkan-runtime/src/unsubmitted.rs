@@ -27,8 +27,6 @@ pub enum UnsubmittedCause {
     EventHeld,
     /// A command buffer enqueued ahead of it in its queue and not yet committed.
     Uncommitted,
-    /// Scheduled handlers, which run on the submit thread: those of other command buffers.
-    Handler,
     /// The submit thread inside earlier submissions, their recording and `vkQueueSubmit2` with its
     /// queue's lock included.
     Submission,
@@ -48,15 +46,14 @@ pub(crate) enum By {
     Signaller,
     /// [`UnsubmittedCause::EventUncommitted`], its queue's.
     NoSignaller,
-    /// [`UnsubmittedCause::Memory`], the submit thread's, as the two after it are.
+    /// [`UnsubmittedCause::Memory`], the submit thread's, as the one after it is.
     Memory,
     Submission,
-    Handler,
 }
 
 /// The nanoseconds each cause has held its queue or the submit thread so far, by [`By`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Spent([u64; 5]);
+pub(crate) struct Spent([u64; 4]);
 
 impl Spent {
     /// `nanos` more for `by`.
@@ -105,7 +102,6 @@ pub(crate) fn cause(wait: u64, since: &Since, spent: &Spent) -> UnsubmittedCause
         (took(By::NoSignaller), Cause::EventUncommitted),
         (took(By::Memory), Cause::Memory),
         (took(By::Submission), Cause::Submission),
-        (took(By::Handler), Cause::Handler),
     ] {
         let nanos = nanos.min(left);
         left -= nanos;

@@ -1,0 +1,414 @@
+//! Handlers that do not return (`crate::complete`'s lines), under a device cfg on every device of
+//! the cfg's kind: a scheduled, a completed or a submitted handler that stays holds back its own
+//! queue's handlers alone, and a listener that stays the other listeners alone; as many as the
+//! completion side has threads but one may stay at once, and past that nothing completes until one
+//! returns; the device's last handle dropped while a handler stays waits for it; handlers of several
+//! queues that block at random run each queue's in order, one at a time; one handed over as its
+//! queue's line ends is not lost; and a program with nothing
+//! to hold back wakes no thread to watch its handlers.
+
+use crate::complete::COMPLETION_THREADS;
+use crate::memory::GateAt;
+use crate::tests::command::on_device::{
+    each_device, fill, finished, shared_event, within, word, Arena, PATIENCE,
+};
+use crate::tests::completion_threads::done;
+use crate::{CommandBuffer, CommandBufferStatus, CommandQueue, Device, Gauges};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long a test looks for what must not come.
+const NOT_COMING: Duration = Duration::from_millis(200);
+
+/// A handler's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Scheduled,
+    Submitted,
+    Completed,
+}
+
+const KINDS: [Kind; 3] = [Kind::Scheduled, Kind::Submitted, Kind::Completed];
+
+fn queue(device: &Device) -> CommandQueue {
+    device.new_command_queue(64).expect("a queue")
+}
+
+/// Adds `handler` to `command_buffer` as one of `kind`.
+fn add(
+    command_buffer: &CommandBuffer,
+    kind: Kind,
+    handler: impl FnOnce(&CommandBuffer) + Send + 'static,
+) {
+    match kind {
+        Kind::Scheduled => command_buffer.add_scheduled_handler(handler),
+        Kind::Submitted => command_buffer.add_submitted_handler(handler),
+        Kind::Completed => command_buffer.add_completed_handler(handler),
+    }
+    .expect("a handler");
+}
+
+/// A handler that stays until it is let go, or [`PATIENCE`] is over.
+struct Stays {
+    entered: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+}
+
+impl Stays {
+    /// The handler's body, and what the test holds of it.
+    fn new() -> (Stays, impl FnOnce() + Send + 'static) {
+        let ((enters, entered), (release, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+        let body = move || {
+            let _ = enters.send(());
+            let _ = goes.recv_timeout(PATIENCE);
+        };
+        (Stays { entered, release }, body)
+    }
+
+    /// Commits `command_buffer` with such a handler of `kind`, and returns once it is inside.
+    fn commit(command_buffer: &CommandBuffer, kind: Kind) -> Stays {
+        let (stays, body) = Stays::new();
+        add(command_buffer, kind, move |_| body());
+        command_buffer.commit().expect("a commit");
+        stays.inside();
+        stays
+    }
+
+    fn inside(&self) {
+        (self.entered.recv_timeout(PATIENCE)).expect("the handler that stays is inside");
+    }
+
+    fn let_go(self) {
+        self.release.send(()).expect("the handler still stays");
+    }
+}
+
+/// While a handler of each kind stays, the queue's later command buffer runs on the GPU and stays
+/// `Committed` with no handler run, and four command buffers of another queue, one after another,
+/// complete with each of their handlers. Let go, the queue's handlers run in its order.
+#[test]
+fn a_handler_that_stays_holds_back_its_own_queue_alone() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        for kind in KINDS {
+            let (blocked, other) = (queue(&device), queue(&device));
+            let [target, beside] = [(); 2].map(|()| arena.buffer());
+            let ran = Arc::new(Mutex::new(Vec::new()));
+            let logs = |command_buffer: &CommandBuffer, word: &'static str| {
+                for kind in KINDS {
+                    let ran = ran.clone();
+                    add(command_buffer, kind, move |_| {
+                        ran.lock().expect("the log").push((word, kind));
+                    });
+                }
+            };
+            let first = blocked.command_buffer().expect("a command buffer");
+            fill(&first, &beside, 1);
+            let stays = Stays::commit(&first, kind);
+            let later = blocked.command_buffer().expect("a command buffer");
+            fill(&later, &target, 7);
+            logs(&later, "later");
+            later.commit().expect("a commit");
+            within("the later command buffer's work", || word(&target) == 7);
+            for at in 0..4 {
+                let command_buffer = other.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &beside, at);
+                logs(&command_buffer, "other");
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+            }
+            std::thread::sleep(NOT_COMING);
+            assert_eq!(
+                later.status(),
+                CommandBufferStatus::Committed,
+                "{name}: {kind:?}: behind the handler that stays"
+            );
+            let of = |word: &str| -> Vec<Kind> {
+                let ran = ran.lock().expect("the log");
+                let ran = ran.iter().filter(|(of, _)| *of == word);
+                ran.map(|&(_, kind)| kind).collect()
+            };
+            assert_eq!(of("other"), KINDS.repeat(4), "{name}: {kind:?}");
+            assert_eq!(of("later"), [], "{name}: {kind:?}");
+            stays.let_go();
+            finished(name, &later);
+            assert_eq!(of("later"), KINDS, "{name}: {kind:?}");
+            assert!(done(&first), "{name}: {kind:?}");
+        }
+    });
+}
+
+/// A command buffer's scheduled handler runs where the handler before it, which held its queue's
+/// line, returns at the moment the submit thread hands it over (`GateAt::Telling`).
+#[test]
+fn a_scheduled_handler_handed_over_as_its_queue_s_line_ends_runs() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, work) = (arena.buffer(), queue(&device));
+        let first = work.command_buffer().expect("a command buffer");
+        fill(&first, &target, 1);
+        let stays = Stays::commit(&first, Kind::Completed);
+        let next = work.command_buffer().expect("a command buffer");
+        fill(&next, &target, 2);
+        let (ran, runs) = mpsc::channel();
+        add(&next, Kind::Scheduled, move |_| {
+            let _ = ran.send(());
+        });
+        let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel());
+        (device.core().pool).gate(GateAt::Telling, (arrived, goes));
+        next.commit().expect("a commit");
+        (arrives.recv_timeout(PATIENCE)).expect("the submit thread at its gate");
+        stays.let_go();
+        within("the line's end", || !first.queue().in_line.load(SeqCst));
+        go.send(()).expect("the submit thread at its gate");
+        (runs.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: its handler was dropped"));
+        finished(name, &next);
+        finished(name, &first);
+    });
+}
+
+/// While a listener stays, command buffers complete with their handlers and another listener whose
+/// value is reached does not run; let go, it runs.
+#[test]
+fn a_listener_that_stays_holds_back_the_other_listeners_alone() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, work) = (arena.buffer(), queue(&device));
+        let events = [(); 2].map(|()| shared_event(&device));
+        let (stays, body) = Stays::new();
+        (events[0].notify_listener(1, move |_| body())).expect("a listener");
+        let heard = Arc::new(AtomicBool::new(false));
+        let hears = heard.clone();
+        (events[1].notify_listener(1, move |_| hears.store(true, SeqCst))).expect("a listener");
+        events[0].set_signaled_value(1);
+        stays.inside();
+        events[1].set_signaled_value(1);
+        for at in 0..4 {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, at);
+            add(&command_buffer, Kind::Scheduled, |_| ());
+            add(&command_buffer, Kind::Completed, |_| ());
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+        }
+        std::thread::sleep(NOT_COMING);
+        assert!(!heard.load(SeqCst), "{name}: beside the one that stays");
+        stays.let_go();
+        within("the other listener", || heard.load(SeqCst));
+    });
+}
+
+/// Handlers of 63 queues stay, one of each kind in turn, and another queue's command buffer
+/// completes; with a 64th that stays it does not until one of them returns. Once all have, every
+/// command buffer completes, the threads started for them end, and `Gauges::threads` lists the ones
+/// left.
+#[test]
+fn as_many_handlers_stay_as_there_are_threads_but_one() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, work) = (arena.buffer(), queue(&device));
+        within("the two threads", || threads(&device) == 2);
+        let commits = |queue: &CommandQueue| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            command_buffer
+        };
+        let blocks = |at: usize| {
+            let command_buffer = commits(&queue(&device));
+            let stays = Stays::commit(&command_buffer, KINDS[at % KINDS.len()]);
+            (command_buffer, stays)
+        };
+        let most = COMPLETION_THREADS as usize;
+        let mut held: Vec<_> = (0..most - 1).map(blocks).collect();
+        let beside = commits(&work);
+        beside.commit().expect("a commit");
+        finished(name, &beside);
+        assert_eq!(threads(&device), u64::from(COMPLETION_THREADS), "{name}");
+        held.push(blocks(most - 1));
+        let behind = commits(&work);
+        behind.commit().expect("a commit");
+        std::thread::sleep(NOT_COMING);
+        assert!(!done(&behind), "{name}: past the most threads");
+        let (first, stays) = held.swap_remove(0);
+        stays.let_go();
+        finished(name, &behind);
+        finished(name, &first);
+        for (command_buffer, stays) in held {
+            stays.let_go();
+            finished(name, &command_buffer);
+        }
+        within("the threads to end", || threads(&device) == 2);
+        // Whichever of the threads are left, `Gauges::threads` lists them, though it has slots for few
+        // of those there were.
+        let listed = || device.counters().gauges().threads;
+        within("the slots of those left", || {
+            listed().iter().filter(|&&id| id != 0).count() == 5
+        });
+        let ids = std::fs::read_dir("/proc/self/task").map_or(Vec::new(), |tasks| {
+            let id = |task: std::io::Result<std::fs::DirEntry>| {
+                task.ok()?.file_name().to_str()?.parse().ok()
+            };
+            tasks.filter_map(id).collect::<Vec<u64>>()
+        });
+        assert!(
+            ids.is_empty() || listed().iter().all(|id| *id == 0 || ids.contains(id)),
+            "{name}: {:?} lists a thread that ended",
+            listed()
+        );
+    });
+}
+
+/// The threads of the completion side of `device`.
+fn threads(device: &Device) -> u64 {
+    device.counters().gauges().completion_threads
+}
+
+/// The device's last handle dropped on the test's thread while a handler of each kind stays, and
+/// while a listener does: the drop returns once the handler has, and every gauge reads zero.
+#[test]
+fn a_device_dropped_with_a_handler_that_stays_waits_for_it() {
+    const HELD: Duration = Duration::from_millis(300);
+    for kind in KINDS.map(Some).into_iter().chain([None]) {
+        each_device(|name, _, device| {
+            let counters = device.counters();
+            let stays = match kind {
+                Some(kind) => {
+                    let command_buffer = queue(&device).command_buffer().expect("a buffer");
+                    Stays::commit(&command_buffer, kind)
+                }
+                None => {
+                    let event = shared_event(&device);
+                    let (stays, body) = Stays::new();
+                    (event.notify_listener(1, move |_| body())).expect("a listener");
+                    event.set_signaled_value(1);
+                    stays.inside();
+                    stays
+                }
+            };
+            let began = Instant::now();
+            let lets_go = std::thread::spawn(move || {
+                std::thread::sleep(HELD);
+                stays.let_go();
+            });
+            drop(device);
+            let took = began.elapsed();
+            lets_go.join().expect("the handler was let go");
+            assert!(took >= HELD, "{name}: {kind:?}: the drop took {took:?}");
+            within("the teardown", || counters.gauges() == Gauges::default());
+        });
+    }
+}
+
+/// 200 rounds of six queues, each committing two command buffers of three handlers that block for
+/// 0 to 25 ms by a fixed sequence: every queue's handlers run in its order, never two at once, a
+/// wait returns after its command buffer's handlers, and nothing is left: the threads are those
+/// there were, and the gauges of rounds 100 and 200 are the same.
+#[test]
+fn handlers_that_block_at_random_run_each_queue_s_in_order() {
+    const QUEUES: usize = 6;
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let queues: Vec<_> = (0..QUEUES)
+            .map(|_| (queue(&device), arena.buffer(), Ran::default()))
+            .collect();
+        let mut random = 0x9e37_79b9_u32;
+        let mut settled = Vec::new();
+        for round in 0..200 {
+            let mut committed = Vec::new();
+            for buffer in 0..2 {
+                for (queue, target, ran) in &queues {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    fill(&command_buffer, target, round);
+                    let mut ends = 0;
+                    for (at, kind) in KINDS.into_iter().enumerate() {
+                        random ^= random << 13;
+                        random ^= random >> 17;
+                        random ^= random << 5;
+                        // One in eight blocks, for up to two and a half of the standby's waits.
+                        let nanos = u64::from(random >> 3) % 25_000_000;
+                        let blocks = Duration::from_nanos(nanos * u64::from(random % 8 == 0));
+                        let place = (buffer * KINDS.len() + at) + (round as usize * 6);
+                        ends = place + 1;
+                        let ran = ran.clone();
+                        add(&command_buffer, kind, move |_| ran.inside(place, blocks));
+                    }
+                    command_buffer.commit().expect("a commit");
+                    committed.push((command_buffer, ran.clone(), ends));
+                }
+            }
+            for (command_buffer, ran, ends) in &committed {
+                command_buffer.wait_until_completed().expect("a wait");
+                assert_eq!(command_buffer.error(), None, "{name}: round {round}");
+                assert!(ran.completed.load(SeqCst) >= *ends, "{name}: round {round}");
+            }
+            drop(committed);
+            if round % 100 == 99 {
+                within("the threads to end", || threads(&device) == 2);
+                let gauges = device.counters().gauges();
+                settled.push([
+                    gauges.command_buffers,
+                    gauges.events,
+                    gauges.releases_waiting,
+                ]);
+            }
+        }
+        for (.., ran) in &queues {
+            assert_eq!(
+                ran.wrong.load(SeqCst),
+                0,
+                "{name}: handlers out of order or at once"
+            );
+        }
+        assert_eq!(settled[0], settled[1], "{name}: rounds 100 and 200");
+    });
+}
+
+/// What one queue's handlers saw.
+#[derive(Clone, Default)]
+struct Ran {
+    inside: Arc<AtomicBool>,
+    completed: Arc<AtomicUsize>,
+    wrong: Arc<AtomicUsize>,
+}
+
+impl Ran {
+    /// The queue's handler of place `place`, which blocks for `blocks`. The scheduled and submitted
+    /// handlers of a command buffer may run before or after the completed handler of the one before
+    /// it, so a place counts as wrong where it is one a command buffer apart.
+    fn inside(&self, place: usize, blocks: Duration) {
+        if self.inside.swap(true, SeqCst) {
+            self.wrong.fetch_add(1, SeqCst);
+        }
+        if !blocks.is_zero() {
+            std::thread::sleep(blocks);
+        }
+        let ran = self.completed.fetch_add(1, SeqCst);
+        if ran.abs_diff(place) > KINDS.len() {
+            self.wrong.fetch_add(1, SeqCst);
+        }
+        self.inside.store(false, SeqCst);
+    }
+}
+
+/// A program that commits one command buffer with a completed handler at a time and waits for it
+/// has nothing to hold back: no standby is woken to watch a handler, however long it takes.
+#[test]
+fn a_handler_with_nothing_behind_it_is_not_watched() {
+    each_device(|name, _, device| {
+        let mut arena = Arena::new(&device);
+        let (target, work) = (arena.buffer(), queue(&device));
+        for at in 0..20 {
+            let command_buffer = work.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, at);
+            add(&command_buffer, Kind::Completed, |_| {
+                std::thread::sleep(Duration::from_millis(1));
+            });
+            command_buffer.commit().expect("a commit");
+            command_buffer.wait_until_completed().expect("a wait");
+            // The wait returns a moment before the thread leaves the handler's place.
+            within("the handler's end", || !device.core().done.inside_one());
+        }
+        assert_eq!(device.core().done.watches(), 0, "{name}");
+    });
+}

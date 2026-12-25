@@ -944,11 +944,11 @@ pub(crate) mod on_device {
     /// texture at an index is released under a command buffer that may reach past what it keeps
     /// ([`reaching`]), which waits on an event; the event is then set, and that command buffer
     /// completes. A second such command buffer, committed after, is held between its close and
-    /// its submission by its scheduled handler, so the last submission made is the second's and
+    /// its submission at a gate (`GateAt::Submitting`), so the last submission made is the second's and
     /// cannot complete. The release's mark then answers a submission already complete, the
     /// first's, and the texture goes while the second is held. The order is forced: the first
     /// goes only once the event is set, the second is committed only once the first completed,
-    /// and both checks run while the second's handler waits.
+    /// and both checks run while the second stands at the gate.
     #[test]
     fn every_device_frees_a_release_whose_own_commits_completed_under_a_later_submission() {
         use crate::tests::command::on_device::{shared_event, within, PATIENCE};
@@ -978,18 +978,13 @@ pub(crate) mod on_device {
             event.set_signaled_value(1);
             finished(name, &first);
             read_by_address(name, &first, &first_out);
-            // The second's scheduled handler holds the submit thread past its close until `go`
-            // drops.
+            // The gate holds the submit thread past the second's close until `go` drops.
             let (entered, inside) = std::sync::mpsc::channel::<()>();
             let (go, held) = std::sync::mpsc::channel::<()>();
             let (second, second_out) = reaching(name, &device, &read, &queue, &event);
-            (second.add_scheduled_handler(move |_| {
-                let _ = entered.send(());
-                let _ = held.recv();
-            }))
-            .expect("a scheduled handler");
+            (core.pool).gate(crate::memory::GateAt::Submitting, (entered, held));
             second.commit().expect("a commit");
-            (inside.recv_timeout(PATIENCE)).expect("the second's scheduled handler");
+            (inside.recv_timeout(PATIENCE)).expect("the second at its gate");
             assert!(
                 list.over(noted) && !list.over(list.noted()),
                 "{name}: the wait over, with the second in flight"

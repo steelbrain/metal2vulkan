@@ -4571,7 +4571,7 @@ named states the rule in full.
   `wait_until_scheduled`). Apple defines `MTLCommandBufferStatusScheduled` as "All dependencies have
   been resolved and the command buffer has been scheduled for execution", and promises no time
   between the two. The device's one submit thread schedules every queue's command buffers, each
-  once its earlier driver calls and scheduled handlers have returned (the runtime's README, Queues,
+  once its earlier driver calls have returned (the runtime's README, Queues,
   command buffers and events). So a command buffer whose wait an earlier submission's
   signal meets stays `Committed`, its scheduled handlers not run, for as long as that submission's
   driver call lasts, where an Apple M3 Max had scheduled it while the signalling command buffer

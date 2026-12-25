@@ -33,11 +33,11 @@ fn the_longest_wait_keeps_its_commit_time() {
     assert_eq!(longest(&counters), (2 * MS, MS, Cause::Other));
     counters.unsubmitted_for(10 * MS, 12 * MS, unasked);
     assert_eq!(longest(&counters), (2 * MS, MS, Cause::Other));
-    counters.unsubmitted_for(10 * MS, 15 * MS, || Cause::Handler);
-    assert_eq!(longest(&counters), (5 * MS, 10 * MS, Cause::Handler));
+    counters.unsubmitted_for(10 * MS, 15 * MS, || Cause::Memory);
+    assert_eq!(longest(&counters), (5 * MS, 10 * MS, Cause::Memory));
     counters.unsubmitted_for(20 * MS, 21 * MS, unasked);
     counters.unsubmitted_for(30 * MS, 35 * MS, unasked);
-    assert_eq!(longest(&counters), (5 * MS, 10 * MS, Cause::Handler));
+    assert_eq!(longest(&counters), (5 * MS, 10 * MS, Cause::Memory));
 }
 
 /// Waits of 100: each cause that took more than half of one is its cause; one that took less than
@@ -57,7 +57,6 @@ fn the_cause_is_the_one_that_took_the_most_of_the_wait() {
         (By::NoSignaller, Cause::EventUncommitted),
         (By::Memory, Cause::Memory),
         (By::Submission, Cause::Submission),
-        (By::Handler, Cause::Handler),
     ] {
         assert_eq!(cause(100, &none, &spent(by, 60)), answer);
         assert_eq!(cause(100, &none, &spent(by, 40)), Cause::Other);
@@ -70,7 +69,7 @@ fn the_cause_is_the_one_that_took_the_most_of_the_wait() {
         assert_eq!(cause(100, &since, &spent(by, 40)), Cause::Uncommitted);
         assert_eq!(cause(100, &since, &Spent::default()), Cause::Uncommitted);
     }
-    let two = spent(By::Handler, 30).with(&spent(By::Submission, 45));
+    let two = spent(By::Memory, 30).with(&spent(By::Submission, 45));
     assert_eq!(cause(100, &none, &two), Cause::Submission);
 
     let hold = |signaller: Option<u64>| {
@@ -224,9 +223,9 @@ mod on_device {
         });
     }
 
-    /// A command buffer committed while another's scheduled handler runs.
+    /// A command buffer committed while a scheduled handler of another queue runs waits for none of it.
     #[test]
-    fn a_wait_behind_a_scheduled_handler_names_it() {
+    fn no_command_buffer_waits_for_another_queue_s_scheduled_handler() {
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
@@ -244,7 +243,8 @@ mod on_device {
             second.commit().expect("a commit");
             finished(name, &second);
             finished(name, &first);
-            names(name, &device, HELD, Cause::Handler);
+            let longest = device.counters().metrics().longest_unsubmitted_nanos;
+            assert!(Duration::from_nanos(longest) < HELD, "{name}: {longest} ns");
             drop((first, second, queues, target, arena, device));
         });
     }

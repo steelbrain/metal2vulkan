@@ -5,7 +5,7 @@ use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
 use crate::fault::Recent;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 /// `MTLCommandQueue`: one FIFO on the submit thread. Every queue submits to the device's one
@@ -46,6 +46,10 @@ pub(crate) struct QueueInner {
     pub(crate) number: u64,
     /// Its last command buffers committed, for a lost device's fault report.
     pub(crate) recent: Recent,
+    /// One of its scheduled handlers was handed to the completion side, or one of its handlers runs
+    /// (`crate::complete`'s lines): a command buffer scheduled meanwhile stays `Committed` until its
+    /// place in the line, as Metal's does.
+    pub(crate) in_line: AtomicBool,
 }
 
 /// The most records of retired command buffers a queue keeps for its next ones, whatever its
@@ -100,6 +104,7 @@ impl Device {
                 core: Arc::downgrade(core),
                 number,
                 recent: Recent::default(),
+                in_line: AtomicBool::new(false),
             })
         });
         Ok(CommandQueue {
@@ -155,7 +160,7 @@ impl CommandQueue {
             if live.count < self.inner.max {
                 break;
             }
-            if crate::device::on_handler_thread(core) {
+            if crate::device::on_completion_thread(core) {
                 return Err(Error::Refused(Refusal::WaitOnOwnThread));
             }
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

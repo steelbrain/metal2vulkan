@@ -17,8 +17,9 @@ use std::ops::Index;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The most threads a device runs at once: its reaper, block-maker, submit, completion and host
-/// threads, and its cache directory's removal thread while one runs.
+/// The slots of [`Gauges::threads`]: as many as a device runs threads while no handler stays, its
+/// reaper, block-maker, submit, completion and host threads, and its cache directory's removal
+/// thread while one runs.
 const THREADS: usize = 6;
 
 /// The upper bounds, in milliseconds, of [`Metrics::idle_frees_by_age`]'s buckets but the last.
@@ -1926,12 +1927,23 @@ impl Counters {
     /// until the guard drops as it ends.
     pub(crate) fn thread_started(&self) -> ThreadSlot {
         let id = os_thread_id();
-        let slot = (self.atomics.threads.iter())
-            .position(|slot| slot.compare_exchange(0, id, Relaxed, Relaxed).is_ok());
+        self.slot_of(0, id);
         ThreadSlot {
-            atomics: Arc::clone(&self.atomics),
-            slot,
+            counters: self.clone(),
+            id,
         }
+    }
+
+    /// Whether the thread `id` holds a slot of [`Gauges::threads`].
+    pub(crate) fn has_slot(&self, id: u64) -> bool {
+        (self.atomics.threads.iter()).any(|slot| slot.load(Relaxed) == id)
+    }
+
+    /// Gives the first slot of [`Gauges::threads`] that holds `from`, 0 for a free one, to the thread
+    /// `to`, where there is one.
+    pub(crate) fn slot_of(&self, from: u64, to: u64) {
+        (self.atomics.threads.iter())
+            .any(|slot| (slot.compare_exchange(from, to, Relaxed, Relaxed)).is_ok());
     }
 
     /// No Metal counterpart: the live count of each kind of resource.
@@ -3996,23 +4008,21 @@ pub struct LenMakes {
     pub bytes: u64,
 }
 
-/// A thread's slot in [`Gauges::threads`], given back as it drops.
+/// A thread's slot in [`Gauges::threads`], where it holds one, given back as it drops.
 pub(crate) struct ThreadSlot {
-    atomics: Arc<Atomics>,
-    slot: Option<usize>,
+    counters: Counters,
+    id: u64,
 }
 
 impl Drop for ThreadSlot {
     fn drop(&mut self) {
-        if let Some(slot) = self.slot {
-            self.atomics.threads[slot].store(0, Relaxed);
-        }
+        self.counters.slot_of(self.id, 0);
     }
 }
 
 /// The calling thread's id as the OS numbers it: Linux's `gettid`, the Apple platforms'
 /// `pthread_threadid_np`, Windows' `GetCurrentThreadId`; 0 on any other.
-fn os_thread_id() -> u64 {
+pub(crate) fn os_thread_id() -> u64 {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: `gettid` takes no argument and cannot fail.
@@ -4042,8 +4052,9 @@ counted! {
     Gauges, Gauge, GAUGES;
 
     /// The OS id of each thread the device runs (its reaper, block-maker, submit, completion and
-    /// host threads, and its cache directory's removal thread while one runs), in no order, 0 in a
-    /// slot no thread holds; all 0 on an OS whose thread ids the runtime does not read. The
+    /// host threads, its cache directory's removal thread while one runs, and as many of the threads
+    /// started for handlers that stay as there are slots left, one without a slot taking that of the
+    /// next to end), in no order, 0 in a slot no thread holds; all 0 on an OS whose thread ids the runtime does not read. The
     /// harness tells the runtime's own threads from the driver's by them.
     threads: [u64; THREADS],
     /// 1 while a handle of the device is out, the consumer's or one a handler or a listener
@@ -4157,6 +4168,9 @@ counted! {
     ring_blocks: u64 = RingBlocks,
     /// Events and shared events (timeline semaphores).
     events: u64 = Events,
+    /// The threads that run the device's handlers and listeners: two, and one more for each of them
+    /// that stays inside a handler while others run, at most 64 in all. Metal has no counterpart.
+    completion_threads: u64 = CompletionThreads,
     /// `VkSampler`s the runtime holds: the default samplers of the sampler arrays, and the
     /// sampler states' device samplers, one for each create info. They count against the
     /// device's `maxSamplerAllocationCount`.

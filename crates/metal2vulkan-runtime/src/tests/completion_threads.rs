@@ -1,8 +1,9 @@
-//! The completion side's two threads (`crate::complete`), under a device cfg on every device of the
+//! The completion side's threads (`crate::complete`), under a device cfg on every device of the
 //! cfg's kind: with work in flight the completion thread waits on one semaphore and sleeps in that
 //! wait; a listener a host value reaches, and a command buffer with nothing for the GPU on an idle
-//! queue, run at once on the host thread meanwhile; the two threads run one round at a time, so no
-//! handler or listener runs beside another, and each comes in the order one thread gave; the
+//! queue, run at once on a standby meanwhile; no handler runs beside another of its queue, and no
+//! listener beside another, each in the order one thread gave (`handler_lines` has the handlers that
+//! stay); the
 //! device answers a loss before the host thread ends what it lost; a device that completes nothing
 //! is asked by a submission whether it is lost, and one that completes work never; the device's last
 //! handle dropped in a listener on the host thread is torn down by the reaper; a handler or a
@@ -29,6 +30,12 @@ use std::time::{Duration, Instant};
 
 const COMPLETION: &str = "m2v-complete";
 const HOST: &str = "m2v-host";
+
+/// Whether `thread` is the name of a standby of the completion side: the host thread, or one
+/// started for a handler.
+fn stands_by(thread: &str) -> bool {
+    [HOST, "m2v-standby"].contains(&thread)
+}
 
 fn queue(device: &Device) -> CommandQueue {
     device.new_command_queue(64).expect("a queue")
@@ -135,10 +142,10 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
 
 /// With a fill in flight behind the gate, what only the host makes due waits for nothing of the
 /// GPU's: a listener posted at a value the host already set, one whose value the host then sets,
-/// and a command buffer with nothing for the GPU on an idle queue each run on the host thread while
+/// and a command buffer with nothing for the GPU on an idle queue each run on a standby while
 /// the gate still holds the fill, and the completion thread has not left its wait until the gate
-/// opened. The fill's own handler then runs on whichever of the two threads reads its completion
-/// first: the host thread looks again after a round that ran a handler, and may see it there.
+/// opened. The fill's own handler then runs on whichever thread reads its completion first: a
+/// standby looks again after a round that ran a handler, and may see it there.
 #[test]
 fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
     each_device(|name, _, device| {
@@ -169,12 +176,17 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
             (receive.recv_timeout(PATIENCE))
                 .unwrap_or_else(|_| panic!("{name}: {what} did not run while the GPU was held"))
         };
+        let beside = |what: &str| {
+            let (value, thread) = next(what);
+            assert!(stands_by(&thread), "{name}: {what} on {thread}");
+            value
+        };
         event.set_signaled_value(1);
         heard(1);
-        assert_eq!(next("a listener"), (1, HOST.to_owned()), "{name}");
+        assert_eq!(beside("a listener"), 1, "{name}");
         heard(2);
         event.set_signaled_value(2);
-        assert_eq!(next("a listener"), (2, HOST.to_owned()), "{name}");
+        assert_eq!(beside("a listener"), 2, "{name}");
         let empty = idle.command_buffer().expect("a command buffer");
         let ran = send.clone();
         (empty.add_completed_handler(move |_| {
@@ -182,7 +194,7 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
         }))
         .expect("a handler");
         empty.commit().expect("a commit");
-        assert_eq!(next("a handler"), (3, HOST.to_owned()), "{name}");
+        assert_eq!(beside("a handler"), 3, "{name}");
         finished(name, &empty);
         assert!(!done(&held), "{name}: the gate still holds the fill");
         assert_eq!(
@@ -193,7 +205,10 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
         busy.open();
         let (value, thread) = next("the held handler");
         assert_eq!(value, 0, "{name}");
-        assert!([COMPLETION, HOST].contains(&&*thread), "{name}: {thread}");
+        assert!(
+            thread == COMPLETION || stands_by(&thread),
+            "{name}: {thread}"
+        );
         finished(name, &held);
         drop((held, empty, busy, work, idle, event, target, arena, device));
     });
@@ -345,23 +360,23 @@ fn a_device_that_keeps_completing_work_is_never_asked_whether_it_is_lost() {
 }
 
 /// What the handlers and listeners of a test ran, in their order, each with its thread, and whether
-/// one began while another ran.
+/// one began while another of its line ran: line 0 the listeners', each other a queue's.
 #[derive(Default)]
 struct Turns {
     ran: Mutex<Vec<(String, String)>>,
-    running: AtomicBool,
+    running: [AtomicBool; 3],
     overlapped: AtomicBool,
 }
 
 impl Turns {
-    /// From a handler or a listener: `what` begins, runs `body` and ends.
-    fn turn(&self, what: String, body: impl FnOnce()) {
-        if self.running.swap(true, SeqCst) {
+    /// From a handler or a listener of the line `line`: `what` begins, runs `body` and ends.
+    fn turn(&self, line: usize, what: String, body: impl FnOnce()) {
+        if self.running[line].swap(true, SeqCst) {
             self.overlapped.store(true, SeqCst);
         }
         crate::device::lock(&self.ran).push((what, thread_name()));
         body();
-        self.running.store(false, SeqCst);
+        self.running[line].store(false, SeqCst);
     }
 
     fn what(&self) -> Vec<String> {
@@ -377,11 +392,11 @@ impl Turns {
     }
 }
 
-/// A command buffer of `queue`, the `at`th, which fills `target`, with a completed handler, and
-/// which signals `event` to 1 where there is one, with a listener on it.
+/// A command buffer of `queue`, the `at`th, which fills `target`, with a completed handler in the
+/// line `line`, and which signals `event` to 1 where there is one, with a listener on it.
 fn turned(
     turns: &Arc<Turns>,
-    (queue, target): (&CommandQueue, &Buffer),
+    (line, queue, target): (usize, &CommandQueue, &Buffer),
     at: usize,
     event: Option<&SharedEvent>,
     body: impl FnOnce() + Send + 'static,
@@ -389,156 +404,115 @@ fn turned(
     let command_buffer = queue.command_buffer().expect("a command buffer");
     fill(&command_buffer, target, 1);
     let ran = Arc::clone(turns);
-    (command_buffer.add_completed_handler(move |_| ran.turn(format!("the handler of {at}"), body)))
-        .expect("a handler");
+    (command_buffer
+        .add_completed_handler(move |_| ran.turn(line, format!("the handler of {at}"), body)))
+    .expect("a handler");
     if let Some(event) = event {
         let ran = Arc::clone(turns);
-        (event.notify_listener(1, move |_| ran.turn(format!("the listener of {at}"), || ())))
-            .expect("a listener");
+        (event.notify_listener(1, move |_| {
+            ran.turn(0, format!("the listener of {at}"), || ())
+        }))
+        .expect("a listener");
         (command_buffer.encode_signal_event(event.as_event(), 1)).expect("a signal");
     }
     command_buffer
 }
 
-/// Work due on both threads at one moment runs a round at a time, in the order one thread gave it.
+/// Work due on several threads at one moment keeps each line's order, one at a time.
 ///
-/// First with the host thread's round open: behind the gate, command buffer 1, and 2, which signals
-/// an event with a listener; the host sets another event, whose listener holds the host thread as
-/// the gate opens, so 1 and 2 complete on the GPU and the completion thread leaves its wait. None
-/// of theirs runs until that listener returns; then 1's handler, 2's, and 2's listener run in that
-/// order.
+/// First with a standby inside a listener: behind the gate, command buffer 1, and 2 of another
+/// queue, which signals an event with a listener; the host sets another event, whose listener holds
+/// the standby as the gate opens. Both complete with their handlers run while it does, and 2's
+/// listener runs once it returns.
 ///
-/// Then with the completion thread's round open: 1's handler holds it while 2 completes and the
-/// host sets the other event. Neither 2's handler nor a listener runs until it returns; then 2's
-/// handler runs before 2's listener and the host's.
-///
-/// Then 200 times with nothing held: 1 and 2 committed on two queues and the host's set after them,
-/// each at once, so the two threads meet as they may. No handler or listener begins while another
-/// runs, 1's handler runs before 2's, and 2's before 2's listener. How many ran on each thread is
-/// printed.
+/// Then 200 times with nothing held: 1 and 2 committed on one queue and 3 on another, and the
+/// host's event set after them, each at once, so the threads meet as they may. No handler begins
+/// while another of its queue runs, nor a listener while another does, and 1's handler runs before
+/// 2's. How many ran on each thread is printed.
 #[test]
-fn rounds_due_on_both_threads_run_one_at_a_time_in_order() {
+fn what_is_due_on_several_threads_runs_one_at_a_time_in_each_line() {
     each_device(|name, _, device| {
         let core = device.core();
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let (work, other) = (queue(&device), queue(&device));
-        let reached = |progress: u64| {
-            assert!(
-                core.wait_progress(progress, Some(Instant::now() + PATIENCE)),
-                "{name}: the GPU"
-            );
-            // Time for a thread that would run them to do so.
-            std::thread::sleep(Duration::from_millis(100));
-        };
         let kept = |turns: &Turns| {
             assert!(
                 !turns.overlapped.load(SeqCst),
-                "{name}: two at once: {:?}",
+                "{name}: two of a line at once: {:?}",
                 turns.what()
             );
         };
 
-        // The host thread's round open.
+        // A standby inside a listener.
         let turns = Arc::new(Turns::default());
         let (signalled, set) = (shared_event(&device), shared_event(&device));
         let busy = Busy::new(&device);
-        let first = turned(&turns, (&work, &target), 1, None, || ());
-        let second = turned(&turns, (&other, &target), 2, Some(&signalled), || ());
+        let first = turned(&turns, (1, &work, &target), 1, None, || ());
+        let second = turned(&turns, (2, &other, &target), 2, Some(&signalled), || ());
         submitted(name, &device, &first);
         submitted(name, &device, &second);
         within(name, || core.done.gpu_wait().is_some());
         let (go, held) = mpsc::channel::<()>();
         let ran = Arc::clone(&turns);
         (set.notify_listener(1, move |_| {
-            ran.turn("the host's listener".to_owned(), || {
+            ran.turn(0, "the host's listener".to_owned(), || {
                 let _ = held.recv_timeout(PATIENCE);
             });
         }))
         .expect("a listener");
         set.set_signaled_value(1);
         within(name, || turns.what() == ["the host's listener"]);
-        let last = core.work.progress();
         busy.open();
-        reached(last);
-        assert_eq!(turns.what(), ["the host's listener"], "{name}: held");
-        assert!(!done(&first), "{name}: 1 retired during another round");
-        go.send(()).expect("the listener waits");
         finished(name, &first);
         finished(name, &second);
+        // Time for a thread that would run 2's listener to do so.
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(turns.what().len(), 3, "{name}: {:?}", turns.what());
+        for handler in ["the handler of 1", "the handler of 2"] {
+            turns.at(name, handler);
+        }
+        go.send(()).expect("the listener waits");
         within(name, || turns.what().len() == 4);
-        assert_eq!(
-            turns.what(),
-            [
-                "the host's listener",
-                "the handler of 1",
-                "the handler of 2",
-                "the listener of 2"
-            ],
-            "{name}"
-        );
-        assert_eq!(crate::device::lock(&turns.ran)[0].1, HOST, "{name}");
-        kept(&turns);
-
-        // The completion thread's round open.
-        let turns = Arc::new(Turns::default());
-        let (signalled, set) = (shared_event(&device), shared_event(&device));
-        let (go, held) = mpsc::channel::<()>();
-        let first = turned(&turns, (&work, &target), 1, None, move || {
-            let _ = held.recv_timeout(PATIENCE);
-        });
-        submitted(name, &device, &first);
-        within(name, || turns.what() == ["the handler of 1"]);
-        let second = turned(&turns, (&other, &target), 2, Some(&signalled), || ());
-        submitted(name, &device, &second);
-        let ran = Arc::clone(&turns);
-        (set.notify_listener(1, move |_| {
-            ran.turn("the host's listener".to_owned(), || ())
-        }))
-        .expect("a listener");
-        set.set_signaled_value(1);
-        reached(core.work.progress());
-        assert_eq!(turns.what(), ["the handler of 1"], "{name}: held");
-        go.send(()).expect("the handler waits");
-        finished(name, &second);
-        within(name, || turns.what().len() == 4);
-        assert!(
-            turns.at(name, "the handler of 2") < turns.at(name, "the listener of 2")
-                && turns.at(name, "the handler of 2") < turns.at(name, "the host's listener"),
-            "{name}: {:?}",
-            turns.what()
-        );
+        assert_eq!(turns.at(name, "the listener of 2"), 3, "{name}");
+        let thread = crate::device::lock(&turns.ran)[0].1.clone();
+        assert!(stands_by(&thread), "{name}: the listener on {thread}");
         kept(&turns);
 
         // Nothing held.
-        let mut on_host = 0;
+        let mut beside = 0;
         for _ in 0..200 {
             let turns = Arc::new(Turns::default());
             let (signalled, set) = (shared_event(&device), shared_event(&device));
-            let first = turned(&turns, (&work, &target), 1, None, || ());
-            let second = turned(&turns, (&other, &target), 2, Some(&signalled), || ());
+            let [one, two, three] = [
+                turned(&turns, (1, &work, &target), 1, None, || ()),
+                turned(&turns, (1, &work, &target), 2, Some(&signalled), || ()),
+                turned(&turns, (2, &other, &target), 3, None, || ()),
+            ];
             let ran = Arc::clone(&turns);
             (set.notify_listener(1, move |_| {
-                ran.turn("the host's listener".to_owned(), || ())
+                ran.turn(0, "the host's listener".to_owned(), || ())
             }))
             .expect("a listener");
-            first.commit().expect("a commit");
-            second.commit().expect("a commit");
+            for command_buffer in [&one, &two, &three] {
+                command_buffer.commit().expect("a commit");
+            }
             set.set_signaled_value(1);
-            finished(name, &second);
-            within(name, || turns.what().len() == 4);
+            for command_buffer in [&two, &three] {
+                finished(name, command_buffer);
+            }
+            within(name, || turns.what().len() == 5);
             kept(&turns);
-            let (one, two, heard) = (
-                turns.at(name, "the handler of 1"),
-                turns.at(name, "the handler of 2"),
-                turns.at(name, "the listener of 2"),
+            assert!(
+                turns.at(name, "the handler of 1") < turns.at(name, "the handler of 2"),
+                "{name}: {:?}",
+                turns.what()
             );
-            assert!(one < two && two < heard, "{name}: {:?}", turns.what());
-            on_host += (crate::device::lock(&turns.ran).iter())
-                .filter(|(_, thread)| thread == HOST)
+            beside += (crate::device::lock(&turns.ran).iter())
+                .filter(|(_, thread)| stands_by(thread))
                 .count();
         }
-        println!("{name}: {on_host} of 800 handlers and listeners ran on the host thread");
+        println!("{name}: {beside} of 1000 handlers and listeners ran on a standby");
         drop((first, second, busy, signalled, set, work, other));
         drop((target, arena, device));
     });
@@ -648,12 +622,14 @@ fn the_threads_that_run_handlers_have_the_user_initiated_class() {
         let completed = next();
         finished(name, &command_buffer);
         let wanted = libc::qos_class_t::QOS_CLASS_USER_INITIATED as u32;
-        assert_eq!(
-            [scheduled, heard, completed],
-            ["m2v-submit", HOST, COMPLETION].map(|thread| (thread.to_owned(), wanted)),
-            "{name}: each thread and its class"
-        );
-        println!("{name}: three threads at the user-initiated class");
+        for (thread, class) in [scheduled, heard, completed] {
+            assert!(
+                thread == COMPLETION || stands_by(&thread),
+                "{name}: {thread}"
+            );
+            assert_eq!(class, wanted, "{name}: the class of {thread}");
+        }
+        println!("{name}: three handlers at the user-initiated class");
         drop((busy, event, command_buffer, queue, target, arena, device));
     });
 }
@@ -728,10 +704,9 @@ fn a_panicking_handler_ends_no_thread() {
         let threads: Vec<_> = lock(&threads).drain(..).collect();
         println!("{name}: the hook ran on {threads:?}");
         assert_eq!(threads.len(), 3, "{name}: a hook for each panic");
-        assert_eq!(threads[0], "m2v-submit", "{name}: the scheduled handler's");
         assert!(
-            (threads[1..].iter()).all(|thread| thread == COMPLETION || thread == HOST),
-            "{name}: the completed handler's and the listener's: {threads:?}"
+            (threads.iter()).all(|thread| thread == COMPLETION || stands_by(thread)),
+            "{name}: {threads:?}"
         );
     });
 }

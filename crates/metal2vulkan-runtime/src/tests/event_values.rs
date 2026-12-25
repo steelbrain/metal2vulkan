@@ -181,30 +181,19 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
     });
 }
 
-/// While a completed handler of the device's runs and does not return, which holds every round of
-/// the completion side, a host wait on another thread is met by the GPU's signal as it lands: one
+/// While no round of the completion side runs (`Done::hold_rounds`), a host wait on another thread is met by the GPU's signal as it lands: one
 /// begun after the signal was submitted, and one begun before its commit. With the GPU held, a
 /// wait is met by the host's set, and one for a later signal ends false at a loss the consumer
-/// reports. Each ends with the handler still running.
+/// reports. Each ends with the rounds still held.
 #[test]
-fn a_host_wait_is_met_while_a_completed_handler_runs() {
+fn a_host_wait_is_met_while_no_round_runs() {
     each_device(|name, _, device| {
         let [submitted_first, waited_first, set, never] = [(); 4].map(|()| shared_event(&device));
-        // A queue for each signal: while the handler runs no submission is seen complete, and a
-        // queue holds its third for room.
-        let queues = [(); 5].map(|()| queue(&device));
-        let [parked, one, two, three, four] = &queues;
-        let (go, goes) = mpsc::channel::<()>();
-        let (runs, running) = mpsc::channel();
-        let holder = parked.command_buffer().expect("a command buffer");
-        (holder.add_completed_handler(move |_| {
-            runs.send(()).expect("the test listens");
-            // Until the test lets it go, or fails.
-            let _ = goes.recv();
-        }))
-        .expect("a handler");
-        holder.commit().expect("a commit");
-        (running.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the handler runs"));
+        // A queue for each signal: while no round runs no submission is seen complete, and a queue
+        // holds its third for room.
+        let queues = [(); 4].map(|()| queue(&device));
+        let [one, two, three, four] = &queues;
+        let rounds = device.core().done.hold_rounds();
         let wait = |event: &SharedEvent| {
             let (event, (answers, answered)) = (event.clone(), mpsc::channel());
             std::thread::spawn(move || {
@@ -214,7 +203,7 @@ fn a_host_wait_is_met_while_a_completed_handler_runs() {
             std::thread::sleep(Duration::from_millis(50));
             move |what: &str| match answered.recv_timeout(PATIENCE / 2) {
                 Ok(met) => met.expect("a wait outside a handler"),
-                Err(_) => panic!("{name}: {what}, the handler running"),
+                Err(_) => panic!("{name}: {what}, no round running"),
             }
         };
 
@@ -244,12 +233,12 @@ fn a_host_wait_is_met_while_a_completed_handler_runs() {
         assert!(!ends("a reported loss, the signal held"), "{name}");
 
         held.open();
-        go.send(()).expect("the handler waits");
-        for command_buffer in [&holder, &first, &second, &third, &fourth] {
+        drop(rounds);
+        for command_buffer in [&first, &second, &third, &fourth] {
             finished(name, command_buffer);
         }
-        println!("{name}: four host waits ended beside a handler that ran on");
-        drop((holder, first, second, third, fourth, busy, held));
+        println!("{name}: four host waits ended with no round run");
+        drop((first, second, third, fourth, busy, held));
         drop((submitted_first, waited_first, set, never, queues, device));
     });
 }

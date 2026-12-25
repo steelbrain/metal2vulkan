@@ -261,7 +261,7 @@ pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::device::{lock, Core};
     use crate::floor::{buffer_requirements, choose, BelowFloor};
-    use crate::memory::{AheadHold, IdleClockHold};
+    use crate::memory::{AheadHold, GateAt, IdleClockHold};
     use crate::submit::{GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::validation::test_name;
@@ -307,6 +307,30 @@ pub(crate) mod on_device {
     impl Drop for Release {
         fn drop(&mut self) {
             self.now();
+        }
+    }
+
+    /// Parks the submit thread in the pass it is in (`GateAt::Submitting`), with a command buffer
+    /// of a queue of its own closed and not yet submitted, until what is answered beside that
+    /// command buffer drops: it looks at what is committed next only then, and takes in nothing
+    /// that completed since the pass began.
+    pub(crate) fn park_submits(device: &Device) -> (CommandBuffer, mpsc::Sender<()>) {
+        let gate = || {
+            let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel());
+            (device.core().pool).gate(GateAt::Submitting, (arrived, goes));
+            (arrives, go)
+        };
+        let parker = queue(device).command_buffer().expect("a command buffer");
+        (parker.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+        let mut held = gate();
+        parker.commit().expect("a commit");
+        loop {
+            (held.0.recv_timeout(PATIENCE)).expect("the submit thread at its gate");
+            if parker.status() == CommandBufferStatus::Scheduled {
+                return (parker, held.1);
+            }
+            // One committed before it, whose pass goes on as the gate it met drops.
+            held = gate();
         }
     }
 
@@ -1037,8 +1061,7 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A command buffer goes through Metal's states, runs its handlers in order (its scheduled
-    /// handlers on the submit thread, its completed handlers on the completion thread), and runs
+    /// A command buffer goes through Metal's states, runs its handlers in order, and runs
     /// its commands; a queue keeps enqueue order and bounds its command buffers;
     /// Metal's refusals.
     #[test]
@@ -1763,6 +1786,9 @@ pub(crate) mod on_device {
                 let waiter = waiting(label, Some(event), buffer, word);
                 let next_label = format!("{label} next");
                 let next = waiting(&next_label, None, next_buffer, word + 1);
+                // The status reads `Scheduled` a moment after the commit, as on Metal, and before the
+                // first scheduled handler runs. The signal has not run: the busy work is still held.
+                within(name, || log.lines().len() == 2);
                 assert_eq!(
                     (waiter.status(), next.status()),
                     (
@@ -1771,8 +1797,6 @@ pub(crate) mod on_device {
                     ),
                     "{name}: {label}: scheduled as submitted, the signal not yet run"
                 );
-                // A scheduled handler runs after its command buffer's status reads `Scheduled`.
-                within(name, || log.lines().len() == 2);
                 assert_eq!(
                     log.lines(),
                     [
@@ -1902,20 +1926,9 @@ pub(crate) mod on_device {
                 "{name}: no link has run, the busy work holding the device"
             );
             assert_eq!(holds(), before, "{name}: no link held for a value");
-            // The submit thread parked in a scheduled handler: it first looks at the link committed
-            // next only once the test releases it, after the links have completed, as a loaded
-            // host may run it late.
-            let park = Arc::new(std::sync::Barrier::new(2));
-            let parker = queues[1].command_buffer().expect("a command buffer");
-            let parked = Arc::clone(&park);
-            (parker.add_scheduled_handler(move |_| {
-                parked.wait();
-                parked.wait();
-            }))
-            .expect("a handler");
-            parker.commit().expect("a commit");
-            park.wait();
-            let mut release = Release::of(&park);
+            // The submit thread parked: it first looks at the link committed next only once the test
+            // releases it, after the links have completed, as a loaded host may run it late.
+            let (parker, release) = park_submits(&device);
             // A link waiting for a value no submitted signal promises: held until the host sets
             // it.
             let last = queues[0].command_buffer().expect("a command buffer");
@@ -1941,7 +1954,7 @@ pub(crate) mod on_device {
             // The host sets the value only once the submit thread, released, holds the link for
             // it: set before the thread has looked, it meets the wait at that first look, and
             // nothing is held.
-            release.now();
+            drop(release);
             within(&format!("{name}: the link held for its value"), || {
                 device.core().work.holding() == 1
             });
@@ -2369,9 +2382,9 @@ pub(crate) mod on_device {
     /// late: on a device with clock calibration, each calibration here read a second late, which
     /// the first placed would move to its own end at the completion seen, and each after it
     /// again, so all would end there; on one without, whose pairing is the round's latest end, as
-    /// the device's clocks give it. A completed handler of a first command buffer holds the
-    /// completion thread until three behind it have completed on the GPU, which the thread then
-    /// sees together, a period after the pairing before.
+    /// the device's clocks give it. The completion side's rounds are held (`Done::hold_rounds`)
+    /// until three command buffers have completed on the GPU, which one round then sees together, a
+    /// period after the pairing before.
     #[test]
     fn every_device_keeps_the_gpus_order_among_the_command_buffers_of_a_round() {
         each_device_in_both_time_forms(|name, _, device| {
@@ -2381,17 +2394,9 @@ pub(crate) mod on_device {
             let core = device.core();
             let first = queue.command_buffer().expect("a command buffer");
             fill(&first, &buffer, 1);
-            let (entered, handling) = mpsc::channel();
-            let (open, gate) = mpsc::channel::<()>();
-            first
-                .add_completed_handler(move |_| {
-                    entered.send(()).expect("the test waits");
-                    // Ends too where the test fails and drops its end.
-                    let _ = gate.recv_timeout(PATIENCE);
-                })
-                .expect("a completed handler");
             first.commit().expect("a commit");
-            (handling.recv_timeout(PATIENCE)).expect("the first one's completed handler");
+            finished(name, &first);
+            let held = core.done.hold_rounds();
             first.queue().set_run_for_test(BODY_RUN);
             core.stands
                 .calibration_shift
@@ -2425,7 +2430,7 @@ pub(crate) mod on_device {
             thread::sleep(Duration::from_nanos(
                 crate::times::CALIBRATION_PERIOD * 3 / 2,
             ));
-            open.send(()).expect("the handler waits");
+            drop(held);
             for command_buffer in &round {
                 finished(name, command_buffer);
             }
@@ -2554,8 +2559,8 @@ pub(crate) mod on_device {
     }
 
     /// A pairing taken at a completion the thread saw late holds for its period all the same. The
-    /// completion thread is held in a listener until 150 ms after the first command buffer
-    /// completed on the GPU, so the device's first pairing, taken as the thread goes on, trails
+    /// completion side's rounds are held (`Done::hold_rounds`) until 150 ms after the first command
+    /// buffer completed on the GPU, so the device's first pairing, taken as they go on, trails
     /// that command buffer's end by as much, and the second's completion, seen soon after its end,
     /// moves the pairing's host time back by the difference. The third's completion then takes
     /// another only where 100 ms passed since the first was taken.
@@ -2572,17 +2577,7 @@ pub(crate) mod on_device {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
-            let (entered, inside) = mpsc::channel::<()>();
-            let (resume, parked) = mpsc::channel::<()>();
-            let event = shared_event(&device);
-            event
-                .notify_listener(1, move |_| {
-                    let _ = entered.send(());
-                    let _ = parked.recv();
-                })
-                .expect("a listener");
-            event.set_signaled_value(1);
-            (inside.recv_timeout(PATIENCE)).expect("the listener");
+            let held = core.done.hold_rounds();
             let submissions = counters.metrics().submissions;
             let first = queue_fill(&queue, &buffer, 1);
             within(name, || counters.metrics().submissions > submissions);
@@ -2590,7 +2585,7 @@ pub(crate) mod on_device {
             let completed = host_time();
             thread::sleep(Duration::from_nanos(HELD));
             let taken = Instant::now();
-            drop(resume);
+            drop(held);
             finished(name, &first);
             assert!(
                 first.gpu_end_time() >= completed + HELD,
@@ -2620,7 +2615,7 @@ pub(crate) mod on_device {
                 taken.elapsed()
             );
             assert_eq!(word(&buffer), 3, "{name}");
-            drop((first, second, third, event, queue, buffer, arena, device));
+            drop((first, second, third, queue, buffer, arena, device));
         });
     }
 
@@ -3001,9 +2996,10 @@ pub(crate) mod on_device {
     /// On `waiting`, a command buffer fills the first half of a tracked buffer with 1, waits for a
     /// shared event's value 1, then fills the second half with 3; on `signalling`, one committed
     /// after it copies the buffer and signals that value, and with `send` the host sends it
-    /// (`send_now`, as a host wait for it sends it). The submit thread, parked in a scheduled
-    /// handler, first looks at the two once both are committed and the second sent: `parked` runs
-    /// once it is parked, before either is recorded, and `busy`'s work opens once it is released.
+    /// (`send_now`, as a host wait for it sends it). The submit thread, parked in a pass
+    /// ([`park_submits`]), first looks at the two once both are committed and the second sent:
+    /// `parked` runs once it is parked, before either is recorded, and `busy`'s work opens once it is
+    /// released.
     /// Where the copy has not completed within ten seconds, the host sets the value, so both
     /// finish and the case fails instead of stalling.
     fn wait_split(
@@ -3018,18 +3014,7 @@ pub(crate) mod on_device {
         let mut arena = Arena::new(device);
         let (written, copied) = (arena.buffer(), arena.buffer());
         let event = shared_event(device);
-        let parking = queue(device);
-        let park = Arc::new(std::sync::Barrier::new(2));
-        let parker = parking.command_buffer().expect("a command buffer");
-        let parks = Arc::clone(&park);
-        (parker.add_scheduled_handler(move |_| {
-            parks.wait();
-            parks.wait();
-        }))
-        .expect("a handler");
-        parker.commit().expect("a commit");
-        park.wait();
-        let mut release = Release::of(&park);
+        let (parker, release) = park_submits(device);
         parked();
         let waiter = waiting.command_buffer().expect("a command buffer");
         let mut blit = waiter.blit_command_encoder().expect("an encoder");
@@ -3049,7 +3034,7 @@ pub(crate) mod on_device {
         if send {
             signalling.send_now(&signaller);
         }
-        release.now();
+        drop(release);
         if let Some(busy) = busy {
             busy.open();
         }
@@ -3235,8 +3220,8 @@ pub(crate) mod on_device {
     /// Keeps the submit thread in one pass (`crate::submit`), begun before [`OnePass::new`]
     /// returns, until this drops, as a host that wakes the thread late can: it takes every commit
     /// made meanwhile, and nothing that completes. A thread of its own commits one command buffer
-    /// after another, each on a new queue, so each goes at once, and each with a scheduled handler,
-    /// which the pass runs before that submission, that returns once the next is committed.
+    /// after another, each on a new queue, so each goes at once, and the pass stands at a gate
+    /// (`GateAt::Submitting`) before a submission until the next is committed.
     struct OnePass {
         stop: Arc<AtomicBool>,
         commits: Option<thread::JoinHandle<()>>,
@@ -3254,15 +3239,11 @@ pub(crate) mod on_device {
                     let (release, released) = mpsc::channel::<()>();
                     let next = queue(&device).command_buffer().expect("a command buffer");
                     (next.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-                    (next.add_scheduled_handler(move |_| {
-                        let _ = entered.send(());
-                        let _ = released.recv();
-                    }))
-                    .expect("a handler");
+                    (device.core().pool).gate(GateAt::Submitting, (entered, released));
                     next.commit().expect("a commit");
-                    // The handler before returns as its sender drops.
+                    // The gate before opens as its sender drops.
                     drop(last.replace(release));
-                    enters.recv().expect("the pass runs the handler");
+                    enters.recv().expect("the pass at the gate");
                     let _ = begun.send(());
                 }
             });
@@ -3368,32 +3349,21 @@ pub(crate) mod on_device {
         });
     }
 
-    /// Held work waits for room while the completion thread runs a round: with a completed handler
-    /// parked, A1 and A2 go, room for two, and A3 is held in a group, though A1 and A2 may have
-    /// ended on the GPU, until the round ends and the completion thread sees them complete. An
+    /// Held work waits for room until the completion side sees a completion: with its rounds held
+    /// (`Done::hold_rounds`), A1 and A2 go, room for two, and A3 is held in a group, though A1 and A2
+    /// may have ended on the GPU, until a round sees them complete. An
     /// empty command buffer committed after A3 on another queue, scheduled, shows the submit
     /// thread has looked at A3.
     #[test]
-    fn every_device_holds_work_for_room_while_a_completed_handler_runs() {
+    fn every_device_holds_work_for_room_until_a_round_sees_a_completion() {
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
-            let (a, parked_queue, other) = (queue(&device), queue(&device), queue(&device));
+            let (a, other) = (queue(&device), queue(&device));
             let probe = a.command_buffer().expect("a command buffer");
             probe.queue().set_run_for_test(LONG_RUN);
             drop(probe);
-            let park = Arc::new(std::sync::Barrier::new(2));
-            let round = parked_queue.command_buffer().expect("a command buffer");
-            (round.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            let parked = Arc::clone(&park);
-            (round.add_completed_handler(move |_| {
-                parked.wait();
-                parked.wait();
-            }))
-            .expect("a handler");
-            round.commit().expect("a commit");
-            park.wait();
-            let mut release = Release::of(&park);
+            let rounds = device.core().done.hold_rounds();
             let before = device.counters().metrics().submissions;
             let held: Vec<CommandBuffer> =
                 (1..=3).map(|word| queue_fill(&a, &buffer, word)).collect();
@@ -3406,24 +3376,14 @@ pub(crate) mod on_device {
                     device.counters().metrics().submissions - before,
                 ),
                 ((2, true), 2),
-                "{name}: A3 held while the round runs"
+                "{name}: A3 held until a round"
             );
-            release.now();
-            for command_buffer in held.iter().chain([&round]) {
+            drop(rounds);
+            for command_buffer in &held {
                 finished(name, command_buffer);
             }
             assert_eq!(word(&buffer), 3, "{name}");
-            drop((
-                looked,
-                held,
-                round,
-                buffer,
-                arena,
-                a,
-                parked_queue,
-                other,
-                device,
-            ));
+            drop((looked, held, buffer, arena, a, other, device));
         });
     }
 
@@ -3958,12 +3918,11 @@ pub(crate) mod on_device {
     }
 
     /// A completed handler that runs long holds no later submission its queue has room for:
-    /// while the completion thread runs one command buffer's handler, here parked until the test
-    /// releases it, the queue's next two command buffers, each committed once the one before it
-    /// went, are each submitted, as a queue with fewer than two in flight has room
-    /// (`submit::room`). Their handlers and their completion still wait for the parked one, in
-    /// order. What has no room waits for the handler to return
-    /// (`every_device_holds_work_for_room_while_a_completed_handler_runs`).
+    /// while one command buffer's handler stays, here parked until the test releases it, the queue's
+    /// next five command buffers, each committed once the one before it went, are each submitted, as
+    /// a queue with fewer than two in flight has room (`submit::room`) and the completion side sees
+    /// the ones before complete. Their handlers and their completion still wait for the parked one,
+    /// in order.
     #[test]
     fn every_device_submits_what_has_room_while_a_completed_handler_runs() {
         each_device(|name, _, device| {
@@ -3985,7 +3944,7 @@ pub(crate) mod on_device {
             park.wait();
             let mut release = Release::of(&park);
             let before = counters.metrics().submissions;
-            let later: Vec<CommandBuffer> = (0..2)
+            let later: Vec<CommandBuffer> = (0..5)
                 .map(|index| {
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     fill(&command_buffer, &buffer, 2 + index);
@@ -4008,7 +3967,7 @@ pub(crate) mod on_device {
                 assert_eq!(command_buffer.error(), None, "{name}");
             }
             finished(name, &first);
-            assert_eq!(word(&buffer), 3, "{name}: the last fill");
+            assert_eq!(word(&buffer), 6, "{name}: the last fill");
             drop((later, first, buffer, arena, queue, device));
         });
     }
@@ -5313,9 +5272,9 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The last handle dropped in a handler, a completed one and a scheduled one, on the submit
-    /// thread: the reaper runs the teardown once the handler returns, so the block still held is
-    /// unmapped there, the command buffer completes, and the instance's wait for its devices
+    /// The last handle dropped in a handler, a completed one and a scheduled one, on the
+    /// completion side: the reaper runs the teardown once the handler returns, so the block still held
+    /// is unmapped there, the command buffer completes, and the instance's wait for its devices
     /// answers true once the device is destroyed, every gauge reading zero as it returns.
     /// The handler's handle is the last: `commit` gave the command buffer's up before the command
     /// buffer could complete.
@@ -5484,9 +5443,9 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The last handle dropped in a scheduled handler, on the submit thread, while a completed
-    /// handler holds the completion thread: the drop returns at once, and the reaper, which tears
-    /// down, joins every other thread before anything of the device goes.
+    /// The last handle dropped in a scheduled handler while another queue's completed
+    /// handler holds a thread of the completion side: the drop returns at once, and the reaper, which
+    /// tears down, joins every other thread before anything of the device goes.
     /// While the completion thread is held, at least it and the reaper hold their slots of
     /// `Gauges::threads` (where the OS gives ids), no allocation is unmapped and the blocks live;
     /// once it is let go, the reaper unmaps each allocation and the device is destroyed, and every
@@ -5517,10 +5476,8 @@ pub(crate) mod on_device {
             let block = device
                 .take_block(MemoryClass::Shared, 1)
                 .expect("a Shared block");
-            let queue = queue(&device);
-            let held = queue.command_buffer().expect("a command buffer");
-            let last = queue.command_buffer().expect("a command buffer");
-            drop(queue);
+            let held = queue(&device).command_buffer().expect("a command buffer");
+            let last = queue(&device).command_buffer().expect("a command buffer");
             let (entered, inside) = mpsc::channel::<()>();
             let (release, gate) = mpsc::channel::<()>();
             let (dropped, gone) = mpsc::channel::<usize>();
@@ -5573,8 +5530,8 @@ pub(crate) mod on_device {
         }
     }
 
-    /// Quiesce in a scheduled handler answers false at once: the submit thread, which runs the
-    /// handler, is not waited for, nor is the completion thread, which it stops as it ends. Its
+    /// Quiesce in a scheduled handler answers false at once: the completion side, which runs the
+    /// handler, is not waited for, nor is what the GPU runs. Its
     /// deadline is ten times the test's patience, so an answer within that patience was not the
     /// deadline's. The command buffer still completes, and the device then tears down.
     #[test]
@@ -5607,8 +5564,8 @@ pub(crate) mod on_device {
     }
 
     /// Quiesce in the scheduled handler of a command buffer its queue holds, with no room for it:
-    /// the submit thread runs the handler after its pass staged the group, and once the handler
-    /// returns it submits what is ready before it ends ([`Device::quiesce`]). So the held command
+    /// the submit thread submits what is ready before it ends ([`Device::quiesce`]), and the call
+    /// waits for none of what the GPU runs. So the held command
     /// buffer runs and completes, and its completed handler with it, and the device tears down with
     /// nothing left.
     #[test]
@@ -5898,29 +5855,19 @@ pub(crate) mod on_device {
                 .expect("a listener");
             let sets = Sets(other.clone(), 5);
             (event.notify_listener(1, move |_| drop(sets))).expect("a listener");
-            // The thread is held in a listener of a third event while the test drops its handle.
-            let holds = shared_event(&device);
-            let (release, gate) = mpsc::channel::<()>();
-            let (entered, inside) = mpsc::channel::<()>();
-            holds
-                .notify_listener(1, move |_| {
-                    let _ = entered.send(());
-                    let _ = gate.recv();
-                })
-                .expect("a listener");
-            holds.set_signaled_value(1);
-            (inside.recv_timeout(PATIENCE)).expect("the listener holds the completion thread");
+            // The rounds are held while the test drops its handle.
+            let rounds = device.core().done.hold_rounds();
             (device.core().done).fire(Arc::clone(event.as_event().inner()));
             drop(event);
             assert!(heard.try_recv().is_err(), "{name}: nothing set it yet");
-            drop(release);
+            drop(rounds);
             let Ok(value) = heard.recv_timeout(PATIENCE) else {
                 // The thread waits for itself: a teardown would wait for it.
-                std::mem::forget((other, holds, device));
+                std::mem::forget((other, device));
                 panic!("{name}: the other event's listener never ran");
             };
             assert_eq!(value, 5, "{name}");
-            drop((other, holds, device));
+            drop((other, device));
         });
     }
 
@@ -5976,8 +5923,8 @@ pub(crate) mod on_device {
         }
     }
 
-    /// In a scheduled handler, on the submit thread: the command buffer reads Scheduled with its
-    /// kernel times set; each call that may wait for that thread is refused, on every device and
+    /// In a scheduled handler: the command buffer reads Scheduled with its
+    /// kernel times set; each call that may wait for the submit thread is refused, on every device and
     /// whatever the runtime holds, and answers as before once the handler has returned; what the
     /// handler may do, enqueueing and making objects that take no upload, it does.
     #[test]
@@ -6745,11 +6692,21 @@ pub(crate) mod on_device {
                 last = Some(command_buffer);
             }
             finished(name, &last.take().expect("the last"));
+            // As many threads, the completion side's maybe others: a loaded host may run one of these
+            // handlers for long enough that a standby leads in its thread's place.
+            let now = || {
+                let mut now = counters.gauges();
+                let held = |ids: &[u64]| ids.iter().filter(|&&id| id != 0).count();
+                if held(&now.threads) == held(&gauges.threads) {
+                    now.threads = gauges.threads;
+                }
+                now
+            };
             let deadline = Instant::now() + PATIENCE;
-            while counters.gauges() != gauges && Instant::now() < deadline {
+            while now() != gauges && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(1));
             }
-            assert_eq!(counters.gauges(), gauges, "{name}: the gauges once retired");
+            assert_eq!(now(), gauges, "{name}: the gauges once retired");
             assert_eq!(
                 counters.metrics().submissions,
                 submissions,
