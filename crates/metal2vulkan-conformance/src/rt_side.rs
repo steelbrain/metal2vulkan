@@ -63,6 +63,7 @@ mod refusals;
 mod render;
 mod state_facts;
 mod states;
+mod surface_turns;
 mod tables;
 mod tiled_textures;
 mod work;
@@ -2092,6 +2093,14 @@ impl Side for RtSide<'_> {
         probe: crate::refusals::RefusalProbe,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_refusal(probe)
+    }
+
+    fn surface_turns(
+        &mut self,
+        turns: crate::surface_turns::Turns,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_surface_turns(turns, library)
     }
 
     fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime> {

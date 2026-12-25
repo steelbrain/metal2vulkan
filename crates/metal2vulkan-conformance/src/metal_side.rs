@@ -19,6 +19,7 @@ mod open_cl;
 mod reflected_programs;
 mod refusals;
 mod stitched;
+mod surface_turns;
 
 use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
@@ -3528,6 +3529,14 @@ impl Side for MetalSide {
         probe: crate::refusals::RefusalProbe,
     ) -> Answer<crate::api_probes::Facts> {
         self.answer_refusal(probe)
+    }
+
+    fn surface_turns(
+        &mut self,
+        turns: crate::surface_turns::Turns,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts> {
+        self.answer_surface_turns(turns, library)
     }
 
     fn encoders_time(&mut self) -> Answer<EncodersTime> {
@@ -9573,7 +9582,7 @@ impl MetalSide {
         };
         descriptor.setUsage(target_usage(spec));
         descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = self.texture_over_surface(&descriptor, &self.surfaces[at], &plane)?;
+        let texture = self.texture_of_surface(&descriptor, &self.surfaces[at])?;
         Ok(keep(&mut self.textures, texture))
     }
 
@@ -9639,7 +9648,7 @@ impl MetalSide {
         surface
             .is_as_asked(plane.plane, plane.row_pitch)
             .map_err(|why| Failure::named("SurfaceNotAsAsked", why))?;
-        let texture = self.texture_over_surface(&descriptor, &surface, plane)?;
+        let texture = self.texture_of_surface(&descriptor, &surface)?;
         let handle = keep(&mut self.textures, texture);
         let at = self.surfaces.len();
         self.surfaces.push(surface);
@@ -9656,11 +9665,10 @@ impl MetalSide {
     /// The plane's bytes are already the pad byte: [`crate::metal_surface::Surface::single_plane`]
     /// sets them, so there is no window in which Metal could read a surface this side had not
     /// written.
-    fn texture_over_surface(
+    fn texture_of_surface(
         &self,
         descriptor: &MTLTextureDescriptor,
         surface: &crate::metal_surface::Surface,
-        plane: &crate::surface::PlaneSpec,
     ) -> Answer<Retained<ProtocolObject<dyn MTLTexture>>> {
         let selector = objc2::sel!(newTextureWithDescriptor:iosurface:plane:);
         require_selector(
@@ -9679,9 +9687,7 @@ impl MetalSide {
                 plane: 0usize,
             ]
         };
-        texture.ok_or_else(|| {
-            Failure::named("NewTextureWithIoSurface", format!("{plane:?} returned nil"))
-        })
+        texture.ok_or_else(|| Failure::named("NewTextureWithIoSurface", "returned nil"))
     }
 }
 

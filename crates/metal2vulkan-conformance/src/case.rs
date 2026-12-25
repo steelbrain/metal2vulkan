@@ -2548,6 +2548,13 @@ side! { pub trait Side {
         probe: crate::refusals::RefusalProbe,
     ) -> Answer<crate::api_probes::Facts>;
 
+    /// One of [`crate::surface_turns`]' programs over IOSurfaces, its functions of `library`.
+    fn surface_turns(
+        &mut self,
+        turns: crate::surface_turns::Turns,
+        library: Handle,
+    ) -> Answer<crate::api_probes::Facts>;
+
     /// What `GPUStartTime` and `GPUEndTime` count of a command buffer of several encoders
     /// ([`crate::queue_orders::EncodersTime`]).
     fn encoders_time(&mut self) -> Answer<crate::queue_orders::EncodersTime>;

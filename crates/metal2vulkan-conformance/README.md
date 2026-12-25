@@ -359,6 +359,7 @@ one.
 | `mesh_commands` | What an indirect command buffer's own-state mesh commands drew, and what two commands with no barrier between them determine | run on Metal |
 | `surface_fills` | Which bytes one private texture fill changed over a surface's plane or a buffer | carried; `fillTexture:` is Apple SPI |
 | `surface_textures` | What a texture of an ordinary format over a `'BGRA'`, `'RGhA'`, `'420v'` or `'x420'` surface's plane reads back, by `getBytes:` and by a blit, after `replaceRegion:` wrote it | run on Metal |
+| `surface_turns` | What the CPU, under a lock, and the GPU, by a kernel, read of one surface they write in turn: by draws, blits and locks, through one texture and through two, on two queues, with textures made after the writes and let go behind them, and of two surfaces by turns | run on Metal |
 | `texture_view_casts` | A cube viewed as a 2D array (every level and face, and some) and as a 2D texture, a 2D texture as a 2D array, and six slices of a square 2D array as a cube: the view rendered into and the parent sampled, then the parent rendered into and the view sampled, and the view's type, levels and array length | run on Metal |
 | `indirect_private_types` | An indirect render command's read-back for each primitive type | carried; the getters are private |
 | `pixel_samplers` | A pixel-coordinate sampler's samples, through a slot, an argument buffer, a normalized control and a constexpr sampler | run on Metal |

@@ -221,7 +221,7 @@ impl MetalSide {
     }
 
     /// The pipeline of the rectangle and its colour.
-    fn rectangle(
+    pub(super) fn rectangle(
         &self,
         library: Handle,
     ) -> Answer<Retained<ProtocolObject<dyn MTLRenderPipelineState>>> {

@@ -286,6 +286,7 @@ pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod surface_fills;
 pub mod surface_textures;
+pub mod surface_turns;
 pub mod swizzled_storage;
 pub mod target_views;
 pub mod tessellation_crossings;
@@ -545,6 +546,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([debug_info_library::DebugInfoLibrary]),
         boxed(queue_orders::all()),
         boxed(refusals::all()),
+        boxed(surface_turns::all()),
         boxed(memory_probes::all()),
         boxed(api_probes::all()),
         boxed(consumers_calls::all()),

@@ -548,15 +548,52 @@ impl Surface {
         Ok(bytes)
     }
 
+    /// The same bytes under a lock for writing too, which changes none.
+    pub fn read_under_a_lock_for_writing(&self, length: usize) -> Result<Vec<u8>, String> {
+        self.with_base(0, |base, allocated| {
+            if allocated < length {
+                return Err(format!(
+                    "the surface holds {allocated} bytes, and {length} were asked for"
+                ));
+            }
+            // SAFETY: `length` bytes of the locked allocation, just checked to hold them.
+            Ok(unsafe { std::slice::from_raw_parts(base, length) }.to_vec())
+        })
+    }
+
+    /// Write `bytes`, rows of `row` bytes, from byte `at` of the allocation, `stride` apart; the
+    /// bytes between the rows stay.
+    pub fn write_rows(
+        &self,
+        at: usize,
+        stride: usize,
+        row: usize,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.with_base(0, |base, allocated| {
+            for (index, bytes) in bytes.chunks(row).enumerate() {
+                let to = at + index * stride;
+                if to + bytes.len() > allocated {
+                    return Err(format!(
+                        "the surface holds {allocated} bytes, not byte {to} on"
+                    ));
+                }
+                // SAFETY: the row lies in the locked allocation, just checked.
+                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), base.add(to), bytes.len()) };
+            }
+            Ok(())
+        })
+    }
+
     /// Run `act` over the locked allocation's base and its length.
     ///
     /// One place that locks, so no caller can take a base address without the lock that makes
     /// reading or writing it defined, and none can forget the unlock on an early return.
-    fn with_base(
+    fn with_base<T>(
         &self,
         options: u32,
-        act: impl FnOnce(*mut u8, usize) -> Result<(), String>,
-    ) -> Result<(), String> {
+        act: impl FnOnce(*mut u8, usize) -> Result<T, String>,
+    ) -> Result<T, String> {
         let surface = self.as_ptr();
         // SAFETY: a live surface; the base address is valid until the unlock below, and the
         // closure is given the allocation's own length.

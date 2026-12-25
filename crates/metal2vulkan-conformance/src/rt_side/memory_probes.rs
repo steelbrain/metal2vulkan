@@ -165,7 +165,7 @@ impl RtSide<'_> {
     }
 
     /// The pipeline of the rectangle and its colour.
-    fn rectangle(&self, library: Handle) -> Answer<rt::RenderPipelineState> {
+    pub(super) fn rectangle(&self, library: Handle) -> Answer<rt::RenderPipelineState> {
         let on = self.on;
         let mut descriptor = rt::RenderPipelineDescriptor::new(self.kernel(library, "apr_rect")?);
         descriptor.fragment = Some(self.kernel(library, "apr_colour")?);
