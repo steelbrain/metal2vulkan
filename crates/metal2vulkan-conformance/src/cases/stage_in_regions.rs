@@ -1,5 +1,5 @@
 //! The stage-in region a kernel's `[[stage_in]]` fetch clamps to, what a fetch takes where none was
-//! set, and what `[[grid_origin]]` and `[[grid_size]]` read of it.
+//! set, what `[[grid_origin]]` and `[[grid_size]]` read of it, and a region the GPU wrote.
 //!
 //! The first two are one case each over their rows: the owned fixture `stage_in_regions` run once per row, each row
 //! a step function, a step rate, a region, a grid, a threadgroup and the way the region is set.
@@ -25,6 +25,7 @@ use crate::case::{
     call, made, probe, Abort, Bindings, Case, Handle, Input, MetalSource, Side, StageInAttribute,
     StageInLayout, StageInRegion, StageInput,
 };
+use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
@@ -819,6 +820,259 @@ impl Case for StageInRegionReads {
                 Node::branch(name, Vec::new())
                     .with(Node::leaf("output", Observed::bytes(bytes, layout))),
             );
+        }
+        Ok(())
+    }
+}
+
+/// A stage-in region read from a buffer the same encoder's dispatches write: a region written, the
+/// buffer named once, and the dispatches behind it, by threads and by indirect threadgroups, of the
+/// kernel that stores its `[[grid_origin]]` and `[[grid_size]]` and of one that fetches by it; a second
+/// region written over the first with no other call; a region set by value in its place; and the
+/// buffer named again.
+pub struct StageInRegionWritten;
+
+impl StageInRegionWritten {
+    /// The kernel that stores the region.
+    const READS: Fixture = StageInRegionReads::KERNEL;
+
+    /// The kernel that fetches by it.
+    const FETCHES: Fixture = Fixture {
+        name: FIXTURE,
+        entry: WORD,
+    };
+
+    /// The kernel that writes it.
+    const WRITES: Fixture = Fixture {
+        name: "compute_orders",
+        entry: "copy_words",
+    };
+
+    /// The regions the GPU writes, each six words: the origin, then the size.
+    const REGIONS: [[u32; 6]; 2] = [[3, 5, 7, 11, 13, 1], [17, 0, 2, 4, 19, 4]];
+
+    /// The region set by value.
+    const SET: [[u32; 3]; 2] = [[23, 29, 0], [2, 37, 1]];
+
+    /// Where in its buffer the region lies.
+    const AT: u64 = 20;
+
+    /// The threads of a reading dispatch, in threadgroups of [`Self::GROUP`].
+    const THREADS: u32 = 8;
+    const GROUP: u32 = 4;
+
+    /// The bytes of the output each reading dispatch owns: the region's kernel writes 8 a thread, the
+    /// fetching one 4.
+    const EACH: usize = 8 * Self::THREADS as usize;
+
+    /// The reading dispatches: each one's site, and whether it fetches.
+    const DISPATCHES: [(&'static str, bool); 9] = [
+        ("first-by-threads", false),
+        ("first-indirect", false),
+        ("first-fetched", true),
+        ("second-by-threads", false),
+        ("second-indirect", false),
+        ("second-fetched", true),
+        ("set-by-value", false),
+        ("named-again", false),
+        ("named-again-fetched-indirect", true),
+    ];
+
+    /// The buffers the case makes: the regions' words, the buffer the GPU writes them into, which
+    /// holds other words first, an indirect dispatch's threadgroups, the elements fetched, and the
+    /// output.
+    fn buffers() -> [Vec<u8>; 5] {
+        let bytes = |words: &[u32]| words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        [
+            bytes(Self::REGIONS.as_flattened()),
+            bytes(&[0x51; 16]),
+            bytes(&[Self::THREADS / Self::GROUP, 1, 1]),
+            source(1),
+            vec![FILL; Self::EACH * Self::DISPATCHES.len()],
+        ]
+    }
+
+    /// The fetching kernel's stage input: a `UInt` at offset 0 of buffer 1's 4-byte elements, a step
+    /// a thread along x.
+    fn stage_input() -> StageInput {
+        let attribute = StageInAttribute {
+            index: 0,
+            format: AttributeFormat::UInt,
+            offset: 0,
+            buffer_index: 1,
+        };
+        let layout = StageInLayout {
+            buffer_index: 1,
+            stride: Some(4),
+            step_function: StepFunction::ThreadPositionInGridX,
+            step_rate: 1,
+        };
+        StageInput::new(vec![attribute], vec![layout], INDEX_BUFFER)
+    }
+
+    /// The pass, over the writing, the reading and the fetching kernel's states and
+    /// [`Self::buffers`]' buffers.
+    fn pass(states: [Handle; 3], buffers: [Handle; 5]) -> Vec<ComputeStep> {
+        let [writes, reads, fetches] = states;
+        let [from, region, groups, elements, output] = buffers;
+        let mut steps = Vec::new();
+        let write = |steps: &mut Vec<ComputeStep>, k: u64| {
+            steps.extend([
+                ComputeStep::Pipeline(writes),
+                ComputeStep::Buffer {
+                    buffer: from,
+                    offset: 24 * k,
+                    index: 0,
+                },
+                ComputeStep::Buffer {
+                    buffer: region,
+                    offset: Self::AT,
+                    index: 1,
+                },
+                ComputeStep::DispatchThreads {
+                    grid: [6, 1, 1],
+                    threads: [6, 1, 1],
+                },
+            ]);
+        };
+        let named = ComputeStep::StageInRegionIndirect {
+            buffer: region,
+            offset: Self::AT,
+        };
+        for (k, (site, fetched)) in Self::DISPATCHES.into_iter().enumerate() {
+            match site {
+                "first-by-threads" => {
+                    write(&mut steps, 0);
+                    steps.push(named.clone());
+                }
+                "second-by-threads" => write(&mut steps, 1),
+                "set-by-value" => {
+                    let [origin, size] = Self::SET;
+                    steps.push(ComputeStep::StageInRegion { origin, size });
+                }
+                "named-again" => steps.push(named.clone()),
+                _ => {}
+            }
+            // Metal's validation names a state or a buffer set again.
+            if k == 0 || fetched != Self::DISPATCHES[k - 1].1 || site == "second-by-threads" {
+                steps.push(ComputeStep::Pipeline(match fetched {
+                    true => fetches,
+                    false => reads,
+                }));
+            }
+            steps.push(ComputeStep::Buffer {
+                buffer: output,
+                offset: (Self::EACH * k) as u64,
+                index: 0,
+            });
+            if fetched && site != "named-again-fetched-indirect" {
+                steps.push(ComputeStep::Buffer {
+                    buffer: elements,
+                    offset: 0,
+                    index: 1,
+                });
+            }
+            let threads = [Self::GROUP, 1, 1];
+            steps.push(match site.ends_with("indirect") {
+                true => ComputeStep::DispatchThreadgroupsIndirect {
+                    buffer: groups,
+                    offset: 0,
+                    threads,
+                },
+                false => ComputeStep::DispatchThreads {
+                    grid: [Self::THREADS, 1, 1],
+                    threads,
+                },
+            });
+        }
+        steps
+    }
+}
+
+impl Case for StageInRegionWritten {
+    fn name(&self) -> &'static str {
+        "stage-in-region-the-gpu-wrote"
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let mut shaders = Vec::new();
+        for fixture in [Self::WRITES, Self::READS, Self::FETCHES] {
+            shaders.extend(fixture.shaders(&[fixture.entry])?);
+        }
+        Ok(shaders)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = Vec::new();
+        for fixture in [Self::WRITES, Self::READS, Self::FETCHES] {
+            let mut own = fixture.inputs()?;
+            for input in &mut own {
+                input.name = format!("{}:{}", fixture.name, input.name);
+            }
+            inputs.extend(own);
+        }
+        for (at, bytes) in Self::buffers().iter().enumerate() {
+            inputs.push(Input::bytes(format!("buffer:{at}"), bytes));
+        }
+        let steps = Self::pass([Handle(0); 3], [Handle(0); 5]);
+        let pass = ComputePass {
+            dispatching: Dispatching::Serial,
+            steps: &steps,
+        };
+        inputs.push(Input::bytes("pass", &pass.words()));
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let mut states = [Handle(0); 3];
+        for (state, fixture) in states
+            .iter_mut()
+            .zip([Self::WRITES, Self::READS, Self::FETCHES])
+        {
+            let entry = fixture.entry;
+            let library = fixture.library(side, sites, &format!("library/{entry}"))?;
+            let answered = match entry {
+                WORD => {
+                    side.compute_pipeline_with_stage_input(library, entry, &Self::stage_input())
+                }
+                _ => side.compute_pipeline(library, entry),
+            };
+            *state = made(sites, &format!("pipeline/{entry}"), answered)?;
+        }
+        let mut buffers = [Handle(0); 5];
+        for (at, (buffer, bytes)) in buffers.iter_mut().zip(Self::buffers()).enumerate() {
+            *buffer = made(sites, &format!("buffer/{at}"), side.buffer(&bytes))?;
+        }
+        let steps = Self::pass(states, buffers);
+        let pass = ComputePass {
+            dispatching: Dispatching::Serial,
+            steps: &steps,
+        };
+        let outcome = made(sites, "pass", side.compute_pass(&pass))?;
+        sites.push(outcome.work("outcome", &steps));
+        if let Some((at, failure)) = outcome.first_refusal() {
+            return Err(Abort {
+                at: format!("outcome/step/{at}/{}", steps[at].call()),
+                failure: failure.clone(),
+            });
+        }
+        for (k, (site, fetched)) in Self::DISPATCHES.into_iter().enumerate() {
+            let bytes = call(
+                sites,
+                &format!("read-back/{site}"),
+                side.read_buffer(buffers[4], (Self::EACH * k) as u64, Self::EACH),
+                |_| Value::Absent,
+            )?;
+            let element = match fetched {
+                true => Element::U32,
+                false => Element::U16,
+            };
+            let layout = ByteLayout::buffer(0, Self::EACH as u64, element);
+            sites.push(Node::leaf(site, Observed::bytes(bytes, layout)));
         }
         Ok(())
     }

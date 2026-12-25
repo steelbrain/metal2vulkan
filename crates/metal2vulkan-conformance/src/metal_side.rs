@@ -13599,6 +13599,17 @@ impl MetalSide {
                     },
                 });
             }
+            ComputeStep::StageInRegionIndirect { buffer, offset } => {
+                let held = self.held(*buffer)?;
+                // SAFETY: the case's buffer holds the region's six words from `offset`, and the
+                // encoder outlives the call.
+                unsafe {
+                    encoder.setStageInRegionWithIndirectBuffer_indirectBufferOffset(
+                        held,
+                        *offset as usize,
+                    );
+                }
+            }
             ComputeStep::Texture { texture, index } => {
                 let held = self.held_texture(*texture)?;
                 // SAFETY: the texture is of the kind and access the kernel declares at that slot,

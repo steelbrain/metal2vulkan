@@ -197,7 +197,6 @@ rt:Gap	KernelInput:PushBytes	none	The translator moves what passes the push wind
 rt:Gap	KernelInput:Specialization	none	The translator specializes a kernel only by the constants the encoder sets
 rt:Gap	KernelInput:Workgroup	none	Metal's language has no derivative group in a kernel
 rt:Gap	KernelInput:UniformConstantBuffer	consumer
-rt:Gap	StageIn:IndirectRegion	case stage-in-region-clamps
 rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
 rt:Gap	PartialSimdgroups	owed
 rt:Gap	PartialThreadgroups	host ?	a device whose subgroups cannot take the kernel's SIMD-group width

@@ -218,6 +218,9 @@ impl RtSide<'_> {
                 });
                 Ok(())
             }
+            ComputeStep::StageInRegionIndirect { buffer, offset } => (encoder
+                .set_stage_in_region_with_indirect_buffer(self.held(*buffer)?, *offset))
+            .map_err(of_rt),
             ComputeStep::UseHeap { heap } => self.use_heap(encoder, *heap),
             ComputeStep::UseHeaps { heaps } => {
                 (heaps.iter()).try_for_each(|heap| self.use_heap(encoder, *heap))

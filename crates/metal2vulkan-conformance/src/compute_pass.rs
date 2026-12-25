@@ -166,6 +166,12 @@ pub enum ComputeStep {
     /// `setStageInRegion:`: the region a `[[stage_in]]` fetch's elements are taken from and
     /// clamped to, which Metal requires of every dispatch whose kernel has a stage input.
     StageInRegion { origin: [u32; 3], size: [u32; 3] } => "setStageInRegion",
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`: the same region, read by the GPU
+    /// from the six 32-bit words `buffer` holds at `offset`, the origin's and then the size's.
+    StageInRegionIndirect {
+        buffer: Handle,
+        offset: u64,
+    } => "setStageInRegionWithIndirectBuffer",
     /// `setTexture:atIndex:`.
     Texture { texture: Handle, index: u32 } => "setTexture",
     /// `setTextures:withRange:`: several textures in one call, from `first`.

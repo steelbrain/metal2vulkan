@@ -368,8 +368,8 @@ one.
 | `pass_bytes` | The words a compute pass wrote, exhaustively over a small input space | run on Metal |
 | `math_routines` | The words `frexp` and `ilogb` write, scalar and per lane, over both widths | run on Metal |
 | `nan_integer_conversions` | The words a kernel and a fragment function write for MSL's conversions of NaNs and of other values from `float` and `half` to every integer width, signed and unsigned, compiled with fast math off and on | run on Metal |
+| `stage_in_regions` | How a stage-in region clamps a dispatch's indices, which elements a dispatch fetches where none was set, what `[[grid_origin]]` and `[[grid_size]]` read, and a region the GPU wrote into its buffer | run on Metal |
 | `refused_constants` | Whether Metal makes a kernel that reads a program-scope constant copied whole from another, chosen by a function constant, worked out by a library function or a loop, or read across members (it does not); constants converted from other types, halves of the lanes of one, and a table cleared and then filled beside others, which it does; structs of pointers of any space that a function returns and that a word chooses | run on Metal |
-| `stage_in_regions` | How a stage-in region clamps a dispatch's indices, which elements a dispatch fetches where none was set, and what `[[grid_origin]]` and `[[grid_size]]` read | run on Metal |
 | `extended_range_planes` | A two-plane extended-range texture joined into one and split back again | run on Metal |
 | `extended_range_slices` | What a kernel reads back of each of three slices of an `RGB10A8_2P_XR10` array and of its sRGB twin, written in another order | run on Metal |
 | `rgb10a2_srgb` | What a kernel reads, writes and samples of Apple's padded 10-bit sRGB format, and what a full-screen draw stores into it | run on Metal |

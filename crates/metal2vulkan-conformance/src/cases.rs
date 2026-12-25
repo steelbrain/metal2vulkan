@@ -467,6 +467,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             stage_in_regions::stage_in_region_unset(),
         ]),
         boxed([stage_in_regions::StageInRegionReads]),
+        boxed([stage_in_regions::StageInRegionWritten]),
         boxed(compressed_decode::all()),
         boxed(etc_textures::all()),
         boxed(astc_textures::all()),
