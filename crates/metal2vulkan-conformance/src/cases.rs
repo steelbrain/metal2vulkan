@@ -145,6 +145,7 @@ pub mod fetch_commands;
 pub mod fetch_ordered;
 pub mod fixture_draws;
 pub mod fixture_programs;
+pub mod fold_frames;
 pub mod format_copies;
 pub mod format_footprints;
 pub mod fragment_imageblock_reflection;
@@ -715,6 +716,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(volume_frames::all()),
         boxed(many_command_buffers::all()),
         boxed(command_frames::all()),
+        boxed(fold_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

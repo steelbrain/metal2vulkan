@@ -143,6 +143,7 @@ fixture fmx_fma_precise: metal: Apple metal version 32023.921 (metalfe-32023.921
 fixture fold_config_direct: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture fold_config_kernel: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture fold_config_struct: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
+fixture fold_feeds: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture fold_loop_extract: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture fold_loop_extract_baked: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture fold_static_init_widen: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
