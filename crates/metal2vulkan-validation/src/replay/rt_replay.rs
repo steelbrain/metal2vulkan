@@ -1303,47 +1303,87 @@ fn a_triangle_plays_under_each_provoking_vertex_mode() {
 
 /// `setPrimitiveRestartEnabled:index:` and `setPrimitiveRestartEnabled:` play: a strip of the
 /// triangle's three vertices draws nothing where it restarts at the second one's index, and draws
-/// after a `NO` and after the call without an index. Nothing is skipped. A device without a restart
-/// index is printed, and plays nothing.
+/// after a `NO` and after the call without an index. A list of them draws under the same call and
+/// draws nothing where its third argument, the recorder's, is a `YES`; nor does a list with the
+/// all-ones index after the call without an index of a `YES`, whose second argument is a `YES`; of
+/// a `NO` it draws. Nothing is skipped. A device without a restart index, or without one for lists,
+/// is printed, and plays none of its calls.
 #[test]
 fn a_strip_plays_restarting_at_the_index_the_encoder_sets() {
     const AT: &str = "setPrimitiveRestartEnabled:index:";
-    const STRIP: &str = "drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:";
+    const ALONE: &str = "setPrimitiveRestartEnabled:";
+    const DRAW: &str = "drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:\
+                        instanceCount:baseVertex:baseInstance:";
+    // The base vertex takes the last three indices of 16 bits to the triangle's vertices.
+    const FIRST: u16 = 0xfffd;
     let cache = ScratchCache::new().unwrap();
-    if !rt_device(&cache).supports_primitive_restart_index() {
+    let device = rt_device(&cache);
+    if !device.supports_primitive_restart_index() {
         eprintln!("REPLAY primitive-restart the device has no restart index");
         return;
     }
+    let lists = device.supports_primitive_restart_in_lists();
+    if !lists {
+        eprintln!("REPLAY primitive-restart the device restarts no list");
+    }
+    // MTLPrimitiveTypeTriangleStrip and MTLPrimitiveTypeTriangle.
+    const OF_STRIP: u64 = 4;
+    const OF_LIST: u64 = 3;
     let red = [255u8, 0, 0, 255].repeat(16);
-    let at_one = |enabled| [Value::Bool(enabled), Value::Uint(1)];
-    let calls = [
-        ("index", None, red),
-        ("never", Some((AT, at_one(false).to_vec())), green()),
+    let at_one = |enabled| vec![Value::Bool(enabled), Value::Uint(1)];
+    let in_lists = |lists| [at_one(true), vec![Value::Bool(lists)]].concat();
+    let all_ones = (ALONE, vec![Value::Bool(false)]);
+    let alone_in_lists = |enabled| (ALONE, vec![Value::Bool(enabled), Value::Bool(true)]);
+    // The call, one after it, the draw's primitive type and what it leaves.
+    let mut calls = vec![
+        ("index", at_one(true), None, OF_STRIP, red.clone()),
         (
-            "all-ones",
-            Some(("setPrimitiveRestartEnabled:", vec![Value::Bool(false)])),
+            "never",
+            at_one(true),
+            Some((AT, at_one(false))),
+            OF_STRIP,
             green(),
         ),
+        ("all-ones", at_one(true), Some(all_ones), OF_STRIP, green()),
+        ("list", at_one(true), None, OF_LIST, green()),
+        ("not-in-lists", in_lists(false), None, OF_LIST, green()),
     ];
-    for (name, after, expected) in calls {
+    if lists {
+        calls.push(("in-lists", in_lists(true), None, OF_LIST, red.clone()));
+        calls.push((
+            "strip-in-lists",
+            in_lists(true),
+            None,
+            OF_STRIP,
+            red.clone(),
+        ));
+        let [no, yes] = [false, true].map(|enabled| Some(alone_in_lists(enabled)));
+        calls.push(("ones-in-lists", at_one(true), yes, OF_LIST, red));
+        calls.push(("ones-of-a-no", at_one(true), no, OF_LIST, green()));
+    }
+    for (name, set, after, primitive, expected) in calls {
         let dir = ScratchDir::new(&format!("rt-replay-restart-{name}")).unwrap();
-        let indices: Vec<u8> = [0u16, 1, 2].map(u16::to_le_bytes).concat();
+        let first = if name.starts_with("ones-") { FIRST } else { 0 };
+        let indices: Vec<u8> = [0u16, 1, 2].map(|at| (first + at).to_le_bytes()).concat();
         let make = |w: &mut StreamWriter<File>| buffer_of(w, 15, &indices);
         let path = range_draw(&dir, "colored_fragment", &expected, make, |w| {
             vertices(w)?;
-            w.call(AT, 13, 0, &at_one(true), &[])?;
+            w.call(AT, 13, 0, &set, &[])?;
             if let Some((selector, args)) = &after {
                 w.call(selector, 13, 0, args, &[])?;
             }
-            // MTLPrimitiveTypeTriangleStrip, three indices of MTLIndexTypeUInt16.
-            let strip = [
-                Value::Uint(4),
+            // Three indices of MTLIndexTypeUInt16.
+            let draw = [
+                Value::Uint(primitive),
                 Value::Uint(3),
                 Value::Uint(0),
                 Value::Object(15),
                 Value::Uint(0),
+                Value::Uint(1),
+                Value::Sint(-i64::from(first)),
+                Value::Uint(0),
             ];
-            w.call(STRIP, 13, 0, &strip, &[])
+            w.call(DRAW, 13, 0, &draw, &[])
         });
         let (report, _) = play(name, &path);
         matched(&report);

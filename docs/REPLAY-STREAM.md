@@ -390,6 +390,12 @@ and the (name id, value) answer pairs.
 - **Encoder commands** are Metal's selectors on the encoder: every render, tile, compute, blit and
   resource-state call. An indirect command buffer's contents are `indirectRenderCommandAtIndex:`
   records on it, `[index, commands]`.
+- **Primitive restart:** `setPrimitiveRestartEnabled:index:`, a method Apple does not declare, is
+  `[enabled, index]`, where `enabled` false is a draw that restarts nowhere. A third argument, a
+  bool past the selector's two, is lists that restart at the index as strips do, where it is true.
+  `setPrimitiveRestartEnabled:` is the all-ones index of the draw's index type, whatever its
+  argument. A second argument, a bool, where it is true is lists that restart there too after a
+  first one of true, and a draw that restarts nowhere after one of false.
 - **Uploads and downloads:** `replaceRegion:...` carries its bytes; `didModifyRange:`, a
   texture's `didModifyData`, `synchronizeResource:` and `synchronizeTexture:slice:level:` sit where
   they were made;

@@ -1168,11 +1168,21 @@ impl NewRuntime {
                 };
                 self.render(id).encoder.set_provoking_vertex_mode(mode)
             }
-            // Apple's private restart index. A `NO` is a recorder's word for strips that never
-            // restart, which no Metal call gives; the call without an index is Metal's all ones.
+            // Apple's private restart index. A `NO` is a draw that restarts nowhere. An argument
+            // past the selector's own, a bool, is the recorder's word for lists that restart as
+            // strips do, as in a pass in OpenGL mode. The call without an index is the all ones, but a
+            // `NO` where lists restart, which restarts nothing.
             "setPrimitiveRestartEnabled:index:" => {
+                let lists = match call.args.get(2).map(Value::as_bool) {
+                    None => false,
+                    Some(Some(lists)) => lists,
+                    Some(None) => return Err(refuse(call, "argument 2 is no bool")),
+                };
                 let restart = match arg(call, 0)?.as_bool() {
                     // Metal reads the index's low 32 bits.
+                    Some(true) if lists => {
+                        rt::PrimitiveRestart::IndexInLists(uint(call, 1)? as u32)
+                    }
                     Some(true) => rt::PrimitiveRestart::Index(uint(call, 1)? as u32),
                     Some(false) => rt::PrimitiveRestart::Never,
                     None => return Err(refuse(call, "argument 0 is no bool")),
@@ -1180,7 +1190,15 @@ impl NewRuntime {
                 self.render(id).encoder.set_primitive_restart(restart)
             }
             "setPrimitiveRestartEnabled:" => {
-                let restart = rt::PrimitiveRestart::AllOnes;
+                let restart = match call.args.get(1).map(Value::as_bool) {
+                    None | Some(Some(false)) => rt::PrimitiveRestart::AllOnes,
+                    Some(Some(true)) => match arg(call, 0)?.as_bool() {
+                        Some(true) => rt::PrimitiveRestart::AllOnesInLists,
+                        Some(false) => rt::PrimitiveRestart::Never,
+                        None => return Err(refuse(call, "argument 0 is no bool")),
+                    },
+                    Some(None) => return Err(refuse(call, "argument 1 is no bool")),
+                };
                 self.render(id).encoder.set_primitive_restart(restart)
             }
             "setTessellationFactorScale:" => {
