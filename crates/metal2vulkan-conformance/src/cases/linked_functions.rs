@@ -6,6 +6,7 @@
 //! | [`BY_NAME`] | calls resolved by name, a linked function calling another of the kernel's library; a pipeline that leaves a reference unresolved, which Metal refuses |
 //! | [`OF_OTHER_TYPES`] | functions declared with one type and defined with another, where Metal passes each argument by position |
 //! | [`UNDER_ANOTHER_NAME`] | functions linked under `specializedName`, with a constant's value and without one, and one no reference names |
+//! | [`COMPILED_TO_A_BINARY`] | functions linked in `binaryFunctions`: a table calls them beside and in place of the ones of `functions`, a function both lists hold and two of one name have a handle each, and a reference calls none of them, so one only they resolve is refused |
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
 //! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
@@ -31,6 +32,7 @@ use metal2vulkan::metal::DataType;
 pub const BY_NAME: &str = "linked-functions-by-name";
 pub const OF_OTHER_TYPES: &str = "linked-functions-of-other-types";
 pub const UNDER_ANOTHER_NAME: &str = "linked-functions-under-another-name";
+pub const COMPILED_TO_A_BINARY: &str = "linked-functions-compiled-to-a-binary";
 pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffers";
 pub const HELD_IN_STRUCTS: &str = "functions-returned-in-structs";
 pub const PASSED_ON: &str = "functions-passed-to-functions";
@@ -51,7 +53,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 9] {
+pub fn all() -> [LinkedFunctions; 10] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -70,6 +72,12 @@ pub fn all() -> [LinkedFunctions; 9] {
             caller: "linked_specialized_caller",
             functions: "linked_specialized_functions",
             runs: under_another_name,
+        },
+        LinkedFunctions {
+            name: COMPILED_TO_A_BINARY,
+            caller: "visible_table_caller",
+            functions: "visible_table_functions",
+            runs: compiled_to_a_binary,
         },
         LinkedFunctions {
             name: TABLES_IN_ARGUMENT_BUFFERS,
@@ -211,6 +219,51 @@ fn under_another_name() -> Vec<(String, LinkedRun)> {
         (
             "made-by-name-with-its-constant-unset",
             run("linked_specialized_guarded", "guarded_fn", MadeBy::Name),
+        ),
+    ];
+    runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
+}
+
+/// `visible_table_dispatch` calls the entries of a table of the linked functions, in their order,
+/// and `visible_pointer_dispatch` refers to `table_add` and `table_mul` by name.
+fn compiled_to_a_binary() -> Vec<(String, LinkedRun)> {
+    let (named, binary) = (Linked::named, Linked::binary);
+    let called = |linked: Vec<Linked>| LinkedRun {
+        tables: vec![(0..linked.len()).map(Some).collect()],
+        linked,
+        second: Second::Table(0),
+        ..LinkedRun::new("visible_table_dispatch", THREADS)
+    };
+    let referred = |linked| LinkedRun {
+        linked,
+        ..LinkedRun::new("visible_pointer_dispatch", THREADS)
+    };
+    let of_one_name = Linked {
+        made: MadeBy::Specialized("table_add", Vec::new()),
+        ..binary("table_mul")
+    };
+    let (add, mul) = ("table_add", "table_mul");
+    let runs = [
+        (
+            "table/beside-a-function",
+            called(vec![named(add), binary(mul)]),
+        ),
+        ("table/alone", called(vec![binary(mul), binary(add)])),
+        (
+            "table/in-both-lists",
+            called(vec![named(add), binary(add), binary(mul)]),
+        ),
+        (
+            "table/two-of-one-name",
+            called(vec![named(add), of_one_name.clone()]),
+        ),
+        (
+            "reference/in-both-lists",
+            referred(vec![named(add), named(mul), of_one_name]),
+        ),
+        (
+            "reference/binary-alone",
+            referred(vec![named(add), binary(mul)]),
         ),
     ];
     runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
@@ -506,6 +559,16 @@ mod tests {
             (UNDER_ANOTHER_NAME, "guarded-unset") => floats(|x| x + 4.0),
             (UNDER_ANOTHER_NAME, "plain") => floats(|x| x + 7.0),
             (UNDER_ANOTHER_NAME, _) => None,
+            (COMPILED_TO_A_BINARY, "table/beside-a-function" | "table/two-of-one-name") => {
+                each(|x| if x % 2 == 0 { x + 3 } else { x * 3 })
+            }
+            (COMPILED_TO_A_BINARY, "table/alone") => {
+                each(|x| if x % 2 == 0 { x * 3 } else { x + 3 })
+            }
+            (COMPILED_TO_A_BINARY, "table/in-both-lists") => {
+                each(|x| if x % 3 == 2 { x * 3 } else { x + 3 })
+            }
+            (COMPILED_TO_A_BINARY, "reference/in-both-lists") => each(|x| x + 5 + x * 2),
             (HELD_IN_STRUCTS, "held_call_dispatch") => each(|x| match x % 2 {
                 1 => x + 5 + (x << 16),
                 _ => x * 5 + ((x * 3) << 16),

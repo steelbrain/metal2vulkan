@@ -63,11 +63,15 @@ impl RtSide<'_> {
                 Defining::Caller => &caller,
                 Defining::Functions => &functions,
             };
-            held.push(linked_function(on, library, linked.name, &linked.made)?);
+            let function = linked_function(on, library, linked.name, &linked.made)?;
+            held.push(function.with_precompiled(linked.binary));
         }
         let mut linked = LinkedFunctions::new();
-        for function in &held {
-            linked = linked.with_function(function.clone());
+        for function in held.iter().cloned() {
+            match function.precompiled {
+                true => linked.binary_functions.push(function),
+                false => linked = linked.with_function(function),
+            }
         }
         let entry = (caller.function(run.entry)).map_err(|error| on.translation_failure(&error))?;
         let mut entry = rt::FunctionDescriptor::new(entry).with_linked(linked);

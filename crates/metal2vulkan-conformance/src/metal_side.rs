@@ -2816,7 +2816,10 @@ impl Side for MetalSide {
             };
             // Every function a case links is one its library makes: a creation refused here is no
             // answer of the pipeline's.
-            let made = function_made(library, linked.name, &linked.made)?;
+            let made = match linked.binary {
+                true => binary_made(library, linked.name, &linked.made),
+                false => function_made(library, linked.name, &linked.made)?,
+            };
             held.push(made.ok_or_else(|| Failure::named("NewFunction", linked.name))?);
         }
         let Some(entry) = function_made(&caller, run.entry, &run.made)? else {
@@ -2826,7 +2829,17 @@ impl Side for MetalSide {
         descriptor.setComputeFunction(Some(&entry));
         if !held.is_empty() {
             let linked = MTLLinkedFunctions::linkedFunctions();
-            linked.setFunctions(Some(&NSArray::from_retained_slice(&held)));
+            let of = |binary| -> Vec<_> {
+                let both = held.iter().zip(&run.linked);
+                both.filter(|(_, linked)| linked.binary == binary)
+                    .map(|(function, _)| function.clone())
+                    .collect()
+            };
+            linked.setFunctions(Some(&NSArray::from_retained_slice(&of(false))));
+            let binary = of(true);
+            if !binary.is_empty() {
+                linked.setBinaryFunctions(Some(&NSArray::from_retained_slice(&binary)));
+            }
             descriptor.setLinkedFunctions(Some(&linked));
         }
         if let Some(recursion) = &run.recursion {
@@ -12405,6 +12418,25 @@ fn function_made(
             library.newFunctionWithDescriptor_error(&descriptor).ok()
         }
     })
+}
+
+/// The same function compiled to a binary (`MTLFunctionOptionCompileToBinary`), which only
+/// `newFunctionWithDescriptor:error:` makes.
+fn binary_made(
+    library: &ProtocolObject<dyn MTLLibrary>,
+    name: &str,
+    made: &MadeBy,
+) -> Option<Retained<ProtocolObject<dyn MTLFunction>>> {
+    let descriptor = MTLFunctionDescriptor::functionDescriptor();
+    descriptor.setName(Some(&NSString::from_str(name)));
+    descriptor.setOptions(MTLFunctionOptions::CompileToBinary);
+    if let MadeBy::Specialized(specialized, _) = made {
+        descriptor.setSpecializedName(Some(&NSString::from_str(specialized)));
+    }
+    if let MadeBy::Constants(values) | MadeBy::Specialized(_, values) = made {
+        descriptor.setConstantValues(Some(&constant_values(values)));
+    }
+    library.newFunctionWithDescriptor_error(&descriptor).ok()
 }
 
 /// The names a command buffer's handlers logged, in the order Metal called them, with each name

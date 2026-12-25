@@ -2,7 +2,7 @@
 //! what a dispatch of it wrote.
 //!
 //! A case states a [`LinkedRun`]: the kernel and how its function was made, the functions the
-//! pipeline links in `MTLLinkedFunctions.functions` and how each was made, the visible-function
+//! pipeline links in `MTLLinkedFunctions` and how each was made, the visible-function
 //! tables made of the state, what lies at buffer index 1, and the threads. The kernel writes
 //! 32-bit words to buffer 0.
 //!
@@ -56,6 +56,9 @@ pub struct Linked {
     pub name: &'static str,
     pub defining: Defining,
     pub made: MadeBy,
+    /// Whether it is made compiled to a binary (`MTLFunctionOptionCompileToBinary`) and linked in
+    /// `binaryFunctions`, not `functions`.
+    pub binary: bool,
 }
 
 impl Linked {
@@ -65,6 +68,15 @@ impl Linked {
             name,
             defining: Defining::Functions,
             made: MadeBy::Name,
+            binary: false,
+        }
+    }
+
+    /// The same, compiled to a binary.
+    pub fn binary(name: &'static str) -> Self {
+        Self {
+            binary: true,
+            ..Self::named(name)
         }
     }
 }
@@ -95,7 +107,7 @@ pub struct LinkedRun {
     pub entry: &'static str,
     /// How its function was made.
     pub made: MadeBy,
-    /// `MTLLinkedFunctions.functions`, in order.
+    /// `MTLLinkedFunctions`' `functions` and `binaryFunctions`, each list in this order.
     pub linked: Vec<Linked>,
     /// The tables made of the state, each its entries: a linked function's number in `linked`, or
     /// a null entry.
@@ -143,6 +155,9 @@ impl LinkedRun {
             out.extend(linked.name.as_bytes());
             out.push(matches!(linked.defining, Defining::Caller).into());
             out.extend(linked.made.words());
+            if linked.binary {
+                out.extend(b"binary");
+            }
         }
         out.extend(format!("{:?}{:?}", self.tables, self.second).into_bytes());
         out.extend(self.threads.to_le_bytes());
