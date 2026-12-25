@@ -225,6 +225,7 @@ fragment_rog.ll 288c34fee3ad6ff1
 fragment_rog_msl22.ll 6528e456b966e62d
 fragment_rog_order.ll 2b77c5d76a68ac43
 frame_feeds.ll 87ada6ac0ec0e2fe
+fresh_feeds.ll 9a9f8743fdcc1ca0
 frexp_metal41.ll d097c50d856b2979
 function_constant_interface.ll 7c54abf5a8e798e8
 function_constant_setters.ll e1497a2791a4c0ba
@@ -361,6 +362,7 @@ kernel_threadgroup_constant_index_outside_the_array.ll 96cc47fc37f0f31f
 kernel_ushort_grid.ll e75af7f5d64171e5
 kernel_vector_function_constant.ll af36f6820a4d34c2
 kernel_visible_function_table_word.ll dd2d643b556cfcf3
+link_feeds.ll d334d78e3c4e9608
 linked_mps_callbacks.ll 3041f9c4b9b4fdc3
 linked_other_functions.ll 8698c9b50ff59e7d
 linked_signature_caller.ll b6dc911a61c8c003
@@ -581,6 +583,7 @@ spse_level_probes.ll 9af47bf4c2da3f64
 spse_volume_probes.ll 7f68a4e906d248db
 spse_write_barrier.ll 953da010dc9d25bb
 spse_write_probes.ll ede4cd9607e924b3
+stage_feeds.ll 745c2165c2b63ece
 stage_in_regions.ll af1ece9bda234d4f
 stage_io.ll 7de9f0ffcc0d1b2d
 stage_io_gated.ll 9792167ae342b4a1
@@ -597,6 +600,7 @@ switch_arms.ll fa6b1dfa41e7cc6e
 sxc_taps_before_step.ll 33c030c00b39d7b5
 table_arguments.ll 96db47dea11ca7ef
 table_draws.ll 27bfbd1013189eae
+table_feeds.ll 2ba83ddc9429a09c
 table_rows.ll 6d98f837c8e9b75e
 tail_argument_cube_gradient.ll e2f5e83b2fea7daf
 tail_argument_samplers.ll 40fe347180161f0c
