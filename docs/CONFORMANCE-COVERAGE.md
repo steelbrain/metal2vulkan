@@ -40,9 +40,9 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 10 |
 | of those exercised, no case reaching it loosens anything | 384 |
 | of those exercised, a case reaching it loosens some site | 349 |
-| case modules | 385 |
-| committed recordings | 2834 |
-| of those, our side answers nothing of the case on any venue | 154 |
+| case modules | 387 |
+| committed recordings | 2841 |
+| of those, our side answers nothing of the case on any venue | 153 |
 | distinct SDK items the Metal leg reaches, of any status | 997 |
 | of those, reached only where this cannot name the family | 2 |
 
@@ -166,7 +166,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLTextureType` | 10 | 10 | 7 | 0 | 10 | 0 | 0 | 0 |
 | `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 | 0 |
 | `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 26 | 0 | 0 | 0 |
+| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 27 | 0 | 0 | 0 |
 | `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 | 0 |
 | `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLVisibilityResultType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
@@ -193,7 +193,7 @@ It names the type and the module, and no value: which value a computed number is
 |---|---|---|---|
 | `MTLIndexType` | 2 | 2 | `tessellation_sweeps` |
 | `MTLWinding` | 2 | 2 | `drawn_shapes` |
-| `MTLBarrierScope` | 3 | 3 | `compute_encoder_commands`, `compute_orders`, `heap_places`, `mesh_barriers` |
+| `MTLBarrierScope` | 3 | 3 | `argument_turns`, `compute_encoder_commands`, `compute_orders`, `heap_places`, `mesh_barriers` |
 | `MTLBindingAccess` | 3 | 3 | `texture_accesses` |
 | `MTLAttributeFormat` | 54 | 54 | `attribute_formats` |
 | `MTLVertexFormat` | 54 | 54 | `vertex_formats`, `wide_int_attributes` |
@@ -385,13 +385,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 385 |
-| committed recordings | 2834 |
+| case modules | 387 |
+| committed recordings | 2841 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2274 |
-| cases whose Metal answer is `metal_run` | 2720 |
+| cases running a committed shader fixture | 2281 |
+| cases whose Metal answer is `metal_run` | 2727 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -402,12 +402,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 182 |
 | `Side` methods the Metal leg reaches an SDK item through | 175 |
-| SDK items a case's Metal leg reaches, median | 112 |
+| SDK items a case's Metal leg reaches, median | 111 |
 | the same, least and most | 0 and 293 |
 | Metal call sites in the leg | 3592 |
 | distinct selectors the leg sends | 845 |
 | of those, resolved to an item of the coverage map | 793 |
-| oracles the recordings name | `apple-m3-max` ×2834 |
+| oracles the recordings name | `apple-m3-max` ×2841 |
 
 ## By family
 
@@ -420,6 +420,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `api_probes` | 15 | 15 | 0 | every field | 188 |
 | `argument_encoder_crossings` | 4 | 4 | 0 | every field | 42 |
 | `argument_encoders` | 5 | 5 | 0 | every field | 62 |
+| `argument_turns` | 5 | 5 | 0 | every field | 0 |
 | `asked_again` | 5 | 5 | 2 | every field | 0 |
 | `asked_more` | 1 | 1 | 0 | every field | 0 |
 | `asked_once` | 6 | 6 | 0 | every field | 0 |
@@ -634,6 +635,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pipeline_option_reflection` | 3 | 3 | 0 | every field | 68 |
 | `pipeline_options` | 21 | 21 | 0 | every field | 82 |
 | `pipeline_reflection` | 1 | 1 | 0 | every field | 0 |
+| `pipelines_made_or_not` | 2 | 2 | 0 | every field | 0 |
 | `pixel_downscales` | 7 | 7 | 0 | every field | 58 |
 | `pixel_samplers` | 20 | 20 | 0 | every field | 58 |
 | `place_actions` | 2 | 2 | 0 | every field | 0 |
@@ -745,7 +747,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `texture_descriptor_pairs` | 5 | 5 | 0 | 1 tolerance(s): `AcceptedDifference` | 28 |
 | `texture_fence_turns` | 1 | 1 | 0 | every field | 45 |
 | `texture_fills` | 54 | 2 | 2 | nothing | 106 |
-| `texture_forms` | 3 | 3 | 1 | every field | 162 |
+| `texture_forms` | 3 | 3 | 0 | every field | 162 |
 | `texture_hand_overs` | 6 | 6 | 0 | every field | 0 |
 | `texture_programs` | 15 | 15 | 0 | every field | 142 |
 | `texture_regions` | 3 | 3 | 0 | every field | 0 |

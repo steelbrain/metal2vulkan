@@ -119,6 +119,7 @@ assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	pub const STRI
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	pub const VERTEX_SLOTS_AT: u32
 assoc-const	metal2vulkan::pipeline::KernelVariant::ALL	pub const ALL: [KernelVariant; 4]
 assoc-const	metal2vulkan::pipeline::LevelBlock::BYTES	pub const BYTES: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::DEPTHS_AT	pub const DEPTHS_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::FROM_AT	pub const FROM_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::INTO_AT	pub const INTO_AT: u32
 assoc-const	metal2vulkan::pipeline::LevelBlock::LAYER_AT	pub const LAYER_AT: u32
@@ -263,7 +264,8 @@ assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	4
 assoc-const-value	metal2vulkan::pipeline::KernelVariant::ALL	[KernelVariant::Plain, KernelVariant::PartialThreadgroups, KernelVariant::EmulatedSimdgroups, KernelVariant::EmulatedPartialThreadgroups]
-assoc-const-value	metal2vulkan::pipeline::LevelBlock::BYTES	28
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::BYTES	36
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::DEPTHS_AT	28
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::FROM_AT	12
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::INTO_AT	20
 assoc-const-value	metal2vulkan::pipeline::LevelBlock::LAYER_AT	8
@@ -760,6 +762,7 @@ enum	metal2vulkan::pipeline::HandleClass	#[cfg_attr(feature = "serde", derive(se
 enum	metal2vulkan::pipeline::ImageAccess	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ImageAccess
 enum	metal2vulkan::pipeline::ImageDim	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ImageDim
 enum	metal2vulkan::pipeline::KernelVariant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum KernelVariant
+enum	metal2vulkan::pipeline::LevelSource	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum LevelSource
 enum	metal2vulkan::pipeline::LinkedList	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinkedList<'a>
 enum	metal2vulkan::pipeline::NumberedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumberedSampler
 enum	metal2vulkan::pipeline::OwnKernel	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OwnKernel
@@ -2248,6 +2251,7 @@ field	metal2vulkan::pipeline::LinkedFunctions.functions	pub functions: Vec<Linke
 field	metal2vulkan::pipeline::LinkedFunctions.groups	pub groups: BTreeMap<String, Vec<LinkedFunction>>
 field	metal2vulkan::pipeline::LinkedFunctions.private_functions	pub private_functions: Vec<LinkedFunction>
 field	metal2vulkan::pipeline::LoweringInputs.absent_varyings	pub absent_varyings: BTreeSet<VaryingKey>
+field	metal2vulkan::pipeline::LoweringInputs.alias_handles	pub alias_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
@@ -2661,7 +2665,7 @@ fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, 
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
-fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(arrayed: bool, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
+fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(source: LevelSource, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_ycbcr_draw	pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::specialize	pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Error>
@@ -8905,7 +8909,6 @@ variant	metal2vulkan-runtime::BufferTextureClass::Depth	Depth
 variant	metal2vulkan-runtime::BufferTextureClass::Stencil	Stencil
 variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
-variant	metal2vulkan-runtime::ChromaPairsGap::ShaderWrite	ShaderWrite
 variant	metal2vulkan-runtime::ChromaPairsGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::ChromaPairsRule::Levels	Levels
 variant	metal2vulkan-runtime::ChromaPairsRule::OddWidth	OddWidth
@@ -9423,7 +9426,6 @@ variant	metal2vulkan-runtime::TextureBacking::Texture	Texture
 variant	metal2vulkan-runtime::TextureBytesCause::BothAspects	BothAspects
 variant	metal2vulkan-runtime::TextureBytesCause::Multisample	Multisample
 variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnread	MultisampleUnread
-variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnrendered	MultisampleUnrendered
 variant	metal2vulkan-runtime::TextureBytesCause::NoSuchAspect	NoSuchAspect
 variant	metal2vulkan-runtime::TextureBytesCause::PackedDepth	PackedDepth
 variant	metal2vulkan-runtime::TextureBytesCause::YCbCrPlanes	YCbCrPlanes
@@ -10464,6 +10466,9 @@ variant	metal2vulkan::pipeline::KernelVariant::EmulatedPartialThreadgroups	Emula
 variant	metal2vulkan::pipeline::KernelVariant::EmulatedSimdgroups	EmulatedSimdgroups
 variant	metal2vulkan::pipeline::KernelVariant::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::KernelVariant::Plain	Plain
+variant	metal2vulkan::pipeline::LevelSource::Array	Array
+variant	metal2vulkan::pipeline::LevelSource::Plane	Plane
+variant	metal2vulkan::pipeline::LevelSource::Volume	Volume
 variant	metal2vulkan::pipeline::LinkedList::BinaryFunctions	BinaryFunctions
 variant	metal2vulkan::pipeline::LinkedList::Functions	Functions
 variant	metal2vulkan::pipeline::LinkedList::Group	Group(&'a str)
