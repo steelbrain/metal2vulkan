@@ -572,6 +572,7 @@ stage_in_regions.ll af1ece9bda234d4f
 stage_io.ll 7de9f0ffcc0d1b2d
 stage_io_gated.ll 9792167ae342b4a1
 stage_io_tail.ll c5fe1cd147d6f8bd
+stated_alignments.ll a130cff8981b60c5
 stitched_caller.ll 835d73302b10ffe0
 storage_texture_write.ll 81fb25b7277e4a76
 store_const.ll 2b3c69e58de119ae
@@ -595,6 +596,7 @@ tess_primitive_ids.ll f59d42924f0b1521
 tess_rendered_patches.ll b9b88c01395078ea
 tessellation.ll c958a78d77e3a066
 tessellation_literal.ll 5d80a732ce0a5922
+texture_fence_turns.ll 83368f36460007e4
 texture_ops.ll 620d94e346277073
 tgp_composite.ll 81aa18f2c92cf575
 tgz_reads.ll b0af357344f462f9
