@@ -14,6 +14,7 @@ use crate::allowance::Allowance;
 use crate::case::{
     Abort, Answer, ArgumentSlot, Case, Handle, Input, MeshFunctions, MetalSource, SamplerSpec, Side,
 };
+use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, OPENCL_C_TEXT, RUNTIME_TEXT};
 use crate::function_facts::ConstantValue;
@@ -679,6 +680,22 @@ impl Bench<'_> {
     /// row, and so does a status other than `Completed`.
     pub fn render(&mut self, work: &[RenderWork]) -> Result<(), Abort> {
         let (status, error) = self.ending(work)?;
+        self.completed(&status, error)
+    }
+
+    /// One command buffer of one serial compute pass of `steps`, committed and waited for, ending the
+    /// row as [`Bench::render`] does.
+    pub fn compute(&mut self, steps: &[ComputeStep]) -> Result<(), Abort> {
+        let dispatching = Dispatching::Serial;
+        let pass = ComputePass { dispatching, steps };
+        let none = (Value::Absent, None);
+        let (status, error) = self.make("compute-pass", &pass.words(), none, |side| {
+            let outcome = side.compute_pass(&pass)?;
+            match outcome.refused.into_iter().flatten().next() {
+                Some(failure) => Err(failure),
+                None => Ok((outcome.status, outcome.error)),
+            }
+        })?;
         self.completed(&status, error)
     }
 
