@@ -60,11 +60,11 @@
 #
 # Every download is `curl -A curl` of an exact URL on archive.archlinux.org: the tarball, and the
 # date's package databases and packages, which pacman fetches through the same command
-# (XferCommand). Downloads are kept under ~/.cache/m2v-lavapipe-image (CI caches that directory,
-# keyed on ./pin), so a run whose pin has not moved downloads nothing. The fetched tree lives
-# there and in the container runtime's own store, and never on the host build's path: the tests
-# are built on the host and only run in the image. Linux x86-64 only; the container runtime is
-# docker, else podman.
+# (XferCommand). Downloads are kept in the directory LAVAPIPE_IMAGE_CACHE names, else under
+# ~/.cache/m2v-lavapipe-image (CI caches that one, keyed on ./pin), so a run whose pin has not
+# moved downloads nothing. The fetched tree lives there and in the container runtime's own store,
+# and never on the host build's path: the tests are built on the host and only run in the image.
+# Linux x86-64 only; the container runtime is docker, else podman.
 #
 # Every container is held to the share of the job that runs it, since the container runtime runs
 # it outside that job's processes: LAVAPIPE_IMAGE_MEMORY (docker's form, such as 24g) bounds its
@@ -75,7 +75,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(cd "$here/../.." && pwd -P)
 ledger=$root/crates/metal2vulkan-conformance/known-gaps-rt.tsv
-cache=$HOME/.cache/m2v-lavapipe-image
+cache=${LAVAPIPE_IMAGE_CACHE:-$HOME/.cache/m2v-lavapipe-image}
 
 die() {
     echo "lavapipe-image: $*" >&2

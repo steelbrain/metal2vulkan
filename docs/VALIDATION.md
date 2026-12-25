@@ -545,7 +545,8 @@ cargo run -p metal2vulkan-validation --bin corpus-status
   kept apart (`corpus/local/library-modules`).
 - **Indexing is incremental**: an unchanged shard is never opened, and a warm index reads no
   source bytes. `--rebuild` is for recovery only; `--check` verifies the index against the shards.
-- Sweeps that write into the index run under `lockf /tmp/m2v-index.lock <command>`.
+- Sweeps that write into the index run under
+  `lockf crates/metal2vulkan-validation/corpus/local/index.lock <command>`.
 - Tools built in a worktree default their corpus root to that worktree; pass `--corpus DIR` to use
   another checkout's.
 
@@ -587,7 +588,8 @@ states, which differs from the runtime's own answer for a device in four places:
 ```sh
 cargo run -p metal2vulkan-validation --release --bin corpus-triage -- \
   --audit authoring-capabilities --limit 100000
-lockf /tmp/m2v-index.lock cargo run --release -p metal2vulkan-validation --bin corpus-triage -- \
+lockf crates/metal2vulkan-validation/corpus/local/index.lock \
+  cargo run --release -p metal2vulkan-validation --bin corpus-triage -- \
   --audit translation --profile runtime-floor --profile moltenvk-m3 --current-fingerprint --limit 500 --summary-only
 cargo run --release -p metal2vulkan-validation --bin corpus-triage -- \
   --audit budgets --profile runtime-floor --profile moltenvk-m3 --summary-only
