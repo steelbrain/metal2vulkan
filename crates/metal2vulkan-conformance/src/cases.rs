@@ -170,6 +170,7 @@ pub mod linked_functions;
 pub mod managed_draws;
 pub mod managed_first_bytes;
 pub mod managed_naming;
+pub mod many_draws;
 pub mod math_routines;
 pub mod memory_probes;
 pub mod mesh_barriers;
@@ -601,6 +602,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(texture_regions::all()),
         boxed(depth_hand_overs::all()),
         boxed(texture_hand_overs::all()),
+        boxed(many_draws::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(frame_steps::all()),
