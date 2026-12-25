@@ -12,10 +12,11 @@ use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::COMPLETED;
 use crate::host_pages::HostPages;
 use crate::memory_probes::{
-    read_grid, read_words, texels, written, Calls, MemoryProbe, AT_EVENTS, BYTES, COPIED, FILL,
-    FILLED, GROUP, LOWER, MAPPINGS, NOTHING, PAGES, PART_AT, PART_SIDE, PATTERN, READERS,
-    READ_ACROSS, READ_DRAWN, READ_FIRST, READ_GRID, READ_LAST, READ_ROUNDS, ROW, SIDE, SPOILT,
-    STEPS, TEXTURE, TURNS, TWO_QUEUES, UNCOMMITTED, WORDS, WRITTEN_AFTER, WRITTEN_BY_KERNEL,
+    over_texels, read_grid, read_words, texels, written, Calls, MemoryProbe, AT_EVENTS, BYTES,
+    COPIED, FILL, FILLED, GROUP, LOWER, MAPPINGS, NOTHING, OVER_ROUNDS, OVER_ROW, PAGES, PART_AT,
+    PART_SIDE, PATTERN, READERS, READ_ACROSS, READ_DRAWN, READ_FIRST, READ_GRID, READ_LAST,
+    READ_ROUNDS, ROW, SIDE, SPOILT, STEPS, TEXTURE, TURNS, TWO_QUEUES, UNCOMMITTED, WORDS,
+    WRITTEN_AFTER, WRITTEN_BY_KERNEL,
 };
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
@@ -181,6 +182,7 @@ impl MetalSide {
             MemoryProbe::ReplaceRegion => self.replaced_ahead(library),
             MemoryProbe::WhileHeld => self.while_held(library),
             MemoryProbe::ManagedTexture => self.managed_texture(library),
+            MemoryProbe::TextureAtEvents => self.texture_at_events(library),
         })
     }
 
@@ -611,6 +613,63 @@ impl MetalSide {
             .bytes("get-bytes/of-the-one-replaced-meanwhile", of_other)
             .value("status", status.value())
             .words("texels", &words_of(&out, WORDS)))
+    }
+
+    /// [`MemoryProbe::TextureAtEvents`].
+    fn texture_at_events(&self, library: Handle) -> Answer<Facts> {
+        let queue = new_queue(&self.device)?;
+        let state = self.state_named(library, "apr_texels")?;
+        let bytes: Buffer = self.shared_words(&[], OVER_ROW * SIDE as usize / 4)?;
+        let write = |round: usize| {
+            for (row, texels) in over_texels(round).chunks(ROW as usize).enumerate() {
+                // The rounds' own rows hold what the command buffer filled them with.
+                if round == 0 || !(1..=round).contains(&row) {
+                    write_bytes(&bytes, row * OVER_ROW, texels);
+                }
+            }
+        };
+        write(0);
+        let descriptor = described(MTLStorageMode::Shared, MTLTextureUsage::ShaderRead);
+        let texture: Texture = bytes
+            .newTextureWithDescriptor_offset_bytesPerRow(&descriptor, 0, OVER_ROW)
+            .ok_or_else(|| Failure::named("NewTextureOfBuffer", "returned nil"))?;
+        let out = self.shared_words(&[], (OVER_ROUNDS + 1) * WORDS)?;
+        let event = || {
+            (self.device.newSharedEvent())
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))
+        };
+        let (told, gate) = (event()?, event()?);
+        let command_buffer: CommandBuffer = command_buffer_of(&queue)?;
+        read_texels(&command_buffer, &state, &texture, &out, 0)?;
+        for round in 1..=OVER_ROUNDS {
+            let blit = blit_encoder(&command_buffer)?;
+            let row = NSRange::new(round * OVER_ROW, ROW as usize);
+            blit.fillBuffer_range_value(&bytes, row, FILL);
+            blit.endEncoding();
+            command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(&*told), round as u64);
+            command_buffer.encodeWaitForEvent_value(ProtocolObject::from_ref(&*gate), round as u64);
+            read_texels(&command_buffer, &state, &texture, &out, round * BYTES)?;
+        }
+        let done = completion_channel(&command_buffer);
+        command_buffer.commit();
+        let mut facts = Facts::new();
+        for round in 1..=OVER_ROUNDS {
+            let signalled =
+                told.waitUntilSignaledValue_timeoutMS(round as u64, BOUND.as_millis() as u64);
+            let words = words_of(&bytes, OVER_ROW * (round + 1) / 4);
+            let row = &words[OVER_ROW * round / 4..][..SIDE as usize];
+            facts = facts
+                .truth(format!("round/{round}/signalled"), signalled)
+                .words(format!("round/{round}/filled"), row);
+            write(round);
+            gate.setSignaledValue(round as u64);
+        }
+        facts = facts.value("status", settled(&done, &command_buffer).value());
+        let read = words_of(&out, (OVER_ROUNDS + 1) * WORDS);
+        for (round, texels) in read.chunks(WORDS).enumerate() {
+            facts = facts.words(format!("round/{round}/texels"), texels);
+        }
+        Ok(facts)
     }
 
     /// [`MemoryProbe::ManagedTexture`].

@@ -41,6 +41,9 @@ pub enum MemoryProbe {
     WhileHeld,
     /// A Managed texture the host and the GPU write in turn.
     ManagedTexture,
+    /// A texture over a Shared buffer, whose bytes the host and the GPU write in the middle of the
+    /// command buffer that reads the texture.
+    TextureAtEvents,
 }
 
 /// The words a plain dispatch reads and writes, its threads a threadgroup, and their bytes.
@@ -227,4 +230,16 @@ mod tests {
         assert!(!told(FILLED.end));
         assert!(!told(COPIED - 1));
     }
+}
+
+/// The rounds of [`MemoryProbe::TextureAtEvents`]: in each the command buffer fills the texture's
+/// row of the round's number with [`FILL`], signals, waits and reads the texture, and the host
+/// writes the round's texels over every other row while it waits.
+pub const OVER_ROUNDS: usize = 3;
+/// The bytes from a row of that texture to the next, a multiple of every Mac's linear alignment.
+pub const OVER_ROW: usize = 256;
+
+/// The texels the host writes in `round`, the first ones before the commit.
+pub fn over_texels(round: usize) -> Vec<u8> {
+    texels(40 * round as u8)
 }

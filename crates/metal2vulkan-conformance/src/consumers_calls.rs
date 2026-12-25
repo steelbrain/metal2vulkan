@@ -54,6 +54,11 @@ pub enum ConsumersCall {
     TargetArchitecture,
     /// A surface one queue writes and another reads, behind the first one's submission. Private.
     SurfaceOfTwoQueues,
+    /// Function constants and a stage-in descriptor reset, descriptor arrays set by whole objects,
+    /// and what each type of a reflection says it is.
+    DescriptorObjects,
+    /// The device and the label of a fence and of a depth-stencil state.
+    ObjectNames,
 }
 
 impl ConsumersCall {
@@ -129,6 +134,14 @@ impl ConsumersCall {
                 Self::SurfaceOfTwoQueues => {
                     "metal2vulkan-runtime's command buffer has no wait for its submission"
                 }
+                Self::DescriptorObjects => {
+                    "metal2vulkan-runtime's descriptors and types are values: the program that uses \
+                     metal2vulkan-runtime keeps the objects they stand for"
+                }
+                Self::ObjectNames => {
+                    "metal2vulkan-runtime labels no fence and no depth-stencil state: the program \
+                     that uses metal2vulkan-runtime keeps their names"
+                }
             },
         )
     }
@@ -144,7 +157,8 @@ impl ConsumersCall {
             | Self::DrawableTextures
             | Self::LinearArray
             | Self::TargetArchitecture
-            | Self::SurfaceOfTwoQueues => &[],
+            | Self::SurfaceOfTwoQueues
+            | Self::ObjectNames => &[],
             Self::WriteRounding => &[STORES_ITS_TEXEL],
             Self::ResidencySet | Self::LibraryUrls => &[READS_BY_ADDRESS],
             Self::Errors => &[REFUSED, REFUSABLE],
@@ -153,6 +167,7 @@ impl ConsumersCall {
             Self::CounterSamples => &[REFUSABLE],
             Self::ProgressAndRelief => &[REFUSABLE],
             Self::DepthStencilMember => &[STATE_AND_WORDS],
+            Self::DescriptorObjects => &[TELLS_ITS_CONSTANT, KINDS],
         }
     }
 }
@@ -264,6 +279,42 @@ extern uint cc_doubled(uint word);
 kernel void cc_calls(device uint *out [[buffer(0)]], uint at [[thread_position_in_grid]])
 {
     out[at] = cc_doubled(at + 7);
+}
+";
+
+/// A kernel that writes from its function constant, or from 77 where the constant has no value.
+pub const TELLS_ITS_CONSTANT: &str = "\
+#include <metal_stdlib>
+using namespace metal;
+
+constant uint cc_held [[function_constant(0)]];
+constant uint cc_from = is_function_constant_defined(cc_held) ? cc_held : 77;
+
+kernel void cc_tells(device uint *out [[buffer(0)]], uint at [[thread_position_in_grid]])
+{
+    out[at] = cc_from + at;
+}
+";
+
+/// A kernel whose argument holds a member of each kind a reflection has a type for.
+pub const KINDS: &str = "\
+#include <metal_stdlib>
+using namespace metal;
+
+struct Inner { float2 lanes; ushort words[4]; };
+
+struct Held {
+    uint word;
+    float4 rows[3];
+    Inner inner;
+    Inner many[2];
+    device float *at;
+    texture2d<float> seen;
+};
+
+kernel void cc_kinds(device uint *out [[buffer(0)]], constant Held &held [[buffer(1)]])
+{
+    out[0] = held.word + held.many[1].words[3];
 }
 ";
 

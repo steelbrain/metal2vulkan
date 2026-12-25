@@ -1844,7 +1844,7 @@ impl Case for DrawnCommands {
 pub const LEFT_RENDER_STATES: &str = "indirect-command-buffer-descriptor-properties";
 
 /// How many commands each descriptor of the row is made for.
-const DESCRIPTOR_COMMANDS: u64 = 2;
+const DESCRIPTOR_COMMANDS: usize = 2;
 
 /// One subject of the descriptor row: the site's name, and what it changes from Metal's defaults.
 struct Property {
@@ -1966,13 +1966,19 @@ impl Case for DescriptorProperties {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        // A buffer of no command at all, so nothing here can be executed even by accident: the
-        // case makes each buffer, reads its size, and stops.
-        let none: [EncodedCommand; 0] = [];
+        // The commands hold no call and nothing executes them: the case makes each buffer, reads its
+        // size, and stops.
         // No property depends on another, so a buffer a side does not make is that property's own
         // answer and the next is asked.
         for (at, property) in PROPERTIES.iter().enumerate() {
-            let made = match side.indirect_command_buffer(&property_descriptor(at), &none) {
+            let descriptor = property_descriptor(at);
+            let blank: Vec<EncodedCommand> = (0..DESCRIPTOR_COMMANDS)
+                .map(|_| match descriptor.command_types {
+                    IndirectCommandType::CONCURRENT_DISPATCH => EncodedCommand::Compute(Vec::new()),
+                    _ => EncodedCommand::Render(Vec::new()),
+                })
+                .collect();
+            let made = match side.indirect_command_buffer(&descriptor, &blank) {
                 Ok(made) => made,
                 Err(failure) => {
                     sites.push(Node::leaf(

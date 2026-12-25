@@ -15,6 +15,7 @@
 //! | [`FUNCTION_HANDLERS`] | `newFunctionWithName:constantValues:completionHandler:` and `newFunctionWithDescriptor:completionHandler:`: the function each hands over runs with its constant, and a name the library lacks hands over none |
 //! | [`HANDLER_COMMITS`] | a completed handler makes, encodes and commits a command buffer of its own queue, whose own completed handler sets the event a third one, committed before, waits for |
 //! | [`MODIFIED_RANGES`] | a Managed buffer the host writes and names with `didModifyRange:`: whole for a kernel, then a part of it for a kernel and a blit |
+//! | [`HANDLER_RELEASES`] | a completed handler lets go of the last references to its own queue and pipeline state, then sets the event a second queue's command buffer waits for, whose signal calls a listener's block; four queues, one after another |
 //!
 //! Three answers are each GPU's own and are not compared: `threadExecutionWidth` itself, the
 //! alignments and lengths of [`DEVICE_QUERIES`] beyond the relations its sites name, and whether 2
@@ -23,7 +24,7 @@
 use crate::api_probes::{
     chain_words, ApiProbe, Encoders, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED, ASKED_TOGETHER,
     CHANGED, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX,
-    SAMPLE_COUNTS, SIDE, STEPS, WORDS,
+    RELEASES, SAMPLE_COUNTS, SIDE, STEPS, WORDS,
 };
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
@@ -45,6 +46,7 @@ pub const DEVICE_QUERIES: &str = "device-queries-of-every-gpu";
 pub const FUNCTION_HANDLERS: &str = "functions-through-handlers";
 pub const HANDLER_COMMITS: &str = "commits-from-a-completed-handler";
 pub const MODIFIED_RANGES: &str = "managed-ranges-modified";
+pub const HANDLER_RELEASES: &str = "queues-released-in-their-handlers";
 
 /// The fixture every probe takes its functions from.
 const FIXTURE: Fixture = Fixture::new("api_probes");
@@ -63,7 +65,7 @@ pub struct ApiProbes {
 const CHAIN: &[&str] = &["apr_words", "apr_rect", "apr_colour", "apr_texels"];
 
 /// The family.
-pub fn all() -> [ApiProbes; 14] {
+pub fn all() -> [ApiProbes; 15] {
     let case = |name, probe, entries| ApiProbes {
         name,
         probe,
@@ -104,6 +106,7 @@ pub fn all() -> [ApiProbes; 14] {
         ),
         case(HANDLER_COMMITS, ApiProbe::HandlerCommits, &["apr_words"]),
         case(MODIFIED_RANGES, ApiProbe::ModifiedRanges, &["apr_words"]),
+        case(HANDLER_RELEASES, ApiProbe::HandlerReleases, &["apr_words"]),
     ]
 }
 
@@ -126,6 +129,7 @@ impl ApiProbes {
             ApiProbe::FunctionHandlers => vec![ADDED.into(), WORDS as u64],
             ApiProbe::ModifiedRanges => vec![MANAGED_BYTES, CHANGED.start, CHANGED.end],
             ApiProbe::HandlerCommits => vec![WORDS as u64],
+            ApiProbe::HandlerReleases => vec![WORDS as u64, RELEASES as u64],
             ApiProbe::Arguments | ApiProbe::LibraryReflection | ApiProbe::ExecutionWidth => {
                 Vec::new()
             }

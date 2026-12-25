@@ -11,8 +11,8 @@ use super::{RtSide, QUEUE_COMMAND_BUFFERS};
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
     ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
-    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS,
-    WORDS,
+    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS, SETTLING, SIDE, STEPS,
+    TEXEL_WORDS, WORDS,
 };
 use crate::case::{Answer, Failure, Handle, Side};
 use crate::event_orders::{Status, COMPLETION};
@@ -100,6 +100,7 @@ impl RtSide<'_> {
             ApiProbe::FunctionHandlers => self.function_handlers(library),
             ApiProbe::HandlerCommits => self.handler_commits(library),
             ApiProbe::ModifiedRanges => self.modified_ranges(library),
+            ApiProbe::HandlerReleases => self.handler_releases(library),
         }
     }
 
@@ -545,6 +546,74 @@ impl RtSide<'_> {
             .truth("second/committed-in-the-handler", second)
             .value("waiting/status", last.value())
             .words("words", &words_of(&words, 4 * WORDS)?))
+    }
+
+    /// [`ApiProbe::HandlerReleases`].
+    fn handler_releases(&self, library: Handle) -> Answer<Facts> {
+        let other = self.own_queue()?;
+        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let kept = self.state_named(library, "apr_words")?;
+        let mut facts = Facts::new();
+        for (at, value) in (1u64..).step_by(2).take(RELEASES).enumerate() {
+            let round = self.handler_release(library, &other, &kept, &event, value);
+            // A command buffer a refusal left held is released before the probe returns.
+            event.set_signaled_value(value + 1);
+            facts = facts.with(round?.node(at.to_string()));
+        }
+        Ok(facts)
+    }
+
+    /// One queue and one state of [`RtSide::handler_releases`], the event at `value` once they are
+    /// gone.
+    fn handler_release(
+        &self,
+        library: Handle,
+        other: &rt::CommandQueue,
+        kept: &rt::ComputePipelineState,
+        event: &rt::SharedEvent,
+        value: u64,
+    ) -> Answer<Facts> {
+        let half = 4 * WORDS;
+        let words = self.shared_words(&ramp(value as u32, WORDS), 3 * WORDS)?;
+        let waiting = other.command_buffer().map_err(of_rt)?;
+        (waiting.encode_wait_for_event(event.as_event(), value)).map_err(of_rt)?;
+        let mut encoder = compute(&waiting, rt::DispatchType::Serial, kept)?;
+        words_dispatch(
+            &mut encoder,
+            (&words, 2 * half),
+            (&words, half),
+            STEPS[1],
+            WORDS,
+        )?;
+        encoder.end_encoding();
+        (waiting.encode_signal_event(event.as_event(), value + 1)).map_err(of_rt)?;
+        waiting.commit().map_err(of_rt)?;
+        let (sender, heard) = mpsc::channel();
+        (event.notify_listener(value + 1, move |value| {
+            let _ = sender.send(value);
+        }))
+        .map_err(of_rt)?;
+
+        let queue = self.own_queue()?;
+        let state = self.state_named(library, "apr_words")?;
+        let first = queue.command_buffer().map_err(of_rt)?;
+        let mut encoder = compute(&first, rt::DispatchType::Serial, &state)?;
+        words_dispatch(&mut encoder, (&words, half), (&words, 0), STEPS[0], WORDS)?;
+        encoder.end_encoding();
+        let own_event = event.clone();
+        (first.add_completed_handler(move |_: &rt::CommandBuffer| {
+            drop((queue, state));
+            own_event.set_signaled_value(value);
+        }))
+        .map_err(of_rt)?;
+        let ended = run(&first)?;
+        drop(first);
+        let told = heard.recv_timeout(BOUND).unwrap_or(0);
+        Ok(Facts::new()
+            .value("status", ended.value())
+            .value("waiting", settled(&waiting, COMPLETION).value())
+            .count("heard", told)
+            .words("words", &words_of(&words, 3 * WORDS)?))
     }
 
     /// [`ApiProbe::ModifiedRanges`].

@@ -40,6 +40,9 @@ pub mod alpha_to_one_formats;
 pub mod api_probes;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
+pub mod asked_again;
+pub mod asked_more;
+pub mod asked_once;
 pub mod astc_textures;
 pub mod attached_depth_reads;
 pub mod attribute_formats;
@@ -801,12 +804,15 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(written_buffers::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),
+        boxed(asked_once::all()),
         boxed(draw_offsets::all()),
         boxed(split_passes::all()),
+        boxed(asked_again::all()),
         boxed(made_patches::all()),
         boxed(stored_fragments::all()),
         boxed(depth_layers::all()),
         boxed(buffer_texture_turns::all()),
+        boxed(asked_more::all()),
         boxed(one_pass_limits::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),

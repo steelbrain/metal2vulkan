@@ -115,6 +115,8 @@ impl MetalSide {
             ConsumersCall::FunctionArray => self.function_array(),
             ConsumersCall::TargetArchitecture => self.target_architecture(),
             ConsumersCall::SurfaceOfTwoQueues => self.surface_of_two_queues(),
+            ConsumersCall::DescriptorObjects => self.descriptor_objects(),
+            ConsumersCall::ObjectNames => self.object_names(),
         }
     }
 

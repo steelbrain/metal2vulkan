@@ -165,7 +165,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -197,7 +197,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -229,7 +229,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -261,7 +261,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -293,7 +293,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -325,7 +325,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -357,7 +357,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -389,7 +389,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -421,7 +421,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }
@@ -453,7 +453,7 @@
                           "variant": {
                             "name": "Ok",
                             "payload": {
-                              "uint": 1
+                              "uint": 2
                             }
                           }
                         }

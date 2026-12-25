@@ -8,8 +8,8 @@ use super::{
 use crate::api_probes::{
     chain_words, listened, ramp, ApiProbe, Encoders, Facts, ADDED, ASKED_OF_THE_GPU, ASKED_REACHED,
     ASKED_TOGETHER, BOUND, CHANGED, DRAWING, FRAMES, GPU_SIGNALS, HELD_AT, HOST_SETS, KERNEL,
-    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, SAMPLE_COUNTS, SETTLING, SIDE, STEPS, TEXEL_WORDS,
-    WORDS,
+    MANAGED_BYTES, NEVER_REACHED, QUEUE_MAX, RELEASES, SAMPLE_COUNTS, SETTLING, SIDE, STEPS,
+    TEXEL_WORDS, WORDS,
 };
 use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::Status;
@@ -327,6 +327,7 @@ impl MetalSide {
             ApiProbe::FunctionHandlers => self.function_handlers(library),
             ApiProbe::HandlerCommits => self.handler_commits(library),
             ApiProbe::ModifiedRanges => self.modified_ranges(library),
+            ApiProbe::HandlerReleases => self.handler_releases(library),
         })
     }
 
@@ -896,6 +897,75 @@ impl MetalSide {
             .truth("second/committed-in-the-handler", second)
             .value("waiting/status", last.value())
             .words("words", &words_of(&words, 4 * WORDS)))
+    }
+
+    /// [`ApiProbe::HandlerReleases`].
+    fn handler_releases(&self, library: Handle) -> Answer<Facts> {
+        let other = new_queue(&self.device)?;
+        let half = 4 * WORDS;
+        let event: Retained<ProtocolObject<dyn MTLSharedEvent>> = (self.device.newSharedEvent())
+            .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+        let listener = MTLSharedEventListener::new();
+        let kept: Compute = self.state_named(library, "apr_words")?;
+        let mut facts = Facts::new();
+        for (at, value) in (1u64..).step_by(2).take(RELEASES).enumerate() {
+            let words = self.shared_words(&ramp(value as u32, WORDS), 3 * WORDS)?;
+            let waiting: CommandBuffer = command_buffer_of(&other)?;
+            waiting.encodeWaitForEvent_value(ProtocolObject::from_ref(&*event), value);
+            let encoder = compute_encoder(&waiting)?;
+            encoder.setComputePipelineState(&kept);
+            let (from, to) = ((&words, half), (&words, 2 * half));
+            words_dispatch(&encoder, to, from, STEPS[1], WORDS);
+            encoder.endEncoding();
+            waiting.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), value + 1);
+            let done = completion_channel(&waiting);
+            waiting.commit();
+            let (sender, heard) = mpsc::channel();
+            let block: ListenerBlock = block2::RcBlock::new(
+                move |_: NonNull<ProtocolObject<dyn MTLSharedEvent>>, value: u64| {
+                    let _ = sender.send(value);
+                },
+            );
+            // SAFETY: the block lives in `block` until its call was waited for, and Metal keeps its
+            // own copy.
+            unsafe {
+                event.notifyListener_atValue_block(
+                    &listener,
+                    value + 1,
+                    block2::RcBlock::as_ptr(&block),
+                );
+            }
+
+            let queue = new_queue(&self.device)?;
+            let state: Compute = self.state_named(library, "apr_words")?;
+            let first: CommandBuffer = command_buffer_of(&queue)?;
+            let encoder = compute_encoder(&first)?;
+            encoder.setComputePipelineState(&state);
+            words_dispatch(&encoder, (&words, half), (&words, 0), STEPS[0], WORDS);
+            encoder.endEncoding();
+            let own_event = event.clone();
+            let held = std::sync::Mutex::new(Some((queue, state)));
+            let handler =
+                block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    drop(held.lock().ok().and_then(|mut held| held.take()));
+                    own_event.setSignaledValue(value);
+                });
+            // SAFETY: Metal copies the block as it takes it, and `handler` lives past its call.
+            unsafe { first.addCompletedHandler(block2::RcBlock::as_ptr(&handler)) };
+            let ended = run(&first);
+            drop(first);
+            let told = heard.recv_timeout(BOUND).unwrap_or(0);
+            let last = settled(&done, &waiting);
+            // A command buffer still held is released before the next queue's.
+            event.setSignaledValue(event.signaledValue().max(value + 1));
+            let round = Facts::new()
+                .value("status", ended.value())
+                .value("waiting", last.value())
+                .count("heard", told)
+                .words("words", &words_of(&words, 3 * WORDS));
+            facts = facts.with(round.node(at.to_string()));
+        }
+        Ok(facts)
     }
 
     /// [`ApiProbe::ModifiedRanges`].

@@ -1,0 +1,154 @@
+{
+  "format": 1,
+  "case": "fence-and-depth-state-names",
+  "suite_version": 1,
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "numbers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3f1ebf93cece0185550adba49cd605683747a81c91381b6150623e32f3ae8f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "call",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "fence/of-the-device",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "fence/label-as-made",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "fence/label-set",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "a fence"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "fence/label-nil",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "depth-state/unnamed/of-the-device",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth-state/unnamed/label",
+                      "observed": {
+                        "value": "absent"
+                      }
+                    },
+                    {
+                      "name": "depth-state/named/of-the-device",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth-state/named/label",
+                      "observed": {
+                        "value": {
+                          "lines": [
+                            "a state"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "device/programmable-sample-positions",
+                      "observed": {
+                        "value": {
+                          "bool": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -52,6 +52,9 @@ pub enum ApiProbe {
     HandlerCommits,
     /// The ranges `didModifyRange:` names of a Managed buffer.
     ModifiedRanges,
+    /// A queue and a pipeline state whose last references a completed handler lets go, beside a
+    /// second queue's work that waits for it and a listener behind that.
+    HandlerReleases,
 }
 
 /// Where a chain's encoders lie.
@@ -112,6 +115,9 @@ pub const DRAWING: [&str; 2] = ["apr_vertex", "apr_fragment"];
 
 /// The value [`ApiProbe::FunctionHandlers`] gives the kernel's constant.
 pub const ADDED: u32 = 41;
+
+/// The queues [`ApiProbe::HandlerReleases`] makes and lets go, one after another.
+pub const RELEASES: usize = 4;
 
 /// The bytes of [`ApiProbe::ModifiedRanges`]'s buffer, and the range changed after the GPU read it.
 pub const MANAGED_BYTES: u64 = 4 * WORDS as u64;

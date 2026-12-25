@@ -12,6 +12,7 @@
 //! | [`REPLACE_REGION`] | `replaceRegion:` has taken its bytes when it returns: the program overwrites the source at once, and `getBytes:` and command buffers of two queues committed after it all read the texture as replaced, whole and then in part |
 //! | [`WHILE_HELD`] | while a command buffer that reads a texture waits for an event, `getBytes:` of that texture and `replaceRegion:` and `getBytes:` of another return with their bytes |
 //! | [`MANAGED_TEXTURE`] | a Managed texture: a kernel reads what `replaceRegion:` wrote with no other call; after a blit into half of it and `synchronizeResource:`, `getBytes:` reads both writers' texels; a `replaceRegion:` of a part keeps the GPU's texels beside it |
+//! | [`OVER_BUFFER`] | a texture over a Shared buffer, in one command buffer: three times over a blit fills a row of the buffer, an event is signalled and another waited for, and a kernel reads the texture. The host reads the filled row at the signal and writes the other rows before the wait ends, and the kernel reads both |
 //!
 //! No case asks where Metal has no one answer; [`crate::memory_probes`] lists what was left out.
 //! Two more answers are each GPU's own and are no site: a Private buffer's `contents`, and Metal's
@@ -21,9 +22,10 @@ use crate::api_probes::chain_words;
 use crate::case::{Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::memory_probes::{
-    read_grid, read_words, texels, MemoryProbe, AT_EVENTS as READ_AT_EVENTS, BYTES, COPIED, FILL,
-    FILLED, LOWER, MAPPINGS, PAGES, PART_AT, PART_SIDE, PATTERN, READ_DRAWN, READ_GRID,
-    READ_ROUNDS, SPOILT, STEPS, TURNS, WRITTEN_AFTER, WRITTEN_BY_KERNEL,
+    over_texels, read_grid, read_words, texels, MemoryProbe, AT_EVENTS as READ_AT_EVENTS, BYTES,
+    COPIED, FILL, FILLED, LOWER, MAPPINGS, OVER_ROUNDS, OVER_ROW, PAGES, PART_AT, PART_SIDE,
+    PATTERN, READ_DRAWN, READ_GRID, READ_ROUNDS, SPOILT, STEPS, TURNS, WRITTEN_AFTER,
+    WRITTEN_BY_KERNEL,
 };
 use crate::recording::ShaderRef;
 use crate::transcript::{Node, Observed, Sites};
@@ -38,6 +40,7 @@ pub const MAPPED_ANEW: &str = "no-copy-pages-mapped-anew";
 pub const REPLACE_REGION: &str = "replace-region-ahead-of-two-queues";
 pub const WHILE_HELD: &str = "texture-bytes-while-work-waits";
 pub const MANAGED_TEXTURE: &str = "managed-texture-in-turn";
+pub const OVER_BUFFER: &str = "texture-over-a-buffer-at-events";
 
 /// The fixture every probe takes its functions from.
 const FIXTURE: Fixture = Fixture::new("api_probes");
@@ -53,7 +56,7 @@ pub struct MemoryProbes {
 }
 
 /// The family.
-pub fn all() -> [MemoryProbes; 9] {
+pub fn all() -> [MemoryProbes; 10] {
     let case = |name, probe, entries| MemoryProbes {
         name,
         probe,
@@ -75,6 +78,7 @@ pub fn all() -> [MemoryProbes; 9] {
         case(REPLACE_REGION, MemoryProbe::ReplaceRegion, texels),
         case(WHILE_HELD, MemoryProbe::WhileHeld, texels),
         case(MANAGED_TEXTURE, MemoryProbe::ManagedTexture, texels),
+        case(OVER_BUFFER, MemoryProbe::TextureAtEvents, texels),
     ]
 }
 
@@ -122,6 +126,12 @@ impl MemoryProbes {
                 (part.into_iter().chain([SPOILT.into()]).chain(first_texels)).collect()
             }
             MemoryProbe::WhileHeld => first_texels.chain([BYTES as u64]).collect(),
+            MemoryProbe::TextureAtEvents => (0..=OVER_ROUNDS)
+                .flat_map(over_texels)
+                .chain([FILL])
+                .map(u64::from)
+                .chain([OVER_ROW as u64])
+                .collect(),
             MemoryProbe::ManagedTexture => {
                 let rows = [LOWER.start, LOWER.end].map(u64::from);
                 (part.into_iter().chain(rows).chain(first_texels)).collect()

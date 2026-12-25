@@ -3660,6 +3660,13 @@ same colour with the larger mantissas.
   is not refused. A blit's copy between two such textures is that command too, and is
   `Gap::TextureCopy` there. A program's own copies of such a stencil to and from
   a buffer use no such command and are whole there.
+- NVIDIA's Linux driver 615.71.09 keeps the stencil that a render pass writes to a level past the
+  first of a `Depth32Float_Stencil8` or `Depth24Unorm_Stencil8` texture from everything but later
+  stencil tests: one driver of one card so far (an RTX 5080 Laptop GPU; an RTX 3090 at 620.85.02 is
+  right). There a blit's copy of such a level's stencil, and a function that reads or samples it,
+  answer what the level held before the pass: 0 in a new texture. The level's depth, level 0, every
+  slice of a texture of one level, `Stencil8`, and a stencil that a copy into the level wrote are
+  right. Nothing is refused and nothing stands in.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
@@ -7433,6 +7440,10 @@ cache is answered compile-required on both.
     with a format), one read through another numeric type than its own or as the raw texels of an
     extended-range member, a read of one that decodes an extended-range member, and a handle that
     reads its table entry beyond its element.
+- A bicubic constexpr sampler's `mirrored_repeat` over a 1D texture, in a gather and beside a texel
+  offset on the mirrored axis, and its sample of an argument buffer's texture are
+  `Error::Translation` of `Unsupported{SamplerBicubicFilter}`, not implemented. Metal's answers
+  there are in the conformance case `bicubic-samples-mirrored-and-held`.
 - A sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
   thread, at any scope, an LLVM `fence seq_cst`, or a `seq_cst` barrier whose memory scope is the
   device) costs one contended atomic: Vulkan has no sequentially consistent order, so each such
@@ -8087,6 +8098,11 @@ cache is answered compile-required on both.
   either as `Gap::TextureFormat` of `TextureFormatCause::Word`. No pass attaches either, so a
   draw of the state is `DrawKind::AttachmentFormats` in every pass that attaches a texture at
   that colour, one of `R16Float` or `RG16Float` included.
+- A render pipeline whose fragment function returns `int` integers to an attachment of an unsigned
+  integer format, or `uint` ones to one of a signed format, is made, and a draw of it stores the
+  integers' bits. An Apple M3 Max under macOS 27.0.1 makes no pipeline of either
+  (`color-outputs-a-pipeline-takes`). A function's compiled form states an integer's sign in its
+  type's name alone, which the translator reads for no decision.
 - A render pipeline whose vertex or fragment stage weighs more than 99,109, the render stages'
   bound (Kernels past the stage bound), is refused (`Gap::StageSize`, `StageGap::RenderStage`)
   where Metal makes it: no helper compiles a render stage.

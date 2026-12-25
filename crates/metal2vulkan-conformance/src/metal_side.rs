@@ -15,6 +15,7 @@ mod api_probes;
 mod chain_probes;
 mod consumers_calls;
 mod consumers_objects;
+mod consumers_values;
 mod form_probes;
 mod handler_probes;
 mod memory_probes;

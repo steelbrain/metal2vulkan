@@ -12,10 +12,11 @@ use crate::case::{Answer, Failure, Handle};
 use crate::event_orders::{Status, COMPLETED, COMPLETION};
 use crate::host_pages::HostPages;
 use crate::memory_probes::{
-    read_grid, read_words, texels, written, Calls, MemoryProbe, AT_EVENTS, BYTES, COPIED, FILL,
-    FILLED, GROUP, LOWER, MAPPINGS, NOTHING, PAGES, PART_AT, PART_SIDE, PATTERN, READERS,
-    READ_ACROSS, READ_DRAWN, READ_FIRST, READ_GRID, READ_LAST, READ_ROUNDS, ROW, SIDE, SPOILT,
-    STEPS, TEXTURE, TURNS, TWO_QUEUES, UNCOMMITTED, WORDS, WRITTEN_AFTER, WRITTEN_BY_KERNEL,
+    over_texels, read_grid, read_words, texels, written, Calls, MemoryProbe, AT_EVENTS, BYTES,
+    COPIED, FILL, FILLED, GROUP, LOWER, MAPPINGS, NOTHING, OVER_ROUNDS, OVER_ROW, PAGES, PART_AT,
+    PART_SIDE, PATTERN, READERS, READ_ACROSS, READ_DRAWN, READ_FIRST, READ_GRID, READ_LAST,
+    READ_ROUNDS, ROW, SIDE, SPOILT, STEPS, TEXTURE, TURNS, TWO_QUEUES, UNCOMMITTED, WORDS,
+    WRITTEN_AFTER, WRITTEN_BY_KERNEL,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::{mpsc, Arc};
@@ -131,6 +132,7 @@ impl RtSide<'_> {
             MemoryProbe::ReplaceRegion => self.replaced_ahead(library),
             MemoryProbe::WhileHeld => self.while_held(library),
             MemoryProbe::ManagedTexture => self.managed_texture(library),
+            MemoryProbe::TextureAtEvents => self.texture_at_events(library),
         }
     }
 
@@ -545,6 +547,65 @@ impl RtSide<'_> {
             .bytes("get-bytes/of-the-one-replaced-meanwhile", of_other)
             .value("status", status.value())
             .words("texels", &words_of(&out, WORDS)?))
+    }
+
+    /// [`MemoryProbe::TextureAtEvents`].
+    fn texture_at_events(&self, library: Handle) -> Answer<Facts> {
+        let queue = self.own_queue()?;
+        let state = self.state_named(library, "apr_texels")?;
+        let bytes = self.scratch(rt::MemoryClass::Shared, (OVER_ROW * SIDE as usize) as u64)?;
+        let write = |round: usize| -> Answer<()> {
+            for (row, texels) in over_texels(round).chunks(ROW as usize).enumerate() {
+                // The rounds' own rows hold what the command buffer filled them with.
+                if round == 0 || !(1..=round).contains(&row) {
+                    write_bytes(&bytes, row * OVER_ROW, texels)?;
+                }
+            }
+            Ok(())
+        };
+        write(0)?;
+        let descriptor = described(rt::StorageMode::Shared, rt::TextureUsage::SHADER_READ);
+        let index = self.on.next_index(rt::IndexClass::Texture);
+        let texture = (bytes.new_texture(&descriptor, Some(index), 0, OVER_ROW as u64))
+            .map_err(|error| Failure::of_rt(&error))?;
+        let out = self.shared_words(&[], (OVER_ROUNDS + 1) * WORDS)?;
+        let event = || self.on.device.new_shared_event().map_err(of_rt);
+        let (told, gate) = (event()?, event()?);
+        let command_buffer = queue.command_buffer().map_err(of_rt)?;
+        read_texels(&command_buffer, &state, &texture, &out, 0)?;
+        for round in 1..=OVER_ROUNDS {
+            let row = (round * OVER_ROW) as u64;
+            fill(&command_buffer, &bytes, row..row + ROW, FILL)?;
+            (command_buffer.encode_signal_event(told.as_event(), round as u64)).map_err(of_rt)?;
+            (command_buffer.encode_wait_for_event(gate.as_event(), round as u64)).map_err(of_rt)?;
+            read_texels(&command_buffer, &state, &texture, &out, round * BYTES)?;
+        }
+        command_buffer.commit().map_err(of_rt)?;
+        let host = || -> Answer<Facts> {
+            let mut facts = Facts::new();
+            for round in 1..=OVER_ROUNDS {
+                let signalled =
+                    (told.wait_until_signaled_value(round as u64, BOUND)).map_err(of_rt)?;
+                let words = words_of(&bytes, OVER_ROW * (round + 1) / 4)?;
+                let row = &words[OVER_ROW * round / 4..][..SIDE as usize];
+                facts = facts
+                    .truth(format!("round/{round}/signalled"), signalled)
+                    .words(format!("round/{round}/filled"), row);
+                write(round)?;
+                gate.set_signaled_value(round as u64);
+            }
+            Ok(facts)
+        };
+        let facts = host();
+        // The command buffer goes on wherever the host stopped.
+        gate.set_signaled_value(OVER_ROUNDS as u64);
+        let status = settled(&command_buffer, COMPLETION);
+        let mut facts = facts?.value("status", status.value());
+        let read = words_of(&out, (OVER_ROUNDS + 1) * WORDS)?;
+        for (round, texels) in read.chunks(WORDS).enumerate() {
+            facts = facts.words(format!("round/{round}/texels"), texels);
+        }
+        Ok(facts)
     }
 
     /// [`MemoryProbe::ManagedTexture`].

@@ -24,6 +24,8 @@
 //! | [`FUNCTION_ARRAY`] | private: a library of two functions names both and hands out the very functions it was given, refuses a name it lacks and one name twice, and is no file |
 //! | [`ARCHITECTURE`] | private: a device answers one architecture object, of a CPU type |
 //! | [`SURFACE_ORDER`] | private: once `commitAndWaitUntilSubmitted` of a queue's command buffer returned, another queue's command buffer reads through another texture of the same surface what the first one wrote |
+//! | [`DESCRIPTORS`] | function constants set, reset and set again, by what a kernel tells of them; a stage-in descriptor's attribute, layout and index fields, and a pipeline's buffer, as made, set by a whole object, with that object changed after, set to nil and reset; and the data type each type of a reflection answers |
+//! | [`NAMES`] | the device and the label of a fence and of a depth-stencil state, as made and named; and `programmableSamplePositionsSupported` |
 //!
 //! A residency set's label is not told: Metal's documentation gives it the descriptor's, and an
 //! Apple GPU's set answers nil. The order of `allAllocations` is each run's own.
@@ -53,6 +55,8 @@ pub const LINEAR_ARRAY: &str = "private-linear-array-over-buffer";
 pub const FUNCTION_ARRAY: &str = "private-function-array-library";
 pub const ARCHITECTURE: &str = "private-target-architecture";
 pub const SURFACE_ORDER: &str = "private-surface-of-two-queues";
+pub const DESCRIPTORS: &str = "descriptors-set-by-object-and-reset";
+pub const NAMES: &str = "fence-and-depth-state-names";
 
 /// The site every case's node sits at.
 const AT: &str = "call";
@@ -64,7 +68,7 @@ pub struct ConsumersCalls {
 }
 
 /// The family.
-pub fn all() -> [ConsumersCalls; 20] {
+pub fn all() -> [ConsumersCalls; 22] {
     [
         (FAMILIES, ConsumersCall::FamiliesAndLimits),
         (RESIDENCY, ConsumersCall::ResidencySet),
@@ -86,6 +90,8 @@ pub fn all() -> [ConsumersCalls; 20] {
         (FUNCTION_ARRAY, ConsumersCall::FunctionArray),
         (ARCHITECTURE, ConsumersCall::TargetArchitecture),
         (SURFACE_ORDER, ConsumersCall::SurfaceOfTwoQueues),
+        (DESCRIPTORS, ConsumersCall::DescriptorObjects),
+        (NAMES, ConsumersCall::ObjectNames),
     ]
     .map(|(name, call)| ConsumersCalls { name, call })
 }
