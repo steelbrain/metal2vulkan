@@ -1747,8 +1747,13 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
 /// from Metal's reciprocal, flushed there (probe cases 6802ab13 and c11eb8cb), and the device's
 /// reciprocal here (`FloatFn::FastAtan2`). The other flag combinations are not measured; they take the
 /// answer of a call without flags. A function the device has an instruction for answers its
-/// special operands as the instruction does in every combination (`fract`, `sign`).
+/// special operands as the instruction does in every combination (`fract`), but `sign`, on every
+/// format: Metal's `+0` of a NaN, which MSL states and the instruction leaves open, unless the
+/// call carries `nnan` ([`FloatFn::FastSign`]).
 fn refine_float(op: FloatFn, fast: bool, fmf: FastMath, f: Form) -> FloatFn {
+    if op == FloatFn::Sign && fmf.contains(FastMath::NNAN) {
+        return FloatFn::FastSign;
+    }
     if f.float_fmt() != Some(FloatFmt::F32) {
         return op;
     }

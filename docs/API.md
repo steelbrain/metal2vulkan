@@ -3404,10 +3404,14 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   `cosh`, `tanh` and `atanh` the device's instructions, not MSL's fast-math formulas (`fast::sin` of
   `1e7` is the device's sine, where Metal answers `+0`; `fast::tanh(45)` is `1`, where Metal answers
   NaN); `fabs`, `sign` and `fract` the device's `FAbs`, `FSign` and `Fract`, their special operands
-  the instruction's (Metal's `sign` of a NaN, a zero and an `f32` denormal is `+0`, its `fract` of
-  an infinity `+0`); a `half` function's signed zeros and NaN signs its `float` instruction's
-  (`half` `sin(-0)` is `-0`, where Metal answers `+0`), and on every device a `half` `fmod`'s zero
-  remainder its `float` remainder's (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`);
+  the instruction's (Metal's `sign` of an `f32` denormal is `+0`, its `fract` of an infinity `+0`),
+  but for `sign` of a NaN and of a zero, `+0` on every device in a call whose fast-math flags do not
+  rule a NaN out: MSL states `0.0` of a NaN and `-0.0` of `-0.0`, and an Apple M3 Max answers `+0`
+  to both, in `float` and `half` (the conformance cases `edge-functions-float` and
+  `edge-functions-half`), so the module answers as the M3 does; a `half` function's signed zeros and
+  NaN signs its `float` instruction's (`half` `sin(-0)` is `-0`, where Metal answers `+0`), and on
+  every device a `half` `fmod`'s zero remainder its `float` remainder's (`half` `fmod(-2, 0.5)` is
+  `-0`, where Metal answers `+0`);
   and `pow`, `powr` and `atan2` C99's special values by the device's comparisons around its
   instruction (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as
   the device reads it). `pow`, `fast::pow`, `powr` and `fast::powr` of a constant integer exponent

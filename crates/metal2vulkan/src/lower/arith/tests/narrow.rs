@@ -1066,11 +1066,10 @@ fn narrow_float_functions_on(f: Form, vals: &[u64]) {
                         let below = 1.0 - 2f64.powi(if is_half { -11 } else { -8 });
                         q(x(0) - x(0).floor()).min(below)
                     }
-                    // The device's `FSign`, undefined at a NaN; a zero keeps its sign.
-                    FloatFn::Sign if x(0).is_nan() => return None,
                     FloatFn::Sign if x(0) > 0.0 => 1.0,
                     FloatFn::Sign if x(0) < 0.0 => -1.0,
-                    FloatFn::Sign => x(0),
+                    // `+0` of either zero and of a NaN.
+                    FloatFn::Sign => 0.0,
                     FloatFn::Saturate if x(0) > 0.0 => x(0).min(1.0),
                     FloatFn::Saturate => 0.0,
                     FloatFn::Min => x(0).min(x(1)),

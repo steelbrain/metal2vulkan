@@ -2244,8 +2244,9 @@ fn median3_ref(b: [u64; 3], val: &dyn Fn(u64) -> f64) -> u64 {
 
 /// The answer of float function `op` on `bits`-bit operands `a` as its lowering's instructions
 /// give it on the interpreter (one answer Vulkan allows): `fabs`, `sign`, `fract` and `median3`
-/// the device's `FAbs`, `FSign`, `Fract`, `NMin` and `NMax`, `round` its composition. `None` where
-/// the instruction's answer is undefined (`FSign` of a NaN).
+/// the device's `FAbs`, `FSign`, `Fract`, `NMin` and `NMax`, `round` its composition, and `sign`
+/// Metal's `+0` of a NaN and of either zero. `None` where the instruction's answer is open (`FSign` of a NaN,
+/// which the `sign` of a call with `nnan` is).
 fn float_ref(op: FloatFn, bits: u8, a: &[u64]) -> Option<u64> {
     let x = |i: usize| fval(bits, a[i]);
     // Compute in the operand width.
@@ -2277,15 +2278,17 @@ fn float_ref(op: FloatFn, bits: u8, a: &[u64]) -> Option<u64> {
                 d
             })
         }
-        FloatFn::Sign => {
+        FloatFn::Sign | FloatFn::FastSign => {
             let v = x(0);
             if v.is_nan() {
-                return None;
+                return (op == FloatFn::Sign).then_some(0);
             }
             r(if v > 0.0 {
                 1.0
             } else if v < 0.0 {
                 -1.0
+            } else if op == FloatFn::Sign {
+                0.0
             } else {
                 v
             })
@@ -2428,6 +2431,7 @@ fn exact_float_functions_answer_their_instructions() {
         FloatFn::Fract,
         FloatFn::FastFract,
         FloatFn::Sign,
+        FloatFn::FastSign,
         FloatFn::Saturate,
         FloatFn::Min,
         FloatFn::Max,
@@ -2492,12 +2496,60 @@ fn exact_float_functions_answer_their_instructions() {
     }
 }
 
+/// `sign` of a NaN is `+0` ("Returns 0.0 if x is a NaN", MSL section 6.2), and so is that of either
+/// zero, as Metal answers it: of every NaN, quiet and signaling, of either sign, on `float`, `half`
+/// and `bfloat`, scalar and vector. `FSign`, which may answer a NaN `±1` or `±0`, never reads one.
+#[test]
+fn sign_of_a_nan_or_a_zero_is_positive_zero() {
+    let halves = [0x7E00u64, 0xFE00, 0x7C01, 0xFC01, 0x7FFF, 0xFFFF, 0, 0x8000];
+    let bfloats = [0x7FC0u64, 0xFFC0, 0x7F81, 0xFF81, 0x7FFF, 0xFFFF, 0, 0x8000];
+    let mut floats: Vec<u64> = nan_operands()
+        .into_iter()
+        .filter(|&x| is_nan(float(32), x))
+        .collect();
+    assert_eq!(floats.len(), 9);
+    floats.extend([0, 0x8000_0000]);
+    for (lane, zeroed, one, below) in [
+        (float(32), &floats[..], 0x3F80_0000u64, 0xBF80_0000u64),
+        (float(16), &halves[..], 0x3C00, 0xBC00),
+        (bfloat(), &bfloats[..], 0x3F80, 0xBF80),
+    ] {
+        for lanes in [1u8, 3] {
+            let f = vec(lane, lanes);
+            let count = usize::from(lanes);
+            // The operand in the first lane, one and minus one in the others.
+            let cases: Vec<Case> = zeroed
+                .iter()
+                .map(|&x| vec![[x, one, below][..count].to_vec()])
+                .collect();
+            check_accept(
+                &format!("sign of a NaN or a zero on {f:?}"),
+                &[f],
+                f,
+                &|fb, x| {
+                    math::float_fn(
+                        fb,
+                        FloatFn::Sign,
+                        f,
+                        Contraction::Forbidden,
+                        x,
+                        &Lib::instructions(),
+                    )
+                },
+                &cases,
+                &|_| Some([0, one, below][..count].to_vec()),
+                &|got, want| got == want,
+            );
+        }
+    }
+}
+
 /// The functions the device has an instruction for are that instruction, on `float` and on a
 /// `half` held in `float`: `exp`, `log`, `pow` and `powr`'s magnitude, `sinh`, `cosh`, `tanh`
 /// (`Exp`, `Log`, `Pow`, `Sinh`, `Cosh`, `Tanh`, with no `Exp2` or `Log2` composition of Metal's),
 /// `sin`, `cos`, `tan` and `atanh` (in both modes the instruction alone, with no flush past Metal's
-/// last evaluated quadrant and no MSL Table 8.2 formula), `fabs`, `sign`,
-/// `fract` and `fast::fract` (`FAbs`, `FSign`, `Fract`, with no bit operation), `median3` (`NMin`
+/// last evaluated quadrant and no MSL Table 8.2 formula), `fabs`, the `sign` of a call with
+/// `nnan`, `fract` and `fast::fract` (`FAbs`, `FSign`, `Fract`, with no bit operation), `median3` (`NMin`
 /// and `NMax` alone), `mix` (`FMix`) and `fast::sqrt` (`Sqrt`). `round` is Metal's from the
 /// device's `Trunc`.
 #[test]
@@ -2534,7 +2586,7 @@ fn functions_with_an_instruction_are_that_instruction() {
         (FloatFn::Pow, &[G::Pow]),
         (FloatFn::Powr, &[G::Pow]),
         (FloatFn::Abs, &[G::FAbs]),
-        (FloatFn::Sign, &[G::FSign]),
+        (FloatFn::FastSign, &[G::FSign]),
         (FloatFn::Fract, &[G::Fract]),
         (FloatFn::FastFract, &[G::Fract]),
         (FloatFn::Median3, &[G::NMin, G::NMax]),
@@ -2573,7 +2625,7 @@ fn functions_with_an_instruction_are_that_instruction() {
                             | FloatFn::Tan
                             | FloatFn::Atanh
                             | FloatFn::Abs
-                            | FloatFn::Sign
+                            | FloatFn::FastSign
                             | FloatFn::FastFract
                             | FloatFn::Mix
                             | FloatFn::FastSqrt
@@ -2584,7 +2636,7 @@ fn functions_with_an_instruction_are_that_instruction() {
                     if matches!(
                         op,
                         FloatFn::Abs
-                            | FloatFn::Sign
+                            | FloatFn::FastSign
                             | FloatFn::Fract
                             | FloatFn::FastFract
                             | FloatFn::Median3
@@ -2849,7 +2901,12 @@ fn half_nan_answers_follow_the_measured_states() {
                 "{op:?}"
             );
         }
-        for op in [FloatFn::Sign, FloatFn::Min, FloatFn::Median3] {
+        for op in [
+            FloatFn::Sign,
+            FloatFn::FastSign,
+            FloatFn::Min,
+            FloatFn::Median3,
+        ] {
             assert_eq!(function_answer(op, false, flagged, h), None, "{op:?}");
         }
         // Metal has no `fast_` `half` function.
@@ -3610,7 +3667,8 @@ fn pi_scaled_functions_stay_within_their_word_estimate() {
 /// `fast_exp`, `fast_log`, and `fast_powr` are Metal's formulas; the functions the device answers
 /// by one instruction or its picks in both modes, a narrow `fast_` call and the precise ones keep
 /// the precise function. The fast-math flags change only `fast_atan2`'s quotient beyond `2^126` (a
-/// call with every flag divides there, any other call flushes the reciprocal), and `llvm.minnum` and
+/// call with every flag divides there, any other call flushes the reciprocal), `sign`, which is
+/// the device's instruction alone where the call carries `nnan`, and `llvm.minnum` and
 /// `llvm.maxnum` on `float`, which with every flag are Metal's `fmin` and `fmax`.
 #[test]
 fn fast_variants_refine_float_functions() {
@@ -3647,9 +3705,18 @@ fn fast_variants_refine_float_functions() {
             assert_eq!(refine(op, false, fmf, float(16)), op);
             assert_eq!(refine(op, true, fmf, bfloat()), op);
         }
+        // `sign` is the instruction alone where the call's `nnan` rules a NaN out, and Metal's
+        // `+0` of a NaN around it elsewhere.
+        for f in [f32_, float(16), bfloat(), vec(f32_, 3), vec(float(16), 4)] {
+            let sign = if fmf == FastMath::NONE {
+                FloatFn::Sign
+            } else {
+                FloatFn::FastSign
+            };
+            assert_eq!(refine(FloatFn::Sign, false, fmf, f), sign, "{f:?}");
+        }
         // Each of these is one function in both modes.
         for op in [
-            FloatFn::Sign,
             FloatFn::Saturate,
             FloatFn::Median3,
             FloatFn::Sin,

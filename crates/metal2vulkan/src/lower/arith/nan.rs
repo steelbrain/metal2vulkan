@@ -163,6 +163,7 @@ fn precise_of(op: FloatFn) -> FloatFn {
         F::FastExp10 => F::Exp10,
         F::FastLog10 => F::Log10,
         F::FastFract => F::Fract,
+        F::FastSign => F::Sign,
         F::FastPow => F::Pow,
         F::FastSqrt => F::Sqrt,
         F::FastExp => F::Exp,

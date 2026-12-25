@@ -10,9 +10,11 @@
 //! away from zero from `Trunc` (`GLSL.std.450 Round` leaves the direction to the device), `fract`
 //! is bounded below one (Metal's `fmin(x - floor(x), 0x1.fffffep-1)`), `median3` is
 //! `min(max(c, min(a, b)), max(a, b))` of `NMin` and `NMax`, `pow` and `atan2` answer C99 Annex
-//! F's special cases around `Pow` and `Atan2` (which `GLSL.std.450` leaves undefined there), and
-//! float-to-integer `air.convert` saturates (NaN to 0, out-of-range to the bound, measured on
-//! Apple GPUs) with the clamp applied before the conversion so no conversion is out of range.
+//! F's special cases around `Pow` and `Atan2` (which `GLSL.std.450` leaves undefined there), `sign`
+//! answers `+0` to a NaN and a zero, as Metal does, around `FSign` (which may answer a NaN any of
+//! `±1` and `±0`) unless the call's `nnan` rules a NaN out, and float-to-integer `air.convert`
+//! saturates (NaN to 0, out-of-range to the bound, measured on Apple GPUs) with the clamp applied
+//! before the conversion so no conversion is out of range.
 //! Exact integer sequences stand where `GLSL.std.450` differs from Metal: `clz`/`ctz` from
 //! `FindUMsb`/`FindILsb` with the zero case, `rotate` and the funnel shifts with an in-range second
 //! shift (`(x >> 1) >> (N - 1 - s)`). A function no instruction is takes a composition of the
@@ -780,8 +782,13 @@ pub enum FloatFn {
     /// `air.fast_fract` on `float`: the device's `Fract`, which Metal's fast function does not
     /// bound (`fast::fract(-1e-10)` is `1.0`).
     FastFract,
-    /// Metal's `sign`, with and without fast math: the device's `FSign`.
+    /// Metal's `sign` of an operand that may be a NaN: `+0` of a NaN, as MSL defines it (section
+    /// 6.2), and of either zero, as Metal answers it, and the device's `FSign` of any other, which
+    /// may answer a NaN any of `±1` and `±0`.
     Sign,
+    /// Metal's `sign` in a call that carries `nnan`, which LLVM lets assume no operand is a NaN:
+    /// the device's `FSign`.
+    FastSign,
     /// Metal's `saturate`, `clamp(x, +0, 1)`: the device's `NClamp(x, 0, 1)`.
     Saturate,
     /// `fmin` (`air.fmin`, `air.fast_fmin`, `air.min`; `llvm.minnum` where [`FloatFn::MinNum`]
@@ -1035,6 +1042,7 @@ impl FloatFn {
                 | F::Round
                 | F::Fmod
                 | F::Sign
+                | F::FastSign
                 | F::FastSqrt
                 | F::Saturate
                 | F::Fract
@@ -1086,7 +1094,12 @@ impl FloatFn {
     pub fn native_instruction(self) -> bool {
         matches!(
             self,
-            FloatFn::FastSqrt | FloatFn::Abs | FloatFn::Sign | FloatFn::Fract | FloatFn::FastFract
+            FloatFn::FastSqrt
+                | FloatFn::Abs
+                | FloatFn::Sign
+                | FloatFn::FastSign
+                | FloatFn::Fract
+                | FloatFn::FastFract
         )
     }
 
@@ -1100,10 +1113,9 @@ impl FloatFn {
     }
 
     /// Whether the lowering on lanes of format `fmt` records no NaN note of its own: `saturate`,
-    /// which answers a number for one, `copysign`, which moves bits, `sign`, whose NaN answer is
-    /// its instruction's
-    /// ([`FloatFn::native_instruction`]), the device's picks, `median3` and, on `float` and
-    /// `half`, `fmin`, `fmax`, `min3`, `max3`, and `clamp`, which return an operand (two NaNs'
+    /// which answers a number for one, `copysign`, which moves bits, `sign`, whose answer to a NaN
+    /// is `+0`, or no value where the call's `nnan` rules one out, the device's picks, `median3` and,
+    /// on `float` and `half`, `fmin`, `fmax`, `min3`, `max3`, and `clamp`, which return an operand (two NaNs'
     /// answer is the device's pick, noted `PrecisionNote::NativeMinMax`), and `ldexp` on `float`, whose lowering on the bits answers a NaN operand itself,
     /// bit for bit, as Metal does ([`ldexp_bits`]; `nan::NanAnswer::Operand`) on every device.
     pub fn metal_nans(self, fmt: FloatFmt) -> bool {
@@ -1114,7 +1126,10 @@ impl FloatFn {
         if self == F::Ldexp {
             return fmt == FloatFmt::F32;
         }
-        matches!(self, F::Sign | F::Saturate | F::Median3 | F::CopySign)
+        matches!(
+            self,
+            F::Sign | F::FastSign | F::Saturate | F::Median3 | F::CopySign
+        )
     }
 
     /// Whether the function divides by a device division besides its [`FloatFn::precision`]
@@ -1147,6 +1162,7 @@ impl FloatFn {
                 | F::Round
                 | F::Rint
                 | F::Sign
+                | F::FastSign
                 | F::Saturate
                 | F::Min
                 | F::Max
@@ -1180,6 +1196,8 @@ impl FloatFn {
             FloatFn::FastPowr => 208 + INFINITE_PRODUCT_WORDS,
             // The device's four picks.
             FloatFn::Median3 => 64,
+            // The operand's comparison with zero, the select and the device's `FSign`.
+            FloatFn::Sign => 64,
             // Metal's pick: the operands' NaN tests (the bits, 6 instructions each, where the
             // entry does not preserve NaNs), the comparison, and two selects per step, and each
             // operand's flush test.
@@ -1417,7 +1435,19 @@ fn float_fn_core(
         }
         F::Fract => fract_below_one(fb, f, a),
         F::FastFract => g1(fb, GlslOp::Fract),
-        F::Sign => g1(fb, GlslOp::FSign),
+        F::Sign => {
+            // MSL's `sign` "returns 0.0 if x is a NaN", where `FSign` may answer `±1` too: the
+            // instruction reads `+0` in the place of a NaN, which no ordered comparison takes, and
+            // of a zero. MSL states `-0.0` for `-0.0`; an Apple M3 Max answers `+0`, in `float` and
+            // `half` (the conformance cases `edge-functions-float` and `edge-functions-half`), and
+            // the module answers as it does. The entry declares `SignedZeroInfNanPreserve` for the
+            // operand's width where the device has it (`fp_env`), so the comparison is IEEE's.
+            let z = fsplat(fb, f, 0.0)?;
+            let number = bin(fb, BinOp::FOrdNotEqual, a, z)?;
+            let a = fb.select(number, a, z)?;
+            glsl(fb, GlslOp::FSign, &[a])
+        }
+        F::FastSign => g1(fb, GlslOp::FSign),
         // Metal's `clamp(x, +0, 1)`: the device's `NClamp`, noted `PrecisionNote::NativeMinMax`, as
         // the minimum and maximum functions below.
         F::Saturate => {
