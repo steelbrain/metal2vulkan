@@ -40,9 +40,9 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 10 |
 | of those exercised, no case reaching it loosens anything | 384 |
 | of those exercised, a case reaching it loosens some site | 349 |
-| case modules | 387 |
-| committed recordings | 2841 |
-| of those, our side answers nothing of the case on any venue | 152 |
+| case modules | 401 |
+| committed recordings | 2884 |
+| of those, our side answers nothing of the case on any venue | 150 |
 | distinct SDK items the Metal leg reaches, of any status | 997 |
 | of those, reached only where this cannot name the family | 2 |
 
@@ -166,7 +166,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLTextureType` | 10 | 10 | 7 | 0 | 10 | 0 | 0 | 0 |
 | `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 | 0 |
 | `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
-| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 27 | 0 | 0 | 0 |
+| `MTLVertexFormat` | 54 | 54 | 2 | 52 | 28 | 0 | 0 | 0 |
 | `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 | 0 |
 | `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLVisibilityResultType` | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 |
@@ -385,13 +385,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 387 |
-| committed recordings | 2841 |
+| case modules | 401 |
+| committed recordings | 2884 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2281 |
-| cases whose Metal answer is `metal_run` | 2727 |
+| cases running a committed shader fixture | 2324 |
+| cases whose Metal answer is `metal_run` | 2770 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 30 |
@@ -402,12 +402,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | modules forbidding a re-record | 10 |
 | `Side` methods (the suite's whole device vocabulary) | 182 |
 | `Side` methods the Metal leg reaches an SDK item through | 175 |
-| SDK items a case's Metal leg reaches, median | 111 |
+| SDK items a case's Metal leg reaches, median | 110 |
 | the same, least and most | 0 and 293 |
 | Metal call sites in the leg | 3592 |
 | distinct selectors the leg sends | 845 |
 | of those, resolved to an item of the coverage map | 793 |
-| oracles the recordings name | `apple-m3-max` ×2841 |
+| oracles the recordings name | `apple-m3-max` ×2884 |
 
 ## By family
 
@@ -420,15 +420,16 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `api_probes` | 15 | 15 | 0 | every field | 188 |
 | `argument_encoder_crossings` | 4 | 4 | 0 | every field | 42 |
 | `argument_encoders` | 5 | 5 | 0 | every field | 62 |
+| `argument_slices` | 1 | 1 | 0 | every field | 0 |
 | `argument_turns` | 5 | 5 | 0 | every field | 0 |
-| `asked_again` | 5 | 5 | 2 | every field | 0 |
+| `asked_again` | 5 | 5 | 1 | every field | 0 |
 | `asked_more` | 1 | 1 | 0 | every field | 0 |
 | `asked_once` | 6 | 6 | 0 | every field | 0 |
 | `astc_textures` | 42 | 42 | 0 | 1 tolerance(s): `Degradation` | 47 |
 | `attached_depth_reads` | 5 | 5 | 0 | every field | 152 |
 | `attribute_formats` | 2 | 2 | 0 | every field | 54 |
 | `attribute_strides` | 4 | 4 | 0 | every field | 123 |
-| `bicubic_samples` | 3 | 3 | 1 | every field | 0 |
+| `bicubic_samples` | 3 | 3 | 0 | every field | 0 |
 | `bicubic_texel_classes` | 1 | 1 | 0 | every field | 36 |
 | `binary_archives` | 6 | 6 | 6 | nothing | 94 |
 | `blend_interactions` | 4 | 4 | 0 | every field | 134 |
@@ -455,6 +456,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `color_write_masks` | 5 | 5 | 0 | every field | 128 |
 | `command_buffer_errors` | 2 | 2 | 0 | every field | 108 |
 | `command_buffer_facts` | 1 | 1 | 0 | every field | 26 |
+| `command_frames` | 6 | 6 | 0 | every field | 0 |
 | `command_pipelines` | 2 | 2 | 0 | every field | 0 |
 | `command_queues` | 1 | 1 | 0 | every field | 5 |
 | `compositor_frames` | 6 | 6 | 0 | every field | 0 |
@@ -513,6 +515,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `extended_range_gamut` | 39 | 39 | 0 | every field | 132 |
 | `extended_range_gradients` | 8 | 8 | 0 | every field | 133 |
 | `extended_range_multiply` | 5 | 5 | 0 | every field | 143 |
+| `extended_range_offsets` | 1 | 1 | 0 | every field | 0 |
 | `extended_range_plane_pair` | 1 | 1 | 0 | every field | 144 |
 | `extended_range_planes` | 4 | 4 | 0 | every field | 32 |
 | `extended_range_slices` | 2 | 2 | 0 | every field | 111 |
@@ -524,6 +527,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fetch_ordered` | 6 | 6 | 0 | every field | 133 |
 | `fixture_draws` | 164 | 164 | 0 | 1 tolerance(s): `Degradation` | 192 |
 | `fixture_programs` | 78 | 78 | 0 | every field | 0 |
+| `fold_frames` | 5 | 5 | 0 | every field | 0 |
 | `format_copies` | 16 | 16 | 14 | every field | 104 |
 | `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 78 |
@@ -585,6 +589,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `managed_draws` | 1 | 1 | 0 | every field | 0 |
 | `managed_first_bytes` | 1 | 1 | 0 | every field | 20 |
 | `managed_naming` | 6 | 0 | 0 | every field | 0 |
+| `many_command_buffers` | 4 | 4 | 0 | every field | 0 |
 | `many_draws` | 6 | 6 | 0 | every field | 0 |
 | `math_routines` | 2 | 2 | 0 | every field | 31 |
 | `memory_probes` | 10 | 10 | 0 | every field | 139 |
@@ -593,6 +598,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `mesh_commands` | 2 | 2 | 0 | every field | 73 |
 | `mesh_depth_bias` | 1 | 1 | 0 | every field | 89 |
 | `mesh_draws` | 6 | 6 | 0 | every field | 64 |
+| `mesh_frames` | 4 | 4 | 0 | every field | 0 |
 | `mesh_ids_and_indices` | 1 | 1 | 0 | every field | 66 |
 | `mesh_lines` | 1 | 1 | 0 | every field | 132 |
 | `mesh_members` | 1 | 1 | 0 | every field | 66 |
@@ -605,6 +611,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `mesh_simd_groups` | 1 | 1 | 0 | every field | 63 |
 | `nan_integer_conversions` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 64 |
 | `nearest_positions` | 1 | 1 | 0 | every field | 53 |
+| `nil_layers` | 1 | 1 | 0 | every field | 0 |
 | `nil_texture_slots` | 1 | 1 | 0 | every field | 160 |
 | `norm_storage_writes` | 7 | 7 | 0 | every field | 46 |
 | `objects_let_go` | 3 | 3 | 0 | every field | 0 |
@@ -616,6 +623,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `opencl_kernels` | 3 | 3 | 0 | every field | 0 |
 | `opencl_types` | 3 | 3 | 0 | every field | 76 |
 | `order_probes` | 8 | 8 | 0 | every field | 157 |
+| `own_color_types` | 1 | 1 | 0 | every field | 0 |
 | `padded_blends` | 17 | 17 | 0 | every field | 133 |
 | `padded_plane_handles` | 3 | 3 | 0 | every field | 171 |
 | `pass_attachment_pairs` | 2 | 2 | 0 | every field | 133 |
@@ -627,6 +635,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pass_start_reads` | 14 | 14 | 0 | 2 tolerance(s): `AcceptedDifference` | 142 |
 | `pass_unattached_between` | 1 | 1 | 0 | every field | 126 |
 | `pass_unattached_colors` | 1 | 1 | 0 | every field | 128 |
+| `patch_frames` | 3 | 3 | 0 | every field | 0 |
 | `pipeline_descriptors` | 3 | 3 | 0 | every field | 78 |
 | `pipeline_facts` | 9 | 9 | 0 | every field | 77 |
 | `pipeline_functions` | 8 | 8 | 0 | every field | 13 |
@@ -654,6 +663,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `rate_map_degenerate_forms` | 3 | 3 | 3 | nothing | 30 |
 | `rate_map_sweeps` | 10 | 10 | 3 | every field | 102 |
 | `rate_maps` | 2 | 2 | 2 | nothing | 27 |
+| `ray_functions` | 2 | 2 | 0 | every field | 7 |
 | `read_through` | 13 | 13 | 0 | every field | 65 |
 | `read_write_tiers` | 7 | 7 | 0 | every field | 51 |
 | `reconvergence` | 2 | 2 | 0 | every field | 139 |
@@ -690,6 +700,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `screen_kinds` | 4 | 4 | 0 | every field | 0 |
 | `screen_memory` | 5 | 5 | 0 | every field | 0 |
 | `screen_sized` | 5 | 5 | 0 | every field | 0 |
+| `screen_video` | 2 | 2 | 0 | every field | 0 |
 | `self_pointing_structs` | 9 | 9 | 0 | every field | 105 |
 | `shader_calls` | 2 | 2 | 0 | every field | 0 |
 | `shader_handles` | 6 | 6 | 0 | every field | 0 |
@@ -725,6 +736,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `stitched_functions` | 1 | 1 | 0 | every field | 80 |
 | `storage_alias_writes` | 1 | 1 | 0 | every field | 147 |
 | `stored_fragments` | 2 | 2 | 0 | every field | 0 |
+| `streamed_textures` | 4 | 4 | 0 | every field | 0 |
 | `surface_composites` | 3 | 3 | 0 | every field | 0 |
 | `surface_fills` | 1 | 0 | 0 | every field | 0 |
 | `surface_targets` | 3 | 3 | 0 | every field | 0 |
@@ -763,6 +775,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tile_threadgroups` | 8 | 8 | 0 | every field | 49 |
 | `tiled_textures` | 21 | 0 | 0 | every field | 0 |
 | `topology_classes` | 2 | 2 | 0 | every field | 127 |
+| `translated_frames` | 5 | 5 | 0 | every field | 0 |
 | `triangle_layers` | 1 | 1 | 0 | every field | 0 |
 | `two_plane_copies` | 3 | 1 | 0 | every field | 107 |
 | `two_plane_heap_blits` | 1 | 1 | 0 | every field | 104 |
@@ -789,6 +802,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 128 |
 | `visibility_targets` | 1 | 1 | 0 | every field | 142 |
 | `visible_tables` | 28 | 28 | 0 | every field | 92 |
+| `volume_frames` | 4 | 4 | 0 | every field | 0 |
 | `whole_copy_pairs` | 1 | 1 | 0 | every field | 104 |
 | `wide_int_attributes` | 2 | 2 | 0 | every field | 115 |
 | `wide_points` | 1 | 1 | 0 | every field | 133 |
@@ -821,7 +835,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAllocation` | yes | 285: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2232 |
+| `MTLAllocation` | yes | 286: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2234 |
 
 ### `MTLArgument`
 
@@ -1136,7 +1150,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLDevice` | yes | 287: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2234 |
+| `MTLDevice` | yes | 288: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2236 |
 | `hasUnifiedMemory` | yes | `consumers_calls` | 22 |
 | `readWriteTextureSupport` | yes | `consumers_calls`, `read_write_tiers` | 29 |
 | `argumentBuffersSupport` | yes | `consumers_calls`, `read_write_tiers` | 29 |
@@ -1298,8 +1312,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLLibrary` | yes | 266: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2069 |
-| `newFunctionWithName:` | yes | 258: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2032 |
+| `MTLLibrary` | yes | 267: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2071 |
+| `newFunctionWithName:` | yes | 259: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2034 |
 | `newFunctionWithName:constantValues:error:` | yes | 131: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 1077 |
 | `newFunctionWithName:constantValues:completionHandler:` | yes | `api_probes` | 15 |
 | `reflectionForFunctionWithName:` | yes | `api_probes`, `reflection_answers` | 35 |
@@ -1717,7 +1731,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLResource` | yes | 285: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2232 |
+| `MTLResource` | yes | 286: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2234 |
 | `storageMode` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 731 |
 
 ### `MTLSamplerDescriptor`
@@ -1807,7 +1821,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTexture` | yes | 283: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2221 |
+| `MTLTexture` | yes | 284: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2223 |
 | `textureType` | yes | 15: `blit_encoder_commands`, `buffer_depth_samples`, `buffer_textures`, `compressed_moves`… | 191 |
 | `pixelFormat` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_view_casts`, `texture_views` | 19 |
 | `width` | yes | `buffer_textures`, `compressed_render_targets`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_views` | 14 |
@@ -1820,7 +1834,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `gpuResourceID` | yes | 20: `half_storage_writes`, `host_writes`, `integer_storage_writes`, `kernel_words`… | 384 |
 | `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:` | yes | 12: `blit_encoder_commands`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`… | 62 |
 | `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` | yes | 71: `astc_textures`, `blit_encoder_commands`, `block_writes_only`, `border_swizzles`… | 630 |
-| `getBytes:bytesPerRow:fromRegion:mipmapLevel:` | yes | 283: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2221 |
+| `getBytes:bytesPerRow:fromRegion:mipmapLevel:` | yes | 284: `alpha_coverage_pairs`, `alpha_to_one_formats`, `api_probes`, `argument_encoder_crossings`… | 2223 |
 | `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` | yes | 140: `argument_encoder_crossings`, `argument_encoders`, `astc_textures`, `attribute_strides`… | 1226 |
 | `newTextureViewWithPixelFormat:` | yes | `attached_depth_reads`, `consumers_calls`, `fixture_draws`, `texture_uses`, `texture_views` | 205 |
 | `newTextureViewWithPixelFormat:textureType:levels:slices:` | yes | 11: `blit_encoder_commands`, `buffer_depth_samples`, `compressed_moves`, `compressed_views`… | 127 |
@@ -2085,7 +2099,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLDevice` `newBufferWithBytes:length:options:` | missing | a buffer made with bytes; Managed: `Device::new_managed_buffer` | `buffer_depth_samples`, `texture_programs` |
 | `MTLDevice` `newComputePipelineStateWithDescriptor:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newComputePipelineStateWithFunction:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
-| `MTLDevice` `newComputePipelineStateWithFunction:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | 131: `alpha_to_one_formats`, `api_probes`, `argument_encoders`, `astc_textures`… |
+| `MTLDevice` `newComputePipelineStateWithFunction:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | 132: `alpha_to_one_formats`, `api_probes`, `argument_encoders`, `astc_textures`… |
 | `MTLDevice` `newComputePipelineStateWithFunction:options:completionHandler:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `pipeline_handlers` |
 | `MTLDevice` `newComputePipelineStateWithFunction:options:reflection:error:` | missing | a pipeline creation form metal2vulkan-runtime does not take | `api_probes`, `consumers_calls`, `function_bindings`, `pipeline_handlers`, `pipeline_option_reflection`, `pipeline_options`, `self_pointing_structs` |
 | `MTLDevice` `newCounterSampleBufferWithDescriptor:error:` | missing | counter sample buffers | `consumers_calls` |
