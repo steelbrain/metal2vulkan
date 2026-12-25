@@ -1,0 +1,419 @@
+{
+  "format": 1,
+  "case": "two-pictures-behind-one-depth",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_rect",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_rect",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    },
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_solid",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_solid",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    },
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_read",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_read",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "eight-turns/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/2:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "472d686a401d81b5e7e55308ffa42d4e9824ba5a253d890263bbe9074d2ed96c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/3:depth-stencil-state",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "07265f9df1f7af2639441c633310ff0ddb097dfd1c4fefe0d6094fc24257b103"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/4:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04f9d31c37f502a55ad1a41716d2143b97aa2b86120b61b7340152c43844c956"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/5:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87a035ed0e8d029fef55fd5800071a7482b659c093a2ba4afbb3d4b3a78b16cd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c43320431ddfab2380e4ffed4fd3d9080a724aadbc60afc1653dc880f4c06d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50f6b86ce284705566f8ac3b86d94af17d37ea58371f44328fa314ba42f89f09"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/8:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "87e77e0bc1d649b4bb9ee1254a79f142a90641750354d537407516009d08a92f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2812340d80f116b0df3502163c1fcfaa7220d61b2ac5caea85741db9fbc6b949"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/10:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f0e0a9ad351960e277a67848bbe4b64c690ec043c9cc78ea303464d65296648"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "716e5e8813e01d6cdef812845783a558ce6456a549b82ad0a3b538415a4264bb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/12:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5ff57e585c59450bf374a4b9cb58cf5675093cc97b3b2eb14b93fa10461e46fc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4dc16fc966b2afb4763282dfcb2056ad59cbf13c0cbaf6291f87c88a4f80a0e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/14:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "052a3fa22b14fb5a3a0e2319e43b32d0639bdffcc15e9bb741cbd19aca9dbd99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/15:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/16:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "affae117dd8cd1c984ae6a95420139400e9573ee55b5dd46e9211e356af49561"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/17:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/18:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3437f599519de0b01d4e8d8dfc39759f86b261b5b28a49b50ad98542cdb05b1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/19:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "eight-turns/20:render",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3437f599519de0b01d4e8d8dfc39759f86b261b5b28a49b50ad98542cdb05b1a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "eight-turns",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "first",
+                      "observed": {
+                        "value": {
+                          "bytes": "ZQAz/2UAM/9lADP/ZQAz/2UAM/9lADP/ZQAz/2UAM/9lADP/ZQAz/2UAM/9lADP/ZQAz//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP9lADP/ZQAz//8ymf//Mpn//zKZ//8ymf//Mpn//zKZ//8ymf//Mpn//zKZ//8ymf//Mpn//zKZ//8ymf//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/2UAM/9lADP//zKZ//8ymf+ZZP//mWT//5lk//+ZZP//mWT//5lk//+ZZP//mWT//5lk//+ZZP//mWT//5lk//+ZZP///wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/ZQAz/2UAM///Mpn//zKZ/5lk//+ZZP//M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP9lADP/ZQAz//8ymf//Mpn/mWT//5lk//8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/2UAM/9lADP//zKZ//8ymf+ZZP//mWT//zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf8zlmX/M5Zl/zOWZf//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/ZQAz/2UAM///Mpn//zKZ/5lk//+ZZP//M5Zl/zOWZf8zlmX/M5Zl/zOWZf9lADP/ZQAz//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP9lADP/ZQAz//8ymf//Mpn/mWT//5lk//8zlmX/M5Zl/zOWZf8zlmX/M5Zl/2UAM/9lADP//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/2UAM/9lADP//zKZ//8ymf+ZZP//mWT//zOWZf8zlmX/M5Zl/zOWZf8zlmX/ZQAz/2UAM///AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//Mpn//zKZ/5lk//+ZZP//M5Zl/zOWZf8zlmX/M5Zl/zOWZf//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/mWT//5lk//8zlmX/M5Zl/zOWZf8zlmX/M5Zl//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/zOWZf8zlmX/M5Zl/zOWZf8zlmX//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "second",
+                      "observed": {
+                        "value": {
+                          "bytes": "/wAA/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm/zKZZv//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/Mplm/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm/zKZZv8ymWb/Mplm//8AAP/My8z//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8ymWb/Mplm/zKZZv8ymWb/Zv0y/2b9Mv9m/TL/Zv0y/2b9Mv9m/TL/Zv0y/2b9Mv9m/TL/Zv0y/2b9Mv9m/TL/Zv0y//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/zKZZv8ymWb/Mplm/zKZZv9m/TL/Zv0y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/Mplm/zKZZv8ymWb/Mplm/2b9Mv9m/TL/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8ymWb/Mplm/zKZZv8ymWb/Zv0y/2b9Mv8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/AC+Y/wAvmP8AL5j//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/zKZZv8ymWb/Mplm/zKZZv9m/TL/Zv0y/wAvmP8AL5j/AC+Y/wAvmP8AL5j/ZQAz//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD/Mplm/zKZZv8ymWb/Mplm/2b9Mv9m/TL/AC+Y/wAvmP8AL5j/AC+Y/wAvmP9lADP//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8ymWb/Mplm/zKZZv8ymWb/Zv0y/2b9Mv8AL5j/AC+Y/wAvmP8AL5j/AC+Y/2UAM///AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP9m/TL/Zv0y/wAvmP8AL5j/AC+Y/wAvmP8AL5j//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA/2b9Mv9m/TL/AC+Y/wAvmP8AL5j/AC+Y/wAvmP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8AL5j/AC+Y/wAvmP8AL5j/AC+Y//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAPwAAMD8AADA/AAAwPwAAMD8AADA/AAAwPwAAMD8AADA/AAAwPwAAMD8AADA/AAAwPwAAMD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEA/AAAwPwAAID8AACA/AAAgPwAAID8AACA/AAAgPwAAID8AACA/AAAgPwAAID8AACA/AAAgPwAAID8AAGA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAQD8AADA/AAAgPwAAID8AAAA/AADgPgAA4D4AAOA+AADgPgAA4D4AAOA+AADgPgAA4D4AAOA+AADgPgAA4D4AAOA+AADgPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AABAPwAAMD8AACA/AAAgPwAAAD8AAOA+AADAPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEA/AAAwPwAAID8AACA/AAAAPwAA4D4AAMA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAID8AAGA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAQD8AADA/AAAgPwAAID8AAAA/AADgPgAAwD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AADgPgAA4D4AAOA+AADgPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AABAPwAAMD8AACA/AAAgPwAAAD8AAOA+AADAPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAEA/AAAwPwAAID8AACA/AAAAPwAA4D4AAMA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAQD8AADA/AAAgPwAAID8AAAA/AADgPgAAwD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AACA/AAAgPwAAAD8AAOA+AADAPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAPwAA4D4AAMA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAwD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAID8AACA/AAAAPwAA4D4AAMA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAAA/AADgPgAAwD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AADAPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACgPgAAoD4AAKA+AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "redundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>."
+        }
+      }
+    }
+  ]
+}

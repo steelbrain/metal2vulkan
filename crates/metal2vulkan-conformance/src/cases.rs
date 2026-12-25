@@ -72,6 +72,7 @@ pub mod command_buffer_errors;
 pub mod command_buffer_facts;
 pub mod command_pipelines;
 pub mod command_queues;
+pub mod compositor_frames;
 pub mod compressed_blits;
 pub mod compressed_decode;
 pub mod compressed_moves;
@@ -263,6 +264,7 @@ pub mod render_pass_descriptors;
 pub mod render_passes;
 pub mod render_residency;
 pub mod render_state;
+pub mod renderer_frames;
 pub mod resolve_one_aspect;
 pub mod resolve_read_only;
 pub mod resolve_then_load;
@@ -652,6 +654,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(heap_places::all()),
         boxed(depth_past_unit::all()),
         boxed(textures_not_made::all()),
+        boxed(compositor_frames::all()),
+        boxed(renderer_frames::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
         boxed(indirect_command_states::all()),

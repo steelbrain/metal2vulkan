@@ -1,0 +1,576 @@
+{
+  "format": 1,
+  "case": "pixel-read-becomes-the-next-colour",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_rect",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_rect",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    },
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_solid",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_solid",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "one-command-buffer/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c3de932fca3d9b37189a2c39f33b58359705e8246c092a2462b94dbc1e50c02"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44945d648838d72420f8b4e6f34edd94cea31e599c4c11cd29474c8e7c10ccbb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/2:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f17e0536057ade794ad4f34e42dfeea917b30c2d490c0c41a6e08776d8a9602"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e18e7b247c7ca771962db5b8d9375b8d7ca5d611255cfb21527bea44aa9d235"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09125dd5fd9c3cd87dfebc32b7a0e3caca9a7dbebd48cebc9682571181a21219"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e72c14cb6cc468e992bb0f6c8ea54f35f22722ed5f08f6ada14646d2d5da73e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/10:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ea9bca26336234b907f97525ed7d4ea899c24ed5d5f89e2a0557c0d805865b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9281cfc1fee8221f826b702222cbb4db4e2f9ea964ce4a1148b0eec95df60d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/15:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3754d7e400beaefd74d4e8027f31732401518c611a3a4fd63c3c92efbac05393"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/16:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cde3882eb681d62cb794588feeb29a68d5482436e602a5047f075d6325ad179c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c6d7e0c6891e6a9fa287ec16b85caf8bc7b4cf40e3d750591fb47e7e0403a9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "one-command-buffer/19:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd3a4dca74befd17c05e8f8e676e1c472f0208079e6e1dd1c553d67f4df93374"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7c3de932fca3d9b37189a2c39f33b58359705e8246c092a2462b94dbc1e50c02"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/1:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "44945d648838d72420f8b4e6f34edd94cea31e599c4c11cd29474c8e7c10ccbb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/2:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f17e0536057ade794ad4f34e42dfeea917b30c2d490c0c41a6e08776d8a9602"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/3:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5eb6da0e0e522104c6d50b0748e6893762f7f2c00a7163a46ccbb535bfd61a0d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/4:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e18e7b247c7ca771962db5b8d9375b8d7ca5d611255cfb21527bea44aa9d235"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/6:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09125dd5fd9c3cd87dfebc32b7a0e3caca9a7dbebd48cebc9682571181a21219"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/8:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e72c14cb6cc468e992bb0f6c8ea54f35f22722ed5f08f6ada14646d2d5da73e6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/10:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90ea9bca26336234b907f97525ed7d4ea899c24ed5d5f89e2a0557c0d805865b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/12:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f9281cfc1fee8221f826b702222cbb4db4e2f9ea964ce4a1148b0eec95df60d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/14:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/15:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3754d7e400beaefd74d4e8027f31732401518c611a3a4fd63c3c92efbac05393"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/16:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae6d3274f374c1d58447745b77497fa598ccedcd7a18d82738b85cfea46de195"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cde3882eb681d62cb794588feeb29a68d5482436e602a5047f075d6325ad179c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c6d7e0c6891e6a9fa287ec16b85caf8bc7b4cf40e3d750591fb47e7e0403a9b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-command-buffer-each/19:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "86344fe49512d623de5c4d524ead34d499a5db9f3b08e9241e32f4d606b06b17"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "one-command-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "screen",
+                      "observed": {
+                        "value": {
+                          "bytes": "AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AAAQQQAAgD8AAAA/AACAPwAAIEEAAABBAAAAPwAAgD8AADBBAABwQQAAAD8AAIA/AABAQQAAsEEAAAA/AACAPwAAUEEAAOhBAAAAPwAAgD8AAGBBAACgQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AACRCAAAAQQAAAD8AAIA/AAAoQgAAcEEAAAA/AACAPwAALEIAALBBAAAAPwAAgD8AADBCAADoQQAAAD8AAIA/AAA0QgAAoEAAAAA/AACAPwAAOEIAAEBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AAGBDAACQQQAAAD8AAIA/AABhQwAAyEEAAAA/AACAPwAAYkMAAIA/AAAAPwAAgD8AAGNDAAAAQQAAAD8AAIA/AABkQwAAcEEAAAA/AACAPwAAZUMAALBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AAGxDAAAQQQAAAD8AAIA/AABtQwAAgEEAAAA/AACAPwAAbkMAALhBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwAAgEMAAMhBAAAAPwAAgD8AgIBDAACAPwAAAD8AAIA/AACBQwAAAEEAAAA/AACAPwCAgUMAAHBBAAAAPwAAgD8AAIJDAACwQQAAAD8AAIA/AICCQwAA6EEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwAAhkMAAIBBAAAAPwAAgD8AgIZDAAC4QQAAAD8AAIA/AACHQwAA8EEAAAA/AACAPwCAh0MAAMBAAAAAPwAAgD8AAIhDAABQQQAAAD8AAIA/AICIQwAAoEEAAAA/AACAPwAAiUMAANhBAAAAPwAAgD8AgIlDAABAQAAAAD8AAIA/AACKQwAAIEEAAAA/AACAPwCAikMAAIhBAAAAPwAAgD8AAItDAADAQQAAAD8AAIA/AICLQwAAAAAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRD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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 16,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-command-buffer-each",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "screen",
+                      "observed": {
+                        "value": {
+                          "bytes": "AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AAAQQQAAgD8AAAA/AACAPwAAIEEAAABBAAAAPwAAgD8AADBBAABwQQAAAD8AAIA/AABAQQAAsEEAAAA/AACAPwAAUEEAAOhBAAAAPwAAgD8AAGBBAACgQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AACRCAAAAQQAAAD8AAIA/AAAoQgAAcEEAAAA/AACAPwAALEIAALBBAAAAPwAAgD8AADBCAADoQQAAAD8AAIA/AAA0QgAAoEAAAAA/AACAPwAAOEIAAEBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AID/QwAAQEEAAAA/AACAPwCA/0MAAEBBAAAAPwAAgD8AgP9DAABAQQAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AAGBDAACQQQAAAD8AAIA/AABhQwAAyEEAAAA/AACAPwAAYkMAAIA/AAAAPwAAgD8AAGNDAAAAQQAAAD8AAIA/AABkQwAAcEEAAAA/AACAPwAAZUMAALBBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AAGxDAAAQQQAAAD8AAIA/AABtQwAAgEEAAAA/AACAPwAAbkMAALhBAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwAAgEMAAMhBAAAAPwAAgD8AgIBDAACAPwAAAD8AAIA/AACBQwAAAEEAAAA/AACAPwCAgUMAAHBBAAAAPwAAgD8AAIJDAACwQQAAAD8AAIA/AICCQwAA6EEAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRDAAAAQAAAAD8AAIA/AICUQwAAAEAAAAA/AACAPwAAhkMAAIBBAAAAPwAAgD8AgIZDAAC4QQAAAD8AAIA/AACHQwAA8EEAAAA/AACAPwCAh0MAAMBAAAAAPwAAgD8AAIhDAABQQQAAAD8AAIA/AICIQwAAoEEAAAA/AACAPwAAiUMAANhBAAAAPwAAgD8AgIlDAABAQAAAAD8AAIA/AACKQwAAIEEAAAA/AACAPwCAikMAAIhBAAAAPwAAgD8AAItDAADAQQAAAD8AAIA/AICLQwAAAAAAAAA/AACAPwCAlEMAAABAAAAAPwAAgD8AgJRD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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 8192
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 16,
+                            "image_pitch": 8192,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

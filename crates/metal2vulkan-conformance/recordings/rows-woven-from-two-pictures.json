@@ -1,0 +1,477 @@
+{
+  "format": 1,
+  "case": "rows-woven-from-two-pictures",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_rect",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_rect",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    },
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_read",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_read",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "six-frames/0:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5fb1ef24c2c1fe5d88edc8b1a63e24073bf239d29f56365f919b46f4449b8a6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/2:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0d555e0ea4b543468e17cb9fec218cce4c0da7a41f4fb9d5b98b8337eb97e99"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/3:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a68d43de290717378202621b2a9c5d284accd7552b56fcd909aeaeb3dabcfda"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:tob_renders",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/4:render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ce7cc2bbf6a1f57ced2b1acd85440b1c5b1324b780c5be91992bf1d5830d83f3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/5:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c43320431ddfab2380e4ffed4fd3d9080a724aadbc60afc1653dc880f4c06d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/6:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "818dff2254f11b615c345311d730ffdaf23b542ba1346a78b0e2ef930c39bafe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/7:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bbe6309389f85f97b32415f83ea613fa3f7b76499c8b92b524fbebd9dc5681b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/8:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/9:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b112ab1173da47322c824693c49d2beb259cfdfa2afa2e516530e10c91d3a26"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/10:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/11:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a87eb7d393c35bb9addae7cc8ff6fe6d3c8ba4c920a4b8f35e1c5deda15755ac"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/12:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/13:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6532bfc7f7fa9076ac698c724823bd3643b4a49556578e59e6d8063348e6fcf9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/14:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/15:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "466d4ebbf40805ca72df7ff9f022d6f8a4d4e4a567beecdfa2f7d0acc761b992"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/16:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/17:buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a16fa25ded62b9a4d74e24a62218af4d17b891144a0d1511897bf592a9d6953f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/18:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8191cd68605104a22123bf9c69bf764bd7afb3053626cdb1eec15185dc20f1d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "six-frames/19:render-on-queues",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e3c4c446d845df2ad5dd6414406c726d395189db230461a5087ec3ec5ef29552"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "six-frames",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "frame-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKzI5/wcOFf8jKjH/PwYN/xsiKf83PgX/Exoh/y82Pf8LEhn/Jy82/wQLEv8gJy7/PAMK/xgfJv80OwL/EBce/ywzOv8IDxb/JCsy/wAHDv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADoDDP8eJzD/AgsU/yYvOP8KExz/LjcA/xIbJP82Pwj/GiMs/z8IEf8jLDX/BxAZ/ys0Pf8PGCH/MzwF/xcgKf87BA3/Hygx/wMMFf8nMDn/CxQd/y84Af8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3PgX/Exoh/y82Pf8LEhn/Jy41/wMKEf8fJi3/OwIJ/xcfJv80OwL/EBce/ywzOv8IDxb/JCsy/wAHDv8cIyr/OD8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDC/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANj8I/xojLP8+BxD/Iis0/wYPGP8qMzz/Dhcg/zI7BP8XICn/OwQN/x8oMf8DDBX/JzA5/wsUHf8vOAH/Exwl/zcACf8bJC3/PwgR/yMsNf8HEBn/KzQ9/w8YIf80PQb/GCEq/zwFDv8AAAAAAAAAAAAAAAAAAAAAAAAAAAMKEf8fJi3/OwIJ/xceJf8zOgH/DxYd/ysyOf8HDxb/JCsy/wAHDv8cIyr/OD8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzv/CRAX/yUsM/8BCA//HSQr/zkAB/8AAAAAAAAAAAAAAAAyOwT/Fh8o/zoDDP8eJzD/AgsU/yYvOP8KExz/LzgB/xMcJf83AAn/GyQt/z8IEf8jLDX/BxAZ/ys0Pf8PGCH/MzwF/xcgKf87BA3/Hygx/wMMFf8nMDn/DBUe/zA5Av8UHSb/OAEK/xwlLv8ACRL/JC02/wgRGv8AAAAADxYd/ysyOf8HDhX/Iyox/z8GDf8bIin/Nz8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMr/zkAB/8VHCP/MTg//w0UG/8pMDf/BQwT/yEoL/89BAv/GSAn/zU8A/8SGyT/Nj8I/xojLP8+BxD/Iis0/wcQGf8rND3/Dxgh/zM8Bf8XICn/OwQN/x8oMf8DDBX/JzA5/wsUHf8vOAH/Exwl/zcACf8bJC3/PwgR/yQtNv8IERr/LDU+/xAZIv80PQb/GCEq/zwFDv8gKTL/BA0W/ygxOv8MFR7/MDkC/xMaIf8vNj3/CxIZ/ycvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMq/zg/Bv8UGyL/MDc+/wwTG/8pMDf/BQwT/yEoL/89BAv/GSAn/zU8A/8RGB//LTQ7/wkQF/8lLDP/AQgP/x0kK/85AAf/Fh8o/zoDDP8fKDH/AwwV/ycwOf8LFB3/LzgB/xMcJf83AAn/GyQt/z8IEf8jLDX/BxAZ/ys0Pf8PGCH/MzwF/xcgKf88BQ7/ICky/wQNFv8oMTr/DBUe/zA5Av8UHSb/OAEK/xwlLv8ACRL/JC02/wgRGv8sNT7/EBki/zQ9Bv8AAAAANDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMq/zg/Bv8UGyL/MDc+/wwTGv8oLzb/BAsS/yAnLv88Awv/GSAn/zU8A/8RGB//LTQ7/wkQF/8lLDP/AQgP/x0kK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//AAAAAAAAAAAAAAAAIyw1/wcQGf8rND3/Dxgh/zM8Bf8XICn/OwQN/x8oMf8DDBX/JzA5/wsUHf8vOAH/FB0m/zgBCv8cJS7/AAkS/yQtNv8IERr/LDU+/xAZIv80PQb/GCEq/zwFDv8gKTL/BA0W/ygxOv8MFR7/MDoD/wAAAAAAAAAAAAAAAAAAAAAAAAAAMDc+/wwTGv8oLzb/BAsS/yAnLv88Awr/GB8m/zQ7Av8QFx7/LDM7/wkQF/8lLDP/AQgP/x0kK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//PQQL/xkgJ/81PAP/ERgf/y41PP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALzgB/xMcJf83AAn/GyQt/z8IEf8jLDX/BxAZ/yw1Pv8QGSL/ND0G/xghKv88BQ7/ICky/wQNFv8oMTr/DBUe/zA5Av8UHSb/OAEK/xwlLv8ACRL/JC02/wgSG/8tNj//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDM6/wgPFv8kKzL/AAcO/xwjK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//PQQL/xkgJ/81PAP/ERgf/y00O/8JEBf/JSwz/wEID/8eJSz/OgEI/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOwQN/x8oMf8EDRb/KDE6/wwVHv8wOQL/FB0m/zgBCv8cJS7/AAkS/yQtNv8IERr/LDU+/xAZIv80PQb/GCEq/zwFDv8gKjP/BQ4X/ykyO/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKzI5/wcOFf8jKjH/PwYN/xsiKf83PgX/Exoh/y82Pf8LEhn/Jy82/wQLEv8gJy7/PAMK/xgfJv80OwL/EBce/ywzOv8IDxb/JCsy/wAHDv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3PgX/Exoh/y82Pf8LEhn/Jy41/wMKEf8fJi3/OwIJ/xcfJv80OwL/EBce/ywzOv8IDxb/JCsy/wAHDv8cIyr/OD8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDC/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8AAAAAAAAAAAAAAAAAAAAAAAAAAAMKEf8fJi3/OwIJ/xceJf8zOgH/DxYd/ysyOf8HDxb/JCsy/wAHDv8cIyr/OD8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzv/CRAX/yUsM/8BCA//HSQr/zkAB/8AAAAAAAAAAAAAAAA7BhH/JzI9/xMeKf8/ChX/KzYB/xciLf8DDhn/MDsG/xwnMv8IEx7/ND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8AAAAADxYd/ysyOf8HDhX/Iyox/z8GDf8bIin/Nz8G/xQbIv8wNz7/DBMa/ygvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMr/zkAB/8VHCP/MTg//w0UG/8pMDf/BQwT/yEoL/89BAv/GSAn/zU8A/8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xMaIf8vNj3/CxIZ/ycvNv8ECxL/ICcu/zwDCv8YHyb/NDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMq/zg/Bv8UGyL/MDc+/wwTG/8pMDf/BQwT/yEoL/89BAv/GSAn/zU8A/8RGB//LTQ7/wkQF/8lLDP/AQgP/x0kK/85AAf/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8AAAAANDsC/xAXHv8sMzr/CA8W/yQrMv8ABw7/HCMq/zg/Bv8UGyL/MDc+/wwTGv8oLzb/BAsS/yAnLv88Awv/GSAn/zU8A/8RGB//LTQ7/wkQF/8lLDP/AQgP/x0kK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//AAAAAAAAAAAAAAAAND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8lMDv/ERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wAAAAAAAAAAAAAAAAAAAAAAAAAAMDc+/wwTGv8oLzb/BAsS/yAnLv88Awr/GB8m/zQ7Av8QFx7/LDM7/wkQF/8lLDP/AQgP/x0kK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//PQQL/xkgJ/81PAP/ERgf/y41PP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDM6/wgPFv8kKzL/AAcO/xwjK/85AAf/FRwj/zE4P/8NFBv/KTA3/wUME/8hKC//PQQL/xkgJ/81PAP/ERgf/y00O/8JEBf/JSwz/wEID/8eJSz/OgEI/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8ZJTD/BhEc/zI9CP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALz4N/ys6Cf8nNgX/IzIB/x8uPf8bKjn/FyY1/xMiMf8PHi3/Cxsq/wgXJv8EEyL/AA8e/zwLGv84Bxb/NAMS/zA/Dv8sOwr/KDcG/yQzAv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMuOf8PGiX/OwYR/ycyPf8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7Chn/NwYV/zMCEf8vPg3/KzoJ/yc2Bf8jMgH/Hy49/xsrOv8YJzb/FCMy/xAfLv8MGyr/CBcm/wQTIv8ADx7/PAsa/zgHFv80AxL/MD8O/yw7Cv8oNwb/JDMC/yAvP/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxol/zsGEf8nMj3/Ex4p/z8KFf8rNgH/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8AAAAAAAAAAAAAAAAAAAAAAAAAAAcWJf8DEiH/Pw4d/zsKGf83BhX/MwIR/y8+Df8rOwr/KDcG/yQzAv8gLz7/HCs6/xgnNv8UIzL/EB8u/wwbKv8IFyb/BBMi/wAPHv88Cxr/OAcW/zQDEv8wPw//LTwL/yk4B/8lNAP/ITA//x0sO/8AAAAAAAAAAAAAAAA7BhH/JzI9/xMeKf8/ChX/KzYB/xciLf8DDhn/MDsG/xwnMv8IEx7/ND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8AAAAAEyIx/w8eLf8LGin/BxYl/wMSIf8/Dh3/Owsa/zgHFv80AxL/MD8O/yw7Cv8oNwb/JDMC/yAvPv8cKzr/GCc2/xQjMv8QHy7/DBsq/wgXJv8EEyL/AA8f/z0MG/85CBf/NQQT/zEAD/8tPAv/KTgH/yU0A/8hMD//HSw7/xkoN/8THin/PwoV/ys2Af8XIi3/Aw4Z/zA7Bv8cJzL/CBMe/zQ/Cv8gKzb/DBci/zgDDv8kLzr/EBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xcmNf8TIjH/Dx4t/wsbKv8IFyb/BBMi/wAPHv88Cxr/OAcW/zQDEv8wPw7/LDsK/yg3Bv8kMwL/IC8+/xwrOv8YJzb/FCMy/xAfL/8NHCv/CRgn/wUUI/8BEB//PQwb/zkIF/81BBP/MQAP/y08C/8pOAf/JTQD/yEwP/8dLDv/FyIt/wMOGf8wOwb/HCcy/wgTHv80Pwr/ICs2/wwXIv84Aw7/JC86/xAbJv88BxL/KDM+/xQfKv8ACxb/LDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8AAAAAGCc2/xQjMv8QHy7/DBsq/wgXJv8EEyL/AA8e/zwLGv84Bxb/NAMS/zA/Dv8sOwr/KDcG/yQzAv8gLz//HSw7/xkoN/8VJDP/ESAv/w0cK/8JGCf/BRQj/wEQH/89DBv/OQgX/zUEE/8xAA//LTwL/yk4B/8lNAP/AAAAAAAAAAAAAAAAND8K/yArNv8MFyL/OAMO/yQvOv8QGyb/PAcS/ygzPv8UHyr/AAsW/yw3Av8YIy7/BRAb/zE8B/8dKDP/CRQf/zUAC/8hLDf/DRgj/zkED/8lMDv/ERwn/z0IE/8pND//FSAr/wEMF/8tOAP/GSUw/wAAAAAAAAAAAAAAAAAAAAAAAAAAFCMy/xAfLv8MGyr/CBcm/wQTIv8ADx7/PAsa/zgHFv80AxL/MD8P/y08C/8pOAf/JTQD/yEwP/8dLDv/GSg3/xUkM/8RIC//DRwr/wkYJ/8FFCP/ARAf/z0MG/85CBf/NQQT/zIBEP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBsm/zwHEv8oMz7/FB8q/wALFv8sNwL/GCMu/wUQG/8xPAf/HSgz/wkUH/81AAv/ISw3/w0YI/85BA//JTA7/xEcJ/89CBP/KTQ//xUgK/8BDBf/LTgD/xklMP8GERz/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEB8u/wwbKv8IFyb/BBMi/wAPH/89DBv/OQgX/zUEE/8xAA//LTwL/yk4B/8lNAP/ITA//x0sO/8ZKDf/FSQz/xEgL/8NHCv/CRgn/wUUI/8CESD/Pg0c/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALDcC/xgjLv8FEBv/MTwH/x0oM/8JFB//NQAL/yEsN/8NGCP/OQQP/yUwO/8RHCf/PQgT/yk0P/8VICv/AQwX/y04A/8ZJTD/BhEc/zI9CP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALz4N/ys6Cf8nNgX/IzIB/x8uPf8bKjn/FyY1/xMiMf8PHi3/Cxsq/wgXJv8EEyL/AA8e/zwLGv84Bxb/NAMS/zA/Dv8sOwr/KDcG/yQzAv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcaLf8TJjn/HzIF/ys+Ef83Ch3/AxYp/w8iNf8bLgH/JzoN/zQHGv8AEyb/DB8y/xgrPv8kNwr/MAMW/zwPIv8IGy7/FCc6/yAzBv8sPxL/OAse/wQXKv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7Chn/NwYV/zMCEf8vPg3/KzoJ/yc2Bf8jMgH/Hy49/xsrOv8YJzb/FCMy/xAfLv8MGyr/CBcm/wQTIv8ADx7/PAsa/zgHFv80AxL/MD8O/yw7Cv8oNwb/JDMC/yAvP/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwYZ/z8SJf8LHjH/Fyo9/yM2Cf8vAhX/Ow4h/wcaLf8UJzr/IDMG/yw/Ev84Cx7/BBcq/xAjNv8cLwL/KDsO/zQHGv8AEyb/DB8y/xgrPv8kNwr/MAMW/zwPIv8JHC//FSg7/yE0B/8AAAAAAAAAAAAAAAAAAAAAAAAAAAcWJf8DEiH/Pw4d/zsKGf83BhX/MwIR/y8+Df8rOwr/KDcG/yQzAv8gLz7/HCs6/xgnNv8UIzL/EB8u/wwbKv8IFyb/BBMi/wAPHv88Cxr/OAcW/zQDEv8wPw//LTwL/yk4B/8lNAP/ITA//x0sO/8AAAAAAAAAAAAAAAAfMgX/Kz4R/zcKHf8DFin/DyI1/xsuAf8nOg3/NAca/wATJv8MHzL/GCs+/yQ3Cv8wAxb/PA8i/wgbLv8UJzr/IDMG/yw/Ev84Cx7/BBcq/xAjNv8cLwL/KTwP/zUIG/8BFCf/DSAz/xksP/8lOAv/MQQX/z0QI/8AAAAAEyIx/w8eLf8LGin/BxYl/wMSIf8/Dh3/Owsa/zgHFv80AxL/MD8O/yw7Cv8oNwb/JDMC/yAvPv8cKzr/GCc2/xQjMv8QHy7/DBsq/wgXJv8EEyL/AA8f/z0MG/85CBf/NQQT/zEAD/8tPAv/KTgH/yU0A/8hMD//HSw7/xkoN/8XKj3/IzYJ/y8CFf87DiH/Bxot/xQnOv8gMwb/LD8S/zgLHv8EFyr/ECM2/xwvAv8oOw7/NAca/wATJv8MHzL/GCs+/yQ3Cv8wAxb/PA8i/wkcL/8VKDv/ITQH/y0AE/85DB//BRgr/xEkN/8dMAP/KTwP/zUIG/8BFCf/DSAz/xcmNf8TIjH/Dx4t/wsbKv8IFyb/BBMi/wAPHv88Cxr/OAcW/zQDEv8wPw7/LDsK/yg3Bv8kMwL/IC8+/xwrOv8YJzb/FCMy/xAfL/8NHCv/CRgn/wUUI/8BEB//PQwb/zkIF/81BBP/MQAP/y08C/8pOAf/JTQD/yEwP/8dLDv/Gy4B/yc6Df80Bxr/ABMm/wwfMv8YKz7/JDcK/zADFv88DyL/CBsu/xQnOv8gMwb/LD8S/zgLHv8EFyr/ECM2/xwvAv8pPA//NQgb/wEUJ/8NIDP/GSw//yU4C/8xBBf/PRAj/wkcL/8VKDv/ITQH/y0AE/85DB//BRgr/xEkN/8AAAAAGCc2/xQjMv8QHy7/DBsq/wgXJv8EEyL/AA8e/zwLGv84Bxb/NAMS/zA/Dv8sOwr/KDcG/yQzAv8gLz//HSw7/xkoN/8VJDP/ESAv/w0cK/8JGCf/BRQj/wEQH/89DBv/OQgX/zUEE/8xAA//LTwL/yk4B/8lNAP/AAAAAAAAAAAAAAAAOAse/wQXKv8QIzb/HC8C/yg7Dv80Bxr/ABMm/wwfMv8YKz7/JDcK/zADFv88DyL/CRwv/xUoO/8hNAf/LQAT/zkMH/8FGCv/ESQ3/x0wA/8pPA//NQgb/wEUJ/8NIDP/GSw//yU4C/8xBBf/PREk/wAAAAAAAAAAAAAAAAAAAAAAAAAAFCMy/xAfLv8MGyr/CBcm/wQTIv8ADx7/PAsa/zgHFv80AxL/MD8P/y08C/8pOAf/JTQD/yEwP/8dLDv/GSg3/xUkM/8RIC//DRwr/wkYJ/8FFCP/ARAf/z0MG/85CBf/NQQT/zIBEP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCc6/yAzBv8sPxL/OAse/wQXKv8QIzb/HC8C/yk8D/81CBv/ARQn/w0gM/8ZLD//JTgL/zEEF/89ECP/CRwv/xUoO/8hNAf/LQAT/zkMH/8FGCv/ESQ3/x0xBP8qPRD/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEB8u/wwbKv8IFyb/BBMi/wAPH/89DBv/OQgX/zUEE/8xAA//LTwL/yk4B/8lNAP/ITA//x0sO/8ZKDf/FSQz/xEgL/8NHCv/CRgn/wUUI/8CESD/Pg0c/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAMW/zwPIv8JHC//FSg7/yE0B/8tABP/OQwf/wUYK/8RJDf/HTAD/yk8D/81CBv/ARQn/w0gM/8ZLD//JTgL/zEEF/89EST/Ch0w/xYpPP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwoh/w8mPf8rAhn/Bx41/yM6Ef8/Fi3/GzIJ/zcOJf8TKgH/Lwce/wwjOv8oPxb/BBsy/yA3Dv88Eyr/GC8G/zQLIv8QJz7/LAMa/wgfNv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcaLf8TJjn/HzIF/ys+Ef83Ch3/AxYp/w8iNf8bLgH/JzoN/zQHGv8AEyb/DB8y/xgrPv8kNwr/MAMW/zwPIv8IGy7/FCc6/yAzBv8sPxL/OAse/wQXKv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/Fi3/GzIJ/zcOJf8TKgH/LwYd/wsiOf8nPhX/Axox/x83Dv88Eyr/GC8G/zQLIv8QJz7/LAMa/wgfNv8kOxL/ABcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbM/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwYZ/z8SJf8LHjH/Fyo9/yM2Cf8vAhX/Ow4h/wcaLf8UJzr/IDMG/yw/Ev84Cx7/BBcq/xAjNv8cLwL/KDsO/zQHGv8AEyb/DB8y/xgrPv8kNwr/MAMW/zwPIv8JHC//FSg7/yE0B/8AAAAAAAAAAAAAAAAAAAAAAAAAAAsiOf8nPhX/Axox/x82Df87Ein/Fy4F/zMKIf8PJz7/LAMa/wgfNv8kOxL/ABcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyP/ESg//y0EG/8JIDf/JTwT/wEYL/8AAAAAAAAAAAAAAAAfMgX/Kz4R/zcKHf8DFin/DyI1/xsuAf8nOg3/NAca/wATJv8MHzL/GCs+/yQ3Cv8wAxb/PA8i/wgbLv8UJzr/IDMG/yw/Ev84Cx7/BBcq/xAjNv8cLwL/KTwP/zUIG/8BFCf/DSAz/xksP/8lOAv/MQQX/z0QI/8AAAAAFy4F/zMKIf8PJj3/KwIZ/wceNf8jOhH/Pxcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsT/wEYL/8dNAv/ORAn/xUsA/8xCB//DSQ7/ykAF/8FHDP/ITgP/z0UK/8XKj3/IzYJ/y8CFf87DiH/Bxot/xQnOv8gMwb/LD8S/zgLHv8EFyr/ECM2/xwvAv8oOw7/NAca/wATJv8MHzL/GCs+/yQ3Cv8wAxb/PA8i/wkcL/8VKDv/ITQH/y0AE/85DB//BRgr/xEkN/8dMAP/KTwP/zUIG/8BFCf/DSAz/xsyCf83DiX/EyoB/y8HHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsS/wAXLv8cMwr/OA8m/xQrA/8xCB//DSQ7/ykAF/8FHDP/ITgP/z0UK/8ZMAf/NQwj/xEoP/8tBBv/CSA3/yU8E/8BGC//Gy4B/yc6Df80Bxr/ABMm/wwfMv8YKz7/JDcK/zADFv88DyL/CBsu/xQnOv8gMwb/LD8S/zgLHv8EFyr/ECM2/xwvAv8pPA//NQgb/wEUJ/8NIDP/GSw//yU4C/8xBBf/PRAj/wkcL/8VKDv/ITQH/y0AE/85DB//BRgr/xEkN/8AAAAAPBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsS/wAXLv8cMwr/OA8m/xQrAv8wBx7/DCM6/yg/Fv8EGzP/ITgP/z0UK/8ZMAf/NQwj/xEoP/8tBBv/CSA3/yU8E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/AAAAAAAAAAAAAAAAOAse/wQXKv8QIzb/HC8C/yg7Dv80Bxr/ABMm/wwfMv8YKz7/JDcK/zADFv88DyL/CRwv/xUoO/8hNAf/LQAT/zkMH/8FGCv/ESQ3/x0wA/8pPA//NQgb/wEUJ/8NIDP/GSw//yU4C/8xBBf/PREk/wAAAAAAAAAAAAAAAAAAAAAAAAAAOA8m/xQrAv8wBx7/DCM6/yg/Fv8EGzL/IDcO/zwTKv8YLwb/NAsj/xEoP/8tBBv/CSA3/yU8E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/BRwz/yE4D/89FCv/GTAH/zYNJP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCc6/yAzBv8sPxL/OAse/wQXKv8QIzb/HC8C/yk8D/81CBv/ARQn/w0gM/8ZLD//JTgL/zEEF/89ECP/CRwv/xUoO/8hNAf/LQAT/zkMH/8FGCv/ESQ3/x0xBP8qPRD/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAsi/xAnPv8sAxr/CB82/yQ7E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/BRwz/yE4D/89FCv/GTAH/zUMI/8RKD//LQQb/wkgN/8mPRT/Ahkw/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAMW/zwPIv8JHC//FSg7/yE0B/8tABP/OQwf/wUYK/8RJDf/HTAD/yk8D/81CBv/ARQn/w0gM/8ZLD//JTgL/zEEF/89EST/Ch0w/xYpPP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "frame-5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwoh/w8mPf8rAhn/Bx41/yM6Ef8/Fi3/GzIJ/zcOJf8TKgH/Lwce/wwjOv8oPxb/BBsy/yA3Dv88Eyr/GC8G/zQLIv8QJz7/LAMa/wgfNv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsGIf8XMg3/Ax45/y8KJf8bNhH/ByI9/zMOKf8fOhX/CyYB/zgTLv8kPxr/ECsG/zwXMv8oAx7/FC8K/wAbNv8sByL/GDMO/wQfOv8wCyb/HDcS/wgjPv8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/Fi3/GzIJ/zcOJf8TKgH/LwYd/wsiOf8nPhX/Axox/x83Dv88Eyr/GC8G/zQLIv8QJz7/LAMa/wgfNv8kOxL/ABcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbM/8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFzIN/wMeOf8vCiX/GzYR/wciPf8zDin/HzoV/wsmAf84Ey7/JD8a/xArBv88FzL/KAMe/xQvCv8AGzb/LAci/xgzDv8EHzr/MAsm/xw3Ev8IIz7/NA8q/yA7Fv8NKAP/ORQv/yUAG/8AAAAAAAAAAAAAAAAAAAAAAAAAAAsiOf8nPhX/Axox/x82Df87Ein/Fy4F/zMKIf8PJz7/LAMa/wgfNv8kOxL/ABcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyP/ESg//y0EG/8JIDf/JTwT/wEYL/8AAAAAAAAAAAAAAAADHjn/Lwol/xs2Ef8HIj3/Mw4p/x86Ff8LJgH/OBMu/yQ/Gv8QKwb/PBcy/ygDHv8ULwr/ABs2/ywHIv8YMw7/BB86/zALJv8cNxL/CCM+/zQPKv8gOxb/DSgD/zkUL/8lABv/ESwH/z0YM/8pBB//FTAL/wEcN/8AAAAAFy4F/zMKIf8PJj3/KwIZ/wceNf8jOhH/Pxcu/xwzCv84Dyb/FCsC/zAHHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsT/wEYL/8dNAv/ORAn/xUsA/8xCB//DSQ7/ykAF/8FHDP/ITgP/z0UK/8bNhH/ByI9/zMOKf8fOhX/CyYB/zgTLv8kPxr/ECsG/zwXMv8oAx7/FC8K/wAbNv8sByL/GDMO/wQfOv8wCyb/HDcS/wgjPv80Dyr/IDsW/w0oA/85FC//JQAb/xEsB/89GDP/KQQf/xUwC/8BHDf/LQgj/xk0D/8FIDv/MQwn/xsyCf83DiX/EyoB/y8HHv8MIzr/KD8W/wQbMv8gNw7/PBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsS/wAXLv8cMwr/OA8m/xQrA/8xCB//DSQ7/ykAF/8FHDP/ITgP/z0UK/8ZMAf/NQwj/xEoP/8tBBv/CSA3/yU8E/8BGC//HzoV/wsmAf84Ey7/JD8a/xArBv88FzL/KAMe/xQvCv8AGzb/LAci/xgzDv8EHzr/MAsm/xw3Ev8IIz7/NA8q/yA7Fv8NKAP/ORQv/yUAG/8RLAf/PRgz/ykEH/8VMAv/ARw3/y0II/8ZNA//BSA7/zEMJ/8dOBP/CSQ//zUQK/8AAAAAPBMq/xgvBv80CyL/ECc+/ywDGv8IHzb/JDsS/wAXLv8cMwr/OA8m/xQrAv8wBx7/DCM6/yg/Fv8EGzP/ITgP/z0UK/8ZMAf/NQwj/xEoP/8tBBv/CSA3/yU8E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/AAAAAAAAAAAAAAAAPBcy/ygDHv8ULwr/ABs2/ywHIv8YMw7/BB86/zALJv8cNxL/CCM+/zQPKv8gOxb/DSgD/zkUL/8lABv/ESwH/z0YM/8pBB//FTAL/wEcN/8tCCP/GTQP/wUgO/8xDCf/HTgT/wkkP/81ECv/IT0Y/wAAAAAAAAAAAAAAAAAAAAAAAAAAOA8m/xQrAv8wBx7/DCM6/yg/Fv8EGzL/IDcO/zwTKv8YLwb/NAsj/xEoP/8tBBv/CSA3/yU8E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/BRwz/yE4D/89FCv/GTAH/zYNJP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGDMO/wQfOv8wCyb/HDcS/wgjPv80Dyr/IDsW/w0oA/85FC//JQAb/xEsB/89GDP/KQQf/xUwC/8BHDf/LQgj/xk0D/8FIDv/MQwn/x04E/8JJD//NRAr/yE9GP8OKQT/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAsi/xAnPv8sAxr/CB82/yQ7E/8BGC//HTQL/zkQJ/8VLAP/MQgf/w0kO/8pABf/BRwz/yE4D/89FCv/GTAH/zUMI/8RKD//LQQb/wkgN/8mPRT/Ahkw/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANA8q/yA7Fv8NKAP/ORQv/yUAG/8RLAf/PRgz/ykEH/8VMAv/ARw3/y0II/8ZNA//BSA7/zEMJ/8dOBP/CSQ//zUQK/8hPRj/DikE/zoVMP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 128,
+                            "rows": 16,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render_on_queues",
+          "message": "Set Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>.\nSet Render Pipeline State Validation\nredundant setRenderPipelineState.\nredundant setting of <AGXG15XFamilyBuffer: 0xADDR>\n    label = <none>\n    length = 16\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModeShared\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModeShared MTLResourceHazardTrackingModeTracked\n    purgeableState = MTLPurgeableStateNonVolatile\n    label = <none>."
+        }
+      }
+    }
+  ]
+}
