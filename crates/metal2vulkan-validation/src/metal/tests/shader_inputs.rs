@@ -52,7 +52,7 @@ fn visible_function_table_executes_a_separately_linked_air_function() {
     };
     use crate::source::SourceRow;
 
-    let entry_blob = compile_metal_fixture("linked/kernel_visible_function_table_word");
+    let entry_blob = compile_metal_fixture("engine/kernel_visible_function_table_word");
     let helper_blob = compile_metal_fixture("linked/visible_function_add_one");
     let air_ll = r#"
 define void @kernel_visible_function_table_word(ptr addrspace(1) %output, ptr addrspace(1) %functions) {

@@ -4,12 +4,12 @@
   "suite_version": 1,
   "shaders": [
     {
-      "fixture": "linked/kernel_visible_function_table_word.ll",
+      "fixture": "engine/kernel_visible_function_table_word.ll",
       "entry": "kernel_visible_function_table_word",
       "source_sha256": "5dc5c4fa291a4f17f76fae9032dbbc6c63382432e254b70ae7842b5a180f965c"
     },
     {
-      "fixture": "linked/kernel_visible_function_table_word.air.ll",
+      "fixture": "engine/kernel_visible_function_table_word.air.ll",
       "entry": "kernel_visible_function_table_word",
       "source_sha256": "68f5a77014ae44dd3d355368290c6e6e1fe6e5600c02d91c4ad12c86b1362d48"
     },

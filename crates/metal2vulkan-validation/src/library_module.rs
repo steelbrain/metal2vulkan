@@ -1790,6 +1790,10 @@ mod tests {
                     vec!["ubh_shade".to_string(), "ubh_store".to_string()]
                 ),
                 (
+                    "public/linked/visible_function_add_one.ll",
+                    vec!["visible_function_add_one".to_string()]
+                ),
+                (
                     "public/linked/visible_table_ops.ll",
                     vec![
                         "table_add".to_string(),

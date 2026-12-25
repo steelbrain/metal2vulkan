@@ -400,7 +400,7 @@ const CASES: [(&str, TableSpec<'static>); 27] = [
 /// The kernel that calls entry 0 of its table alone, and the visible function of a library of its
 /// own that the entry holds.
 const WORD_CALLER: Fixture = Fixture {
-    name: "linked/kernel_visible_function_table_word",
+    name: "engine/kernel_visible_function_table_word",
     entry: "kernel_visible_function_table_word",
 };
 const WORD_FUNCTION: Fixture = Fixture {

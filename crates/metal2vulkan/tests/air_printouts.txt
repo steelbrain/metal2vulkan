@@ -353,6 +353,7 @@ kernel_stage_in_groups.ll 2946da179cac305b
 kernel_threadgroup_constant_index_outside_the_array.ll 96cc47fc37f0f31f
 kernel_ushort_grid.ll e75af7f5d64171e5
 kernel_vector_function_constant.ll af36f6820a4d34c2
+kernel_visible_function_table_word.ll dd2d643b556cfcf3
 linked_mps_callbacks.ll 3041f9c4b9b4fdc3
 linked_other_functions.ll 8698c9b50ff59e7d
 linked_signature_caller.ll b6dc911a61c8c003
