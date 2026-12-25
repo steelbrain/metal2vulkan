@@ -68,10 +68,19 @@ impl Drop for Scratch {
     }
 }
 
+/// The command under test, found when the test runs: where cargo-nextest names it, which for a
+/// reused archive is the directory the archive was extracted to, else where Cargo built it.
+fn binary() -> PathBuf {
+    std::env::var_os("NEXTEST_BIN_EXE_metal2vulkan").map_or_else(
+        || PathBuf::from(env!("CARGO_BIN_EXE_metal2vulkan")),
+        PathBuf::from,
+    )
+}
+
 /// The binary with `args`, its repro bundles under `scratch/repros`, and its tools from the
 /// environment unless `env` overrides them.
 fn cli(scratch: &Scratch, args: &[&OsStr], env: &[(&str, &Path)]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_metal2vulkan"));
+    let mut command = Command::new(binary());
     command
         .args(args)
         .env("METAL2VULKAN_REPRO_DIR", scratch.join("repros"));
@@ -443,7 +452,7 @@ fn a_bundle_carries_its_descriptor_files_and_replays_the_failure() {
     );
 
     // The bundle's script replays the failure from the bundle alone.
-    let binary = Path::new(env!("CARGO_BIN_EXE_metal2vulkan"));
+    let binary = binary();
     let path = std::env::join_paths(
         std::iter::once(binary.parent().unwrap().to_path_buf()).chain(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),

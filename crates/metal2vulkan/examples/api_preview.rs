@@ -38,9 +38,12 @@ use metal2vulkan::{Budget, CancelToken};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-/// The repository root: the committed profiles and fixtures live under it.
+/// The repository root: the committed profiles and fixtures live under it. Cargo names the package's
+/// directory to what it runs, so a build moved to another checkout reads that one.
 fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    let package = std::env::var_os("CARGO_MANIFEST_DIR");
+    let package = package.unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    Path::new(&package).join("../..")
 }
 
 /// Owned fixture `stem`

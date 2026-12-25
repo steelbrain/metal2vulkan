@@ -30,7 +30,9 @@ use std::process::{Child, Command, Stdio};
 
 /// The run the test starts and kills. Cargo defines its path for a build that links the binary,
 /// as a test build does; a check build (`cargo clippy --all-targets`) links none and defines no
-/// path, so the path is read where it is defined and asked for only when the test runs.
+/// path, so the path is read where it is defined and asked for only when the test runs. The path
+/// cargo-nextest names as the test runs goes before it: a reused archive's binary is where the
+/// archive was extracted to, not where it was built.
 const HOLDER: Option<&str> = option_env!("CARGO_BIN_EXE_scratch-holder");
 
 /// A holder process and the scratch directory it took, killed and reaped when this drops so a
@@ -45,7 +47,9 @@ impl Run {
     /// first scratch directory is what sweeps, so a holder that has printed its path has already
     /// swept.
     fn started(home: &Path) -> Run {
-        let holder = HOLDER.expect("a test build links scratch-holder and Cargo names its path");
+        let holder = std::env::var_os("NEXTEST_BIN_EXE_scratch-holder")
+            .or_else(|| HOLDER.map(Into::into))
+            .expect("a test build links scratch-holder and Cargo names its path");
         let mut child = Command::new(holder)
             .env("TMPDIR", home)
             .stdout(Stdio::piped())
