@@ -2512,6 +2512,10 @@ side! { pub trait Side {
     /// ([`crate::queue_orders::DuringAHandler`]).
     fn waits_during_a_handler(&mut self) -> Answer<crate::queue_orders::DuringAHandler>;
 
+    /// What a queue's second command buffer shows while the first one's completed handler holds
+    /// ([`crate::queue_orders::BehindAHandler`]).
+    fn status_behind_a_handler(&mut self) -> Answer<crate::queue_orders::BehindAHandler>;
+
     /// GPU signals and waits of shared-event values far apart
     /// ([`crate::queue_orders::FarEventValues`]).
     fn far_event_values(&mut self) -> Answer<crate::queue_orders::FarEventValues>;

@@ -2054,6 +2054,10 @@ impl Side for RtSide<'_> {
         self.enqueue_order_probe()
     }
 
+    fn status_behind_a_handler(&mut self) -> Answer<crate::queue_orders::BehindAHandler> {
+        self.status_behind_a_handler_probe()
+    }
+
     fn waits_during_a_handler(&mut self) -> Answer<crate::queue_orders::DuringAHandler> {
         self.waits_during_a_handler_probe()
     }

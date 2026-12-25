@@ -73,9 +73,9 @@ use crate::pipeline_limits::{
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
-    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met, Told, BOUND,
-    ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES, RUNNING_FILLS,
-    RUNNING_TRIES,
+    BehindAHandler, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met,
+    Told, BOUND, ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES,
+    RUNNING_FILLS, RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
@@ -3261,6 +3261,65 @@ impl Side for MetalSide {
                 second_before_the_first_commit,
                 handlers: log.names(),
                 bytes: shared_bytes(&bytes, FILL),
+            })
+        })
+    }
+
+    fn status_behind_a_handler(&mut self) -> Answer<BehindAHandler> {
+        use crate::event_orders::{Status, COMPLETION, HELD_FOR};
+        use std::sync::mpsc;
+        objc2::rc::autoreleasepool(|_| {
+            let queue = new_queue(&self.device)?;
+            let bytes = self.probe_buffer(FILL, MTLResourceOptions::StorageModeShared)?;
+            let event = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let first = command_buffer_of(&queue)?;
+            fill_range(&first, &bytes, 0..FILL, 1)?;
+            let (entered, entering) = mpsc::channel();
+            let (release, released) = mpsc::channel::<()>();
+            let held = block2::RcBlock::new(
+                move |own: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    // SAFETY: Metal hands the handler its own command buffer, which is alive for
+                    // the call.
+                    let _ = entered.send(status_word(unsafe { own.as_ref() }.status()));
+                    // Bounded, so the handler leaves Metal's thread whatever the probe does.
+                    let _ = released.recv_timeout(COMPLETION);
+                },
+            );
+            let second = command_buffer_of(&queue)?;
+            fill_range(&second, &bytes, 0..FILL, 2)?;
+            second.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), 1);
+            let (called, calls) = mpsc::channel();
+            let calling = block2::RcBlock::new(
+                move |_: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    let _ = called.send(());
+                },
+            );
+            // SAFETY: both blocks live until the second command buffer completed, which is after
+            // the first one's handler returned.
+            unsafe {
+                first.addCompletedHandler(block2::RcBlock::as_ptr(&held));
+                second.addCompletedHandler(block2::RcBlock::as_ptr(&calling));
+            }
+            first.commit();
+            let first_in_its_handler =
+                (entering.recv_timeout(COMPLETION)).map_or(Status::NeverSettled, Status::read);
+            second.commit();
+            let signalled = event.waitUntilSignaledValue_timeoutMS(1, BOUND.as_millis() as u64);
+            let ran = signalled && shared_bytes(&bytes, FILL) == vec![2; FILL as usize];
+            std::thread::sleep(HELD_FOR);
+            let while_held = Status::read(status_word(second.status()));
+            let handler_called = calls.try_recv().is_ok();
+            let _ = release.send(());
+            waited(&second);
+            Ok(BehindAHandler {
+                first_in_its_handler,
+                ran,
+                while_held,
+                handler_called,
+                released: Status::read(status_word(second.status())),
             })
         })
     }

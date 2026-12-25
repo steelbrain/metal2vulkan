@@ -5,9 +5,9 @@ use super::{waited_for, RtSide};
 use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
-    DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met, Told, BOUND,
-    ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES, RUNNING_FILLS,
-    RUNNING_TRIES,
+    BehindAHandler, DuringAHandler, EncodersTime, EnqueueOrder, FarEventValues, HeldTimes, Met,
+    Told, BOUND, ENCODERS, FAR_VALUES, FILL, FILLS, FILLS_AHEAD, PAUSE, RUNNING_BYTES,
+    RUNNING_FILLS, RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -50,6 +50,48 @@ impl RtSide<'_> {
             second_before_the_first_commit,
             handlers: log.names(),
             bytes: read(&bytes, FILL)?,
+        })
+    }
+
+    /// [`crate::case::Side::status_behind_a_handler`].
+    pub(super) fn status_behind_a_handler_probe(&mut self) -> Answer<BehindAHandler> {
+        let queue = self.own_queue()?;
+        let bytes = self.scratch(rt::MemoryClass::Shared, FILL)?;
+        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let first = queue.command_buffer().map_err(of_rt)?;
+        fill(&first, &bytes, 0..FILL, 1)?;
+        let (entered, entering) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        (first.add_completed_handler(move |own: &rt::CommandBuffer| {
+            let _ = entered.send(status(own));
+            let _ = released.recv_timeout(COMPLETION);
+        }))
+        .map_err(of_rt)?;
+        let second = queue.command_buffer().map_err(of_rt)?;
+        fill(&second, &bytes, 0..FILL, 2)?;
+        (second.encode_signal_event(event.as_event(), 1)).map_err(of_rt)?;
+        let (called, calls) = mpsc::channel();
+        (second.add_completed_handler(move |_: &rt::CommandBuffer| {
+            let _ = called.send(());
+        }))
+        .map_err(of_rt)?;
+        first.commit().map_err(of_rt)?;
+        let first_in_its_handler =
+            (entering.recv_timeout(COMPLETION)).unwrap_or(Status::NeverSettled);
+        second.commit().map_err(of_rt)?;
+        let signalled = (event.wait_until_signaled_value(1, BOUND)).map_err(of_rt)?;
+        let ran = signalled && read(&bytes, FILL)? == vec![2; FILL as usize];
+        std::thread::sleep(HELD_FOR);
+        let while_held = status(&second);
+        let handler_called = calls.try_recv().is_ok();
+        let _ = release.send(());
+        settled(&second, COMPLETION);
+        Ok(BehindAHandler {
+            first_in_its_handler,
+            ran,
+            while_held,
+            handler_called,
+            released: status(&second),
         })
     }
 

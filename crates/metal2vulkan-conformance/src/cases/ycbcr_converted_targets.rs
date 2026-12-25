@@ -16,6 +16,7 @@
 //! | `ycbcr-converted-targets-420v-709-read-back` | a 64 x 32 texture cleared and drawn with random colours, then read by a second pass of the same command buffer into an `RGBA32Float` target, read back whole |
 //! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601`, `ycbcr-converted-targets-x420-2020`, `ycbcr-converted-targets-xf20-709` | the sweep over `x420` under BT.709 and BT.2020 and `xf20` under BT.601 and BT.709 |
 //! | `ycbcr-converted-targets-444v-709`, `ycbcr-converted-targets-444v-2020`, `ycbcr-converted-targets-444f-2020`, `ycbcr-converted-targets-444f-601` | the sweep over `444v` under BT.709 and BT.2020 and `444f` under BT.2020 and BT.601 |
+//! | `ycbcr-converted-targets-<surface>-<matrix>-srgb` | the sweep into the `_sRGB` twin of the surface's format, which stores the codes of the sRGB-encoded colour: `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601 |
 //! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes (`pin_colours`): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
 //! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
 //!
@@ -398,8 +399,11 @@ pub struct YCbCrConvertedTarget {
 }
 
 /// Every case of the family: its name, surface and kind.
-const CASES: [(&str, Surface, Kind); 33] = {
-    use PixelFormat::{YCBCR104202P as TEN, YCBCR84202P as F420, YCBCR84442P as F444};
+const CASES: [(&str, Surface, Kind); 36] = {
+    use PixelFormat::{
+        YCBCR104202P as TEN, YCBCR104202PSRGB as TEN_SRGB, YCBCR84202P as F420,
+        YCBCR84202PSRGB as F420_SRGB, YCBCR84442P as F444, YCBCR84442PSRGB as F444_SRGB,
+    };
     use YCbCrMatrix::{Bt2020, Bt601, Bt709};
     const fn case(
         name: &'static str,
@@ -573,6 +577,21 @@ const CASES: [(&str, Surface, Kind); 33] = {
             "ycbcr-converted-targets-420v-601-partial",
             surface(b"420v", F420, Bt601),
             Kind::Partial,
+        ),
+        case(
+            "ycbcr-converted-targets-444v-601-srgb",
+            surface(b"444v", F444_SRGB, Bt601),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-420f-709-srgb",
+            surface(b"420f", F420_SRGB, Bt709),
+            Kind::Sweep,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-601-srgb",
+            surface(b"x420", TEN_SRGB, Bt601),
+            Kind::Sweep,
         ),
     ]
 };
@@ -1352,7 +1371,13 @@ mod tests {
                 Kind::Pin(_) => "-pin",
                 Kind::Partial => "-partial",
             };
-            let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{kind}");
+            let twin = match s.format {
+                PixelFormat::YCBCR84202PSRGB
+                | PixelFormat::YCBCR84442PSRGB
+                | PixelFormat::YCBCR104202PSRGB => "-srgb",
+                _ => "",
+            };
+            let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{kind}{twin}");
             assert_eq!(case.name, expected);
         }
     }

@@ -6,6 +6,8 @@
 //! - [`EnqueueOrder`]: two command buffers enqueued in one order and committed in the other;
 //! - [`DuringAHandler`]: the waits that answer while another command buffer's completed handler
 //!   still runs;
+//! - [`BehindAHandler`]: a command buffer the GPU ran while the completed handler of the one before
+//!   it had not returned;
 //! - [`FarEventValues`]: GPU signals and waits of event values further apart than 31 bits;
 //! - [`HeldTimes`]: the times of a command buffer an event holds back, and of one that is scheduled
 //!   and still runs;
@@ -93,6 +95,46 @@ impl DuringAHandler {
                 "status-inside-the-handler",
                 Observed::value(self.inside_the_handler.value()),
             ))
+    }
+}
+
+/// What a queue's second command buffer showed while the completed handler of the first held, and
+/// once it returned. The GPU ran both: the second signals an event behind its fill, which the host
+/// saw before it asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BehindAHandler {
+    /// The first one's status, read inside its handler.
+    pub first_in_its_handler: Status,
+    /// Whether the second one's event was signalled, and its fill read, while the handler held.
+    pub ran: bool,
+    /// Its status [`crate::event_orders::HELD_FOR`] after that, the handler still held.
+    pub while_held: Status,
+    /// Whether its own completed handler had been called by then.
+    pub handler_called: bool,
+    /// Its status once it completed, the first one's handler having returned.
+    pub released: Status,
+}
+
+impl BehindAHandler {
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        let mut node = Node::branch(name, Vec::new());
+        for (name, value) in [
+            (
+                "first/status-in-its-handler",
+                self.first_in_its_handler.value(),
+            ),
+            ("second/the-gpu-ran-it", Value::Bool(self.ran)),
+            ("second/status-while-held", self.while_held.value()),
+            (
+                "second/handler-called-while-held",
+                Value::Bool(self.handler_called),
+            ),
+            ("second/status-once-released", self.released.value()),
+        ] {
+            node = node.with(Node::leaf(name, Observed::value(value)));
+        }
+        node
     }
 }
 

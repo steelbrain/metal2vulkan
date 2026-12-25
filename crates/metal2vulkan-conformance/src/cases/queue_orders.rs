@@ -7,6 +7,9 @@
 //! - [`WAITS_DURING_A_HANDLER`]: `waitUntilCompleted` of a queue's earlier command buffer, and a
 //!   host wait for an event another queue signals, both answer while a later command buffer's
 //!   completed handler has not returned;
+//! - [`BEHIND_A_HANDLER`]: while the completed handler of a queue's command buffer has not returned,
+//!   the next one's status is not yet `Completed` and its handler is not called, though the GPU ran
+//!   it;
 //! - [`FAR_EVENT_VALUES`]: the GPU signals and waits for a shared event's values 2^32 and more
 //!   apart, up to one past 63 bits;
 //! - [`HELD_TIMES`]: what the four times of a command buffer tell while it waits for an event the
@@ -30,6 +33,7 @@ use crate::transcript::{Node, Observed, Sites};
 /// The cases' names.
 pub const ENQUEUE_ORDER: &str = "enqueue-order-against-commit-order";
 pub const WAITS_DURING_A_HANDLER: &str = "waits-during-a-completed-handler";
+pub const BEHIND_A_HANDLER: &str = "status-behind-a-held-handler";
 pub const FAR_EVENT_VALUES: &str = "event-values-far-apart";
 pub const HELD_TIMES: &str = "times-of-a-held-command-buffer";
 pub const ENCODERS_TIME: &str = "gpu-time-of-several-encoders";
@@ -44,7 +48,7 @@ pub struct QueueOrders {
 }
 
 /// The family.
-pub fn all() -> [QueueOrders; 5] {
+pub fn all() -> [QueueOrders; 6] {
     [
         QueueOrders {
             name: ENQUEUE_ORDER,
@@ -53,6 +57,10 @@ pub fn all() -> [QueueOrders; 5] {
         QueueOrders {
             name: WAITS_DURING_A_HANDLER,
             probe: |side| Ok(side.waits_during_a_handler()?.node(AT)),
+        },
+        QueueOrders {
+            name: BEHIND_A_HANDLER,
+            probe: |side| Ok(side.status_behind_a_handler()?.node(AT)),
         },
         QueueOrders {
             name: FAR_EVENT_VALUES,
