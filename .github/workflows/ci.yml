@@ -5,6 +5,12 @@ on:
     branches: [main, master]
   pull_request:
 
+# A push to master lets the run in progress end; GitHub keeps the newest waiting run alone, whose
+# commit holds the older ones'. A pull request's newer push cancels its older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 env:
   CARGO_TERM_COLOR: always
   # Fail the job on any rustc warning (unused imports, dead_code, etc.).
