@@ -300,15 +300,15 @@ fn descriptor_buffers(
             .copied()
             .flatten()
             .map_or(u64::MAX, u64::from);
-        let pointer = PointerType::new(
-            DataType::Struct,
-            BindingAccess::ReadOnly,
-            4,
-            stride,
-            false,
-            TypeDetail::Plain,
-        );
-        let buffer = BufferBinding::new(4, stride, DataType::Struct, None, Some(pointer));
+        let pointer = PointerBody {
+            element_type: DataType::Struct,
+            access: BindingAccess::ReadOnly,
+            alignment: 4,
+            data_size: stride,
+            element_is_argument_buffer: false,
+            element: TypeDetail::Plain,
+        };
+        let buffer = BufferBinding::new(4, stride, DataType::Struct, pointer, Vec::new());
         out.push(Binding::new(
             format!("{prefix}.{n}"),
             BindingType::Buffer,
@@ -588,7 +588,7 @@ impl ObjectPayloadBinding {
     }
 }
 
-/// `MTLBufferBinding`'s fields.
+/// `MTLBufferBinding`'s fields, and the struct types its pointer reaches.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -596,8 +596,8 @@ pub struct BufferBinding {
     pub(crate) alignment: u64,
     pub(crate) data_size: u64,
     pub(crate) data_type: DataType,
-    pub(crate) struct_type: Option<StructType>,
-    pub(crate) pointer_type: Option<PointerType>,
+    pub(crate) pointer: PointerBody,
+    pub(crate) structs: Vec<StructBody>,
 }
 
 impl BufferBinding {
@@ -605,15 +605,15 @@ impl BufferBinding {
         alignment: u64,
         data_size: u64,
         data_type: DataType,
-        struct_type: Option<StructType>,
-        pointer_type: Option<PointerType>,
+        pointer: PointerBody,
+        structs: Vec<StructBody>,
     ) -> BufferBinding {
         BufferBinding {
             alignment,
             data_size,
             data_type,
-            struct_type,
-            pointer_type,
+            pointer,
+            structs,
         }
     }
 
@@ -633,13 +633,23 @@ impl BufferBinding {
     }
 
     /// `bufferStructType`: the pointee's members, when it is a struct.
-    pub fn buffer_struct_type(&self) -> Option<&StructType> {
-        self.struct_type.as_ref()
+    pub fn buffer_struct_type(&self) -> Option<StructType<'_>> {
+        self.walk().struct_type(&self.pointer.element)
     }
 
     /// `bufferPointerType`: the buffer as a pointer (every buffer the function declares has one).
-    pub fn buffer_pointer_type(&self) -> Option<&PointerType> {
-        self.pointer_type.as_ref()
+    pub fn buffer_pointer_type(&self) -> Option<PointerType<'_>> {
+        Some(PointerType {
+            walk: self.walk(),
+            body: &self.pointer,
+        })
+    }
+
+    fn walk(&self) -> Walk<'_> {
+        Walk {
+            structs: &self.structs,
+            through: Vec::new(),
+        }
     }
 }
 
@@ -718,35 +728,19 @@ impl TextureBinding {
     }
 }
 
-/// `MTLStructType`: a struct's members in declaration order.
-#[non_exhaustive]
+/// A struct type of a buffer binding. The binding holds one of each struct its pointer reaches,
+/// and a type names one by its place among them, so a struct that points to its own type (a list,
+/// a tree) is one entry, which its own member names.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct StructType {
-    pub(crate) members: Vec<StructMember>,
+pub(crate) struct StructBody {
+    pub(crate) members: Vec<MemberBody>,
 }
 
-impl StructType {
-    pub(crate) fn new(members: Vec<StructMember>) -> StructType {
-        StructType { members }
-    }
-
-    /// `members`.
-    pub fn members(&self) -> &[StructMember] {
-        &self.members
-    }
-
-    /// `memberByName:`.
-    pub fn member_by_name(&self, name: &str) -> Option<&StructMember> {
-        self.members.iter().find(|m| m.name == name)
-    }
-}
-
-/// `MTLStructMember`.
-#[non_exhaustive]
+/// What a [`StructMember`] states.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct StructMember {
+pub(crate) struct MemberBody {
     pub(crate) name: String,
     pub(crate) offset: u64,
     pub(crate) data_type: DataType,
@@ -754,111 +748,10 @@ pub struct StructMember {
     pub(crate) detail: TypeDetail,
 }
 
-/// What an `MTLStructMember` or an `MTLArrayType`'s element is beyond its data type.
+/// What an [`ArrayType`] states.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub(crate) enum TypeDetail {
-    Plain,
-    Struct(StructType),
-    Array(Box<ArrayType>),
-    TextureReference(TextureReferenceType),
-    Pointer(Box<PointerType>),
-}
-
-impl StructMember {
-    pub(crate) fn new(
-        name: String,
-        offset: u64,
-        data_type: DataType,
-        argument_index: u32,
-        detail: TypeDetail,
-    ) -> StructMember {
-        StructMember {
-            name,
-            offset,
-            data_type,
-            argument_index,
-            detail,
-        }
-    }
-
-    /// `name`.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// `offset`: the member's byte offset in its struct.
-    pub fn offset(&self) -> u64 {
-        self.offset
-    }
-
-    /// `dataType`.
-    pub fn data_type(&self) -> DataType {
-        self.data_type
-    }
-
-    /// `argumentIndex`: an argument-buffer member's `[[id]]`, relative to the struct that holds
-    /// it; 0 outside argument buffers.
-    pub fn argument_index(&self) -> u32 {
-        self.argument_index
-    }
-
-    /// `structType`.
-    pub fn struct_type(&self) -> Option<&StructType> {
-        self.detail.struct_type()
-    }
-
-    /// `arrayType`.
-    pub fn array_type(&self) -> Option<&ArrayType> {
-        self.detail.array_type()
-    }
-
-    /// `textureReferenceType`.
-    pub fn texture_reference_type(&self) -> Option<&TextureReferenceType> {
-        self.detail.texture_reference_type()
-    }
-
-    /// `pointerType`.
-    pub fn pointer_type(&self) -> Option<&PointerType> {
-        self.detail.pointer_type()
-    }
-}
-
-impl TypeDetail {
-    fn struct_type(&self) -> Option<&StructType> {
-        match self {
-            TypeDetail::Struct(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    fn array_type(&self) -> Option<&ArrayType> {
-        match self {
-            TypeDetail::Array(a) => Some(a),
-            _ => None,
-        }
-    }
-
-    fn texture_reference_type(&self) -> Option<&TextureReferenceType> {
-        match self {
-            TypeDetail::TextureReference(t) => Some(t),
-            _ => None,
-        }
-    }
-
-    fn pointer_type(&self) -> Option<&PointerType> {
-        match self {
-            TypeDetail::Pointer(p) => Some(p),
-            _ => None,
-        }
-    }
-}
-
-/// `MTLArrayType`.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ArrayType {
+pub(crate) struct ArrayBody {
     pub(crate) element_type: DataType,
     pub(crate) array_length: u32,
     pub(crate) stride: u64,
@@ -866,70 +759,10 @@ pub struct ArrayType {
     pub(crate) element: TypeDetail,
 }
 
-impl ArrayType {
-    pub(crate) fn new(
-        element_type: DataType,
-        array_length: u32,
-        stride: u64,
-        argument_index_stride: u32,
-        element: TypeDetail,
-    ) -> ArrayType {
-        ArrayType {
-            element_type,
-            array_length,
-            stride,
-            argument_index_stride,
-            element,
-        }
-    }
-
-    /// `elementType`.
-    pub fn element_type(&self) -> DataType {
-        self.element_type
-    }
-
-    /// `arrayLength`.
-    pub fn array_length(&self) -> u32 {
-        self.array_length
-    }
-
-    /// `stride`: the bytes between elements (0 for an argument buffer's array of resources in a
-    /// pipeline's answer).
-    pub fn stride(&self) -> u64 {
-        self.stride
-    }
-
-    /// `argumentIndexStride`: the argument ids one element takes (0 outside argument buffers).
-    pub fn argument_index_stride(&self) -> u32 {
-        self.argument_index_stride
-    }
-
-    /// `elementStructType`.
-    pub fn element_struct_type(&self) -> Option<&StructType> {
-        self.element.struct_type()
-    }
-
-    /// `elementArrayType`.
-    pub fn element_array_type(&self) -> Option<&ArrayType> {
-        self.element.array_type()
-    }
-
-    /// `elementTextureReferenceType`.
-    pub fn element_texture_reference_type(&self) -> Option<&TextureReferenceType> {
-        self.element.texture_reference_type()
-    }
-
-    /// `elementPointerType`.
-    pub fn element_pointer_type(&self) -> Option<&PointerType> {
-        self.element.pointer_type()
-    }
-}
-
-/// `MTLPointerType`.
-#[non_exhaustive]
+/// What a [`PointerType`] states.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct PointerType {
+pub(crate) struct PointerBody {
     pub(crate) element_type: DataType,
     pub(crate) access: BindingAccess,
     pub(crate) alignment: u64,
@@ -938,58 +771,248 @@ pub struct PointerType {
     pub(crate) element: TypeDetail,
 }
 
-impl PointerType {
-    pub(crate) fn new(
-        element_type: DataType,
-        access: BindingAccess,
-        alignment: u64,
-        data_size: u64,
-        element_is_argument_buffer: bool,
-        element: TypeDetail,
-    ) -> PointerType {
-        PointerType {
-            element_type,
-            access,
-            alignment,
-            data_size,
-            element_is_argument_buffer,
-            element,
-        }
+/// What a struct member, an array's element or a pointer's is beyond its data type.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) enum TypeDetail {
+    Plain,
+    /// The binding's struct at this place.
+    Struct(u32),
+    Array(Box<ArrayBody>),
+    TextureReference(TextureReferenceType),
+    Pointer(Box<PointerBody>),
+}
+
+/// Where a walk of a binding's types stands: the binding's structs, and the places of the ones it
+/// came through, each once, the innermost last. A step to a struct it came through goes back to
+/// it, so the walk never holds more places than the binding has structs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Walk<'a> {
+    structs: &'a [StructBody],
+    through: Vec<u32>,
+}
+
+impl<'a> Walk<'a> {
+    fn came_through(&self, element: &TypeDetail) -> bool {
+        matches!(element, TypeDetail::Struct(at) if self.through.contains(at))
     }
 
+    fn struct_type(&self, detail: &TypeDetail) -> Option<StructType<'a>> {
+        let TypeDetail::Struct(at) = detail else {
+            return None;
+        };
+        let body = self.structs.get(*at as usize)?;
+        let mut through: Vec<u32> = (self.through.iter().copied())
+            .take_while(|before| before != at)
+            .collect();
+        through.push(*at);
+        let walk = Walk {
+            structs: self.structs,
+            through,
+        };
+        Some(StructType { walk, body })
+    }
+
+    fn array_type(&self, detail: &'a TypeDetail) -> Option<ArrayType<'a>> {
+        let TypeDetail::Array(body) = detail else {
+            return None;
+        };
+        let walk = self.clone();
+        Some(ArrayType { walk, body })
+    }
+
+    fn pointer_type(&self, detail: &'a TypeDetail) -> Option<PointerType<'a>> {
+        let TypeDetail::Pointer(body) = detail else {
+            return None;
+        };
+        let walk = self.clone();
+        Some(PointerType { walk, body })
+    }
+}
+
+impl TypeDetail {
+    fn texture_reference_type(&self) -> Option<&TextureReferenceType> {
+        match self {
+            TypeDetail::TextureReference(t) => Some(t),
+            _ => None,
+        }
+    }
+}
+
+/// `MTLStructType`: a struct's members in declaration order.
+///
+/// It borrows its [`BufferBinding`], as every type below it does. A struct that points to its own
+/// type, or to one that leads back to it, answers at every depth, as Metal's does, so a walk that
+/// follows [`PointerType::element_struct_type`] sets its own depth.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StructType<'a> {
+    walk: Walk<'a>,
+    body: &'a StructBody,
+}
+
+impl<'a> StructType<'a> {
+    /// `members`.
+    pub fn members(&self) -> impl ExactSizeIterator<Item = StructMember<'a>> + '_ {
+        self.body.members.iter().map(|body| StructMember {
+            walk: self.walk.clone(),
+            body,
+        })
+    }
+
+    /// `memberByName:`.
+    pub fn member_by_name(&self, name: &str) -> Option<StructMember<'a>> {
+        let body = self.body.members.iter().find(|m| m.name == name)?;
+        let walk = self.walk.clone();
+        Some(StructMember { walk, body })
+    }
+}
+
+/// `MTLStructMember`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StructMember<'a> {
+    walk: Walk<'a>,
+    body: &'a MemberBody,
+}
+
+impl<'a> StructMember<'a> {
+    /// `name`.
+    pub fn name(&self) -> &'a str {
+        &self.body.name
+    }
+
+    /// `offset`: the member's byte offset in its struct.
+    pub fn offset(&self) -> u64 {
+        self.body.offset
+    }
+
+    /// `dataType`.
+    pub fn data_type(&self) -> DataType {
+        self.body.data_type
+    }
+
+    /// `argumentIndex`: an argument-buffer member's `[[id]]`, relative to the struct that holds
+    /// it; 0 outside argument buffers.
+    pub fn argument_index(&self) -> u32 {
+        self.body.argument_index
+    }
+
+    /// `structType`.
+    pub fn struct_type(&self) -> Option<StructType<'a>> {
+        self.walk.struct_type(&self.body.detail)
+    }
+
+    /// `arrayType`.
+    pub fn array_type(&self) -> Option<ArrayType<'a>> {
+        self.walk.array_type(&self.body.detail)
+    }
+
+    /// `textureReferenceType`.
+    pub fn texture_reference_type(&self) -> Option<&'a TextureReferenceType> {
+        self.body.detail.texture_reference_type()
+    }
+
+    /// `pointerType`.
+    pub fn pointer_type(&self) -> Option<PointerType<'a>> {
+        self.walk.pointer_type(&self.body.detail)
+    }
+}
+
+/// `MTLArrayType`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ArrayType<'a> {
+    walk: Walk<'a>,
+    body: &'a ArrayBody,
+}
+
+impl<'a> ArrayType<'a> {
     /// `elementType`.
     pub fn element_type(&self) -> DataType {
-        self.element_type
+        self.body.element_type
+    }
+
+    /// `arrayLength`.
+    pub fn array_length(&self) -> u32 {
+        self.body.array_length
+    }
+
+    /// `stride`: the bytes between elements (0 for an argument buffer's array of resources in a
+    /// pipeline's answer).
+    pub fn stride(&self) -> u64 {
+        self.body.stride
+    }
+
+    /// `argumentIndexStride`: the argument ids one element takes (0 outside argument buffers).
+    pub fn argument_index_stride(&self) -> u32 {
+        self.body.argument_index_stride
+    }
+
+    /// `elementStructType`.
+    pub fn element_struct_type(&self) -> Option<StructType<'a>> {
+        self.walk.struct_type(&self.body.element)
+    }
+
+    /// `elementArrayType`.
+    pub fn element_array_type(&self) -> Option<ArrayType<'a>> {
+        self.walk.array_type(&self.body.element)
+    }
+
+    /// `elementTextureReferenceType`.
+    pub fn element_texture_reference_type(&self) -> Option<&'a TextureReferenceType> {
+        self.body.element.texture_reference_type()
+    }
+
+    /// `elementPointerType`.
+    pub fn element_pointer_type(&self) -> Option<PointerType<'a>> {
+        self.walk.pointer_type(&self.body.element)
+    }
+}
+
+/// `MTLPointerType`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PointerType<'a> {
+    walk: Walk<'a>,
+    body: &'a PointerBody,
+}
+
+impl<'a> PointerType<'a> {
+    /// `elementType`.
+    pub fn element_type(&self) -> DataType {
+        self.body.element_type
     }
 
     /// `access`.
     pub fn access(&self) -> BindingAccess {
-        self.access
+        self.body.access
     }
 
     /// `alignment`: the pointee's alignment.
     pub fn alignment(&self) -> u64 {
-        self.alignment
+        self.body.alignment
     }
 
     /// `dataSize`: the pointee's size.
     pub fn data_size(&self) -> u64 {
-        self.data_size
+        self.body.data_size
     }
 
-    /// `elementIsArgumentBuffer`.
+    /// `elementIsArgumentBuffer`. As Metal's, it is false for a pointer back to a struct the walk
+    /// came through to reach it, whose bytes are an argument buffer all the same.
     pub fn element_is_argument_buffer(&self) -> bool {
-        self.element_is_argument_buffer
+        self.body.element_is_argument_buffer && !self.walk.came_through(&self.body.element)
     }
 
     /// `elementStructType`.
-    pub fn element_struct_type(&self) -> Option<&StructType> {
-        self.element.struct_type()
+    pub fn element_struct_type(&self) -> Option<StructType<'a>> {
+        self.walk.struct_type(&self.body.element)
     }
 
     /// `elementArrayType`.
-    pub fn element_array_type(&self) -> Option<&ArrayType> {
-        self.element.array_type()
+    pub fn element_array_type(&self) -> Option<ArrayType<'a>> {
+        self.walk.array_type(&self.body.element)
     }
 }
 

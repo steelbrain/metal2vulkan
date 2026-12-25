@@ -338,10 +338,10 @@ fn binding_facts(binding: &reflection::Binding) -> BindingFacts {
             data_type: buffer.buffer_data_type(),
             struct_type: buffer
                 .buffer_struct_type()
-                .map(|held| struct_facts(held, DEPTH)),
+                .map(|held| struct_facts(&held, DEPTH)),
             pointer_type: buffer
                 .buffer_pointer_type()
-                .map(|pointer| pointer_facts(pointer, DEPTH)),
+                .map(|pointer| pointer_facts(&pointer, DEPTH)),
         }),
         threadgroup: binding.threadgroup().map(|threadgroup| ThreadgroupFacts {
             alignment: threadgroup.threadgroup_memory_alignment(),
@@ -372,21 +372,20 @@ fn stage_bindings(held: &reflection::RenderPipelineReflection) -> StageBindings 
 }
 
 /// The members of a struct type, and whether `member_by_name` finds each of them.
-fn struct_facts(held: &reflection::StructType, depth: u32) -> StructFacts {
+fn struct_facts(held: &reflection::StructType<'_>, depth: u32) -> StructFacts {
     StructFacts {
         members: held
             .members()
-            .iter()
-            .map(|member| member_facts(member, depth))
+            .map(|member| member_facts(&member, depth))
             .collect(),
-        found_by_name: held.members().iter().all(|member| {
+        found_by_name: held.members().all(|member| {
             held.member_by_name(member.name())
                 .is_some_and(|found| found.name() == member.name())
         }),
     }
 }
 
-fn member_facts(member: &reflection::StructMember, depth: u32) -> MemberFacts {
+fn member_facts(member: &reflection::StructMember<'_>, depth: u32) -> MemberFacts {
     MemberFacts {
         name: member.name().to_owned(),
         offset: member.offset(),
@@ -407,17 +406,17 @@ fn member_facts(member: &reflection::StructMember, depth: u32) -> MemberFacts {
 
 /// Which of the four type getters answered, in the order Metal declares them.
 fn type_facts(
-    held_struct: Option<&reflection::StructType>,
-    held_array: Option<&reflection::ArrayType>,
+    held_struct: Option<reflection::StructType<'_>>,
+    held_array: Option<reflection::ArrayType<'_>>,
     held_reference: Option<&reflection::TextureReferenceType>,
-    held_pointer: Option<&reflection::PointerType>,
+    held_pointer: Option<reflection::PointerType<'_>>,
     depth: u32,
 ) -> TypeFacts {
     if let Some(held) = held_struct {
-        return TypeFacts::Struct(struct_facts(held, depth));
+        return TypeFacts::Struct(struct_facts(&held, depth));
     }
     if let Some(held) = held_array {
-        return TypeFacts::Array(Box::new(array_facts(held, depth)));
+        return TypeFacts::Array(Box::new(array_facts(&held, depth)));
     }
     if let Some(held) = held_reference {
         return TypeFacts::TextureReference(ReferenceFacts {
@@ -428,12 +427,12 @@ fn type_facts(
         });
     }
     if let Some(held) = held_pointer {
-        return TypeFacts::Pointer(Box::new(pointer_facts(held, depth)));
+        return TypeFacts::Pointer(Box::new(pointer_facts(&held, depth)));
     }
     TypeFacts::Plain
 }
 
-fn array_facts(held: &reflection::ArrayType, depth: u32) -> ArrayFacts {
+fn array_facts(held: &reflection::ArrayType<'_>, depth: u32) -> ArrayFacts {
     ArrayFacts {
         element_type: held.element_type(),
         array_length: held.array_length(),
@@ -452,7 +451,7 @@ fn array_facts(held: &reflection::ArrayType, depth: u32) -> ArrayFacts {
     }
 }
 
-fn pointer_facts(held: &reflection::PointerType, depth: u32) -> PointerFacts {
+fn pointer_facts(held: &reflection::PointerType<'_>, depth: u32) -> PointerFacts {
     PointerFacts {
         element_type: held.element_type(),
         access: held.access(),

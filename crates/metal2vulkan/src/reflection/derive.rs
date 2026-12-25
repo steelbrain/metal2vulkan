@@ -4,10 +4,10 @@
 
 use super::types::{array_element, data_type, pointee_type, texture, NO_POINTEE};
 use super::{
-    ArrayType, Binding, BindingKind, BufferBinding, ObjectPayloadBinding, PointerType,
-    StructMember, StructType, TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail,
+    ArrayBody, Binding, BindingKind, BufferBinding, MemberBody, ObjectPayloadBinding, PointerBody,
+    StructBody, TextureBinding, TextureReferenceType, ThreadgroupBinding, TypeDetail,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{
     AbiInt, AccelerationStructureKind, Access, AirAbi, ArgTypeInfo, BufferArg, EntryPoint,
@@ -241,6 +241,27 @@ pub(crate) fn read_attributes(ep: &EntryPoint) -> Result<BTreeSet<u32>, Error> {
     Ok(out)
 }
 
+/// The structs a binding's pointer reaches: each layout once inside an argument buffer and once
+/// outside one, at its place among the binding's structs.
+#[derive(Default)]
+struct Reached {
+    list: Vec<(StructRef, bool)>,
+    places: BTreeMap<(StructRef, bool), u32>,
+}
+
+impl Reached {
+    /// The struct type of layout `r`, inside an argument buffer when `argument_buffer`.
+    fn place(&mut self, r: StructRef, argument_buffer: bool) -> TypeDetail {
+        let key = (r, argument_buffer);
+        let next = u32::try_from(self.list.len()).unwrap_or(u32::MAX);
+        let at = *self.places.entry(key).or_insert(next);
+        if at == next {
+            self.list.push(key);
+        }
+        TypeDetail::Struct(at)
+    }
+}
+
 struct Cx<'a> {
     ep: &'a EntryPoint,
     structs: &'a [StructInfo],
@@ -444,23 +465,25 @@ impl Cx<'_> {
     ) -> Result<BufferBinding, Error> {
         let (size, natural) = self.size_align(arg, ty)?;
         let align = pointer_align(b.space, natural);
-        let (data_type, detail) = self.pointee(arg, ty, b.layout, argument_buffer)?;
-        let struct_type = detail.struct_type().cloned();
-        let pointer = PointerType::new(
-            data_type,
-            binding_access(b.access),
-            align,
-            size,
-            argument_buffer,
-            detail,
-        );
-        Ok(BufferBinding::new(
-            align,
-            size,
-            data_type,
-            struct_type,
-            Some(pointer),
-        ))
+        let mut reached = Reached::default();
+        let (data_type, element) =
+            self.pointee(arg, ty, b.layout, argument_buffer, &mut reached)?;
+        let pointer = PointerBody {
+            element_type: data_type,
+            access: binding_access(b.access),
+            alignment: align,
+            data_size: size,
+            element_is_argument_buffer: argument_buffer,
+            element,
+        };
+        // A struct's members name the structs below it, which join the list behind it: each is
+        // built once, however many members lead to it, so a struct that points to its own type
+        // ends the walk.
+        let mut structs = Vec::new();
+        while let Some(&(r, argument_buffer)) = reached.list.get(structs.len()) {
+            structs.push(self.struct_body(arg, r, argument_buffer, &mut reached)?);
+        }
+        Ok(BufferBinding::new(align, size, data_type, pointer, structs))
     }
 
     /// A pointee's data type and, for a struct, its members (an argument buffer's when
@@ -471,12 +494,10 @@ impl Cx<'_> {
         ty: &ArgTypeInfo,
         layout: Option<StructRef>,
         argument_buffer: bool,
+        reached: &mut Reached,
     ) -> Result<(DataType, TypeDetail), Error> {
         match layout {
-            Some(r) => Ok((
-                DataType::Struct,
-                TypeDetail::Struct(self.struct_type(arg, r, argument_buffer)?),
-            )),
+            Some(r) => Ok((DataType::Struct, reached.place(r, argument_buffer))),
             None => {
                 let name = self.type_name(arg, ty)?;
                 let dt =
@@ -493,19 +514,20 @@ impl Cx<'_> {
     }
 
     /// The `MTLStructType` of layout `r`, reached through parameter `arg`, inside an argument
-    /// buffer when `argument_buffer`.
-    fn struct_type(
+    /// buffer when `argument_buffer`; the structs its members name join `reached`.
+    fn struct_body(
         &self,
         arg: u32,
         r: StructRef,
         argument_buffer: bool,
-    ) -> Result<StructType, Error> {
+        reached: &mut Reached,
+    ) -> Result<StructBody, Error> {
         let info = self.layout(arg, r)?;
         let mut members = Vec::with_capacity(info.members.len());
         for m in &info.members {
-            members.push(self.member(arg, m, argument_buffer)?);
+            members.push(self.member(arg, m, argument_buffer, reached)?);
         }
-        Ok(StructType::new(members))
+        Ok(StructBody { members })
     }
 
     /// The argument ids one element of layout `r` takes: one past its last member's.
@@ -540,7 +562,13 @@ impl Cx<'_> {
 
     /// One `MTLStructMember` of a layout reached through parameter `arg`, an argument buffer's
     /// when `argument_buffer`.
-    fn member(&self, arg: u32, m: &Member, argument_buffer: bool) -> Result<StructMember, Error> {
+    fn member(
+        &self,
+        arg: u32,
+        m: &Member,
+        argument_buffer: bool,
+        reached: &mut Reached,
+    ) -> Result<MemberBody, Error> {
         let name = m.name.to_string();
         let offset = u64::from(m.offset);
         let type_name = m.type_name.to_string();
@@ -553,22 +581,31 @@ impl Cx<'_> {
             MemberKind::Plain if argument_buffer => Err(gap()),
             MemberKind::Plain => {
                 let (dt, detail) = match m.layout {
-                    Some(r) => (
-                        DataType::Struct,
-                        TypeDetail::Struct(self.struct_type(arg, r, false)?),
-                    ),
+                    Some(r) => (DataType::Struct, reached.place(r, false)),
                     None => (data_type(&type_name).ok_or_else(gap)?, TypeDetail::Plain),
                 };
                 let (dt, detail) = array_of(m, dt, detail, 0, u64::from(m.size));
-                Ok(StructMember::new(name, offset, dt, 0, detail))
+                Ok(MemberBody {
+                    name,
+                    offset,
+                    data_type: dt,
+                    argument_index: 0,
+                    detail,
+                })
             }
             MemberKind::IndirectStruct { first_id } => {
                 let r = m.layout.ok_or_else(gap)?;
-                let detail = TypeDetail::Struct(self.struct_type(arg, r, argument_buffer)?);
+                let detail = reached.place(r, argument_buffer);
                 let per = self.id_span(arg, r)?;
                 let stride = self.struct_array_stride(arg, r, u64::from(m.size))?;
                 let (dt, detail) = array_of(m, DataType::Struct, detail, per, stride);
-                Ok(StructMember::new(name, offset, dt, *first_id, detail))
+                Ok(MemberBody {
+                    name,
+                    offset,
+                    data_type: dt,
+                    argument_index: *first_id,
+                    detail,
+                })
             }
             MemberKind::Indirect(ia) => {
                 let (first, ids) = self.member_ids(arg, m, &ia.role)?;
@@ -592,15 +629,16 @@ impl Cx<'_> {
                         let nested = matches!(ia.role, ParamRole::ArgumentBuffer(_));
                         let (size, natural) = self.size_align(arg, &ia.ty)?;
                         let align = pointer_align(b.space, natural);
-                        let (pointee, detail) = self.pointee(arg, &ia.ty, b.layout, nested)?;
-                        let pointer = PointerType::new(
-                            pointee,
-                            binding_access(b.access),
-                            align,
-                            size,
-                            nested,
-                            detail,
-                        );
+                        let (pointee, detail) =
+                            self.pointee(arg, &ia.ty, b.layout, nested, reached)?;
+                        let pointer = PointerBody {
+                            element_type: pointee,
+                            access: binding_access(b.access),
+                            alignment: align,
+                            data_size: size,
+                            element_is_argument_buffer: nested,
+                            element: detail,
+                        };
                         (DataType::Pointer, TypeDetail::Pointer(Box::new(pointer)))
                     }
                     ParamRole::IndirectConstant { .. } => {
@@ -656,12 +694,24 @@ impl Cx<'_> {
                 let (dt, detail) = if m.array_len > 0 {
                     array_of(m, dt, detail, 1, stride)
                 } else if type_name.starts_with("array<") {
-                    let array = ArrayType::new(dt, ids, stride, 1, detail);
+                    let array = ArrayBody {
+                        element_type: dt,
+                        array_length: ids,
+                        stride,
+                        argument_index_stride: 1,
+                        element: detail,
+                    };
                     (DataType::Array, TypeDetail::Array(Box::new(array)))
                 } else {
                     (dt, detail)
                 };
-                Ok(StructMember::new(name, offset, dt, first, detail))
+                Ok(MemberBody {
+                    name,
+                    offset,
+                    data_type: dt,
+                    argument_index: first,
+                    detail,
+                })
             }
         }
     }
@@ -723,7 +773,13 @@ fn array_of(
     if m.array_len == 0 {
         return (dt, detail);
     }
-    let array = ArrayType::new(dt, m.array_len, stride, ids_per_element, detail);
+    let array = ArrayBody {
+        element_type: dt,
+        array_length: m.array_len,
+        stride,
+        argument_index_stride: ids_per_element,
+        element: detail,
+    };
     (DataType::Array, TypeDetail::Array(Box::new(array)))
 }
 

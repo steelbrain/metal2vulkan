@@ -597,6 +597,13 @@ for info in sampling.functions() {
   `Unsupported(Feature::Reflection)`.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
+- A struct that points to its own type, or to one that leads back to it (a list, a tree), answers
+  at every depth, as Metal's `MTLStructType` does: a type borrows its binding, which holds each
+  struct once, and a program that follows the pointers sets its own depth.
+  `element_is_argument_buffer` is false for a pointer that leads back to a struct the walk came
+  through, as Metal answers. A binding's `serde` form names such a struct by its place in the
+  binding's list (`structs`), so it has an end too. A struct that holds itself by value is no
+  layout, and metadata that states one is `AbiError::BadValue`.
 - **Known gap: one member without a described type takes the whole reflection with it.** Where an
   argument buffer holds a member to which AIR gives no argument index, the answer for the function
   and for every pipeline made of it is `Unsupported(Feature::Reflection)`, naming the member's type:
@@ -605,7 +612,9 @@ for info in sampling.functions() {
   where a function constant computes an argument's index; the pipeline's answer gives that one.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
-  its length, alignment, and each argument's offset and type by `[[id(n)]]`.
+  its length, alignment, and each argument's offset and type by `[[id(n)]]`. A pointer to an
+  argument buffer has that buffer's layout, but for one that leads back to a struct it was reached
+  through, for which Metal makes no nested encoder either.
   `ArgumentBufferLayout::from_descriptors` gives the layout `newArgumentEncoderWithArguments:`
   makes of a list of `ArgumentDescriptor`s. Each argument is 8 bytes: a buffer's address plus
   offset, or a resource ID.

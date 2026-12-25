@@ -251,7 +251,8 @@ fn an_array_of_structs_of_resource_structs_has_a_stride_in_the_library_alone() {
             .and_then(Binding::buffer)
             .and_then(|b| b.buffer_struct_type())
             .expect("a7's struct");
-        let array = a7.members()[0].array_type().expect("an array");
+        let array = (a7.members().next()).and_then(|m| m.array_type());
+        let array = array.expect("an array");
         assert_eq!((array.array_length(), array.stride()), (2, stride));
     }
 }

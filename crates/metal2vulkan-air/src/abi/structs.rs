@@ -7,10 +7,16 @@
 //! and shared by reference, so a layout reachable along many paths costs one decode, and layouts
 //! whose members decode alike are one entry, however the module spells their nodes and the struct
 //! types that hold them (a typed and an opaque spelling of one module decode the same table); a layout
-//! that contains itself is `BadValue`, and one nested deeper than [`Limit::LayoutNesting`] is
+//! that holds itself by value is `BadValue`, and one nested deeper than [`Limit::LayoutNesting`] is
 //! refused. The decoder walks nested layouts with an explicit stack (a layout's members are read
 //! first, then the layouts they name are decoded, then the layout is built), so its host stack
 //! use is the same at every depth.
+//!
+//! A pointer member may lead back to a layout that is still being decoded: a struct that points to
+//! its own type, or to one that points back to it (a list, a tree). Such a layout takes its place
+//! in the table before it is built, so [`AirAbi::structs`] is a graph, with cycles only through
+//! pointer members: a walk that follows pointers keeps the layouts it has seen, and one that
+//! follows members by value alone ends.
 //!
 //! [`AirAbi::structs`]: super::AirAbi::structs
 
@@ -52,6 +58,8 @@ pub(super) struct Structs {
     /// What each layout of `list` holds.
     held: Vec<Held>,
     memo: BTreeMap<LayoutKey, StructRef>,
+    /// The places of layouts still being decoded that a pointer member led back to.
+    places: BTreeMap<LayoutKey, StructRef>,
     /// Each built layout of `list` by the hash of its members: a layout whose members equal an
     /// earlier one's is that layout. Two keys of `memo` can decode alike (one layout node held by
     /// two struct types, or two nodes a spelling does not unique), and the table depends only on
@@ -76,11 +84,21 @@ struct Frame {
     members: Vec<Read>,
     /// The layout nodes the members name, in the order the members name them, each with the
     /// struct type whose fields its members describe.
-    nested: Vec<(LayoutKey, Site)>,
+    nested: Vec<Nested>,
     /// How many of `nested` are decoded.
     done: usize,
     /// The greatest height of a decoded nested layout.
     height: u32,
+    /// Whether a pointer member names it, rather than one that holds it.
+    pointed: bool,
+}
+
+/// A layout node a member names.
+struct Nested {
+    key: LayoutKey,
+    site: Site,
+    /// Whether the member is a pointer to it, rather than holding it.
+    pointed: bool,
 }
 
 /// One member as read, before its nested layouts are decoded.
@@ -121,17 +139,28 @@ impl Structs {
         if let Some(&r) = cx.structs.memo.get(&key) {
             return Ok(r);
         }
-        let mut stack = Vec::new();
-        open(cx, &mut stack, key, site)?;
+        let first = cx.structs.list.len();
+        let mut led_back = false;
+        let mut stack: Vec<Frame> = Vec::new();
+        open(cx, &mut stack, key, site, false)?;
         let mut last = None;
-        while let Some(top) = stack.last_mut() {
-            if let Some((child, child_site)) = top.nested.get(top.done) {
-                if let Some(&r) = cx.structs.memo.get(child) {
+        while let Some(at) = stack.len().checked_sub(1) {
+            let Some(top) = stack.get_mut(at) else { break };
+            if let Some(child) = top.nested.get(top.done) {
+                if let Some(&r) = cx.structs.memo.get(&child.key) {
                     top.height = top.height.max(cx.structs.held(r).height);
                     top.done += 1;
                 } else {
-                    let (child, child_site) = (*child, child_site.clone());
-                    open(cx, &mut stack, child, &child_site)?;
+                    let (key, child_site, pointed) = (child.key, child.site.clone(), child.pointed);
+                    if let Some(from) = stack.iter().position(|frame| frame.key == key) {
+                        place(cx, &stack, from, pointed, &child_site)?;
+                        led_back = true;
+                        if let Some(top) = stack.get_mut(at) {
+                            top.done += 1;
+                        }
+                    } else {
+                        open(cx, &mut stack, key, &child_site, pointed)?;
+                    }
                 }
                 continue;
             }
@@ -143,6 +172,9 @@ impl Structs {
                 parent.done += 1;
             }
             last = Some(r);
+        }
+        if led_back {
+            ends_by_value(cx, first, site)?;
         }
         // `open` pushed a frame, and the last frame popped is the one for `id`.
         last.ok_or_else(|| crate::error::invariant("layout decode finished no frame"))
@@ -159,20 +191,107 @@ impl Structs {
     }
 }
 
-/// Start decoding layout `id` on top of `stack`: refuse a layout that contains itself or one
-/// nested past the cap, then read its members.
+/// The place in the table of the layout of frame `from` of `stack`, which the top frame's member
+/// leads back to, `pointed` where that member is a pointer: refused where every step from the
+/// frame back to it is by value, a struct that would hold itself.
+fn place(
+    cx: &mut Cx<'_, '_>,
+    stack: &[Frame],
+    from: usize,
+    pointed: bool,
+    site: &Site,
+) -> Result<(), Error> {
+    let key = Some(Key::StructTypeInfo.name());
+    let between = stack.get(from + 1..).unwrap_or(&[]);
+    let Some(frame) = stack.get(from) else {
+        return Err(crate::error::invariant("a layout frame off the stack"));
+    };
+    if !pointed && !between.iter().any(|frame| frame.pointed) {
+        return Err(site.err(AbiError::BadValue, key));
+    }
+    if cx.structs.places.contains_key(&frame.key) {
+        return Ok(());
+    }
+    let r = u32::try_from(cx.structs.list.len())
+        .map(StructRef)
+        .map_err(|_| site.err(AbiError::BadValue, key))?;
+    cx.meter.reserve(&mut cx.structs.list, 1)?;
+    cx.meter.reserve(&mut cx.structs.held, 1)?;
+    cx.structs.list.push(StructInfo {
+        members: Vec::new(),
+    });
+    // The steps from the frame up to the first pointer are by value, so it holds that pointer.
+    cx.structs.held.push(Held {
+        height: 0,
+        indirect: true,
+    });
+    cx.meter.charge(MEMO_ENTRY)?;
+    cx.structs.places.insert(frame.key, r);
+    Ok(())
+}
+
+/// Refuse a table whose layouts from place `first` on hold one another by value without an end.
+/// [`place`] refuses the ring it closes with members that hold; a ring closed by a pointer can
+/// hide a second one, whose members lead to layouts already built. Layouts before `first` name none
+/// from it on.
+fn ends_by_value(cx: &mut Cx<'_, '_>, first: usize, site: &Site) -> Result<(), Error> {
+    /// Where the walk stands with a layout.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Walk {
+        New,
+        Open,
+        Done,
+    }
+    let count = cx.structs.list.len().saturating_sub(first);
+    let bytes =
+        count.saturating_mul(std::mem::size_of::<Walk>() + 2 * std::mem::size_of::<usize>());
+    // The walk's stack holds each layout once at most.
+    cx.meter.charge(bytes)?;
+    let mut walk = vec![Walk::New; count];
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(count);
+    for root in 0..count {
+        if walk.get(root) != Some(&Walk::New) {
+            continue;
+        }
+        stack.push((root, 0));
+        while let Some((at, member)) = stack.pop() {
+            cx.meter.tick(1)?;
+            let info = cx.structs.list.get(first + at);
+            let Some(held) = info.and_then(|info| info.members.get(member)) else {
+                if let Some(state) = walk.get_mut(at) {
+                    *state = Walk::Done;
+                }
+                continue;
+            };
+            if let Some(state) = walk.get_mut(at) {
+                *state = Walk::Open;
+            }
+            stack.push((at, member + 1));
+            let below = held.layout.and_then(|r| (r.0 as usize).checked_sub(first));
+            match below.and_then(|below| Some((below, *walk.get(below)?))) {
+                Some((_, Walk::Open)) => {
+                    return Err(site.err(AbiError::BadValue, Some(Key::StructTypeInfo.name())))
+                }
+                Some((below, Walk::New)) => stack.push((below, 0)),
+                Some((_, Walk::Done)) | None => {}
+            }
+        }
+    }
+    cx.meter.release(bytes);
+    Ok(())
+}
+
+/// Start decoding layout `layout`, which is not on `stack`, on top of it: refuse one nested past
+/// the cap, then read its members.
 fn open(
     cx: &mut Cx<'_, '_>,
     stack: &mut Vec<Frame>,
     layout: LayoutKey,
     site: &Site,
+    pointed: bool,
 ) -> Result<(), Error> {
-    let key = Some(Key::StructTypeInfo.name());
-    if stack.iter().any(|frame| frame.key == layout) {
-        return Err(site.err(AbiError::BadValue, key));
-    }
     cx.meter.cap(Limit::LayoutNesting, stack.len() as u64 + 1)?;
-    let frame = read(cx, layout, site)?;
+    let frame = read(cx, layout, site, pointed)?;
     // Charged per push and released per pop ([`FRAME`]): the stack's charge is its depth.
     cx.meter.reserve(stack, 1)?;
     stack.push(frame);
@@ -188,15 +307,14 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
     // The frame's lists were charged per element; the built members replace them.
     cx.meter.release(
         std::mem::size_of::<Read>().saturating_mul(frame.members.len())
-            + std::mem::size_of::<(LayoutKey, Site)>().saturating_mul(frame.nested.len()),
+            + std::mem::size_of::<Nested>().saturating_mul(frame.nested.len()),
     );
     let mut members = Vec::new();
     cx.meter.reserve_exact(&mut members, frame.members.len())?;
     for read in frame.members {
         let decoded = |cx: &Cx<'_, '_>, id: LayoutKey| {
-            cx.structs
-                .memo
-                .get(&id)
+            (cx.structs.memo.get(&id))
+                .or_else(|| cx.structs.places.get(&id))
                 .copied()
                 .ok_or_else(|| site.err(AbiError::BadValue, key))
         };
@@ -231,6 +349,19 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
         });
     }
     let info = StructInfo { members };
+    if let Some(r) = cx.structs.places.remove(&frame.key) {
+        // A pointer led back to it, so its place is taken: it is an entry of its own, whatever
+        // layout it equals.
+        let slot =
+            (cx.structs.list.get_mut(r.0 as usize)).zip(cx.structs.held.get_mut(r.0 as usize));
+        let Some((built, held)) = slot else {
+            return Err(crate::error::invariant("a layout's place off the table"));
+        };
+        *built = info;
+        held.height = height;
+        cx.structs.memo.insert(frame.key, r);
+        return Ok((r, height));
+    }
     let mut hasher = DefaultHasher::new();
     info.hash(&mut hasher);
     let hash = hasher.finish();
@@ -268,7 +399,12 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
 
 /// Read the members of a layout, noting the layout nodes they name and, for each member, what
 /// the holding struct's field at its offset says about its address space.
-fn read(cx: &mut Cx<'_, '_>, layout: LayoutKey, site: &Site) -> Result<Frame, Error> {
+fn read(
+    cx: &mut Cx<'_, '_>,
+    layout: LayoutKey,
+    site: &Site,
+    pointed: bool,
+) -> Result<Frame, Error> {
     let m = cx.m;
     let (id, holder) = layout;
     let mut ops = Ops::node(m, id, site.clone())?;
@@ -295,7 +431,11 @@ fn read(cx: &mut Cx<'_, '_>, layout: LayoutKey, site: &Site) -> Result<Frame, Er
         let layout = nested_node.map(|child| (child, field));
         if let Some(child) = layout {
             cx.meter.reserve(&mut nested, 1)?;
-            nested.push((child, site.clone()));
+            nested.push(Nested {
+                key: child,
+                site: site.clone(),
+                pointed: false,
+            });
         }
         let type_name = ops.diag(key, cx.meter)?;
         let raw = ops.string(key)?;
@@ -319,7 +459,11 @@ fn read(cx: &mut Cx<'_, '_>, layout: LayoutKey, site: &Site) -> Result<Frame, Er
         if let ReadKind::Indirect(node) = &member.kind {
             for child in node.nested() {
                 cx.meter.reserve(&mut nested, 1)?;
-                nested.push(((child, field), node.site().clone()));
+                nested.push(Nested {
+                    key: (child, field),
+                    site: node.site().clone(),
+                    pointed: node.points(),
+                });
             }
         }
         cx.meter.reserve(&mut members, 1)?;
@@ -332,6 +476,7 @@ fn read(cx: &mut Cx<'_, '_>, layout: LayoutKey, site: &Site) -> Result<Frame, Er
         nested,
         done: 0,
         height: 0,
+        pointed,
     })
 }
 

@@ -22,7 +22,9 @@
 //!   the span being one past the struct's highest index (an M3 Max and an M4 agree, probes). A
 //!   pointer to a struct that holds arguments is a nested argument buffer
 //!   (`newArgumentEncoderForBufferAtIndex:`), with the pointee's layout; a pointer to any other
-//!   struct is a plain buffer, for which Metal answers no nested encoder.
+//!   struct is a plain buffer, for which Metal answers no nested encoder. Nor does it for a
+//!   pointer back to a struct that holds it, of its own type or through others (a list, a tree;
+//!   an M3 Max, the conformance suite's `self_pointing_types` probe), so a layout ends there.
 //! - **Argument descriptors** (`newArgumentEncoderWithArguments:`,
 //!   [`ArgumentBufferLayout::from_descriptors`]): the descriptors in the order given (not by
 //!   index), each at the next offset its type's alignment allows, as a C struct of MSL types. A
@@ -101,7 +103,8 @@ pub struct ArgumentMember {
     pub size: u64,
     pub ty: ArgumentType,
     /// For a [`ArgumentType::Buffer`] that points to an argument buffer, that buffer's layout
-    /// (`newArgumentEncoderForBufferAtIndex:`); for a [`ArgumentType::Struct`], one element's
+    /// (`newArgumentEncoderForBufferAtIndex:`), but none for one that points back to a struct this
+    /// layout was reached through, as Metal answers no encoder there; for a [`ArgumentType::Struct`], one element's
     /// members, at indices and offsets from the element's (its `encoded_length` the element's
     /// size, its `alignment` 1: Metal makes no encoder for it). `None` otherwise.
     pub layout: Option<Arc<ArgumentBufferLayout>>,
@@ -445,21 +448,48 @@ struct Builder<'a, 'm> {
     meter: &'m mut Meter,
     /// The layouts built so far, by struct and the encoder's length and alignment (a nested
     /// argument buffer) or element size (a struct member).
+    /// Only a layout none of whose pointers led back is kept: such a struct is in no cycle, so it
+    /// has the same layout wherever it is reached.
     built: BTreeMap<(u32, u64, u64), Arc<ArgumentBufferLayout>>,
+    /// The structs whose layouts are being built, the innermost last.
+    path: Vec<StructRef>,
+    /// The pointers that led back to a struct of `path`.
+    led_back: u64,
 }
 
-/// One layout the builder walks: a struct, at its nesting depth.
+/// What the builder makes of a struct.
 type Built = Result<Arc<ArgumentBufferLayout>, Result<ArgumentLayoutError, NeedsSpecialization>>;
 
 impl Builder<'_, '_> {
     /// The layout of struct `r` as an argument buffer of `length` bytes aligned to `alignment`
     /// (or, with `alignment` 1, a struct member's element of `length` bytes).
-    fn layout(&mut self, r: StructRef, length: u64, alignment: u64, depth: u64) -> Built {
+    fn layout(&mut self, r: StructRef, length: u64, alignment: u64) -> Built {
         if let Some(built) = self.built.get(&(r.0, length, alignment)) {
             return Ok(built.clone());
         }
+        let before = self.led_back;
+        self.path.push(r);
+        let members = self.members(r, length)?;
+        self.path.pop();
+        let built = Arc::new(ArgumentBufferLayout {
+            encoded_length: length,
+            alignment,
+            members,
+        });
+        if self.led_back == before {
+            self.built.insert((r.0, length, alignment), built.clone());
+        }
+        Ok(built)
+    }
+
+    /// The members of struct `r`, the innermost of the path, in a layout of `length` bytes.
+    fn members(
+        &mut self,
+        r: StructRef,
+        length: u64,
+    ) -> Result<Vec<ArgumentMember>, Result<ArgumentLayoutError, NeedsSpecialization>> {
         self.meter
-            .cap(Limit::LayoutNesting, depth)
+            .cap(Limit::LayoutNesting, self.path.len() as u64)
             .map_err(|e| Ok(ArgumentLayoutError::Compile(e.into())))?;
         let info = self
             .structs
@@ -486,6 +516,10 @@ impl Builder<'_, '_> {
                     }
                     let nested = match &arg.role {
                         ParamRole::ArgumentBuffer(b) => match b.layout {
+                            Some(inner) if self.path.contains(&inner) => {
+                                self.led_back += 1;
+                                None
+                            }
                             Some(inner) => {
                                 let ArgTypeInfo {
                                     size: Some(length),
@@ -495,12 +529,7 @@ impl Builder<'_, '_> {
                                 else {
                                     return Err(Ok(mismatch()));
                                 };
-                                Some(self.layout(
-                                    inner,
-                                    u64::from(length),
-                                    u64::from(alignment),
-                                    depth + 1,
-                                )?)
+                                Some(self.layout(inner, u64::from(length), u64::from(alignment))?)
                             }
                             None => None,
                         },
@@ -519,7 +548,7 @@ impl Builder<'_, '_> {
                 }
                 MemberKind::IndirectStruct { first_id } => {
                     let inner = member.layout.ok_or_else(|| Ok(mismatch()))?;
-                    let element = self.layout(inner, size, 1, depth + 1)?;
+                    let element = self.layout(inner, size, 1)?;
                     ArgumentMember {
                         id: *first_id,
                         count: outer,
@@ -536,7 +565,7 @@ impl Builder<'_, '_> {
                 // an array of structs ids per element).
                 MemberKind::Plain => match member.layout {
                     Some(inner) => {
-                        let element = self.layout(inner, size, 1, depth + 1)?;
+                        let element = self.layout(inner, size, 1)?;
                         if element.members.is_empty() {
                             continue;
                         }
@@ -570,13 +599,7 @@ impl Builder<'_, '_> {
                 .map_err(|e| Ok(ArgumentLayoutError::Compile(e.into())))?;
             members.push(pushed);
         }
-        let built = Arc::new(ArgumentBufferLayout {
-            encoded_length: length,
-            alignment,
-            members,
-        });
-        self.built.insert((r.0, length, alignment), built.clone());
-        Ok(built)
+        Ok(members)
     }
 }
 
@@ -620,8 +643,10 @@ pub(crate) fn entry_layout(
         structs,
         meter,
         built: BTreeMap::new(),
+        path: Vec::new(),
+        led_back: 0,
     };
-    match builder.layout(r, u64::from(length), u64::from(alignment), 1) {
+    match builder.layout(r, u64::from(length), u64::from(alignment)) {
         Ok(layout) => EntryLayout::Done(Ok(Arc::unwrap_or_clone(layout))),
         Err(Ok(error)) => EntryLayout::Done(Err(error)),
         Err(Err(NeedsSpecialization)) => EntryLayout::Specialize,

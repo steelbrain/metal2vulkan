@@ -4,6 +4,7 @@
 //! on an M3 Max and an M4), rendered in the probe's format.
 
 mod encoder;
+mod self_pointing;
 
 use std::collections::BTreeMap;
 
@@ -197,11 +198,13 @@ fn binding(b: &Binding) -> String {
         p.push(format!("bufferDataType={}", x.buffer_data_type().as_raw()));
         p.push(format!(
             "bufferStructType={}",
-            x.buffer_struct_type().map_or("nil".to_owned(), structure)
+            x.buffer_struct_type()
+                .map_or("nil".to_owned(), |s| structure(&s))
         ));
         p.push(format!(
             "bufferPointerType={}",
-            x.buffer_pointer_type().map_or("nil".to_owned(), pointer)
+            x.buffer_pointer_type()
+                .map_or("nil".to_owned(), |q| pointer(&q))
         ));
     }
     if let Some(x) = b.texture() {
@@ -241,10 +244,9 @@ fn ns(v: u64) -> i64 {
     i64::from_ne_bytes(v.to_ne_bytes())
 }
 
-fn structure(s: &StructType) -> String {
+fn structure(s: &StructType<'_>) -> String {
     let members: Vec<String> = s
         .members()
-        .iter()
         .map(|m| {
             let mut p = vec![
                 format!("name={}", m.name()),
@@ -253,16 +255,16 @@ fn structure(s: &StructType) -> String {
                 format!("argumentIndex={}", m.argument_index()),
             ];
             if let Some(s) = m.struct_type() {
-                p.push(format!("struct={}", structure(s)));
+                p.push(format!("struct={}", structure(&s)));
             }
             if let Some(a) = m.array_type() {
-                p.push(format!("array={}", array(a)));
+                p.push(format!("array={}", array(&a)));
             }
             if let Some(t) = m.texture_reference_type() {
                 p.push(format!("texref={}", texref(t)));
             }
             if let Some(q) = m.pointer_type() {
-                p.push(format!("pointer={}", pointer(q)));
+                p.push(format!("pointer={}", pointer(&q)));
             }
             format!("({})", p.join(" "))
         })
@@ -270,7 +272,7 @@ fn structure(s: &StructType) -> String {
     format!("{{{}}}", members.join(","))
 }
 
-fn array(a: &ArrayType) -> String {
+fn array(a: &ArrayType<'_>) -> String {
     let mut p = vec![
         format!("elementType={}", a.element_type().as_raw()),
         format!("length={}", a.array_length()),
@@ -278,16 +280,16 @@ fn array(a: &ArrayType) -> String {
         format!("argumentIndexStride={}", a.argument_index_stride()),
     ];
     if let Some(s) = a.element_struct_type() {
-        p.push(format!("struct={}", structure(s)));
+        p.push(format!("struct={}", structure(&s)));
     }
     if let Some(e) = a.element_array_type() {
-        p.push(format!("array={}", array(e)));
+        p.push(format!("array={}", array(&e)));
     }
     if let Some(t) = a.element_texture_reference_type() {
         p.push(format!("texref={}", texref(t)));
     }
     if let Some(q) = a.element_pointer_type() {
-        p.push(format!("pointer={}", pointer(q)));
+        p.push(format!("pointer={}", pointer(&q)));
     }
     format!("[{}]", p.join(" "))
 }
@@ -302,7 +304,7 @@ fn texref(t: &TextureReferenceType) -> String {
     )
 }
 
-fn pointer(q: &PointerType) -> String {
+fn pointer(q: &PointerType<'_>) -> String {
     let mut p = vec![
         format!("elementType={}", q.element_type().as_raw()),
         format!("access={}", q.access().as_raw()),
@@ -311,10 +313,10 @@ fn pointer(q: &PointerType) -> String {
         format!("argumentBuffer={}", q.element_is_argument_buffer()),
     ];
     if let Some(s) = q.element_struct_type() {
-        p.push(format!("struct={}", structure(s)));
+        p.push(format!("struct={}", structure(&s)));
     }
     if let Some(a) = q.element_array_type() {
-        p.push(format!("array={}", array(a)));
+        p.push(format!("array={}", array(&a)));
     }
     format!("*<{}>", p.join(" "))
 }

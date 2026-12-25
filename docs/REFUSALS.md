@@ -523,7 +523,7 @@ Each refusal's sites, with the function that builds it.
 - `limit::MetadataNodes`: `crates/metal2vulkan-air/src/bitcode/function.rs (metadata)`; `crates/metal2vulkan-air/src/bitcode/metadata.rs (keep_old_values, 3 sites)`; `crates/metal2vulkan-air/src/bitcode/metadata.rs (push)`; `crates/metal2vulkan-air/src/bitcode/metadata.rs (strings)`
 - `limit::BitstreamNesting`: `crates/metal2vulkan-air/src/bitstream/mod.rs (enter_block)`
 - `limit::InstructionCount`: `crates/metal2vulkan-air/src/bitcode/function.rs (call)`; `crates/metal2vulkan-air/src/bitcode/function.rs (constants)`; `crates/metal2vulkan-air/src/bitcode/function.rs (count_record, 2 sites)`; `crates/metal2vulkan-air/src/bitcode/function.rs (decode)`; `crates/metal2vulkan-air/src/bitcode/function.rs (forward)`; `crates/metal2vulkan-air/src/bitcode/function.rs (push, 2 sites)`
-- `limit::LayoutNesting`: `crates/metal2vulkan-air/src/abi/structs.rs (finish)`; `crates/metal2vulkan-air/src/abi/structs.rs (open)`; `crates/metal2vulkan/src/bind/argument_buffer.rs (layout)`
+- `limit::LayoutNesting`: `crates/metal2vulkan-air/src/abi/structs.rs (finish)`; `crates/metal2vulkan-air/src/abi/structs.rs (open)`; `crates/metal2vulkan/src/bind/argument_buffer.rs (members)`
 - `limit::ConstructNesting`: `crates/metal2vulkan/src/structurize/emit.rs (check_tree)`; `crates/metal2vulkan/src/structurize/emit/predicate.rs (facts_of)`
 - `limit::PrivateArenaBytes`: `crates/metal2vulkan/src/lower/access/local.rs (device_arena)`; `crates/metal2vulkan/src/lower/access/local.rs (use_arena)`; `crates/metal2vulkan/src/memory/plan.rs (place_allocas, 2 sites)`
 - `limit::CallStackBytes`: `crates/metal2vulkan-air/src/canon/recursion.rs (metal_stack)`

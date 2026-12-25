@@ -295,6 +295,11 @@ impl Node {
         })
     }
 
+    /// Whether the node is a pointer to a buffer's bytes, so the layout it names is its pointee's.
+    pub(super) fn points(&self) -> bool {
+        matches!(self.role, Key::Buffer | Key::IndirectBuffer)
+    }
+
     /// The site of this node's diagnostics (and of the layouts it names).
     pub(super) fn site(&self) -> &Site {
         &self.site

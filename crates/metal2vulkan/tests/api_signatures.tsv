@@ -6951,10 +6951,10 @@ method	metal2vulkan::pipeline::VertexFetchProjection::new	pub fn new() -> Vertex
 method	metal2vulkan::pipeline::XrSrgbState::of	pub fn of(textures: impl IntoIterator<Item = (TextureWord, u32)>, samplers: impl IntoIterator<Item = SamplerWord>) -> XrSrgbState
 method	metal2vulkan::reflection::ArrayType::argument_index_stride	pub fn argument_index_stride(&self) -> u32
 method	metal2vulkan::reflection::ArrayType::array_length	pub fn array_length(&self) -> u32
-method	metal2vulkan::reflection::ArrayType::element_array_type	pub fn element_array_type(&self) -> Option<&ArrayType>
-method	metal2vulkan::reflection::ArrayType::element_pointer_type	pub fn element_pointer_type(&self) -> Option<&PointerType>
-method	metal2vulkan::reflection::ArrayType::element_struct_type	pub fn element_struct_type(&self) -> Option<&StructType>
-method	metal2vulkan::reflection::ArrayType::element_texture_reference_type	pub fn element_texture_reference_type(&self) -> Option<&TextureReferenceType>
+method	metal2vulkan::reflection::ArrayType::element_array_type	pub fn element_array_type(&self) -> Option<ArrayType<'a>>
+method	metal2vulkan::reflection::ArrayType::element_pointer_type	pub fn element_pointer_type(&self) -> Option<PointerType<'a>>
+method	metal2vulkan::reflection::ArrayType::element_struct_type	pub fn element_struct_type(&self) -> Option<StructType<'a>>
+method	metal2vulkan::reflection::ArrayType::element_texture_reference_type	pub fn element_texture_reference_type(&self) -> Option<&'a TextureReferenceType>
 method	metal2vulkan::reflection::ArrayType::element_type	pub fn element_type(&self) -> DataType
 method	metal2vulkan::reflection::ArrayType::stride	pub fn stride(&self) -> u64
 method	metal2vulkan::reflection::Attribute::attribute_index	pub fn attribute_index(&self) -> u32
@@ -6976,8 +6976,8 @@ method	metal2vulkan::reflection::Binding::threadgroup	pub fn threadgroup(&self) 
 method	metal2vulkan::reflection::BufferBinding::buffer_alignment	pub fn buffer_alignment(&self) -> u64
 method	metal2vulkan::reflection::BufferBinding::buffer_data_size	pub fn buffer_data_size(&self) -> u64
 method	metal2vulkan::reflection::BufferBinding::buffer_data_type	pub fn buffer_data_type(&self) -> DataType
-method	metal2vulkan::reflection::BufferBinding::buffer_pointer_type	pub fn buffer_pointer_type(&self) -> Option<&PointerType>
-method	metal2vulkan::reflection::BufferBinding::buffer_struct_type	pub fn buffer_struct_type(&self) -> Option<&StructType>
+method	metal2vulkan::reflection::BufferBinding::buffer_pointer_type	pub fn buffer_pointer_type(&self) -> Option<PointerType<'_>>
+method	metal2vulkan::reflection::BufferBinding::buffer_struct_type	pub fn buffer_struct_type(&self) -> Option<StructType<'_>>
 method	metal2vulkan::reflection::ComputePipelineReflection::bindings	pub fn bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::FunctionConstant::data_type	pub fn data_type(&self) -> DataType
 method	metal2vulkan::reflection::FunctionConstant::index	pub fn index(&self) -> u32
@@ -6995,9 +6995,9 @@ method	metal2vulkan::reflection::ObjectPayloadBinding::object_payload_data_size	
 method	metal2vulkan::reflection::PointerType::access	pub fn access(&self) -> BindingAccess
 method	metal2vulkan::reflection::PointerType::alignment	pub fn alignment(&self) -> u64
 method	metal2vulkan::reflection::PointerType::data_size	pub fn data_size(&self) -> u64
-method	metal2vulkan::reflection::PointerType::element_array_type	pub fn element_array_type(&self) -> Option<&ArrayType>
+method	metal2vulkan::reflection::PointerType::element_array_type	pub fn element_array_type(&self) -> Option<ArrayType<'a>>
 method	metal2vulkan::reflection::PointerType::element_is_argument_buffer	pub fn element_is_argument_buffer(&self) -> bool
-method	metal2vulkan::reflection::PointerType::element_struct_type	pub fn element_struct_type(&self) -> Option<&StructType>
+method	metal2vulkan::reflection::PointerType::element_struct_type	pub fn element_struct_type(&self) -> Option<StructType<'a>>
 method	metal2vulkan::reflection::PointerType::element_type	pub fn element_type(&self) -> DataType
 method	metal2vulkan::reflection::RenderPipelineReflection::fragment_bindings	pub fn fragment_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::mesh_bindings	pub fn mesh_bindings(&self) -> &[Binding]
@@ -7005,15 +7005,15 @@ method	metal2vulkan::reflection::RenderPipelineReflection::object_bindings	pub f
 method	metal2vulkan::reflection::RenderPipelineReflection::tile_bindings	pub fn tile_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::RenderPipelineReflection::vertex_bindings	pub fn vertex_bindings(&self) -> &[Binding]
 method	metal2vulkan::reflection::StructMember::argument_index	pub fn argument_index(&self) -> u32
-method	metal2vulkan::reflection::StructMember::array_type	pub fn array_type(&self) -> Option<&ArrayType>
+method	metal2vulkan::reflection::StructMember::array_type	pub fn array_type(&self) -> Option<ArrayType<'a>>
 method	metal2vulkan::reflection::StructMember::data_type	pub fn data_type(&self) -> DataType
-method	metal2vulkan::reflection::StructMember::name	pub fn name(&self) -> &str
+method	metal2vulkan::reflection::StructMember::name	pub fn name(&self) -> &'a str
 method	metal2vulkan::reflection::StructMember::offset	pub fn offset(&self) -> u64
-method	metal2vulkan::reflection::StructMember::pointer_type	pub fn pointer_type(&self) -> Option<&PointerType>
-method	metal2vulkan::reflection::StructMember::struct_type	pub fn struct_type(&self) -> Option<&StructType>
-method	metal2vulkan::reflection::StructMember::texture_reference_type	pub fn texture_reference_type(&self) -> Option<&TextureReferenceType>
-method	metal2vulkan::reflection::StructType::member_by_name	pub fn member_by_name(&self, name: &str) -> Option<&StructMember>
-method	metal2vulkan::reflection::StructType::members	pub fn members(&self) -> &[StructMember]
+method	metal2vulkan::reflection::StructMember::pointer_type	pub fn pointer_type(&self) -> Option<PointerType<'a>>
+method	metal2vulkan::reflection::StructMember::struct_type	pub fn struct_type(&self) -> Option<StructType<'a>>
+method	metal2vulkan::reflection::StructMember::texture_reference_type	pub fn texture_reference_type(&self) -> Option<&'a TextureReferenceType>
+method	metal2vulkan::reflection::StructType::member_by_name	pub fn member_by_name(&self, name: &str) -> Option<StructMember<'a>>
+method	metal2vulkan::reflection::StructType::members	pub fn members(&self) -> impl ExactSizeIterator<Item = StructMember<'a>> + '_
 method	metal2vulkan::reflection::TextureBinding::array_length	pub fn array_length(&self) -> u32
 method	metal2vulkan::reflection::TextureBinding::is_depth_texture	pub fn is_depth_texture(&self) -> bool
 method	metal2vulkan::reflection::TextureBinding::texture_data_type	pub fn texture_data_type(&self) -> DataType
@@ -7440,7 +7440,7 @@ struct	metal2vulkan::pipeline::VertexInputState	#[cfg_attr(feature = "serde", de
 struct	metal2vulkan::pipeline::VisibilityResults	#[derive(Clone, Copy, Debug)] pub struct VisibilityResults
 struct	metal2vulkan::pipeline::XrSrgbState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct XrSrgbState
 struct	metal2vulkan::pipeline::YCbCrStoreBlock	#[derive(Clone, Copy, Debug)] pub struct YCbCrStoreBlock
-struct	metal2vulkan::reflection::ArrayType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArrayType
+struct	metal2vulkan::reflection::ArrayType	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArrayType<'a>
 struct	metal2vulkan::reflection::Attribute	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Attribute
 struct	metal2vulkan::reflection::Binding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Binding
 struct	metal2vulkan::reflection::BufferBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferBinding
@@ -7449,10 +7449,10 @@ struct	metal2vulkan::reflection::FunctionConstant	#[cfg_attr(feature = "serde", 
 struct	metal2vulkan::reflection::FunctionProperties	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionProperties
 struct	metal2vulkan::reflection::FunctionReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FunctionReflection
 struct	metal2vulkan::reflection::ObjectPayloadBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ObjectPayloadBinding
-struct	metal2vulkan::reflection::PointerType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PointerType
+struct	metal2vulkan::reflection::PointerType	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PointerType<'a>
 struct	metal2vulkan::reflection::RenderPipelineReflection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct RenderPipelineReflection
-struct	metal2vulkan::reflection::StructMember	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructMember
-struct	metal2vulkan::reflection::StructType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructType
+struct	metal2vulkan::reflection::StructMember	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructMember<'a>
+struct	metal2vulkan::reflection::StructType	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StructType<'a>
 struct	metal2vulkan::reflection::TextureBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureBinding
 struct	metal2vulkan::reflection::TextureReferenceType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct TextureReferenceType
 struct	metal2vulkan::reflection::ThreadgroupBinding	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ThreadgroupBinding

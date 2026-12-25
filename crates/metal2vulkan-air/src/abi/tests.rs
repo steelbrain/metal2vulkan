@@ -2608,6 +2608,11 @@ fn layout_kernel(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> Resul
 
 /// The module of [`layout_kernel`].
 fn layout_module(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> Module {
+    layout_builder(layouts).finish().unwrap()
+}
+
+/// The builder of [`layout_module`].
+fn layout_builder(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> ModuleBuilder {
     let mut b = ModuleBuilder::new();
     let params = kernel_params(&mut b);
     let void = b.void();
@@ -2637,7 +2642,7 @@ fn layout_module(layouts: impl FnOnce(&mut ModuleBuilder) -> [MdId; 2]) -> Modul
     let outputs = node(&mut b, &[]);
     let e = node(&mut b, &[F(f), N(outputs), N(inputs)]);
     b.named_md("air.kernel", &[e]);
-    b.finish().unwrap()
+    b
 }
 
 /// A layout with one plain `uint` member.
@@ -2782,6 +2787,169 @@ fn an_air_buffer_layout_holding_an_argument_buffer_member_is_refused() {
         [indirect_member_layout(b, "air.buffer", leaf), leaf]
     });
     assert!(abi.is_ok(), "{abi:?}");
+}
+
+/// A member of a [`graph_kernel`] layout, by the place of the layout it names.
+#[derive(Clone, Copy)]
+enum Names {
+    /// A pointer to it.
+    Points(usize),
+    /// A member that holds it.
+    Holds(usize),
+}
+
+use Names::{Holds, Points};
+
+/// The ABI of a kernel whose argument buffer's layout is the first of `layouts`, each its members,
+/// which name any of them: decoded within five seconds, so a walk that never ends fails.
+fn graph_kernel(layouts: &[Vec<Names>]) -> Result<AirAbi, Error> {
+    // Each layout names a leaf until all of them have a node.
+    let mut names: Vec<(MdId, usize, usize)> = Vec::new();
+    let mut nodes = Vec::new();
+    let mut parts = layout_builder(|b| {
+        let leaf = leaf_layout(b);
+        for (at, members) in layouts.iter().enumerate() {
+            let tags: Vec<String> = (0..members.len()).map(|i| format!("m{at}_{i}")).collect();
+            let mut ops = Vec::new();
+            let mut held = Vec::new();
+            for ((i, member), tag) in (0u64..).zip(members).zip(&tags) {
+                match *member {
+                    Points(to) => {
+                        let arg = [
+                            I(i),
+                            S("air.indirect_buffer"),
+                            S("air.location_index"),
+                            I(i),
+                            I(1),
+                            S("air.read"),
+                            S("air.address_space"),
+                            I(1),
+                            S("air.struct_type_info"),
+                            N(leaf),
+                            S("air.arg_name"),
+                            S(tag),
+                        ];
+                        let arg = node(b, &arg);
+                        names.push((arg, 9, to));
+                        ops.extend([I(8 * i), I(8), I(0), S("device S*"), S(tag)]);
+                        ops.extend([S("air.indirect_argument"), N(arg)]);
+                    }
+                    Holds(to) => {
+                        held.push((ops.len() + 1, to));
+                        ops.extend([S("air.struct_type_info"), N(leaf)]);
+                        ops.extend([I(8 * i), I(8), I(0), S("S"), S(tag)]);
+                    }
+                }
+            }
+            let layout = node(b, &ops);
+            names.extend(held.into_iter().map(|(op, to)| (layout, op, to)));
+            nodes.push(layout);
+        }
+        [nodes[0], leaf]
+    })
+    .finish_parts()
+    .unwrap();
+    for (from, op, to) in names {
+        let Some(Md::Node { ops, .. }) = parts.metadata.get_mut(from) else {
+            panic!("a node");
+        };
+        ops[op] = Some(nodes[to]);
+    }
+    let module = Module::new(parts, &mut meter()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut meter = Meter::new(&Budget::with_deadline(Some(deadline)));
+    decode(&module, &PointeeTable::default(), &mut meter)
+}
+
+/// The layout the pointer member `member` of layout `of` leads to.
+fn pointee(abi: &AirAbi, of: StructRef, member: usize) -> StructRef {
+    match &abi.struct_info(of).unwrap().members[member].kind {
+        MemberKind::Indirect(IndirectArg {
+            role: ParamRole::ArgumentBuffer(b),
+            ..
+        }) => b.layout.unwrap(),
+        other => panic!("no pointer to a struct: {other:?}"),
+    }
+}
+
+/// The layout of a kernel's argument buffer.
+fn root(abi: &AirAbi) -> StructRef {
+    match &abi.entries[0].params[0].role {
+        ParamRole::ArgumentBuffer(b) => b.layout.unwrap(),
+        other => panic!("no argument buffer: {other:?}"),
+    }
+}
+
+/// A struct may hold a pointer to its own type, or to one that leads back to it (a list, a tree):
+/// the table holds one layout of each, and the pointer names the one it leads back to. Metal's
+/// compiler states such structs so (the fixture `self_pointing_structs`).
+#[test]
+fn a_layout_that_points_back_to_itself_is_one_entry() {
+    // The leaf of the second parameter is an entry beside them.
+    let own = graph_kernel(&[vec![Points(0)]]).expect("a list");
+    assert_eq!(
+        (own.structs.len(), pointee(&own, root(&own), 0)),
+        (2, root(&own))
+    );
+
+    let pair = graph_kernel(&[vec![Points(1)], vec![Points(0)]]).expect("a pair");
+    let odd = pointee(&pair, root(&pair), 0);
+    assert_eq!(
+        (pair.structs.len(), pointee(&pair, odd, 0)),
+        (3, root(&pair))
+    );
+    assert_ne!(odd, root(&pair));
+
+    // A struct held by value that points back to its holder.
+    let holder = graph_kernel(&[vec![Holds(1)], vec![Points(0)]]).expect("a holder");
+    let held = holder.struct_info(root(&holder)).unwrap().members[0].layout;
+    let held = held.expect("the held struct");
+    assert_eq!(
+        (holder.structs.len(), pointee(&holder, held, 0)),
+        (3, root(&holder))
+    );
+    // The same from the struct held: its pointer leads to a struct that holds it.
+    let from_held = graph_kernel(&[vec![Points(1)], vec![Holds(0)]]).expect("a held struct");
+    let back = pointee(&from_held, root(&from_held), 0);
+    let back = from_held.struct_info(back).unwrap().members[0].layout;
+    assert_eq!(back, Some(root(&from_held)));
+}
+
+/// Structs that all point to one another decode to one layout each: the decoder visits each once,
+/// however many paths lead to it.
+#[test]
+fn a_web_of_pointers_costs_one_visit_a_layout() {
+    const STRUCTS: usize = 60;
+    let web: Vec<Vec<Names>> = (0..STRUCTS)
+        .map(|_| (0..STRUCTS).map(Points).collect())
+        .collect();
+    let abi = graph_kernel(&web).expect("a web");
+    assert_eq!(abi.structs.len(), STRUCTS + 1);
+    for member in 0..STRUCTS {
+        let to = pointee(&abi, root(&abi), member);
+        assert_eq!(pointee(&abi, to, 0), root(&abi));
+    }
+}
+
+/// No struct holds itself by value, and metadata that says so is refused, however the ring is
+/// reached: closed by its own members, or behind a pointer that leads back into it.
+#[test]
+fn a_ring_of_layouts_held_by_value_is_refused() {
+    for ring in [
+        vec![vec![Holds(0)]],
+        vec![vec![Holds(1)], vec![Holds(0)]],
+        vec![vec![Points(1)], vec![Holds(2)], vec![Holds(1)]],
+        // The pointer decodes the second first, whose member then leads back to the first.
+        vec![vec![Points(1), Holds(1)], vec![Holds(0)]],
+        vec![
+            vec![Points(1), Holds(2)],
+            vec![Points(0), Holds(2)],
+            vec![Holds(1), Holds(3)],
+            vec![Points(0)],
+        ],
+    ] {
+        expect_abi(graph_kernel(&ring), AbiError::BadValue);
+    }
 }
 
 /// The Metal front end names a member's nested layout with `air.struct_type_info, !n` BEFORE the
