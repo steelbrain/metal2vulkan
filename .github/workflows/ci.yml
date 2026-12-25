@@ -89,7 +89,10 @@ jobs:
       # another feature (or only a test) uses is unused, or missing, without it; `--workspace`
       # cannot check that either, since the validation member enables most features for every
       # build. Feature gates combine with platform cfgs, so both hosts run it.
+      # `.cargo/config.toml` gives a crate the whole workspace's features; this step turns that off.
       - name: Clippy under each feature alone (warnings denied)
+        env:
+          CARGO_RESOLVER_FEATURE_UNIFICATION: selected
         run: |
           set -euo pipefail
           for features in "" serde ash cli; do

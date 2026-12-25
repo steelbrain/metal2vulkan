@@ -8,7 +8,16 @@
 rustc-wrapper = "scripts/rustc-wrapper"
 
 [unstable]
+feature-unification = true
 profile-rustflags = true
+
+# A crate takes the features the whole workspace gives it, whichever packages the command names, so
+# `-p metal2vulkan-runtime --all-features` runs on the translator `--workspace --all-features` built
+# in place of compiling one with fewer features. It gives every command the workspace's features:
+# one that checks a crate with some of its features off sets
+# `CARGO_RESOLVER_FEATURE_UNIFICATION=selected`, or it checks them all on.
+[resolver]
+feature-unification = "workspace"
 
 # rustc's parallel front end on every compile, with as many threads as the machine has cores
 # (`0`). Profile rustflags are added to `RUSTFLAGS` rather than replaced by it, so CI's

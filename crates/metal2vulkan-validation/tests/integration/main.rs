@@ -29,6 +29,7 @@ mod compile_worker;
 mod device_cfgs;
 mod device_worker;
 mod engine_linked_cases;
+mod feature_unification;
 mod fixtures_assemble_with_the_pinned_llvm;
 mod generator_scripts;
 mod half_division_cases;
