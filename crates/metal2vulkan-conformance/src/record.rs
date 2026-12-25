@@ -128,15 +128,7 @@ pub fn record(
         let announced = side.announced();
         sites.notices(NOTICES_SITE, &announced);
         let transcript = sites.finish();
-        if let Some((at, value)) = transcript.root.first_error() {
-            if !case.asks_for_errors() {
-                return Err(RecordError::Failed {
-                    case: case.name().to_owned(),
-                    at,
-                    failure: crate::diff::print(value),
-                });
-            }
-        }
+        no_failure(case, &transcript)?;
         add(&mut outcomes, transcript);
     }
     if outcomes.is_empty() {
@@ -153,6 +145,19 @@ pub fn record(
         outcomes,
         validated,
     })
+}
+
+/// Refuse a transcript of `case` that holds an `Err` the case does not ask for
+/// ([`Case::asks_for_errors`]).
+pub(crate) fn no_failure(case: &dyn Case, transcript: &Transcript) -> Result<(), RecordError> {
+    match transcript.root.first_error() {
+        Some((at, value)) if !case.asks_for_errors() => Err(RecordError::Failed {
+            case: case.name().to_owned(),
+            at,
+            failure: crate::diff::print(value),
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// The answer a case carries from a measurement this tree already holds: one outcome, the runs the

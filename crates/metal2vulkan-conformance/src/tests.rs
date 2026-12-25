@@ -2341,19 +2341,40 @@ fn no_recording_holds_a_failure_its_case_did_not_ask_for() {
         let Ok(recording) = crate::recording::read(case.name()) else {
             continue;
         };
-        let transcripts = (recording.answers.iter())
-            .flat_map(|answer| answer.outcomes.iter().map(|o| &o.transcript));
-        for (at, value) in transcripts.filter_map(|transcript| transcript.root.first_error()) {
-            if !case.asks_for_errors() {
-                held.push(format!(
-                    "{} at {at}: {}",
-                    case.name(),
-                    crate::diff::print(value)
-                ));
+        for outcome in recording.answers.iter().flat_map(|answer| &answer.outcomes) {
+            if let Err(failed) = crate::record::no_failure(case.as_ref(), &outcome.transcript) {
+                held.push(failed.to_string());
             }
         }
     }
     assert!(held.is_empty(), "{held:#?}");
+}
+
+/// What record mode asks of each run's transcript before it writes one: a failure below another
+/// site is found and named, and a case that asks for errors keeps it.
+#[test]
+fn a_failure_is_an_answer_only_where_the_case_asks_for_one() {
+    let transcript = |value| {
+        let mut sites = Sites::new();
+        let leaf = Node::leaf("program", Observed::value(value));
+        sites.push(Node::branch("queue", vec![leaf]));
+        sites.finish()
+    };
+    let failed = transcript(Failure::named("CommandBuffer", "NeverSettled").recorded());
+    let asks = LedgerCase::new("ledger-record-asks");
+    let asks_for_none = LedgerCase::new(ITS_ERRORS_ARE_FAULTS);
+    let refused = crate::record::no_failure(&asks_for_none, &failed).unwrap_err();
+    let RecordError::Failed { case, at, failure } = &refused else {
+        panic!("{refused}");
+    };
+    assert_eq!(
+        (case.as_str(), at.as_str()),
+        (ITS_ERRORS_ARE_FAULTS, "queue/program")
+    );
+    assert!(failure.contains("NeverSettled"), "{failure}");
+    assert!(crate::record::no_failure(&asks, &failed).is_ok());
+    let answered = transcript(Value::Bool(true));
+    assert!(crate::record::no_failure(&asks_for_none, &answered).is_ok());
 }
 
 /// Record mode refuses a case whose **Metal** run stopped, rather than writing a recording of part
@@ -2425,18 +2446,6 @@ fn record_mode_refuses_a_case_whose_metal_run_stopped() {
         assert!(
             printed.contains("output"),
             "and every site after it, which is what makes it the case's answer: {printed}"
-        );
-
-        // The same refusal at the same site of a case that asks for none is its Metal leg's fault.
-        let asks_for_none = LedgerCase::new(ITS_ERRORS_ARE_FAULTS);
-        let refusal = Failure::named("Error::Nil", "newTextureWithDescriptor returned nil");
-        let mut fails = StubSide::new(words(&[7]))
-            .on(ORACLE_DEVICE)
-            .refusing("texture", refusal);
-        let error = record(&asks_for_none, &mut fails, 1, Validated::Ran).unwrap_err();
-        assert!(
-            matches!(&error, RecordError::Failed { failure, .. } if failure.contains("Error::Nil")),
-            "{error}"
         );
     }
 }
