@@ -51,6 +51,15 @@ pub fn all() -> [Refusals; 3] {
     ]
 }
 
+/// The rows whose value is of another type than the constant, which Metal refuses. Each asks for the
+/// creation alone: what a function made so writes is no answer of Metal's.
+const OF_ANOTHER_TYPE: [&str; 4] = [
+    "by-index/a-float",
+    "by-index/an-int",
+    "by-index/a-bool",
+    "by-name/a-float",
+];
+
 /// [`CONSTANTS`]' rows.
 fn constant_runs() -> Vec<(&'static str, LinkedRun)> {
     let at = |index, data_type, bytes: &[u8]| ConstantValue {
@@ -164,7 +173,15 @@ impl Case for Refusals {
                         side.linked_run(library, &[library], &run),
                         |_| Value::Absent,
                     )?;
-                    sites.push(outcome.node(site));
+                    // A side that makes one of these answers that alone.
+                    let asked = match OF_ANOTHER_TYPE.contains(&site) {
+                        true => LinkedOutcome {
+                            ran: None,
+                            ..outcome
+                        },
+                        false => outcome,
+                    };
+                    sites.push(asked.node(site));
                 }
                 return Ok(());
             }
