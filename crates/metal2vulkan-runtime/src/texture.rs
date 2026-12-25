@@ -8012,8 +8012,17 @@ impl TextureInner {
             && self.read()
     }
 
+    /// Whether shaders read its texels from two planes and through the sRGB curve (an `_sRGB`
+    /// two-plane format).
+    fn holds_srgb_planes(&self) -> bool {
+        self.two_plane
+            && ConvertedLayout::of(self.descriptor.pixel_format)
+                .is_some_and(ConvertedLayout::encoded)
+    }
+
     /// The gauges that count it live as a texture a handle may name whose texels only a content
-    /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), of
+    /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), and
+    /// there of an `_sRGB` format ([`Gauge::SrgbPlaneTextures`]), of
     /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) or of codes that need the map
     /// ([`Gauge::CodedTextures`]). One shaders are made to read counts from its making. A render
     /// target they are not made to read counts from the first read an encoder declares of it
@@ -8026,6 +8035,7 @@ impl TextureInner {
         let asked = self.unasked.is_none();
         let made = [
             (asked && self.two_plane).then_some(Gauge::TwoPlaneTextures),
+            (asked && self.holds_srgb_planes()).then_some(Gauge::SrgbPlaneTextures),
             (asked && self.holds_xr_srgb()).then_some(Gauge::XrSrgbTextures),
             (asked && self.holds_codes()).then_some(Gauge::CodedTextures),
         ];
@@ -10886,6 +10896,12 @@ pub(crate) trait TextureObject {
         self.object().holds_xr_srgb()
     }
 
+    /// Whether it is a texture held in two planes whose texels go through the sRGB curve, which
+    /// only a function lowered for one decodes (`LoweringInputs::two_plane_srgb`).
+    fn srgb_planes(&self) -> bool {
+        self.object().holds_srgb_planes()
+    }
+
     /// Whether it is an extended-range texture whose codes the map takes to Metal's values
     /// ([`TextureInner::holds_codes`]).
     fn codes(&self) -> bool {
@@ -11782,7 +11798,8 @@ impl Buffer {
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
     /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
     /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`,
-    /// `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`), at `index` as for
+    /// `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`, and the `_sRGB` twins of the `YCBCR` ones),
+    /// at `index` as for
     /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
     /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
     /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up for a 4:2:0

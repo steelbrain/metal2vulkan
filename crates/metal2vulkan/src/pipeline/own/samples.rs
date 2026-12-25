@@ -263,7 +263,9 @@ pub enum YCbCrDraw {
     /// channel converted by the planes' range and matrix to a step of `1 / 2048`, which a `half`
     /// holds exactly: `Location(0)` = `(r, g, b, 1.0)`. Metal's tile holds those values where a
     /// loaded pass's draws write none (an Apple M3 Max, macOS 27.0.1: the conformance cases
-    /// `ycbcr-converted-targets-*-load-draw` and `-partial`).
+    /// `ycbcr-converted-targets-*-load-draw` and `-partial`). An `_sRGB` twin's channel is its read
+    /// decoded to a linear step of `1 / 8192`, rounded to the nearest `half`, a tie up (the cases
+    /// `ycbcr-converted-targets-*-srgb-load-draw`).
     LoadConverted(ConvertedPlanes),
 }
 
@@ -476,7 +478,8 @@ pub(super) fn ycbcr_fragment(draw: YCbCrDraw) -> BResult<TypedModule> {
             let at = fb.composite_construct(uvec2, &[x, y])?;
             let held = PlanesHeld::known(&mut fb, f, conversion)?;
             let rgba = texel(&mut fb, &held, (luma, img1), at)?;
-            // A converted channel is a step of `1 / 2048`, which a `half` holds.
+            // A converted channel is a step of `1 / 2048` or a twin's rounded one, which a `half`
+            // holds.
             let rgba = match f.reads == YCbCrReads::Codes {
                 true => half_rounded(&mut fb, lanes4, rgba)?,
                 false => rgba,

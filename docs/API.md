@@ -2910,8 +2910,8 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   device whose blending rounds its result into the `half` otherwise than to nearest even, whose
   conversion to the code is not to nearest, or that stores 127 at 0.5 (the RTX 3090, NVIDIA
   620.70.06), may store a code one apart from Metal's. Also a render pass's store of a
-  `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment by an action other than `DontCare`
-  (the runtime's `RenderPassDescriptor::precision_notes`): the store's kernel works each texel's
+  `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment, or of an `_sRGB` twin of one, by
+  an action other than `DontCare` (the runtime's `RenderPassDescriptor::precision_notes`): the store's kernel works each texel's
   codes by Metal's rule in integers (`OwnKernel::YCbCrStore`) and writes each to its plane's
   normalized storage view as a `float`, an 8-bit code over 255 or a 10-bit code's 16-bit word over
   65535. The code the plane stores is the device's rounding of that value to the plane's code, which
@@ -3228,7 +3228,15 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   under edge, border and mirror addressing (an `x420` surface, `ycbcr-plane-samples-x420-codes-*`)
   is up to 0.1424 on the RTX 2080 and 5080, 0.1418 on the RX 7900 XTX, RX 550 and 780M, the Iris
   Xe and KosmicKrisp on the M3, and 0.1408 on lavapipe; its nearest samples, gathers and reads are
-  Metal's on each of them. The conformance ledger holds each venue's differences.
+  Metal's on each of them. A linear sample of an `_sRGB` twin (`YCBCR8_420_2P_sRGB`,
+  `YCBCR8_444_2P_sRGB`, `YCBCR10_420_2P_sRGB`) samples no plane: the shader mixes the four texels
+  Metal reads there, each through the sRGB curve, by the coordinate's fractions in `f32`, where
+  Metal mixes the same four by fractions to the nearest 256th and rounds to `1 / 8192`. The bound is
+  `1 / 256 + 1 / 16384`, 0.00397 of a channel, by that arithmetic: a decoded texel lies in `[0, 1]`,
+  so each fraction moves the mix by at most what it is off by, half a 256th on each axis, and the
+  rounding by half a step. At the cases' positions, a third of a texel apart
+  (`ycbcr-plane-samples-srgb-*`), the most it can be is 0.0018, and KosmicKrisp on the M3 reaches
+  0.00179. The conformance ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
@@ -4019,8 +4027,8 @@ named states the rule in full.
   of the pass writes with no barrier before a vertex function's read of it races that read, on
   Metal and in Vulkan alike, and neither defines what the read returns there.
 - **A loaded pass into a converted two-plane YCbCr texture stores the box its draws cover.** A
-  pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_444_2P` or
-  `YCBCR10_420_2P` held as its planes stores codes inside the box its draws' scissors cover,
+  pass whose load action is `Load` into a texture of `YCBCR8_420_2P`, `YCBCR8_444_2P`,
+  `YCBCR10_420_2P` or an `_sRGB` twin of one held as its planes stores codes inside the box its draws' scissors cover,
   clipped to its area, a 4:2:0 chroma plane over that box rounded out to even, and keeps every
   other code (`metal2vulkan-runtime`'s README, its known gaps of two-plane textures). Measured on
   an Apple M3 Max (macOS 27.0.1), Metal stores every texel of each 32 x 32 tile the draws touch:

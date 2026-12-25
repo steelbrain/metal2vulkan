@@ -22,6 +22,10 @@
 //! `xf20` surface (`CODES`), whose texels are the codes, which the runtime holds as it holds
 //! `YCBCR10_420_2P`: its nearest samples under every address mode, and its linear samples where a
 //! clamp to the edge is told from the mode's own answer.
+//! The `*-srgb*` cases ask it of the `_sRGB` twins (`SRGB`), `YCBCR8_420_2P_sRGB` over a `420f`
+//! surface, `YCBCR8_444_2P_sRGB` over a `444f` one and `YCBCR10_420_2P_sRGB` over an `xf20` one,
+//! whose texels Metal reads through the sRGB curve and filters after it, by fractions of a texel to
+//! 256ths; the runtime mixes four of those texels in the shader's floats, by the fractions themselves.
 //!
 //! Each surface is 12 by 6 texels of noise codes, or for [`GRADIENT`] of a smooth gradient, each
 //! plane's rows 64 bytes apart. The
@@ -63,7 +67,7 @@
 //! Three surfaces of at most 768 bytes, one sampler state and at most three dispatches of 1,944
 //! threads each, with no loop.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     made, Abort, ArgumentSlot, Bindings, Case, Failure, Input, MetalSource, PlaneTexture,
     SamplerSpec, Side, TextureRole, TextureSpec,
@@ -129,121 +133,227 @@ const F420: [Surface; 1] = [(*b"420f", PixelFormat::YCBCR84202P, 13)];
 const CODES_X420: [Surface; 1] = [(*b"x420", PixelFormat::RGB104202P, 14)];
 const CODES_XF20: [Surface; 1] = [(*b"xf20", PixelFormat::RGB104202P, 15)];
 
+/// The `_sRGB` twins, over a full-range surface each, which the `*-srgb*` cases read.
+const SRGB: [Surface; 3] = [
+    (*b"420f", PixelFormat::YCBCR84202PSRGB, 16),
+    (*b"444f", PixelFormat::YCBCR84442PSRGB, 17),
+    (*b"xf20", PixelFormat::YCBCR104202PSRGB, 18),
+];
+
+/// The most a channel of a linear sample of an `_sRGB` twin may be off Metal's, as the
+/// `plane-sample-conversion` catalogue entry states it (docs/API.md): the runtime mixes the four
+/// texels Metal mixes by the coordinate's fractions, and Metal by those fractions to 256ths.
+///
+/// The texels lie in `[0, 1]` after the curve, so the mix moves by at most what each fraction does:
+/// `1 / 512` for the nearest 256th, on each of two axes, and `1 / 16384` for Metal's rounding of the
+/// mix to `1 / 8192`. The positions, a third of a texel apart, have fractions `1 / 768` from a 256th,
+/// where the four texels' slopes along the two axes add up to little more than 4 / 3: at most 0.0018 here.
+const TWIN_MIX_BOUND: f64 = 1.0 / 256.0 + 1.0 / 16384.0;
+
 /// The cases over [`CODES_X420`] and [`CODES_XF20`]: each one's name, its filter and address mode
-/// (none for the reads), the component it gathers where it gathers, and whether its surface is the
-/// `xf20` one. The border colour is opaque white, which no clamped texel of these surfaces holds in
+/// (none for the reads), the component it gathers where it gathers, and its surfaces. The border
+/// colour is opaque white, which no clamped texel of these surfaces holds in
 /// every channel.
-type CodesCase = (
+type AloneCase = (
     &'static str,
     Option<(SamplerMinMagFilter, SamplerAddressMode)>,
     Option<usize>,
-    bool,
+    Set,
 );
-const CODES: [CodesCase; 18] = {
+const CODES: [AloneCase; 18] = {
     use SamplerAddressMode as M;
     use SamplerMinMagFilter::{Linear, Nearest};
+    const X420: Set = (&CODES_X420, (YCbCrRange::Video, YCbCrMatrix::Bt2020));
+    const XF20: Set = (&CODES_XF20, FULL_BT601);
     let border = M::ClampToBorderColor;
     [
-        ("ycbcr-plane-reads-x420-codes", None, None, false),
-        ("ycbcr-plane-reads-xf20-codes", None, None, true),
+        ("ycbcr-plane-reads-x420-codes", None, None, X420),
+        ("ycbcr-plane-reads-xf20-codes", None, None, XF20),
         (
             "ycbcr-plane-samples-x420-codes-nearest",
             Some((Nearest, M::ClampToEdge)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-xf20-codes-nearest",
             Some((Nearest, M::ClampToEdge)),
             None,
-            true,
+            XF20,
         ),
         (
             "ycbcr-plane-samples-x420-codes-nearest-zero",
             Some((Nearest, M::ClampToZero)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-nearest-white",
             Some((Nearest, border)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-nearest-repeat",
             Some((Nearest, M::Repeat)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-nearest-mirror",
             Some((Nearest, M::MirrorRepeat)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-nearest-mirror-edge",
             Some((Nearest, M::MirrorClampToEdge)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-edge",
             Some((Linear, M::ClampToEdge)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-white",
             Some((Linear, border)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-mirror",
             Some((Linear, M::MirrorRepeat)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-samples-x420-codes-mirror-edge",
             Some((Linear, M::MirrorClampToEdge)),
             None,
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-gathers-x420-codes-x",
             Some((Linear, M::ClampToEdge)),
             Some(0),
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-gathers-x420-codes-y",
             Some((Linear, M::ClampToEdge)),
             Some(1),
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-gathers-x420-codes-z",
             Some((Linear, M::ClampToEdge)),
             Some(2),
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-gathers-x420-codes-x-white",
             Some((Linear, border)),
             Some(0),
-            false,
+            X420,
         ),
         (
             "ycbcr-plane-gathers-x420-codes-x-mirror",
             Some((Linear, M::MirrorRepeat)),
             Some(0),
-            false,
+            X420,
         ),
     ]
 };
+
+/// The cases over [`SRGB`], as [`CODES`] are: Metal reads a twin's texels through the sRGB curve
+/// and filters what it read.
+const ENCODED: [AloneCase; 13] = {
+    use SamplerAddressMode as M;
+    use SamplerMinMagFilter::{Linear, Nearest};
+    const SET: Set = (&SRGB, FULL_BT601);
+    let border = M::ClampToBorderColor;
+    [
+        ("ycbcr-plane-reads-srgb", None, None, SET),
+        (
+            "ycbcr-plane-samples-srgb-nearest",
+            Some((Nearest, M::ClampToEdge)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-nearest-white",
+            Some((Nearest, border)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-nearest-mirror",
+            Some((Nearest, M::MirrorRepeat)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-nearest-mirror-edge",
+            Some((Nearest, M::MirrorClampToEdge)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-edge",
+            Some((Linear, M::ClampToEdge)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-zero",
+            Some((Linear, M::ClampToZero)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-white",
+            Some((Linear, border)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-repeat",
+            Some((Linear, M::Repeat)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-mirror",
+            Some((Linear, M::MirrorRepeat)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-samples-srgb-mirror-edge",
+            Some((Linear, M::MirrorClampToEdge)),
+            None,
+            SET,
+        ),
+        (
+            "ycbcr-plane-gathers-srgb-x",
+            Some((Linear, M::ClampToEdge)),
+            Some(0),
+            SET,
+        ),
+        (
+            "ycbcr-plane-gathers-srgb-x-white",
+            Some((Linear, border)),
+            Some(0),
+            SET,
+        ),
+    ]
+};
+
+/// The surfaces a case reads and the conversion stated beside each.
+type Set = (&'static [Surface], Conversion);
 
 /// A range and matrix a consumer states beside a surface.
 type Conversion = (YCbCrRange, YCbCrMatrix);
@@ -539,7 +649,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
                         }) as Box<dyn Case>
                     })
             });
-    let codes = CODES.into_iter().map(|(name, state, gather, full)| {
+    let codes = CODES.into_iter().chain(ENCODED);
+    let codes = codes.map(|(name, state, gather, (surfaces, conversion))| {
         let sampler = state.map(|(filter, mode)| {
             let sampler = SamplerSpec::filtered(filter).addressed(mode);
             match mode {
@@ -549,10 +660,6 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 _ => sampler,
             }
         });
-        let (surfaces, conversion): (&'static [Surface], _) = match full {
-            true => (&CODES_XF20, FULL_BT601),
-            false => (&CODES_X420, (YCbCrRange::Video, YCbCrMatrix::Bt2020)),
-        };
         Box::new(YCbCrPlaneSamples {
             name,
             sampler,
@@ -766,7 +873,8 @@ impl Case for YCbCrPlaneSamples {
         // sample through the fixture's runtime sampler slot `pixel-sampler-scaling`
         // (`crate::replay::pixel_sampler_scaling_notice` holds why); and an opaque-black border is
         // the sampler state's own note (`SamplerState::precision_note`). Each is a declaration at
-        // the notices site alone: every value still compares exactly.
+        // the notices site alone: every value still compares exactly, but a linear sample's of an
+        // `_sRGB` twin (below).
         let mut allowances = vec![crate::replay::notice_allowance(
             Degradation::PlaneSampleConversion.code(),
         )];
@@ -778,6 +886,17 @@ impl Case for YCbCrPlaneSamples {
             allowances.push(crate::replay::notice_allowance(
                 Degradation::SwizzledOpaqueBlackBorder.code(),
             ));
+        }
+        // The shader mixes a twin's four texels in `f32`, and the note's entry bounds the mix.
+        if sampler.mag_filter == SamplerMinMagFilter::Linear && self.gather.is_none() {
+            let twins = (self.surfaces.iter()).filter(|surface| SRGB.contains(surface));
+            allowances.extend(twins.map(|(_, format, _)| {
+                Allowance::new(
+                    format!("case/texels/{format:?}"),
+                    Loosening::Absolute(TWIN_MIX_BOUND),
+                    Justification::notice(Degradation::PlaneSampleConversion),
+                )
+            }));
         }
         allowances
     }
@@ -1105,25 +1224,27 @@ mod tests {
     /// their codes; the reads and the eight samples' cases again over each 10-bit surface alone,
     /// full range and video range, whose rows hold its 16-bit words, and over each `YCBCR8_420_2P`
     /// surface alone, video range and full range; the two mirror modes' linear and nearest
-    /// samples over each of those five surface sets; and the cases of `CODES`. The byte surfaces'
-    /// bytes are as they were.
+    /// samples over each of those five surface sets; the cases of `CODES`; and the thirteen of the
+    /// `_sRGB` twins. The byte surfaces' bytes are as they were.
     #[test]
     fn the_cases_ask_each_state_over_each_surface_set() {
         let cases = all();
-        assert_eq!(cases.len(), 68 + CODES.len());
+        assert_eq!(cases.len(), 68 + CODES.len() + 13);
         for (stem, count) in [
             ("-xf20", 14),
             ("-x420", 28),
             ("-420v", 12),
             ("-420f", 12),
             ("-codes", 18),
+            ("-srgb", 13),
         ] {
             let named = cases.iter().filter(|c| c.name().contains(stem)).count();
             assert_eq!(named, count, "{stem}");
         }
         let mirrors = cases
             .iter()
-            .filter(|c| c.name().contains("-mirror") && !c.name().contains("-codes"))
+            .filter(|c| c.name().contains("-mirror"))
+            .filter(|c| !c.name().contains("-codes") && !c.name().contains("-srgb"))
             .count();
         assert_eq!(mirrors, 20);
         let mut samplers = std::collections::BTreeSet::new();

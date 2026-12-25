@@ -276,6 +276,7 @@ mod serde_round_trips {
             chroma_handles: true,
             two_plane_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
             two_plane_handles: true,
+            two_plane_srgb: true,
             xr_srgb_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 4)]),
             xr_srgb_state: crate::pipeline::XrSrgbState {
                 channels: true,

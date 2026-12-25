@@ -142,6 +142,8 @@ pub fn canonical_inputs(inputs: &LowerInputs) -> LowerInputs {
     if out.xr_srgb_slots.is_empty() {
         out.xr_srgb_state = XrSrgbState::default();
     }
+    // Read of no texture but those held as their planes.
+    out.two_plane_srgb &= out.two_plane_handles || !out.two_plane_slots.is_empty();
     out
 }
 

@@ -529,15 +529,6 @@ pub fn graphics_state(
                     let alpha_red = metal::format::alpha_in_red(a.pixel_format, p);
                     let rotated = metal::format::rotated_channels(a.pixel_format) || alpha_red;
                     let mut blended = a.blending_enabled && !replaced && !unwritten_extended;
-                    // A blend into a two-plane YCbCr `_sRGB` twin a pass renders is not measured
-                    // (`metal::format::ycbcr_renders`): whether Metal's tile blends the texels'
-                    // linear values or their encoding.
-                    let srgb_twin = metal::format::ycbcr_renders(a.pixel_format)
-                        && metal::format::ycbcr_format(a.pixel_format)
-                            .is_some_and(|f| f.reads == metal::format::YCbCrReads::Srgb);
-                    if blended && srgb_twin {
-                        return Err(Unsupported::format_use(FormatCause::YCbCrBlend).into());
-                    }
                     let descriptor_mask = color_write_mask(a.write_mask)?;
                     let descriptor_mask = match (alpha_red, rotated) {
                         (true, _) => rotated_mask(descriptor_mask) & vk::ColorComponentFlags::R,

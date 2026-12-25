@@ -2339,11 +2339,12 @@ impl RenderCommandEncoder {
         // one lives. A function the consumer compiled holds the map.
         let mut extended = base.extended();
         let mut chroma = Chroma::default();
-        let mut srgb = false;
+        let (mut srgb, mut srgb_planes) = (false, false);
         for (table, slot, _) in odd_slots(draws, &self.tables) {
             let Some(t) = self.tables[table].texture(slot) else {
                 continue;
             };
+            srgb_planes |= t.srgb_planes();
             if t.chroma_pairs() {
                 match (lowered[table], chroma.slots.get_mut(table)) {
                     (true, Some(slots)) => *slots |= 1 << slot,
@@ -2376,7 +2377,7 @@ impl RenderCommandEncoder {
             false => reached,
         };
         extended |= reached.maps();
-        chroma.kinds = chroma.kinds.extended(extended);
+        chroma.kinds = chroma.kinds.extended(extended).srgb_planes(srgb_planes);
         if reached != Kinds::default() && !base.lowers_every_stage() {
             if reached.pairs() {
                 return Err(compiled_function());

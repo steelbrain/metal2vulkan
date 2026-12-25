@@ -2297,9 +2297,9 @@ fn ycbcr_formats_are_the_two_plane_family_as_named() {
 }
 
 /// A pass renders exactly the YCbCr formats whose store a rule matches (the 8- and 10-bit
-/// unpacked ones read converted or as codes, and the 4:4:4 ones read through the sRGB curve) into
-/// `R16G16B16A16_SFLOAT`, blended on every device, as Vulkan requires the format's blend (an
-/// `_sRGB` twin's blend is refused at the pipeline's link); the packed 10-bit formats
+/// unpacked ones read converted or as codes, and the 4:2:0 and 4:4:4 ones read through the sRGB
+/// curve) into
+/// `R16G16B16A16_SFLOAT`, blended on every device, as Vulkan requires the format's blend; the packed 10-bit formats
 /// held make their pipelines in `R32G32B32A32_SFLOAT`, a pass into one refused; their images stay
 /// the converted texels, and every other YCbCr format renders into nothing.
 #[test]
@@ -2320,7 +2320,9 @@ fn a_pass_renders_only_the_ycbcr_formats_whose_store_is_matched() {
             P::YCBCR104202P,
             P::YCBCR104222P,
             P::YCBCR104442P,
+            P::YCBCR84202PSRGB,
             P::YCBCR84442PSRGB,
+            P::YCBCR104202PSRGB,
             P::YCBCR104442PSRGB,
             P::RGB84202P,
             P::RGB84222P,

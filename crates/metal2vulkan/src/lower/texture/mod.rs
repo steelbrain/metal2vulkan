@@ -955,6 +955,9 @@ pub struct TexturePlan {
     /// The function writes a plain 2D `float` texture through a handle, which may be a padded
     /// plane (`StageInterface::handle_float_writes`).
     pub handle_float_writes: bool,
+    /// The texture of a slot held as its planes may be of an `_sRGB` format
+    /// (`LoweringInputs::two_plane_srgb`).
+    pub srgb_planes: bool,
 }
 
 impl TexturePlan {
@@ -992,6 +995,9 @@ pub struct Declared {
     /// The second-plane array, where the function reads a texture held as its planes
     /// (`planes::declare`).
     pub planes: Option<GlobalId>,
+    /// The sRGB curve's knots, where such a texture may be of an `_sRGB` format
+    /// (`planes::knots`).
+    pub knots: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
     /// The arrays of the textures that are rows of their buffers (`rows`).
@@ -1043,6 +1049,9 @@ pub fn declare(
         || !plan.families.fragment.plane_fetches.is_empty()
     {
         d.planes = Some(planes::declare(mb, plan.stage)?);
+        if plan.families.texture.srgb_planes || plan.families.access.heap_srgb_planes {
+            d.knots = Some(planes::knots(mb)?);
+        }
     }
     // And each sampled slot's class (`sampler::IdentitySampling`), which no read declares.
     for (_, i) in samplers.sampled_slots() {
@@ -1171,6 +1180,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         let two_plane = cx.inputs.two_plane_slots.contains(&slot);
         let xr_srgb = cx.inputs.xr_srgb_slots.contains(&slot);
         let coded = !cx.inputs.no_extended_slots || two_plane || xr_srgb;
+        cx.families.texture.srgb_planes |= two_plane && cx.inputs.two_plane_srgb;
         cx.families
             .texture
             .slots

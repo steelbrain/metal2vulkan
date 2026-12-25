@@ -4489,6 +4489,11 @@ counted! {
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::xr_srgb_handles`.
     () => XrSrgbTextures,
+    /// The textures of an `_sRGB` two-plane format that shaders may read through an index of
+    /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage that
+    /// reaches a `float` colour texture through a handle runs the content lowered under
+    /// `LoweringInputs::two_plane_srgb` too.
+    () => SrgbPlaneTextures,
     /// The textures and views whose codes a function maps to Metal's values only in a content
     /// with the map of extended-range textures (`TextureInner::holds_codes`), read inside the
     /// crate alone: while any lives, a draw or dispatch of a stage that reaches a `float`

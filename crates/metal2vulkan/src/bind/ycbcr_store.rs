@@ -31,6 +31,18 @@
 //! each texel as its read, then this store, gives it; a loaded pass with no draw keeps its planes
 //! (`ycbcr-converted-targets-420v-601-load`).
 
+//!
+//! **The `_sRGB` twins** (the cases `ycbcr-converted-targets-*-srgb*`: every code of both planes of
+//! the sweep over `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601). A pass into
+//! `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` stores the codes of its
+//! colours through the sRGB curve, by the same rows on steps of `1 / 8192` ([`encoded_rows`]):
+//!
+//! - **Linear step**: `x = RoundEven(8192 h)` of the clamped `half`, an integer from `1 / 8` up.
+//! - **Encoded step** (`encoded_step`): the inverse of the twins' read
+//!   ([`ycbcr_convert`](super::ycbcr_convert), **sRGB**), whose decode `D` takes each encoded step
+//!   to a linear one. Where steps `a` to `b` decode to `x`, `(a + b + 1) >> 1`, the middle one;
+//!   where none does, the nearer of the two about the gap, the later at a tie; and 0 of 0.
+
 use super::ycbcr_convert::{YCbCrMatrix, YCbCrRange};
 
 /// One row of Metal's store (the module docs): a code is
@@ -107,6 +119,50 @@ pub(crate) fn store_rows(range: YCbCrRange, matrix: YCbCrMatrix, bits: u32) -> [
         weights: weights.map(|k| up * k),
     });
     [luma, cb, cr]
+}
+
+/// [`store_rows`] on steps of `1 / 8192`, four of them to each of its own, as an `_sRGB` twin's
+/// store takes them (the module docs): the weights a quarter where each is a multiple of 4, else
+/// two bits more shifted, so that every row but a full-range luma one keeps within an `i32`.
+pub(crate) fn encoded_rows(range: YCbCrRange, matrix: YCbCrMatrix, bits: u32) -> [StoreRow; 3] {
+    store_rows(range, matrix, bits).map(|row| match row.weights.iter().all(|w| w % 4 == 0) {
+        true => StoreRow {
+            weights: row.weights.map(|w| w / 4),
+            ..row
+        },
+        false => StoreRow {
+            shift: row.shift + 2,
+            ..row
+        },
+    })
+}
+
+/// The encoded step of `1 / 8192` Metal's store of an `_sRGB` twin takes linear step `x` to, from 0
+/// to 8192 (the module docs), by the read's knots `k` (`ycbcr_convert::srgb_knots`): with `K[i] <=
+/// x < K[i + 1]` and `d = K[i + 1] - K[i]`, encoded step `16 i + f` decodes to `K[i] + d f / 16`
+/// rounded to nearest even, so the first step to decode to at least `x` is `a` and the last to at
+/// most `x` is `b`, each a division. The store's kernel works the same sums
+/// (`pipeline::own::converted`).
+#[cfg(test)]
+pub(crate) fn encoded_step(k: &[i32; 513], x: i32) -> i32 {
+    let i = k[..512].partition_point(|&at| at <= x) as i32 - 1;
+    let at = |i: i32| k[i as usize];
+    let (first, d) = (16 * i, at(i + 1) - at(i));
+    // An odd `x` takes neither half about it.
+    let odd = x & 1;
+    let r = 16 * (x - at(i));
+    let a = match r {
+        0 => first - (8 - odd) / (at(i) - at((i - 1).max(0))).max(1),
+        _ => first + (r - 8 + odd + d - 1) / d,
+    };
+    let b = first + (r + 8 - odd) / d;
+    // No step decodes to `x` where `a` is past `b`: `a` is the middle, unless it decodes to two
+    // steps past `x` and `b` to one before.
+    let far = a > b && d * (a - first) >= r + 24 + odd;
+    match x {
+        0 => 0,
+        _ => ((a + b + 1) >> 1) - i32::from(far),
+    }
 }
 
 /// The bits a 4:2:0 chroma row's texel sums keep below the code's unit before their mean (the

@@ -1077,9 +1077,6 @@ pub enum FormatCause {
     /// A fragment function reads (`[[color(n)]]`) an attachment of a YCbCr format or of a packed
     /// 10-bit one (`R10Unorm_PACKED`, `RG10Unorm_PACKED`).
     VideoRead,
-    /// A blend into a two-plane YCbCr `_sRGB` format: whether Metal's tile blends the texels'
-    /// linear values or their encoding is unmeasured.
-    YCbCrBlend,
     /// A blend into an `A8Unorm` attachment on a device that renders the format's own image and
     /// blends only the `R8_UNORM` one that holds the alpha in red, for which the function did not
     /// write it.

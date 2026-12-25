@@ -4701,6 +4701,20 @@ same colour with the larger mantissas.
   `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
   format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
   format.
+- A texture of `YCBCR8_420_2P_sRGB`, `YCBCR8_444_2P_sRGB` or `YCBCR10_420_2P_sRGB` over a surface's
+  two planes is held and read as its base format's is (above), by functions lowered for one
+  (`LoweringInputs::two_plane_srgb`), so that no other function's module carries the curve: each
+  texel's converted steps go through the sRGB curve as Metal reads them, exactly, at a read, a
+  nearest sample and a gather, and a linear sample mixes four of those texels by the coordinate's
+  fractions in the shader's arithmetic (`PrecisionNote::PlaneSampleConversion`). It renders as its
+  base format does, its image of floats holding linear `half`s: a pass that loads it takes each
+  texel's codes through the inverse sRGB curve as a read of the format on Metal does, to the nearest
+  `half`, a tie up, a blend is the device's of the linear `half`s, and the store takes each
+  channel's step of 1/8192 through the curve and then the same rows. That curve is the inverse of
+  the one Metal's read decodes by, 512 straight segments; it gives every code Metal stored in the
+  conformance cases `ycbcr-converted-targets-*-srgb*` but the blended ones (an Apple M3 Max, macOS
+  27.0.1: every step of each channel alone and of gray over `444v`, `420f` and `x420` surfaces,
+  every `half` below 1/8, loads, a clear).
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of

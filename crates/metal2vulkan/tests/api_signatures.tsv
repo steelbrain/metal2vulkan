@@ -2263,6 +2263,7 @@ field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachmen
 field	metal2vulkan::pipeline::LoweringInputs.tile_image_attachments	pub tile_image_attachments: bool
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_handles	pub two_plane_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_slots	pub two_plane_slots: BTreeSet<SlotRef>
+field	metal2vulkan::pipeline::LoweringInputs.two_plane_srgb	pub two_plane_srgb: bool
 field	metal2vulkan::pipeline::LoweringInputs.unattached_colors	pub unattached_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.uniform_constant_buffers	pub uniform_constant_buffers: bool
 field	metal2vulkan::pipeline::LoweringInputs.uniform_varyings	pub uniform_varyings: BTreeSet<VaryingKey>
@@ -6818,6 +6819,7 @@ method	metal2vulkan::pipeline::ComputePipelineDescriptor::lowering_inputs	pub fn
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::new	pub fn new(kernel: StageSource) -> ComputePipelineDescriptor
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<ComputePipelineReflection, Error>
 method	metal2vulkan::pipeline::ConvertedLayout::bits	pub fn bits(self) -> u32
+method	metal2vulkan::pipeline::ConvertedLayout::encoded	pub fn encoded(self) -> bool
 method	metal2vulkan::pipeline::ConvertedLayout::halved	pub fn halved(self) -> bool
 method	metal2vulkan::pipeline::ConvertedLayout::of	pub fn of(pf: PixelFormat) -> Option<ConvertedLayout>
 method	metal2vulkan::pipeline::DynamicLibraries::is_empty	pub fn is_empty(&self) -> bool
@@ -10143,7 +10145,6 @@ variant	metal2vulkan::error::FormatCause::TwoPlaneBlend	TwoPlaneBlend
 variant	metal2vulkan::error::FormatCause::TwoPlaneSamples	TwoPlaneSamples
 variant	metal2vulkan::error::FormatCause::VideoRead	VideoRead
 variant	metal2vulkan::error::FormatCause::WordRead	WordRead
-variant	metal2vulkan::error::FormatCause::YCbCrBlend	YCbCrBlend
 variant	metal2vulkan::error::GenericPointer::Aggregate	Aggregate
 variant	metal2vulkan::error::GenericPointer::Call	Call
 variant	metal2vulkan::error::GenericPointer::Integer	Integer
@@ -10406,8 +10407,11 @@ variant	metal2vulkan::pipeline::ColorForm::Rotated	Rotated { alpha_in_red: bool,
 variant	metal2vulkan::pipeline::ColorForm::Unorm	Unorm(ExtendedUnormColor)
 variant	metal2vulkan::pipeline::ColorForm::Word	Word(metal::format::WordAttachment)
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420	Ycbcr10420
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr10420Srgb	Ycbcr10420Srgb
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420	Ycbcr8420
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8420Srgb	Ycbcr8420Srgb
 variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8444	Ycbcr8444
+variant	metal2vulkan::pipeline::ConvertedLayout::Ycbcr8444Srgb	Ycbcr8444Srgb
 variant	metal2vulkan::pipeline::EntryRef::Index	Index(u32)
 variant	metal2vulkan::pipeline::EntryRef::Name	Name(&'a str)
 variant	metal2vulkan::pipeline::FactorLane::One	One

@@ -1,8 +1,8 @@
 //! Metal's store rule against the codes Metal stored (an Apple M3 Max under macOS 27.0.1: the
 //! conformance family `ycbcr-converted-targets`).
 
-use super::{mean_bits, store_rows, StoreRow};
-use crate::bind::ycbcr_convert::{YCbCrMatrix, YCbCrRange};
+use super::{encoded_rows, encoded_step, mean_bits, store_rows, StoreRow};
+use crate::bind::ycbcr_convert::{srgb_knots, YCbCrMatrix, YCbCrRange};
 
 /// The sum of `row` over steps `n`, before its rounding term.
 fn sum(row: &StoreRow, n: [i64; 3]) -> i64 {
@@ -152,12 +152,122 @@ const VECTORS: &[Vector] = {
     ]
 };
 
-/// Each recorded group's codes are the rule's.
+/// Eight groups of each `_sRGB` twin's sweep (`ycbcr-converted-targets-<surface>-<matrix>-srgb`),
+/// four of its ramps and four random ones, their colours as linear steps of `1 / 8192`.
+#[rustfmt::skip]
+const ENCODED_VECTORS: &[Vector] = {
+    use YCbCrMatrix::{Bt601 as B601, Bt709 as B709};
+    use YCbCrRange::{Full as F, Video as V};
+    &[
+        (V, B601, 8, false, [[96, 0, 0], [96, 0, 0], [96, 0, 0], [96, 0, 0]], [23, 23, 23, 23], &[[124, 140], [124, 140], [124, 140], [124, 140]]),
+        (V, B601, 8, false, [[112, 0, 0], [112, 0, 0], [112, 0, 0], [112, 0, 0]], [24, 24, 24, 24], &[[123, 142], [123, 142], [123, 142], [123, 142]]),
+        (V, B601, 8, false, [[712, 712, 712], [712, 712, 712], [712, 712, 712], [712, 712, 712]], [87, 87, 87, 87], &[[128, 128], [128, 128], [128, 128], [128, 128]]),
+        (V, B601, 8, false, [[6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728]], [217, 217, 217, 217], &[[128, 128], [128, 128], [128, 128], [128, 128]]),
+        (V, B601, 8, false, [[3228, 800, 2272], [5620, 3976, 340], [148, 4724, 2476], [1792, 6140, 3496]], [118, 170, 141, 179], &[[140, 159], [67, 151], [130, 60], [120, 89]]),
+        (V, B601, 8, false, [[3980, 5272, 7356], [5712, 2688, 5280], [180, 956, 4896], [4340, 7912, 1032]], [193, 171, 95, 202], &[[146, 115], [143, 152], [183, 96], [70, 113]]),
+        (V, B601, 8, false, [[7120, 8192, 2000], [8192, 0, 8192], [8192, 0, 5808], [8192, 848, 2128]], [219, 106, 103, 141], &[[78, 130], [202, 222], [186, 224], [125, 197]]),
+        (V, B601, 8, false, [[8160, 8192, 6160], [8192, 0, 7024], [0, 0, 8192], [8192, 0, 4856]], [232, 105, 41, 101], &[[115, 130], [195, 223], [240, 110], [179, 226]]),
+        (F, B709, 8, true, [[96, 0, 0], [96, 0, 0], [96, 0, 0], [96, 0, 0]], [6, 6, 6, 6], &[[125, 142]]),
+        (F, B709, 8, true, [[112, 0, 0], [112, 0, 0], [112, 0, 0], [112, 0, 0]], [7, 7, 7, 7], &[[124, 144]]),
+        (F, B709, 8, true, [[712, 712, 712], [712, 712, 712], [712, 712, 712], [712, 712, 712]], [83, 83, 83, 83], &[[128, 128]]),
+        (F, B709, 8, true, [[6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728]], [234, 234, 234, 234], &[[128, 128]]),
+        (F, B709, 8, true, [[2308, 1272, 4660], [3900, 2100, 4796], [4404, 8124, 1716], [8016, 7704, 248]], [124, 153, 232, 235], &[[105, 133]]),
+        (F, B709, 8, true, [[7888, 6380, 4132], [3364, 6272, 3384], [6168, 3032, 2308], [6088, 7124, 5516]], [230, 211, 175, 235], &[[110, 131]]),
+        (F, B709, 8, true, [[8192, 0, 8192], [4016, 3392, 0], [2560, 8192, 0], [2672, 0, 4760]], [73, 163, 215, 47], &[[122, 168]]),
+        (F, B709, 8, true, [[896, 8192, 5992], [8192, 5592, 7312], [5840, 7528, 0], [0, 0, 0]], [218, 226, 222, 0], &[[101, 112]]),
+        (V, B601, 10, true, [[96, 0, 0], [96, 0, 0], [96, 0, 0], [96, 0, 0]], [93, 93, 93, 93], &[[495, 561]]),
+        (V, B601, 10, true, [[112, 0, 0], [112, 0, 0], [112, 0, 0], [112, 0, 0]], [96, 96, 96, 96], &[[494, 566]]),
+        (V, B601, 10, true, [[712, 712, 712], [712, 712, 712], [712, 712, 712], [712, 712, 712]], [350, 350, 350, 350], &[[512, 512]]),
+        (V, B601, 10, true, [[6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728], [6728, 6728, 6728]], [867, 867, 867, 867], &[[512, 512]]),
+        (V, B601, 10, true, [[1120, 5360, 1824], [6408, 1904, 636], [5632, 7308, 804], [1072, 828, 4984]], [647, 597, 810, 429], &[[439, 513]]),
+        (V, B601, 10, true, [[1160, 4096, 8104], [1000, 2576, 4592], [7144, 8120, 6776], [6200, 4036, 5564]], [650, 549, 915, 756], &[[582, 455]]),
+        (V, B601, 10, true, [[8192, 2024, 7592], [0, 6208, 0], [5872, 8192, 0], [8192, 8192, 0]], [697, 519, 804, 840], &[[258, 494]]),
+        (V, B601, 10, true, [[3608, 0, 8192], [3008, 0, 2264], [8192, 7104, 8192], [7776, 3448, 8192]], [346, 288, 909, 770], &[[665, 666]]),
+    ]
+};
+
+/// The linear step encoded step `q` of `1 / 8192` decodes to in Metal's read of an `_sRGB` twin
+/// (`bind::ycbcr_convert`, **sRGB**).
+fn decoded(k: &[i32; 513], q: i32) -> i32 {
+    let i = (q >> 4).min(511) as usize;
+    let sixteenths = 16 * k[i] + (k[i + 1] - k[i]) * (q - 16 * i as i32);
+    let (whole, rest) = (sixteenths >> 4, sixteenths & 15);
+    whole + i32::from(rest > 8 || (rest == 8 && whole & 1 == 1))
+}
+
+/// The store's encoded step of every linear step is the inverse of the read's decode as the
+/// module docs state it, searched over every encoded step; the steps end at 0 and 8192 and never
+/// fall.
+#[test]
+fn the_encoded_step_inverts_the_decode() {
+    let k = srgb_knots();
+    assert!(k.is_sorted_by(|a, b| a < b));
+    let linear: Vec<i32> = (0..=8192).map(|q| decoded(&k, q)).collect();
+    let mut last = 0;
+    for x in 0..=8192 {
+        let first = linear.partition_point(|&v| v < x) as i32;
+        let end = linear.partition_point(|&v| v <= x) as i32 - 1;
+        let want = match first <= end {
+            _ if x == 0 => 0,
+            true => (first + end + 1) >> 1,
+            false if x - linear[end as usize] < linear[first as usize] - x => end,
+            false => first,
+        };
+        let got = encoded_step(&k, x);
+        assert_eq!(got, want, "linear step {x}");
+        assert!(last <= got, "linear step {x}");
+        last = got;
+    }
+    assert_eq!(last, 8192);
+}
+
+/// The store's codes of `steps` and of an `_sRGB` twin's encoded ones by each form of the rows
+/// ([`encoded_rows`]) are the same where each encoded step is four of `steps`.
+#[test]
+fn the_encoded_rows_are_the_rows_on_finer_steps() {
+    for range in [YCbCrRange::Video, YCbCrRange::Full] {
+        for matrix in [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020] {
+            for bits in [8, 10] {
+                let rows = store_rows(range, matrix, bits);
+                let finer = encoded_rows(range, matrix, bits);
+                for (row, finer) in rows.iter().zip(&finer) {
+                    for n in [
+                        [0; 3],
+                        [2048, 0, 77],
+                        [1, 2, 3],
+                        [1234, 567, 1999],
+                        [2048; 3],
+                    ] {
+                        let up = n.map(|n| 4 * n);
+                        let what = format!("{range:?} {matrix:?} {bits} {n:?}");
+                        assert_eq!(code(finer, bits, up), code(row, bits, n), "{what}");
+                        let (group, up) = ([n; 4], [up; 4]);
+                        if row != &rows[0] {
+                            assert_eq!(mean(finer, bits, &up), mean(row, bits, &group), "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Each recorded group's codes are the rule's, an `_sRGB` twin's over its encoded steps.
 #[test]
 fn the_rule_stores_the_codes_metal_stored() {
-    for (n, &(range, matrix, bits, halved, steps, luma, chroma)) in VECTORS.iter().enumerate() {
-        let rows = store_rows(range, matrix, bits);
-        let what = format!("vector {n}, {range:?} {matrix:?} at {bits} bits");
+    let k = srgb_knots();
+    let plain = VECTORS.iter().map(|v| (v, false));
+    let encoded = ENCODED_VECTORS.iter().map(|v| (v, true));
+    for (n, (vector, encoded)) in plain.chain(encoded).enumerate() {
+        let &(range, matrix, bits, halved, steps, luma, chroma) = vector;
+        let (rows, steps) = match encoded {
+            true => (
+                encoded_rows(range, matrix, bits),
+                steps.map(|s| s.map(|x| i64::from(encoded_step(&k, x as i32)))),
+            ),
+            false => (store_rows(range, matrix, bits), steps),
+        };
+        let what = format!("vector {n}, {range:?} {matrix:?} at {bits} bits, {encoded}");
         let got = steps.map(|s| code(&rows[0], bits, s));
         assert_eq!(got, luma, "{what}: luma");
         let pairs: Vec<[i64; 2]> = match halved {

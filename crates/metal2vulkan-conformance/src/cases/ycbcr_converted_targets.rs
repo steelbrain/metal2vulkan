@@ -17,6 +17,8 @@
 //! | `ycbcr-converted-targets-x420-709`, `ycbcr-converted-targets-xf20-601`, `ycbcr-converted-targets-x420-2020`, `ycbcr-converted-targets-xf20-709` | the sweep over `x420` under BT.709 and BT.2020 and `xf20` under BT.601 and BT.709 |
 //! | `ycbcr-converted-targets-444v-709`, `ycbcr-converted-targets-444v-2020`, `ycbcr-converted-targets-444f-2020`, `ycbcr-converted-targets-444f-601` | the sweep over `444v` under BT.709 and BT.2020 and `444f` under BT.2020 and BT.601 |
 //! | `ycbcr-converted-targets-<surface>-<matrix>-srgb` | the sweep into the `_sRGB` twin of the surface's format, which stores the codes of the sRGB-encoded colour: `444v` under BT.601, `420f` under BT.709 and `x420` under BT.601 |
+//! | `ycbcr-converted-targets-x420-601-srgb-halves` | a 128 x 96 texture of the `_sRGB` twin cleared, then every texel drawn a gray of its own, each `half` from 0 up to 1/8 in turn, whose steps the sweep's grid skips |
+//! | `ycbcr-converted-targets-<surface>-<matrix>-srgb-<kind>` | the float (`444f` under BT.601), load (`420v` under BT.601), load-draw (`420f` under BT.709, `444f` under BT.601, `x420` under BT.601), clear (`420v` under BT.709) and blend (`420f` under BT.601) cases above into the `_sRGB` twin: what a load decodes, and that a blend takes linear values |
 //! | `ycbcr-converted-targets-<surface>-<matrix>-pin` | a 64 x 32 texture cleared, then every 2 x 2 group drawn whole with a colour at which the open tables of one conversion row store different codes (`pin_colours`): `420f` under BT.601 and BT.2020 (luma), `420v` under BT.2020 (Cr) and BT.709 (Cb) |
 //! | `ycbcr-converted-targets-<surface>-601-partial` | a 128 x 128 texture over random codes loaded, then drawn with random colours through the 4 x 4 scissor at `(40, 40)` alone, so the planes say which texels outside the draw the store rewrites: over `x420`, whose rewritten words lose their low bits, and `420v` |
 //!
@@ -148,6 +150,10 @@ const CLEAR_SIZE: [u32; 2] = [64, 16];
 const PAIR_SIZE: [u32; 2] = [64, 32];
 const PIN_SIZE: [u32; 2] = [64, 32];
 const PARTIAL_SIZE: [u32; 2] = [128, 128];
+
+/// The extent of the halves case: a texel for each `half` from 0 up to `1 / 8`, whose bits are
+/// `0x3000`.
+const HALVES_SIZE: [u32; 2] = [128, 96];
 
 /// The partial cases' scissor: `x`, `y`, width and height.
 const PARTIAL_SCISSOR: [u64; 4] = [40, 40, 4, 4];
@@ -357,6 +363,9 @@ enum Kind {
     Pin(&'static Open),
     /// Loaded over random codes, then drawn with random colours through [`PARTIAL_SCISSOR`].
     Partial,
+    /// Cleared, then every texel drawn a gray, the texel's index the `half`'s bits
+    /// ([`HALVES_SIZE`]).
+    Halves,
 }
 
 impl Kind {
@@ -369,6 +378,7 @@ impl Kind {
             Kind::Blend | Kind::ReadBack => PAIR_SIZE,
             Kind::Pin(_) => PIN_SIZE,
             Kind::Partial => PARTIAL_SIZE,
+            Kind::Halves => HALVES_SIZE,
         }
     }
 
@@ -399,7 +409,7 @@ pub struct YCbCrConvertedTarget {
 }
 
 /// Every case of the family: its name, surface and kind.
-const CASES: [(&str, Surface, Kind); 36] = {
+const CASES: [(&str, Surface, Kind); 44] = {
     use PixelFormat::{
         YCBCR104202P as TEN, YCBCR104202PSRGB as TEN_SRGB, YCBCR84202P as F420,
         YCBCR84202PSRGB as F420_SRGB, YCBCR84442P as F444, YCBCR84442PSRGB as F444_SRGB,
@@ -593,6 +603,46 @@ const CASES: [(&str, Surface, Kind); 36] = {
             surface(b"x420", TEN_SRGB, Bt601),
             Kind::Sweep,
         ),
+        case(
+            "ycbcr-converted-targets-420f-709-srgb-load-draw",
+            surface(b"420f", F420_SRGB, Bt709),
+            Kind::LoadDraw,
+        ),
+        case(
+            "ycbcr-converted-targets-444f-601-srgb-load-draw",
+            surface(b"444f", F444_SRGB, Bt601),
+            Kind::LoadDraw,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-601-srgb-load-draw",
+            surface(b"x420", TEN_SRGB, Bt601),
+            Kind::LoadDraw,
+        ),
+        case(
+            "ycbcr-converted-targets-420v-601-srgb-load",
+            surface(b"420v", F420_SRGB, Bt601),
+            Kind::Load,
+        ),
+        case(
+            "ycbcr-converted-targets-420f-601-srgb-blend",
+            surface(b"420f", F420_SRGB, Bt601),
+            Kind::Blend,
+        ),
+        case(
+            "ycbcr-converted-targets-x420-601-srgb-halves",
+            surface(b"x420", TEN_SRGB, Bt601),
+            Kind::Halves,
+        ),
+        case(
+            "ycbcr-converted-targets-444f-601-srgb-float",
+            surface(b"444f", F444_SRGB, Bt601),
+            Kind::Float,
+        ),
+        case(
+            "ycbcr-converted-targets-420v-709-srgb-clear",
+            surface(b"420v", F420_SRGB, Bt709),
+            Kind::Clear,
+        ),
     ]
 };
 
@@ -741,6 +791,15 @@ fn pin_colours(open: &Open, size: [u32; 2], random: &mut Random) -> Vec<[f32; 4]
     colours
 }
 
+/// The value of the `half` of bits `bits`, below 1 and not negative.
+fn half_value(bits: u16) -> f32 {
+    let mantissa = f32::from(bits & 0x3ff);
+    match bits >> 10 {
+        0 => mantissa * 2f32.powi(-24),
+        e => (1024.0 + mantissa) * 2f32.powi(i32::from(e) - 25),
+    }
+}
+
 /// The float cases' colours ([module docs](self)) of a texture of `size`, texel by texel.
 fn float_colours(size: [u32; 2]) -> Vec<[f32; 4]> {
     let count = (size[0] * size[1]) as usize;
@@ -830,6 +889,9 @@ impl YCbCrConvertedTarget {
             Kind::Pin(open) => pin_colours(open, size, &mut random),
             Kind::LoadDraw | Kind::Blend | Kind::ReadBack | Kind::Partial => (0..count)
                 .map(|_| opaque([0; 3].map(|_| random.unit())))
+                .collect(),
+            Kind::Halves => (0..count as u16)
+                .map(|bits| opaque([half_value(bits); 3]))
                 .collect(),
             Kind::Load | Kind::Clear => Vec::new(),
         }
@@ -1370,6 +1432,7 @@ mod tests {
                 Kind::ReadBack => "-read-back",
                 Kind::Pin(_) => "-pin",
                 Kind::Partial => "-partial",
+                Kind::Halves => "-halves",
             };
             let twin = match s.format {
                 PixelFormat::YCBCR84202PSRGB
@@ -1377,7 +1440,7 @@ mod tests {
                 | PixelFormat::YCBCR104202PSRGB => "-srgb",
                 _ => "",
             };
-            let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{kind}{twin}");
+            let expected = format!("ycbcr-converted-targets-{ostype}-{matrix}{twin}{kind}");
             assert_eq!(case.name, expected);
         }
     }

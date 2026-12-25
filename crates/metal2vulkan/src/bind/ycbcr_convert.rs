@@ -126,6 +126,21 @@ impl YCbCrCodes {
     }
 }
 
+/// The sRGB curve's knots of an `_sRGB` twin's reads (the module docs, **sRGB**): `K[j]`, the
+/// linear step of `1 / 8192` nearest `8192 srgb(16 j / 8192)`, of the encoded step `16 j`, `j` from
+/// 0 to 512. The products nearest a tie lie `2^-12` of a step from it, far past an `f64` power's
+/// error.
+pub(crate) fn srgb_knots() -> [i32; 513] {
+    std::array::from_fn(|j| {
+        let c = j as f64 / 512.0;
+        let v = match c <= 0.04045 {
+            true => c / 12.92,
+            false => ((c + 0.055) / 1.055).powf(2.4),
+        };
+        (v * 8192.0).round() as i32
+    })
+}
+
 /// The `(kb, kr)` of red, green and blue for `range` and `matrix`, in the units of the module
 /// docs' conversion (measured, the module docs): what a function lowered for a texture held as its
 /// planes converts by (`lower::texture::planes`).

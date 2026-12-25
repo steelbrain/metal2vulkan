@@ -17,7 +17,8 @@
 
 use super::samples::{block_address, f32_value, types};
 use super::word;
-use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};
+use crate::bind::ycbcr_store::{encoded_rows, mean_bits, store_rows, StoreRow};
+use crate::lower::texture::planes::knots;
 use crate::metal::format::{
     ycbcr_format, ChromaSubsampling, YCbCrFormat, YCbCrMatrix, YCbCrRange, YCbCrReads,
 };
@@ -36,7 +37,8 @@ use crate::spirv::ir::{
 };
 
 /// The layout of a converted two-plane YCbCr format whose passes the runtime stores as Metal
-/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_444_2P` or `YCBCR10_420_2P`.
+/// stores them (`bind::ycbcr_store`): `YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P` or the
+/// `_sRGB` twin of one.
 /// No Metal counterpart: the format's own facts ([`ycbcr_format`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,19 +50,31 @@ pub enum ConvertedLayout {
     /// `YCBCR10_420_2P`: 10-bit codes in the high bits of 16-bit words, a chroma pair for each
     /// 2 x 2 texels.
     Ycbcr10420,
+    /// `YCBCR8_420_2P_sRGB`: [`Ycbcr8420`](Self::Ycbcr8420)'s planes, the colours encoded.
+    Ycbcr8420Srgb,
+    /// `YCBCR8_444_2P_sRGB`: [`Ycbcr8444`](Self::Ycbcr8444)'s planes, the colours encoded.
+    Ycbcr8444Srgb,
+    /// `YCBCR10_420_2P_sRGB`: [`Ycbcr10420`](Self::Ycbcr10420)'s planes, the colours encoded.
+    Ycbcr10420Srgb,
 }
 
 impl ConvertedLayout {
     /// The layout of `pf`, `None` for every format whose passes the runtime does not store so.
     pub fn of(pf: PixelFormat) -> Option<ConvertedLayout> {
         let f = ycbcr_format(pf)?;
-        if f.packed || f.reads != YCbCrReads::Converted {
-            return None;
-        }
-        match (f.bits, f.subsampling) {
-            (8, ChromaSubsampling::Chroma420) => Some(ConvertedLayout::Ycbcr8420),
-            (8, ChromaSubsampling::Chroma444) => Some(ConvertedLayout::Ycbcr8444),
-            (10, ChromaSubsampling::Chroma420) => Some(ConvertedLayout::Ycbcr10420),
+        let encoded = match f.reads {
+            YCbCrReads::Converted => false,
+            YCbCrReads::Srgb => true,
+            _ => return None,
+        };
+        match (f.bits, f.subsampling, encoded) {
+            _ if f.packed => None,
+            (8, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr8420),
+            (8, ChromaSubsampling::Chroma444, false) => Some(ConvertedLayout::Ycbcr8444),
+            (10, ChromaSubsampling::Chroma420, false) => Some(ConvertedLayout::Ycbcr10420),
+            (8, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr8420Srgb),
+            (8, ChromaSubsampling::Chroma444, true) => Some(ConvertedLayout::Ycbcr8444Srgb),
+            (10, ChromaSubsampling::Chroma420, true) => Some(ConvertedLayout::Ycbcr10420Srgb),
             _ => None,
         }
     }
@@ -68,8 +82,11 @@ impl ConvertedLayout {
     /// The bits of each code: 8 or 10.
     pub fn bits(self) -> u32 {
         match self {
-            ConvertedLayout::Ycbcr10420 => 10,
-            ConvertedLayout::Ycbcr8420 | ConvertedLayout::Ycbcr8444 => 8,
+            ConvertedLayout::Ycbcr10420 | ConvertedLayout::Ycbcr10420Srgb => 10,
+            ConvertedLayout::Ycbcr8420
+            | ConvertedLayout::Ycbcr8444
+            | ConvertedLayout::Ycbcr8420Srgb
+            | ConvertedLayout::Ycbcr8444Srgb => 8,
         }
     }
 
@@ -82,13 +99,29 @@ impl ConvertedLayout {
                 false => ChromaSubsampling::Chroma444,
             },
             packed: false,
-            reads: YCbCrReads::Converted,
+            reads: match self.encoded() {
+                true => YCbCrReads::Srgb,
+                false => YCbCrReads::Converted,
+            },
         }
+    }
+
+    /// Whether the planes hold the codes of the colours through the sRGB curve (an `_sRGB` twin).
+    pub fn encoded(self) -> bool {
+        matches!(
+            self,
+            ConvertedLayout::Ycbcr8420Srgb
+                | ConvertedLayout::Ycbcr8444Srgb
+                | ConvertedLayout::Ycbcr10420Srgb
+        )
     }
 
     /// Whether the chroma plane holds a pair for each 2 x 2 texels.
     pub fn halved(self) -> bool {
-        self != ConvertedLayout::Ycbcr8444
+        !matches!(
+            self,
+            ConvertedLayout::Ycbcr8444 | ConvertedLayout::Ycbcr8444Srgb
+        )
     }
 }
 
@@ -151,8 +184,14 @@ fn k32s(fb: &mut FunctionBuilder<'_>, i32_: TypeId, v: i32) -> BResult<Value> {
     fb.scalar_value(i32_, u64::from(v as u32))
 }
 
-/// The largest step of a channel (`bind::ycbcr_store`): `RoundEven(2048 h)` of `h` in `[0, 1]`.
-const LAST_STEP: i64 = 2048;
+/// The largest step of a channel (`bind::ycbcr_store`): `RoundEven(2048 h)` of `h` in `[0, 1]`, or
+/// `RoundEven(8192 h)` of an `_sRGB` twin's (`encoded`).
+const fn last_step(encoded: bool) -> i64 {
+    match encoded {
+        true => 8192,
+        false => 2048,
+    }
+}
 
 /// How the kernel works the luma row.
 #[derive(Clone, Copy)]
@@ -161,10 +200,11 @@ enum Luma {
     Video(StoreRow),
     /// A full-range row: weights `(2^b - 1) K` with no offset at `shift` (`bind::ycbcr_store`),
     /// holding `K`, the matrix's luma weights, which sum to `2^15`. The kernel takes
-    /// `S = K . n`, at most `2^15 2048 = 2^26`, and with `S = q 2^(shift - b) + r`,
+    /// `S = K . n`, at most `2^shift` (`2^15 2048 = 2^26`, or an `_sRGB` twin's `2^15 8192 =
+    /// 2^28`), and with `S = q 2^(shift - b) + r`,
     /// `0 <= r < 2^(shift - b)`, the code `((2^b - 1) S + 2^(shift - 1)) >> shift` is
     /// `q + ((r 2^b - S + 2^(shift - 1)) >> shift)`, since `(2^b - 1) S = q 2^shift + r 2^b - S`.
-    /// Each term is within `[-2^26, 2^27)`.
+    /// Each term is within `[-2^shift, 2^(shift + 1))`.
     Full { shift: u32, weights: [i64; 3] },
 }
 
@@ -179,6 +219,8 @@ struct Arith {
     luma: Luma,
     /// The Cb and Cr rows.
     chroma: [StoreRow; 2],
+    /// The sRGB curve's knots (`ycbcr_convert::srgb_knots`) in private memory, an `_sRGB` twin's.
+    knots: Option<Value>,
 }
 
 impl Arith {
@@ -187,12 +229,12 @@ impl Arith {
         k32s(fb, self.i32_, v as i32)
     }
 
-    /// Each channel's step of `texel`: clamped to `[0, 1]` (a NaN 0), `RoundEven(2048 h)`, as an
-    /// `i32`.
+    /// Each channel's step of `texel`: clamped to `[0, 1]` (a NaN 0), `RoundEven(2048 h)`, or an
+    /// `_sRGB` twin's `RoundEven(8192 h)` encoded ([`encoded`](Self::encoded)), as an `i32`.
     fn steps(&self, fb: &mut FunctionBuilder<'_>, texel: Value) -> BResult<[Value; 3]> {
         let zero = f32_value(fb, self.f32_, 0.0)?;
         let one = f32_value(fb, self.f32_, 1.0)?;
-        let scale = f32_value(fb, self.f32_, LAST_STEP as f32)?;
+        let scale = f32_value(fb, self.f32_, last_step(self.knots.is_some()) as f32)?;
         let mut steps = [texel; 3];
         for (c, step) in steps.iter_mut().enumerate() {
             let v = fb.composite_extract(texel, &[c as u32])?;
@@ -200,9 +242,76 @@ impl Arith {
             let v = fb.glsl(GlslOp::NMin, &[v, one])?;
             let v = fb.binary(BinOp::FMul, v, scale)?;
             let v = fb.glsl(GlslOp::RoundEven, &[v])?;
-            *step = fb.convert(ConvOp::ConvertFToS, v, self.i32_)?;
+            let v = fb.convert(ConvOp::ConvertFToS, v, self.i32_)?;
+            *step = match self.knots {
+                Some(knots) => self.encoded(fb, knots, v)?,
+                None => v,
+            };
         }
         Ok(steps)
+    }
+
+    /// The encoded step of linear step `x`, by `bind::ycbcr_store`'s `encoded_step` over `knots`:
+    /// the knot at or below `x` by halving, then its two divisions.
+    fn encoded(&self, fb: &mut FunctionBuilder<'_>, knots: Value, x: Value) -> BResult<Value> {
+        let knot = |fb: &mut FunctionBuilder<'_>, i: Value| -> BResult<Value> {
+            let at = fb.access_chain(knots, &[i])?;
+            fb.load(at, MemAccess::default())
+        };
+        let zero = self.k(fb, 0)?;
+        let one = self.k(fb, 1)?;
+        let four = self.k(fb, 4)?;
+        let eight = self.k(fb, 8)?;
+        let mut i = zero;
+        for bit in (0..9).rev() {
+            let up = self.k(fb, 1 << bit)?;
+            let up = fb.binary(BinOp::IAdd, i, up)?;
+            let k = knot(fb, up)?;
+            let reached = fb.binary(BinOp::SLessThanEqual, k, x)?;
+            i = fb.select(reached, up, i)?;
+        }
+        let below = fb.glsl(GlslOp::SMax, &[i, one])?;
+        let below = fb.binary(BinOp::ISub, below, one)?;
+        let above = fb.binary(BinOp::IAdd, i, one)?;
+        let [below, at, above] = [knot(fb, below)?, knot(fb, i)?, knot(fb, above)?];
+        let first = fb.binary(BinOp::ShiftLeftLogical, i, four)?;
+        let d = fb.binary(BinOp::ISub, above, at)?;
+        let odd = fb.binary(BinOp::BitwiseAnd, x, one)?;
+        let r = fb.binary(BinOp::ISub, x, at)?;
+        let r = fb.binary(BinOp::ShiftLeftLogical, r, four)?;
+        let half = fb.binary(BinOp::ISub, eight, odd)?;
+        // The first step that decodes to at least `x`: in its own segment, or at a knot in the
+        // one before.
+        let before = fb.binary(BinOp::ISub, at, below)?;
+        let before = fb.glsl(GlslOp::SMax, &[before, one])?;
+        let back = fb.binary(BinOp::SDiv, half, before)?;
+        let at_knot = fb.binary(BinOp::ISub, zero, back)?;
+        let up = fb.binary(BinOp::ISub, r, half)?;
+        let up = fb.binary(BinOp::IAdd, up, d)?;
+        let up = fb.binary(BinOp::ISub, up, one)?;
+        let up = fb.glsl(GlslOp::SMax, &[up, zero])?;
+        let within = fb.binary(BinOp::SDiv, up, d)?;
+        let on_knot = fb.binary(BinOp::IEqual, r, zero)?;
+        let a = fb.select(on_knot, at_knot, within)?;
+        // The last step that decodes to at most `x`.
+        let b = fb.binary(BinOp::IAdd, r, half)?;
+        let b = fb.binary(BinOp::SDiv, b, d)?;
+        // The later of a gap's two steps, two past `x`, gives way to the other.
+        let gap = fb.binary(BinOp::SGreaterThan, a, b)?;
+        let reach = fb.binary(BinOp::IMul, d, a)?;
+        let k24 = self.k(fb, 24)?;
+        let two = fb.binary(BinOp::IAdd, r, k24)?;
+        let two = fb.binary(BinOp::IAdd, two, odd)?;
+        let far = fb.binary(BinOp::SGreaterThanEqual, reach, two)?;
+        let far = fb.binary(BinOp::LogicalAnd, gap, far)?;
+        let far = fb.select(far, one, zero)?;
+        let middle = fb.binary(BinOp::IAdd, a, b)?;
+        let middle = fb.binary(BinOp::IAdd, middle, one)?;
+        let middle = fb.binary(BinOp::ShiftRightArithmetic, middle, one)?;
+        let step = fb.binary(BinOp::IAdd, first, middle)?;
+        let step = fb.binary(BinOp::ISub, step, far)?;
+        let black = fb.binary(BinOp::IEqual, x, zero)?;
+        fb.select(black, zero, step)
     }
 
     /// `start + weights . steps`.
@@ -380,6 +489,11 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     };
     let floats_heap = heap(&mut mb, ImageAccess::Sampled, sampled)?;
     let planes_heap = heap(&mut mb, ImageAccess::Storage, storage)?;
+    let encoded = planes.layout.encoded();
+    let knots = match encoded {
+        true => Some(knots(&mut mb)?),
+        false => None,
+    };
     let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
     let push = mb.push_global()?;
     let invocation = mb.builtin(crate::spv::BuiltIn::GlobalInvocationId, IoDir::Input, uvec3)?;
@@ -419,7 +533,14 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
     let inside = fb.binary(BinOp::LogicalAnd, inside_x, inside_y)?;
     let floats_heap = fb.module().global_value(floats_heap)?;
     let planes_heap = fb.module().global_value(planes_heap)?;
-    let [luma, cb, cr] = store_rows(planes.range, planes.matrix, bits);
+    let knots = match knots {
+        Some(knots) => Some(fb.module().global_value(knots)?),
+        None => None,
+    };
+    let [luma, cb, cr] = match encoded {
+        true => encoded_rows(planes.range, planes.matrix, bits),
+        false => store_rows(planes.range, planes.matrix, bits),
+    };
     let a = Arith {
         i32_: t.i32_,
         f32_: t.f32_,
@@ -434,6 +555,7 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
             },
         },
         chroma: [cb, cr],
+        knots,
     };
     let arm = Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
         let element = fb.access_chain(floats_heap, &[floats_at])?;
@@ -523,15 +645,15 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ycbcr_store, ConvertedLayout, ConvertedPlanes, LAST_STEP};
-    use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};
-    use crate::metal::format::{YCbCrMatrix, YCbCrRange};
+    use super::{last_step, ycbcr_store, ConvertedLayout, ConvertedPlanes};
+    use crate::bind::ycbcr_store::{encoded_rows, mean_bits, store_rows, StoreRow};
+    use crate::metal::format::{ycbcr_format, YCbCrMatrix, YCbCrRange};
     use crate::metal::PixelFormat;
     use crate::pipeline::{own_kernel, OwnKernel};
 
-    /// The three layouts, and the formats that have none.
+    /// The three layouts and their `_sRGB` twins', and the formats that have none.
     #[test]
-    fn the_converted_layouts_are_the_three_formats() {
+    fn the_converted_layouts_are_the_three_formats_and_their_twins() {
         let layouts = [
             (
                 PixelFormat::YCBCR84202P,
@@ -551,17 +673,38 @@ mod tests {
                 10,
                 true,
             ),
+            (
+                PixelFormat::YCBCR84202PSRGB,
+                ConvertedLayout::Ycbcr8420Srgb,
+                8,
+                true,
+            ),
+            (
+                PixelFormat::YCBCR84442PSRGB,
+                ConvertedLayout::Ycbcr8444Srgb,
+                8,
+                false,
+            ),
+            (
+                PixelFormat::YCBCR104202PSRGB,
+                ConvertedLayout::Ycbcr10420Srgb,
+                10,
+                true,
+            ),
         ];
-        for (pf, layout, bits, halved) in layouts {
+        for (k, (pf, layout, bits, halved)) in layouts.into_iter().enumerate() {
             assert_eq!(ConvertedLayout::of(pf), Some(layout), "{pf:?}");
             assert_eq!((layout.bits(), layout.halved()), (bits, halved), "{pf:?}");
+            assert_eq!(layout.encoded(), k >= 3, "{pf:?}");
+            assert_eq!(ycbcr_format(pf), Some(layout.format()), "{pf:?}");
         }
         for pf in [
             PixelFormat::RGB84202P,
             PixelFormat::YCBCR84222P,
             PixelFormat::YCBCR104442P,
             PixelFormat::YCBCR104202PPACKED,
-            PixelFormat::YCBCR84202PSRGB,
+            PixelFormat::YCBCR84222PSRGB,
+            PixelFormat::YCBCR104442PSRGB,
             PixelFormat::RGBA8Unorm,
         ] {
             assert_eq!(ConvertedLayout::of(pf), None, "{pf:?}");
@@ -571,9 +714,9 @@ mod tests {
     const MATRICES: [YCbCrMatrix; 3] =
         [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020];
 
-    /// The largest magnitude `row`'s sum and its rounding term reach.
-    fn reach(row: StoreRow) -> i64 {
-        let weights: i64 = row.weights.iter().map(|w| w.abs() * LAST_STEP).sum();
+    /// The largest magnitude `row`'s sum and its rounding term reach, on steps up to `last`.
+    fn reach(row: StoreRow, last: i64) -> i64 {
+        let weights: i64 = row.weights.iter().map(|w| w.abs() * last).sum();
         (row.offset << row.shift).abs() + weights + (1 << (row.shift - 1))
     }
 
@@ -582,19 +725,23 @@ mod tests {
     /// four of its sums.
     #[test]
     fn the_plain_rows_fit_an_i32() {
-        for bits in [8, 10] {
+        for (bits, encoded) in [(8, false), (10, false), (8, true), (10, true)] {
+            let last = last_step(encoded);
             for range in [YCbCrRange::Video, YCbCrRange::Full] {
                 for matrix in MATRICES {
-                    let [luma, cb, cr] = store_rows(range, matrix, bits);
+                    let [luma, cb, cr] = match encoded {
+                        true => encoded_rows(range, matrix, bits),
+                        false => store_rows(range, matrix, bits),
+                    };
                     let mut rows = vec![cb, cr];
                     if range == YCbCrRange::Video {
                         rows.push(luma);
                     }
                     for row in rows {
-                        let label = format!("{bits} {range:?} {matrix:?} {row:?}");
-                        assert!(reach(row) <= i64::from(i32::MAX), "{label}");
+                        let label = format!("{bits} {encoded} {range:?} {matrix:?} {row:?}");
+                        assert!(reach(row, last) <= i64::from(i32::MAX), "{label}");
                         let f = mean_bits(bits);
-                        let mean = 4 * (reach(row) >> (row.shift - f)) + (1 << (f + 1));
+                        let mean = 4 * (reach(row, last) >> (row.shift - f)) + (1 << (f + 1));
                         assert!(mean <= i64::from(i32::MAX), "{label}");
                     }
                 }
@@ -603,8 +750,9 @@ mod tests {
     }
 
     /// A full-range luma row's weights are `(2^b - 1) K` with no offset, `K` the matrix's luma
-    /// weights summing to `2^15`, so `S = K . n` is at most `2^26`; and for every such `S` the
-    /// kernel's split code (`Luma::Full`) equals the row's code, every term within an `i32`.
+    /// weights summing to `2^15`, so `S = K . n` is at most `2^26`, or an `_sRGB` twin's `2^28`;
+    /// and for every such `S` the kernel's split code (`Luma::Full`) equals the row's code, every
+    /// term within an `i32`.
     #[test]
     fn the_full_range_luma_split_is_the_row() {
         for bits in [8, 10] {
@@ -617,16 +765,20 @@ mod tests {
                 assert_eq!(k.iter().sum::<i64>(), 1 << 15, "{label}");
                 assert!(k.iter().all(|&w| w >= 0), "{label}");
                 assert_eq!((luma.offset, luma.shift), (0, 26), "{label}");
+                let [finer, ..] = encoded_rows(YCbCrRange::Full, matrix, bits);
+                let want = StoreRow { shift: 28, ..luma };
+                assert_eq!(finer, want, "{label}");
             }
-            let shift = 26;
-            let low = shift - bits;
             let i32_range = i64::from(i32::MIN)..=i64::from(i32::MAX);
-            for s in 0..=(1i64 << shift) {
-                let want = (((1 << bits) - 1) * s + (1 << (shift - 1))) >> shift;
-                let q = s >> low;
-                let rest = ((s & ((1 << low) - 1)) << bits) - s + (1 << (shift - 1));
-                assert!(i32_range.contains(&rest), "{bits} {s}");
-                assert_eq!(q + (rest >> shift), want, "{bits} {s}");
+            for shift in [26, 28] {
+                let low = shift - bits;
+                for s in (0..=(1i64 << shift)).step_by(if shift == 26 { 1 } else { 7 }) {
+                    let want = (((1 << bits) - 1) * s + (1 << (shift - 1))) >> shift;
+                    let q = s >> low;
+                    let rest = ((s & ((1 << low) - 1)) << bits) - s + (1 << (shift - 1));
+                    assert!(i32_range.contains(&rest), "{bits} {shift} {s}");
+                    assert_eq!(q + (rest >> shift), want, "{bits} {shift} {s}");
+                }
             }
         }
     }
@@ -671,6 +823,9 @@ mod tests {
             ConvertedLayout::Ycbcr8420,
             ConvertedLayout::Ycbcr8444,
             ConvertedLayout::Ycbcr10420,
+            ConvertedLayout::Ycbcr8420Srgb,
+            ConvertedLayout::Ycbcr8444Srgb,
+            ConvertedLayout::Ycbcr10420Srgb,
         ];
         for layout in layouts {
             for range in [YCbCrRange::Video, YCbCrRange::Full] {

@@ -719,6 +719,22 @@ fn function_keys_cover_their_inputs() {
         i.xr_srgb_handles = xr;
         a.function_compile_key(&fd, &i)
     };
+    // So is whether a texture held as its planes may be of an `_sRGB` format, where the function
+    // reads one held so at all, at a slot or through a handle.
+    let planes = |slots: &[u32], handles, srgb| {
+        let mut i = LoweringInputs::new();
+        i.two_plane_slots = (slots.iter())
+            .map(|&index| crate::pipeline::sym::SlotRef {
+                stage: crate::pipeline::sym::Stage::Vertex,
+                class: crate::pipeline::sym::SlotClass::Texture,
+                index,
+            })
+            .collect();
+        i.two_plane_handles = handles;
+        i.two_plane_srgb = srgb;
+        a.function_compile_key(&fd, &i)
+    };
+    assert_eq!(planes(&[], false, true), with_true);
     let mut uncoded = LoweringInputs::new();
     uncoded.no_extended_slots = true;
     let mut unhandled = LoweringInputs::new();
@@ -733,6 +749,10 @@ fn function_keys_cover_their_inputs() {
         xr_srgb(&[0], true),
         state(&[0], common),
         state(&[0], unfiltered),
+        planes(&[0], false, false),
+        planes(&[0], false, true),
+        planes(&[], true, false),
+        planes(&[], true, true),
         a.function_compile_key(&fd, &uncoded),
         a.function_compile_key(&fd, &unhandled),
     ];

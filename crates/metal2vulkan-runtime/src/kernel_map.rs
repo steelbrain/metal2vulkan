@@ -194,7 +194,8 @@ pub(crate) struct Chroma {
 
 /// The kinds of texture a content's functions may reach through a handle while one lives on the
 /// device: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
-/// (`LoweringInputs::two_plane_handles`), one of `BGR10_XR_sRGB`
+/// (`LoweringInputs::two_plane_handles`), and there or at a slot one of an `_sRGB` format
+/// (`LoweringInputs::two_plane_srgb`), one of `BGR10_XR_sRGB`
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
 /// (`LoweringInputs::padded_handles`); and the state the `BGR10_XR_sRGB` textures at each
 /// function's slots are sampled under (`LoweringInputs::xr_srgb_state`), the default where it has
@@ -220,6 +221,9 @@ impl Kinds {
     const STATES: u16 = 5;
     /// The functions map an extended-range texture's codes.
     const EXTENDED: u16 = 1 << 13;
+    /// A texture held as its planes, at a slot or reached through a handle, may be of an `_sRGB`
+    /// format (`LoweringInputs::two_plane_srgb`).
+    const SRGB_PLANES: u16 = 1 << 14;
 
     /// The kinds reached through a handle, of no slot.
     pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
@@ -248,14 +252,17 @@ impl Kinds {
             padded,
         )
         .extended(live(Gauge::CodedTextures))
+        .srgb_planes(live(Gauge::SrgbPlaneTextures))
     }
 
     /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
-    /// does and is made for no other its functions reach through a handle; the map it may hold for
-    /// none, as it reads every texture right.
+    /// does and is made for no other its functions reach through a handle; the map and the
+    /// `_sRGB` planes' curve it may hold for none, as it reads every texture right.
     #[inline]
     pub(crate) fn reads_under(self, held: Kinds) -> bool {
-        self.handles() == held.handles() && (held.maps() || !self.maps())
+        self.handles() == held.handles()
+            && (held.maps() || !self.maps())
+            && (held.has_srgb_planes() || !self.has_srgb_planes())
     }
 
     /// Its kinds reached through a handle alone.
@@ -308,6 +315,16 @@ impl Kinds {
     /// slots and through their handles.
     pub(crate) fn maps(self) -> bool {
         self.0 & Kinds::EXTENDED != 0
+    }
+
+    /// Its kinds, with those of the `_sRGB` formats held as their planes too where `held`.
+    pub(crate) fn srgb_planes(self, held: bool) -> Kinds {
+        Kinds(self.0 | u16::from(held) << Kinds::SRGB_PLANES.trailing_zeros())
+    }
+
+    /// Whether a texture held as its planes may be of an `_sRGB` format.
+    pub(crate) fn has_srgb_planes(self) -> bool {
+        self.0 & Kinds::SRGB_PLANES != 0
     }
 
     /// The state such textures at the slots of function `of` are sampled under.
@@ -416,6 +433,7 @@ pub(crate) fn under_bindings(inputs: &mut LoweringInputs, stage: Stage, made_for
     let kinds = chroma.kinds;
     inputs.chroma_handles = kinds.pairs();
     inputs.two_plane_handles = kinds.planes();
+    inputs.two_plane_srgb = kinds.has_srgb_planes();
     inputs.xr_srgb_state = kinds.state(of);
     inputs.xr_srgb_handles = kinds.srgb();
     inputs.padded_handles = kinds.padded();

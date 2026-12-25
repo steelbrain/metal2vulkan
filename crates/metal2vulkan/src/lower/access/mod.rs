@@ -895,6 +895,9 @@ pub struct AccessPlan {
     /// surface's range and matrix, and each such access through a handle reads Metal's texel where
     /// it is.
     pub heap_two_plane: bool,
+    /// With [`heap_two_plane`](Self::heap_two_plane), such a texture may be of an `_sRGB` format
+    /// (`LoweringInputs::two_plane_srgb`).
+    pub heap_srgb_planes: bool,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
     /// `LoweringInputs::xr_srgb_handles`: each heap handle carries whether its texture is of
     /// `BGR10_XR_sRGB` (`lower::texture::extended_unorm::HANDLE_SRGB`), and each such access through a
@@ -918,6 +921,7 @@ impl AccessPlan {
         self.heap_extended = true;
         self.heap_chroma = inputs.chroma_handles;
         self.heap_two_plane = inputs.two_plane_handles;
+        self.heap_srgb_planes = inputs.two_plane_handles && inputs.two_plane_srgb;
         self.heap_xr_srgb = inputs.xr_srgb_handles;
         self.heap_uncoded =
             inputs.no_extended_handles && !self.heap_two_plane && !self.heap_xr_srgb;

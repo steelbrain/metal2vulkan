@@ -1548,6 +1548,8 @@ impl ComputeCommandEncoder {
             let mut extended = state.extended() || kinds.maps();
             // - whether a slot it writes is bound to a view through its image's extended usage;
             let mut extended_view = false;
+            // - whether one held in two planes is of an `_sRGB` format;
+            let mut srgb_planes = false;
             // - and the slots whose textures have rows and lie over a Managed buffer's device copy.
             let mut managed_rows = 0u128;
             for (slot, access) in asked(table, interface, &interface.textures) {
@@ -1577,11 +1579,13 @@ impl ComputeCommandEncoder {
                 let srgb = texture.xr_srgb();
                 slots |= u128::from(srgb || texture.chroma_pairs()) << slot;
                 planes |= u128::from(srgb || texture.two_plane()) << slot;
+                srgb_planes |= texture.srgb_planes();
                 extended |= interface.extended_slots >> slot & 1 == 1 && texture.codes();
                 extended_view |= access.writes() && texture.extended_view();
                 let managed = texture.texel_rows().is_some() && texture.managed_over().is_some();
                 managed_rows |= u128::from(managed) << slot;
             }
+            let kinds = kinds.srgb_planes(srgb_planes);
             let chroma = Chroma {
                 slots: [slots, 0],
                 planes: [planes, 0],
