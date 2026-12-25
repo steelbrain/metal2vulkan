@@ -2027,6 +2027,16 @@ impl CommandBuffer {
         building.gpu.kept.handed.len()
     }
 
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn has_alias_marks_for_test(&self) -> bool {
+        let state = self.state();
+        let building = state
+            .building
+            .as_deref()
+            .expect("a command buffer not yet committed");
+        building.marks.is_some()
+    }
+
     /// For the device tests: the checks of heap placements at the head of each of its segments
     /// so far (`crate::alias`), in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
