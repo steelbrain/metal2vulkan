@@ -135,6 +135,7 @@ dfl_half_edge_fast.ll 21c629f6348e4473
 dfl_precise_trig_fast.ll d49d5b749b55db6a
 dic_post_process.ll 0589a351b21155ae
 dispatch_builtins.ll 36b0ed1bde6830f8
+draw_inputs.ll 313a3d5983afbb38
 dsm2_collective_branch.ll 1ea06bf38fa9e55d
 dsm2_shuffle_past_n.ll 665f2f8899b51e29
 dsm2_shuffle_past_n_more.ll 22ce84a9280767f1
