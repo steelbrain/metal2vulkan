@@ -247,6 +247,7 @@ pub mod sampler_filtering;
 pub mod scheduled_handlers;
 pub mod shader_calls;
 pub mod shader_handles;
+pub mod shader_linked;
 pub mod shader_stencil;
 pub mod shader_words;
 pub mod shared_creator_formats;
@@ -271,6 +272,7 @@ pub mod stage_words;
 pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
+pub mod stitched_functions;
 pub mod storage_alias_writes;
 pub mod surface_fills;
 pub mod surface_textures;
@@ -576,6 +578,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(programs::all()),
         boxed(fixture_programs::all()),
         boxed(shader_calls::all()),
+        boxed(shader_linked::all()),
+        boxed(stitched_functions::all()),
         boxed(drawn_words::all()),
         boxed([drawn_words::PackedPipelines]),
         boxed(shader_stencil::all()),

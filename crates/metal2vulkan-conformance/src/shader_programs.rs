@@ -51,6 +51,8 @@ pub struct Row {
     entries: &'static [&'static str],
     /// The visible functions the kernels call, where they call any.
     linked: Option<Linked>,
+    /// The functions of a second library they call.
+    also_linked: Option<Linked>,
     /// The fixture of the dynamic library the kernels' own was linked against, where it was.
     dynamic: Option<&'static str>,
     /// The values the kernels are specialized with, which may be none; `None` for kernels without a
@@ -81,6 +83,7 @@ impl Row {
             fixture,
             entries,
             linked: None,
+            also_linked: None,
             dynamic: None,
             constants: None,
             stage_input: None,
@@ -115,6 +118,13 @@ impl Row {
     /// The row with its kernels' calls linked.
     pub fn linking(mut self, linked: Linked) -> Self {
         self.linked = Some(linked);
+        self
+    }
+
+    /// The row with its kernels' calls linked, some of them of a second library; the first's depth
+    /// holds.
+    pub fn linking_both(mut self, [linked, also]: [Linked; 2]) -> Self {
+        (self.linked, self.also_linked) = (Some(linked), Some(also));
         self
     }
 
@@ -166,6 +176,11 @@ impl Row {
         };
         for entry in self.entries {
             text("entry", &format!("{}:{entry}", self.fixture));
+        }
+        if let Some(linked) = &self.also_linked {
+            for function in linked.functions {
+                text("also-linked", &format!("{}:{function}", linked.fixture));
+            }
         }
         if let Some(linked) = &self.linked {
             for function in linked.functions {
@@ -614,10 +629,18 @@ impl Bench {
         let library = self.library(side, sites, row.fixture, row.entries[0])?;
         let answered = match (&row.linked, &row.stage_input, &row.constants) {
             (Some(linked), ..) => {
+                let mut held = |linked: &Linked| {
+                    let first = linked.functions[0];
+                    let library = self.library(side, sites, linked.fixture, first)?;
+                    Ok::<_, Abort>((library, linked.functions))
+                };
+                let (library_of, functions) = held(linked)?;
                 let linking = Linking {
-                    library: self.library(side, sites, linked.fixture, linked.functions[0])?,
-                    functions: linked.functions,
+                    library: library_of,
+                    functions,
+                    and: row.also_linked.as_ref().map(held).transpose()?,
                     depth: linked.depth,
+                    constants: row.constants.as_deref(),
                 };
                 side.compute_pipeline_linking(library, entry, &linking)
             }
@@ -870,7 +893,7 @@ impl Case for ShaderPrograms {
         let mut seen: Vec<(&str, &str)> = Vec::new();
         let mut shaders = Vec::new();
         for row in (self.rows)() {
-            let linked = row.linked.iter();
+            let linked = row.linked.iter().chain(&row.also_linked);
             let linked = linked.flat_map(|of| of.functions.iter().map(|name| (of.fixture, *name)));
             let own = row.entries.iter().map(|entry| (row.fixture, *entry));
             let dynamic = (row.dynamic.iter()).map(|name| (*name, exporter(name).entry));

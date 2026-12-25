@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "case": "shader-linked-callbacks",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "linked_mps_callbacks.ll",
+      "entry": "linked_mps_callbacks",
+      "source_sha256": "4927f9667f3572e79c0f38d28ceea88928255274b9ece57bb0ebeaeaedd90b88"
+    },
+    {
+      "fixture": "linked_mps_callbacks.air.ll",
+      "entry": "linked_mps_callbacks",
+      "source_sha256": "5907415ca9a15a336a30b9fb885339cf66bbd169e62f0b9c2e1fa20f7cf5894d"
+    },
+    {
+      "fixture": "linked/mps_postfix_primary_4xf_to_last_buffer.ll",
+      "entry": "postfixPrimary_4xf",
+      "source_sha256": "89b3798d2553eb337a51848b9dda0e7ffeb6721f0b3999db3bdac909453f411a"
+    },
+    {
+      "fixture": "linked/mps_postfix_primary_4xf_to_last_buffer.air.ll",
+      "entry": "postfixPrimary_4xf",
+      "source_sha256": "f8fb68c4c759f8eabffdb8ea1d38fe33fca633ab575c192dc7869ca56195e982"
+    },
+    {
+      "fixture": "linked/mps_prefix_secondary_tertiary_f_from_buffers.ll",
+      "entry": "prefixSecondary_f",
+      "source_sha256": "b5e587b0de7603e8d5d458eb05ffb72257734b2078cd912388e566bfab608f24"
+    },
+    {
+      "fixture": "linked/mps_prefix_secondary_tertiary_f_from_buffers.air.ll",
+      "entry": "prefixSecondary_f",
+      "source_sha256": "7b25ef3b9a3ac2b94037d68143bcff649a9e33be36a6d39efeb4c045b99ab69c"
+    },
+    {
+      "fixture": "linked/mps_prefix_secondary_tertiary_f_from_buffers.ll",
+      "entry": "prefixTertiary_f",
+      "source_sha256": "b5e587b0de7603e8d5d458eb05ffb72257734b2078cd912388e566bfab608f24"
+    },
+    {
+      "fixture": "linked/mps_prefix_secondary_tertiary_f_from_buffers.air.ll",
+      "entry": "prefixTertiary_f",
+      "source_sha256": "7b25ef3b9a3ac2b94037d68143bcff649a9e33be36a6d39efeb4c045b99ab69c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "row:callbacks",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bba853df578b0974249257184624dc3028fd4fa9bf6dbf48d7a1d07ff3a6c549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Repeat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ec8dd83adeba70bc4f7a692e25b17f82dc993c6411d35769d06f8f5b805ca11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:Clamp",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fe49d153be76f3ad0f109b0e495a7b49d0623845e19205b2a23566bb876a677"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library/linked_mps_callbacks",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/linked/mps_postfix_primary_4xf_to_last_buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "library/linked/mps_prefix_secondary_tertiary_f_from_buffers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/pipeline/linked_mps_callbacks",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/buffer/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/buffer/4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks/read-back/3",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "callbacks",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer/3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAyEIAAHpEAICJRAAAgD8AAMpCAIB6RAAgikQAAABAAADMQgAAe0QAoIpEAABAQAAAzkIAgHtEAECLRAAAgEAAANBCAAB8RACgi0QAAKBAAADSQgCAfEQAQIxEAADAQAAA1EIAAH1EAMCMRAAA4EAAANZCAIB9RABgjUQAAABBAADYQgAAfkQAoI1EAAAQQQAA2kIAgH5EAECORAAAIEEAANxCAAB/RADAjkQAADBBAADeQgCAf0QAYI9EAABAQQAA4EIAAIBEAMCPRAAAUEEAAOJCAECARABgkEQAAGBBAADkQgCAgEQA4JBEAABwQQAA5kIAwIBEAICRRA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

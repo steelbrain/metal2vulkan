@@ -795,8 +795,19 @@ pub struct Linking<'a> {
     pub library: Handle,
     /// `MTLLinkedFunctions.functions`, by name, in order.
     pub functions: &'a [&'a str],
+    /// The functions of a second library after them, where the kernel calls some of one.
+    pub and: Option<(Handle, &'a [&'a str])>,
     /// `maxCallStackDepth`: how deep the kernel's calls go.
     pub depth: u32,
+    /// The values the kernel is made with; `None` makes it by name alone.
+    pub constants: Option<&'a [crate::function_facts::ConstantValue]>,
+}
+
+impl<'a> Linking<'a> {
+    /// Each library's functions, in the order they are linked.
+    pub fn parts(&self) -> impl Iterator<Item = (Handle, &'a [&'a str])> {
+        [(self.library, self.functions)].into_iter().chain(self.and)
+    }
 }
 
 /// One line of `side!` as the trait declares it. A `required` call has no default and a call with
@@ -2445,14 +2456,22 @@ side! { pub trait Side {
     ) -> Answer<crate::visible_tables::TableOutcome>;
 
     /// The compute state of `run`'s kernel of `caller`, with the functions it links of `caller`
-    /// and of `functions`, and what one dispatch of it wrote ([`crate::linked_runs`]). A creation
+    /// and of `functions`, the first library and the second a case has, and what one dispatch of it wrote ([`crate::linked_runs`]). A creation
     /// Metal refuses is an answer, not an error.
     fn linked_run(
         &mut self,
         caller: Handle,
-        functions: Handle,
+        functions: &[Handle],
         run: &crate::linked_runs::LinkedRun,
     ) -> Answer<crate::linked_runs::LinkedOutcome>;
+
+    /// `newLibraryWithStitchedDescriptor:error:` of `graphs` over the stitchable functions of
+    /// `library`: a library of one visible function a graph.
+    fn stitched_library(
+        &mut self,
+        library: Handle,
+        graphs: &[metal2vulkan_devtools::stitched::Graph<'_>],
+    ) -> Answer<Handle>;
 
     /// Two command buffers of one queue, enqueued in one order (`enqueue`) and committed in the
     /// other ([`crate::queue_orders::EnqueueOrder`]).

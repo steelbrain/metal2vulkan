@@ -10,6 +10,7 @@
 //! pipelines as the function is made and some as the state is made, and what a program sees of
 //! either is that it has no pipeline.
 
+use crate::case::{Answer, Failure};
 use crate::function_facts::ConstantValue;
 use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
 
@@ -20,6 +21,20 @@ pub enum Defining {
     Caller,
     /// The library of the functions.
     Functions,
+    /// The second library of functions, for a case that has one.
+    Another,
+}
+
+impl Defining {
+    /// The library this names, among a case's.
+    pub(crate) fn of<'a, L>(self, caller: &'a L, functions: &'a [L]) -> Answer<&'a L> {
+        let named = match self {
+            Defining::Caller => Some(caller),
+            Defining::Functions => functions.first(),
+            Defining::Another => functions.get(1),
+        };
+        named.ok_or_else(|| Failure::named("NoSuchLibrary", format!("{self:?}")))
+    }
 }
 
 /// How an `MTLFunction` was made.
@@ -70,6 +85,13 @@ impl Linked {
             made: MadeBy::Name,
             binary: false,
         }
+    }
+
+    /// The same of the second library of functions.
+    #[must_use]
+    pub fn of_another(mut self) -> Self {
+        self.defining = Defining::Another;
+        self
     }
 
     /// The same, compiled to a binary.
@@ -154,6 +176,9 @@ impl LinkedRun {
         for linked in &self.linked {
             out.extend(linked.name.as_bytes());
             out.push(matches!(linked.defining, Defining::Caller).into());
+            if linked.defining == Defining::Another {
+                out.extend(b"another");
+            }
             out.extend(linked.made.words());
             if linked.binary {
                 out.extend(b"binary");

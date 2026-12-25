@@ -15,6 +15,7 @@ mod api_probes;
 mod memory_probes;
 mod open_cl;
 mod reflected_programs;
+mod stitched;
 
 use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
@@ -49,7 +50,7 @@ use crate::indirect_commands::{
     CommandsMade, ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
 use crate::library_facts::{FunctionDescriptorSpec, LibraryFacts};
-use crate::linked_runs::{word_bytes, Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
+use crate::linked_runs::{word_bytes, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
 use crate::mesh_descriptors::{
     DescriptorLimits as MeshDescriptorLimits, DescriptorSpec as MeshDescriptorSpec,
     MeshDescriptorFacts, SuppliedLists as MeshSuppliedLists, AWAY as MESH_AWAY,
@@ -2566,15 +2567,18 @@ impl Side for MetalSide {
                 .newFunctionWithName(&NSString::from_str(name))
                 .ok_or_else(|| Failure::named("NewFunctionWithName", name.to_owned()))
         };
-        let defining = self.held_library(linking.library)?;
-        let functions = (linking.functions.iter())
-            .map(|name| named(&defining, name))
-            .collect::<Answer<Vec<_>>>()?;
+        let mut functions = Vec::new();
+        for (defining, names) in linking.parts() {
+            let defining = self.held_library(defining)?;
+            for name in names {
+                functions.push(named(&defining, name)?);
+            }
+        }
         let linked = MTLLinkedFunctions::linkedFunctions();
         linked.setFunctions(Some(&NSArray::from_retained_slice(&functions)));
         let descriptor = MTLComputePipelineDescriptor::new();
         let library = self.held_library(library)?;
-        descriptor.setComputeFunction(Some(&*named(&library, entry)?));
+        descriptor.setComputeFunction(Some(&*made_function(&library, entry, linking.constants)?));
         descriptor.setLinkedFunctions(Some(&linked));
         descriptor.setMaxCallStackDepth(linking.depth as usize);
         let state = self
@@ -2982,20 +2986,27 @@ impl Side for MetalSide {
         })
     }
 
+    fn stitched_library(
+        &mut self,
+        library: Handle,
+        graphs: &[metal2vulkan_devtools::stitched::Graph<'_>],
+    ) -> Answer<Handle> {
+        self.stitched(library, graphs)
+    }
+
     fn linked_run(
         &mut self,
         caller: Handle,
-        functions: Handle,
+        functions: &[Handle],
         run: &LinkedRun,
     ) -> Answer<LinkedOutcome> {
         let caller: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(caller)?;
-        let functions: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(functions)?;
+        let functions = (functions.iter())
+            .map(|library| self.held_library(*library))
+            .collect::<Answer<Vec<_>>>()?;
         let mut held = Vec::new();
         for linked in &run.linked {
-            let library = match linked.defining {
-                Defining::Caller => &caller,
-                Defining::Functions => &functions,
-            };
+            let library = linked.defining.of(&caller, &functions)?;
             // Every function a case links is one its library makes: a creation refused here is no
             // answer of the pipeline's.
             let made = match linked.binary {

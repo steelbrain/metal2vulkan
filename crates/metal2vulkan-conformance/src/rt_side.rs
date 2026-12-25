@@ -807,14 +807,19 @@ impl Side for RtSide<'_> {
     ) -> Answer<Handle> {
         let on = self.on;
         let mut linked = metal2vulkan::pipeline::LinkedFunctions::new();
-        for name in linking.functions {
-            let function = (self.held_library(linking.library)?.function(name))
-                .map_err(|error| on.translation_failure(&error))?;
-            linked = linked.with_function(function);
+        for (defining, names) in linking.parts() {
+            for name in names {
+                let function = (self.held_library(defining)?.function(name))
+                    .map_err(|error| on.translation_failure(&error))?;
+                linked = linked.with_function(function);
+            }
         }
         let function = (self.held_library(library)?.function(entry))
             .map_err(|error| on.translation_failure(&error))?;
-        let function = rt::FunctionDescriptor::new(function).with_linked(linked);
+        let mut function = rt::FunctionDescriptor::new(function).with_linked(linked);
+        if let Some(values) = linking.constants {
+            function.constants = crate::function_facts::constant_values(values);
+        }
         let mut descriptor =
             rt::ComputePipelineDescriptor::new(rt::StageSource::Function(function));
         descriptor.max_call_stack_depth = linking.depth;
@@ -1998,10 +2003,18 @@ impl Side for RtSide<'_> {
         self.table(caller, functions, spec)
     }
 
+    fn stitched_library(
+        &mut self,
+        _library: Handle,
+        graphs: &[metal2vulkan_devtools::stitched::Graph<'_>],
+    ) -> Answer<Handle> {
+        self.stitched(graphs)
+    }
+
     fn linked_run(
         &mut self,
         caller: Handle,
-        functions: Handle,
+        functions: &[Handle],
         run: &crate::linked_runs::LinkedRun,
     ) -> Answer<crate::linked_runs::LinkedOutcome> {
         self.run_linked(caller, functions, run)
