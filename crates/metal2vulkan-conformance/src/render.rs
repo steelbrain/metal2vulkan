@@ -3038,6 +3038,19 @@ pub enum RenderWork {
         texture: Handle,
         origin: [u32; 2],
     } => "copyFromBufferToTextureAt",
+    /// `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:
+    /// destinationSlice:destinationLevel:destinationOrigin:options:` of `size` texels to the origin
+    /// of the texture's level and slice `at`: the whole texel, or one plane of a combined
+    /// depth/stencil texture.
+    WriteTexturePlane {
+        from: Handle,
+        offset: u64,
+        row_pitch: u32,
+        size: [u32; 2],
+        texture: Handle,
+        plane: Plane,
+        at: ReadAt,
+    } => "copyFromBufferToTextureWithOptions",
     /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:
     /// destinationLevel:destinationOrigin:` of `size` texels between the first levels and slices of
     /// two textures, which may be one where the two regions share no texel.

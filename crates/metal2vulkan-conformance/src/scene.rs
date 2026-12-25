@@ -625,6 +625,14 @@ impl Bench<'_> {
         Ok(buffer)
     }
 
+    /// A private buffer of `length` bytes, which commands alone write and read.
+    pub fn private(&mut self, length: usize) -> Result<Handle, Abort> {
+        let words = (length as u64).to_le_bytes();
+        self.make("private", &words, Handle(0), |side| {
+            side.private_buffer(length)
+        })
+    }
+
     /// The render target `spec`.
     pub fn target(&mut self, spec: &TargetSpec) -> Result<Handle, Abort> {
         self.make("target", &spec.words(), Handle(0), |side| side.target(spec))
@@ -975,6 +983,22 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             for number in [*row_pitch, size[0], size[1], origin[0], origin[1]] {
                 words.extend(number.to_le_bytes());
             }
+        }
+        RenderWork::WriteTexturePlane {
+            from: _,
+            offset,
+            row_pitch,
+            size,
+            texture: _,
+            plane,
+            at,
+        } => {
+            words.extend(offset.to_le_bytes());
+            for number in [*row_pitch, size[0], size[1]] {
+                words.extend(number.to_le_bytes());
+            }
+            words.extend(format!("{plane:?}").as_bytes());
+            words.extend(at.words());
         }
         RenderWork::CopyTexture {
             from: _,

@@ -989,6 +989,11 @@ side! { pub trait Side {
     fn managed_buffer(&mut self, length: usize) -> Answer<Handle>
         = "newBufferWithLength:options: of MTLStorageModeManaged";
 
+    /// `newBufferWithLength:options:` of private storage. The host reaches none of its bytes, so a
+    /// case writes and reads one by commands.
+    fn private_buffer(&mut self, length: usize) -> Answer<Handle>
+        = "newBufferWithLength:options: of MTLStorageModePrivate";
+
     /// `newBufferWithBytesNoCopy:length:options:deallocator:` over pages **the side maps**, every
     /// byte the spec's pattern ([`crate::host_pages::HostBufferSpec`]).
     ///

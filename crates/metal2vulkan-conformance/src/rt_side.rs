@@ -936,6 +936,14 @@ impl Side for RtSide<'_> {
         Ok(handle)
     }
 
+    fn private_buffer(&mut self, length: usize) -> Answer<Handle> {
+        let length = length.max(1) as u64;
+        let of_rt = |error: rt::Error| Failure::of_rt(&error);
+        let block = (self.on.device.take_block(rt::MemoryClass::Private, length)).map_err(of_rt)?;
+        let buffer = (self.on.device.new_buffer(block.id, 0, length, Some(0))).map_err(of_rt)?;
+        Ok(keep(&mut self.buffers, (buffer, block)))
+    }
+
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
         if let Some(why) = spec.unmappable() {
             return Err(Failure::named("UnmappableHostBuffer", why));

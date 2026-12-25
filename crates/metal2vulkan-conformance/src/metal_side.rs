@@ -3697,6 +3697,19 @@ impl Side for MetalSide {
         Ok(keep(&mut self.buffers, buffer))
     }
 
+    fn private_buffer(&mut self, length: usize) -> Answer<Handle> {
+        let buffer = self
+            .device
+            .newBufferWithLength_options(length.max(1), MTLResourceOptions::StorageModePrivate)
+            .ok_or_else(|| {
+                Failure::named(
+                    "NewBufferWithLength",
+                    format!("{length} private bytes returned nil"),
+                )
+            })?;
+        Ok(keep(&mut self.buffers, buffer))
+    }
+
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
         if let Some(why) = spec.unmappable() {
             return Err(Failure::named("UnmappableHostBuffer", why));
@@ -10336,6 +10349,40 @@ impl MetalSide {
                             0,
                             0,
                             long_origin([origin[0].into(), origin[1].into(), 0]),
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::WriteTexturePlane {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                    plane,
+                    at,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*from)?);
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    range_inside(&source, *offset, u64::from(*row_pitch) * u64::from(size[1]))?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
+                    // checked just above, and the region is the extent of the level and slice the
+                    // case named, of a texture the case made with that place in it.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin_options(
+                            &source,
+                            *offset as usize,
+                            *row_pitch as usize,
+                            0,
+                            long_size([size[0].into(), size[1].into(), 1]),
+                            &texture,
+                            at.slice as usize,
+                            at.level as usize,
+                            long_origin([0, 0, at.depth_plane.into()]),
+                            crate::metal_work::option_of(*plane),
                         );
                     }
                     blit.endEncoding();

@@ -36,6 +36,16 @@ fn flat_place(origin: [u32; 2]) -> rt::TexturePlace {
     }
 }
 
+/// The option of a copy that moves `plane`.
+fn option_of(plane: Plane) -> Answer<rt::BlitOption> {
+    match plane {
+        Plane::Whole => Ok(rt::BlitOption::None),
+        Plane::Depth => Ok(rt::BlitOption::DepthFromDepthStencil),
+        Plane::Stencil => Ok(rt::BlitOption::StencilFromDepthStencil),
+        Plane::RowLinearPvrtc => Err(Failure::unavailable("MTLBlitOptionRowLinearPVRTC")),
+    }
+}
+
 /// What a committed command buffer ended with, waited for within [`WAIT`].
 fn ended(command_buffer: &rt::CommandBuffer, refused: Vec<Option<Failure>>) -> PassOutcome {
     let Some(word) = waited_for(command_buffer, WAIT) else {
@@ -408,14 +418,7 @@ impl RtSide<'_> {
                     plane,
                     at,
                 } => (|| {
-                    let option = match plane {
-                        Plane::Whole => rt::BlitOption::None,
-                        Plane::Depth => rt::BlitOption::DepthFromDepthStencil,
-                        Plane::Stencil => rt::BlitOption::StencilFromDepthStencil,
-                        Plane::RowLinearPvrtc => {
-                            return Err(Failure::unavailable("MTLBlitOptionRowLinearPVRTC"));
-                        }
-                    };
+                    let option = option_of(*plane)?;
                     let (texture, into) = (self.held_texture(*texture)?, self.held(*into)?);
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
                     let place = rt::TexturePlace {
@@ -558,6 +561,34 @@ impl RtSide<'_> {
                     let place = flat_place(*origin);
                     let copied =
                         blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
+                    blit.end_encoding();
+                    copied.map_err(of_rt)
+                })(),
+                RenderWork::WriteTexturePlane {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                    plane,
+                    at,
+                } => (|| {
+                    let option = option_of(*plane)?;
+                    let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
+                    let layout = rt::BufferLayout {
+                        offset: *offset,
+                        bytes_per_row: u64::from(*row_pitch),
+                        bytes_per_image: 0,
+                    };
+                    let place = rt::TexturePlace {
+                        slice: at.slice,
+                        level: at.level,
+                        origin: [0, 0, at.depth_plane],
+                    };
+                    let size = [size[0], size[1], 1];
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let copied = blit
+                        .copy_from_buffer_with_options(from, layout, size, texture, place, option);
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
