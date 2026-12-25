@@ -496,12 +496,14 @@ pub(crate) fn uses<'a>(
 ) -> Vec<(&'a Arc<Placement>, Use)> {
     uses.filter_map(|(place, access)| {
         let place = place?;
-        *wrote |= place.used_by(number, access.writes());
-        let how = match access.writes() {
-            true => Use::Write,
-            false => Use::Read,
-        };
-        place.linked().then_some((place, how))
+        let writes = access.writes();
+        *wrote |= place.used_by(number, writes);
+        // A later alias still needs the read's number. Only a texture awaiting its first
+        // move needs a mark for the read itself (Marks::checks).
+        if !place.linked() || (!writes && !place.unmoved()) {
+            return None;
+        }
+        Some((place, if writes { Use::Write } else { Use::Read }))
     })
     .collect()
 }

@@ -248,6 +248,10 @@ mod on_device {
             let before = moves(&device);
             let cb = queue.command_buffer().expect("a command buffer");
             read(name, &cb, &kernels, &q, &out);
+            assert!(
+                !cb.has_alias_marks_for_test(),
+                "{name}: Q has moved already"
+            );
             write(name, &cb, &kernels, &p, &inputs[0]);
             assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: split");
             ran(name, &cb);
