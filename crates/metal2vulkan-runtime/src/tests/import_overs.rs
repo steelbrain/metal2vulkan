@@ -6,6 +6,9 @@
 //!
 //! - a texture whose texels the CPU wrote into the memfd is read by a kernel exact, a kernel then
 //!   reads the buffer under it by its address exact, and both read the CPU's next write exact;
+//! - where the block moves into another dma-buf of its pages (`Device::move_blocks`), a kernel's
+//!   write through the texture made before the move, and through one made after it, is read
+//!   through the buffer, and a write through the buffer through both, exact;
 //! - a render target over the buffer, cleared and drawn, holds the draw's texels in the memfd,
 //!   every other byte as the CPU wrote it.
 //!
@@ -13,19 +16,21 @@
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
+    use crate::tests::block_moves::on_device::moved;
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, state, texels, texels_of, vertices, Buffers, BLACK, GREEN, SIDE,
     };
-    use crate::tests::import::on_device::{import_memfd, wait_until};
+    use crate::tests::import::on_device::{import_memfd, memfd, udmabuf, wait_until};
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library, MemoryClass, Metrics,
-        PixelFormat, PrimitiveType, StageSource, StorageMode, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library, Limit, MemoryClass,
+        Metrics, PixelFormat, PrimitiveType, Region, StageSource, StorageMode, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::fs::File;
     use std::os::unix::fs::FileExt;
@@ -247,6 +252,169 @@ mod on_device {
             after.external_acquires - before.external_acquires,
         );
         Some(taken)
+    }
+
+    /// A block moves into another dma-buf of its pages while a texture lies over its buffer: that
+    /// texture stays on the import the block left, one made after the move takes the one it moved
+    /// to, and the buffer, at its own address, is bound to the latter. Each command buffer writes
+    /// through one of the three and reads through another behind it, every pair in both
+    /// directions, exact: a barrier between them names no memory object, and the pages are the
+    /// same. The import left goes once its texture does.
+    #[test]
+    fn every_device_keeps_textures_and_buffer_exact_as_their_block_moves() {
+        let library = examples();
+        each_device(|name, _, device| {
+            let Some(granule) = device.dma_buf_granule() else {
+                skipped(name, "binds no dma-buf into a sparse buffer");
+                return;
+            };
+            // The block of one import moves where its address can be taken again; elsewhere the
+            // test's is one over several, whose textures are images of their own.
+            let one = device.dma_buf_replay_granule().is_some();
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(answer);
+            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(granule.max(4096));
+            // The block's pages behind a granule of others in the dma-buf it moves to.
+            let memfd = memfd(2 * len);
+            let dma_buf = |at, len| udmabuf(&memfd, at, len).map(|fd| (fd, len));
+            let (Some(own), Some(whole)) = (dma_buf(len, len), dma_buf(0, 2 * len)) else {
+                skipped(name, "no /dev/udmabuf here");
+                return;
+            };
+            let import = |chunk: (_, u64), one: bool| {
+                let len = chunk.1;
+                let made = match one {
+                    true => device.import_dma_buf(chunk, len, None),
+                    false => device.import_dma_bufs(vec![chunk], len, None),
+                };
+                match made {
+                    Ok((block, _)) => Some(block),
+                    Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
+                        None
+                    }
+                    Err(error) => panic!("{name}: an import: {error}"),
+                }
+            };
+            let counters = device.counters();
+            let Some(block) = import(own, one) else {
+                skipped(name, "no type taken for the dma-buf");
+                return;
+            };
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let mut own = d;
+            own.storage_mode = StorageMode::Shared;
+            let over = |index| {
+                (buffer.new_texture(&d, Some(index), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"))
+            };
+            let before = over(first);
+            let plain = |index| {
+                (device.new_texture(&own, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (source, seen) = (plain(first + 1), plain(first + 2));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let invert = kernel(name, &device, &library, "invert_texels");
+            let shared = (device.take_block(MemoryClass::Shared, 2 * len)).expect("a block");
+            let at = |at| (device.new_buffer(shared.id, at, len, None)).expect("a buffer");
+            let (up, down) = (at(0), at(len));
+            let bytes = |buffer: &Buffer| {
+                let contents = buffer.contents().expect("Shared");
+                // SAFETY: the buffer's bytes, which no pending command uses while the slice lives.
+                unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), len as usize) }
+            };
+            let done = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The texels of a tightly packed `ROW` a row, 255 minus each byte but alpha.
+            let inverted = |texels: &[u8]| -> Vec<u8> {
+                (texels.iter().enumerate())
+                    .map(|(at, &byte)| if at % 4 == 3 { byte } else { 255 - byte })
+                    .collect()
+            };
+            let mut round = 0u8;
+            let mut both = |what: &str, texture: &Texture| {
+                let region = Region {
+                    origin: [0; 3],
+                    size: [WIDTH, HEIGHT, 1],
+                };
+                // Through the texture, then through the buffer.
+                round += 1;
+                let texels: Vec<u8> = (0..ROW * u64::from(HEIGHT))
+                    .map(|at| (at * 5 % 253) as u8 ^ round)
+                    .collect();
+                (source.replace_region(region, 0, 0, texels.as_slice().into(), ROW, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let commands = queue.command_buffer().expect("a command buffer");
+                let run = |from: &Texture, to: &Texture| {
+                    let mut encoder = (commands.compute_command_encoder(DispatchType::Serial))
+                        .expect("an encoder");
+                    done(encoder.set_compute_pipeline_state(&invert));
+                    done(encoder.set_texture(Some(from), 0));
+                    done(encoder.set_texture(Some(to), 1));
+                    done(encoder.dispatch_threads([WIDTH, HEIGHT, 1], [8, 1, 1]));
+                    encoder.end_encoding();
+                };
+                let copy = |from: &Buffer, to: &Buffer| {
+                    let mut encoder = commands.blit_command_encoder().expect("an encoder");
+                    done(encoder.copy_from_buffer_to_buffer(from, 0, to, 0, len));
+                    encoder.end_encoding();
+                };
+                run(&source, texture);
+                copy(&buffer, &down);
+                // Through the buffer, then through the texture.
+                for (at, byte) in bytes(&up).iter_mut().enumerate() {
+                    *byte = (at * 11 % 249) as u8 ^ round;
+                }
+                copy(&up, &buffer);
+                run(texture, &seen);
+                ran(name, &commands);
+                let row = |bytes: &[u8], y: u64| {
+                    bytes[(y * pitch) as usize..(y * pitch + ROW) as usize].to_vec()
+                };
+                let rows = |bytes: &[u8]| -> Vec<u8> {
+                    (0..u64::from(HEIGHT)).flat_map(|y| row(bytes, y)).collect()
+                };
+                assert!(
+                    rows(bytes(&down)) == inverted(&texels),
+                    "{name}: {what}: the buffer read the texture's write"
+                );
+                let texels = rows(bytes(&up));
+                assert!(
+                    texels_of(&seen, 0, 0, texels.len()) == inverted(&texels),
+                    "{name}: {what}: the texture read the buffer's write"
+                );
+            };
+            both("before the move", &before);
+            let onto = import(whole, true).expect("a type for the same pages");
+            let imports = counters.gauges().imports;
+            moved(name, &device, &onto, &[(block.id, len)]);
+            drop(onto);
+            both("a texture made before the move", &before);
+            let after = over(first + 3);
+            both("a texture made after the move", &after);
+            both("a texture made before the move, again", &before);
+            let form = [&before, &after].map(|texture| texture.copied_over().is_none());
+            assert_eq!(form[0], form[1], "{name}: the form after the move");
+            drop(before);
+            wait_until(&device, "the import left", || {
+                counters.gauges().imports == imports - 1
+            });
+            both("alone", &after);
+            println!(
+                "import_overs: {name}: a block moved under a texture {}: written through the \
+                 textures and read through the buffer, and the reverse, exact",
+                if form[0] {
+                    "in place"
+                } else {
+                    "in an image of its own"
+                }
+            );
+        });
     }
 
     /// A texture over a dma-buf's buffer in place is named in no preinitialized layout

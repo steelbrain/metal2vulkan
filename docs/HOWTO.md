@@ -126,6 +126,10 @@ A consumer that will take an import's device address again in a later process pa
 multiple of `Device::dma_buf_replay_granule`, where that is `Some`, with pages of its own, and names
 the memory's own length apart (the same README, "Replaying a block's address").
 
+A consumer that keeps many small dma-buf imports may move them into one
+(`Device::move_blocks`, the same README, "Moved blocks"), where the driver's submission costs more
+the more imports live.
+
 ## 7. Memory another API writes
 
 A block the consumer exports (an opaque fd or a dma-buf on a Unix host, an NT handle on Windows)

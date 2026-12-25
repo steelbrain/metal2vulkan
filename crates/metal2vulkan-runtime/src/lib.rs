@@ -118,13 +118,13 @@ pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoded::{CommandFactors, CommandPatches, IndirectRenderCommand};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
-    AttachmentReadCause, AttachmentUsageCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule,
-    DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
-    PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind,
-    RenderPipelineKind, ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureContentsCause,
-    TextureContentsDiffers, TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable,
-    WorkGroupLimit, YCbCrPlanesGap, ZerosRefused,
+    AttachmentReadCause, AttachmentUsageCause, BlockMoveRefused, BufferTextureClass,
+    ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind,
+    KernelInputKind, Limit, PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal,
+    RefusalBasis, RenderPassKind, RenderPipelineKind, ReplayDiffers, ReplayGap,
+    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
+    TextureBytesCause, TextureContentsCause, TextureContentsDiffers, TextureFormatCause,
+    TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap, ZerosRefused,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

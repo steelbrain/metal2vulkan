@@ -1515,7 +1515,12 @@ enum Under {
     Heap { block: Arc<Block>, at: Option<u64> },
     /// The buffer a texture over a buffer lies over: its block, or its device copy. The buffer
     /// itself, with no handle of the device: a command buffer that uses the texture holds this.
-    Buffer { _buffer: Arc<BufferInner> },
+    /// Where the image is bound in a dma-buf's import beneath the block, that import too, as the
+    /// block may move to another meanwhile (`Device::move_blocks`, on Unix).
+    Buffer {
+        _buffer: Arc<BufferInner>,
+        _import: Option<Arc<Block>>,
+    },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
     /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
@@ -3178,8 +3183,10 @@ impl Device {
             Source::HeapOwn(_, heap) => (Some(core.heap_ids.of(core, heap)), None),
             _ => (None, None),
         };
-        // Over a buffer in place, the memory its image lies in (`check_over`).
+        // Over a buffer in place, the memory its image lies in (`check_over`), and what was read of
+        // it for that, which holds a dma-buf's import while the image is made.
         let mut laid = None;
+        let mut found = None;
         // Where it would not lie in place, whether it is the counted copy or refused.
         let unplaced = match &source {
             Source::Over(.., unplaced) => *unplaced,
@@ -3212,6 +3219,7 @@ impl Device {
                             return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
                         }
                         laid = checked.ok();
+                        found = Some(ground);
                         match checked {
                             Ok(_) => Form::InPlace,
                             Err(cause) => Form::Copied(cause),
@@ -3239,7 +3247,7 @@ impl Device {
         // explicit `DRM_FORMAT_MOD_LINEAR` image, the bytes from there its move home acquires.
         let mut acquired = None;
         let mut span = None;
-        let (bind, mut block) = match (source, laid) {
+        let (bind, mut block) = match (source, laid.zip(found.as_ref())) {
             (Source::Plain, _) => (Bind::Pooled, None),
             (Source::Heap(block, heap, offset), _) => {
                 // Its writes change the block's bytes unseen by the copies over buffers
@@ -3268,9 +3276,8 @@ impl Device {
             (Source::HeapOwn(block, _), _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
             // The counted copy, or a tiled texture.
             (Source::Over(..), None) => (Bind::Pooled, None),
-            (Source::Over(buffer, offset, bytes_per_row, _), Some(laid)) => {
-                let ground = Ground::of(core, buffer);
-                let over = over_bind(&d, usage, &plan, &ground, (offset, bytes_per_row), laid);
+            (Source::Over(buffer, offset, bytes_per_row, _), Some((laid, ground))) => {
+                let over = over_bind(&d, usage, &plan, ground, (offset, bytes_per_row), laid);
                 // The host reaches the image's memory too: general, from preinitialized, the
                 // layout of bytes the host wrote. Over an import the image is made with the
                 // import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and its
@@ -3282,8 +3289,10 @@ impl Device {
                     first = vk::ImageLayout::PREINITIALIZED;
                 }
                 (acquired, span) = (over.acquired, over.span);
+                let bound = matches!(over.bind, Bind::InPlace { dma_buf: None, .. });
                 let under = Under::Buffer {
                     _buffer: Arc::clone(buffer.object()),
+                    _import: ground.import.clone().filter(|_| bound),
                 };
                 (over.bind, Some(under))
             }
@@ -4235,8 +4244,8 @@ fn check_over(
         }
         (base, extent, features)
     };
-    // The explicit image's own import takes a duplicate of the block's fd of the dma-buf
-    // (`memory::Block::dma_buf`), which a block whose import found no fd to spare holds none of
+    // The explicit image's own import takes a duplicate of the fd of the dma-buf that the import
+    // beneath the block holds (`memory::Block::dma_buf`), none where no fd was to spare for it
     // ([`OverCause::Allocations`]).
     let spent =
         |laid: Laid| matches!(laid, Laid::DmaBuf { explicit: true }) && ground.dma_buf.is_none();
@@ -4489,22 +4498,22 @@ fn own_laid(core: &Core, own: Own) -> Result<Laid, OverCause> {
     match own {
         Own::Import { handle, .. } => import_laid(core, handle),
         #[cfg(unix)]
-        Own::Sparse { .. } | Own::Chunk => Err(OverCause::DmaBufs),
+        Own::Sparse { .. } | Own::Chunk { .. } => Err(OverCause::DmaBufs),
         // Its memory is dedicated to its buffer, and no image is bound in it
         // (VUID-vkBindImageMemory-memory-10926).
         Own::Export { .. } => Err(OverCause::Dedicated),
     }
 }
 
-/// The raw fd `block` holds of its dma-buf, from which a texture over it as an explicit
-/// `DRM_FORMAT_MOD_LINEAR` image makes its own import (`memory::Block::dma_buf`); `None` where it
-/// holds none.
-fn dma_buf_fd(block: &memory::Block) -> Option<i32> {
+/// The raw fd `import`, a dma-buf's import beneath a block, holds of it, from which a texture over
+/// the block as an explicit `DRM_FORMAT_MOD_LINEAR` image makes its own import
+/// (`memory::Block::dma_buf`); `None` where it holds none.
+fn dma_buf_fd(import: &memory::Block) -> Option<i32> {
     #[cfg(unix)]
-    return (block.dma_buf.as_ref()).map(std::os::fd::AsRawFd::as_raw_fd);
+    return (import.dma_buf.as_ref()).map(std::os::fd::AsRawFd::as_raw_fd);
     #[cfg(not(unix))]
     {
-        let _ = block;
+        let _ = import;
         None
     }
 }
@@ -4539,7 +4548,6 @@ pub enum PlannedMemory {
 /// What the decision whether a texture over a buffer lies in place reads of the buffer
 /// ([`check_over`], [`over_bind`]): a made one's ([`Ground::of`]), or a planned one's
 /// ([`Ground::planned`]).
-#[derive(Clone, Copy)]
 struct Ground {
     /// The buffer's length.
     length: u64,
@@ -4547,17 +4555,21 @@ struct Ground {
     kind: Result<Laid, OverCause>,
     /// Whether the bytes shaders reach are a block that spilled.
     spilled: bool,
-    /// The allocation of the bytes shaders reach, and its buffer: null for a planned buffer.
+    /// The allocation of the bytes shaders reach, null for a planned buffer, and the first of the
+    /// texture's block's bytes there, with the buffer's in the block.
     memory: vk::DeviceMemory,
-    buffer: vk::Buffer,
-    /// The block's offset in the allocation, and the bytes' offset in the block.
     base: u64,
     at: u64,
-    /// The block's bytes.
+    /// The bytes from `base` an image may take: the block's, or a dma-buf's import's.
     bytes: u64,
+    /// The `VkBuffer` commands reach those bytes through, null for a planned buffer, and the
+    /// buffer's first byte there.
+    buffer: (vk::Buffer, u64),
     /// The allocation's memory type, as one bit; for a planned buffer, each it may take.
     memory_types: u32,
-    /// The fd the block holds of its dma-buf ([`dma_buf_fd`]).
+    /// The dma-buf's import beneath the block (`memory::Block::beneath`), held while the texture is
+    /// made, and the fd it holds of the dma-buf ([`dma_buf_fd`]).
+    import: Option<Arc<Block>>,
     dma_buf: Option<i32>,
 }
 
@@ -4574,18 +4586,31 @@ impl Ground {
             Some(Own::Import { memory_type, .. }) => memory_type,
             _ => core.memory_type(class),
         };
-        let (range, _) = memory.range(at);
+        let range = memory.range(at);
+        // In a dma-buf's import beneath the block, its first byte is wherever the block lies there.
+        let beneath = block.beneath().filter(|_| copy.is_none());
+        let (allocation, within) = match &beneath {
+            Some((import, within)) => (&import.memory, *within),
+            None => (memory, 0),
+        };
+        let (allocated, base, bytes) = (
+            allocation.device_memory(),
+            allocation.base(),
+            allocation.bytes(),
+        );
+        let import = beneath.map(|(import, _)| import);
         Ground {
             length: buffer.length(),
             kind: own.map_or(Ok(Laid::Own), |own| own_laid(core, own)),
             spilled: copy.is_none() && memory.spilled(),
-            memory: memory.device_memory(),
+            memory: allocated,
+            base,
+            at: within + at,
+            bytes,
             buffer: range,
-            base: memory.base(),
-            at,
-            bytes: memory.bytes(),
             memory_types: 1 << memory_type,
-            dma_buf: dma_buf_fd(block),
+            dma_buf: import.as_deref().and_then(dma_buf_fd),
+            import,
         }
     }
 
@@ -4604,11 +4629,12 @@ impl Ground {
             kind: import_laid(core, ImportHandle::HostMemory),
             spilled: false,
             memory: vk::DeviceMemory::null(),
-            buffer: vk::Buffer::null(),
             base: 0,
             at: planned.offset,
             bytes: len,
+            buffer: (vk::Buffer::null(), planned.offset),
             memory_types,
+            import: None,
             dma_buf: None,
         })
     }
@@ -6663,7 +6689,7 @@ fn explicit_fit(core: &Core, made: &Unbound, bind: Bind, fd: i32) -> Result<(), 
 fn spares_fd(core: &Core, fd: i32) -> bool {
     #[cfg(unix)]
     {
-        // SAFETY: the block that holds `fd` holds it open (the callers' contract).
+        // SAFETY: the import that holds `fd` holds it open (the callers' contract).
         let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
         crate::import::duplicate(core, borrowed).is_some()
     }
@@ -6731,7 +6757,7 @@ unsafe fn explicit_import(
         if !counters.rise_below(Gauge::OverImports, over_import_bound(core)) {
             return Err(Unmade::Unfit(OverCause::Allocations));
         }
-        // SAFETY: the block that holds `fd` holds it open (the caller's contract).
+        // SAFETY: the import that holds `fd` holds it open (the caller's contract).
         let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
         let Some(duplicate) = crate::import::duplicate(core, borrowed) else {
             counters.fall(Gauge::OverImports);
@@ -6799,7 +6825,7 @@ fn over_bind(
                 .then_some(reach),
             dma_buf,
         },
-        acquired: (laid.handle()).map(|_| (ground.buffer, ground.base + at)),
+        acquired: (laid.handle()).map(|_| (ground.buffer.0, ground.buffer.1 + offset)),
         span: dma_buf.map(|_| reach),
     }
 }
@@ -6853,8 +6879,8 @@ enum Bind {
     /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of a type
     /// of `memory_types`, one bit each, and of `block_len` bytes, where the device lays its rows
     /// `bytes_per_row` apart from there. An attachment's backing must end within `reach` bytes of
-    /// there ([`in_reach`]). Over a dma-buf's one import, where `dma_buf` names the fd its block
-    /// holds of the dma-buf (`memory::Block::dma_buf`), an explicit `DRM_FORMAT_MOD_LINEAR` image
+    /// there ([`in_reach`]). Over a dma-buf's one import, where `dma_buf` names the fd the
+    /// import holds of the dma-buf (`memory::Block::dma_buf`), an explicit `DRM_FORMAT_MOD_LINEAR` image
     /// instead, its one plane at `base + at` at `bytes_per_row`, bound at the start of an import
     /// of its own of the dma-buf's `block_len` bytes ([`explicit_import`]).
     InPlace {
@@ -7126,7 +7152,7 @@ impl Parts {
                 return Err(Unmade::Unfit(OverCause::RenderReach));
             }
             // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
-            // block that holds `fd` lives while the texture is made (its buffer holds it).
+            // import that holds `fd` lives while the texture is made (its `Ground` holds it).
             let memory = unsafe {
                 explicit_import(core, image, fd, block_len, memory_types, &requirements)
             }?;

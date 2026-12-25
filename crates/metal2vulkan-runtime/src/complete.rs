@@ -454,6 +454,27 @@ impl Done {
         self.submitted.store(value, Ordering::Release);
     }
 
+    /// Whether every submission made has completed, by a host wait of no time, which orders what the
+    /// caller does next after all of them. The caller holds the runtime queue's lock, so none is
+    /// made until it lets go. A submission whose call failed, or whose work was withdrawn, may
+    /// leave it false until a later one completes.
+    ///
+    /// Err: [`Error::Vulkan`] where the wait fails.
+    #[cfg(unix)]
+    pub(crate) fn all_reached(&self, core: &Core) -> Result<bool, Error> {
+        let semaphores = [self.progress];
+        let values = [self.submitted.load(Ordering::Acquire)];
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+        // SAFETY: the progress semaphore is the device's, live while the core is.
+        match unsafe { core.device.wait_semaphores(&wait, 0) } {
+            Ok(()) => Ok(true),
+            Err(vk::Result::TIMEOUT) => Ok(false),
+            Err(result) => Err(Error::vulkan("vkWaitSemaphores")(result)),
+        }
+    }
+
     /// The progress semaphore's counter, a value a submission was given ([`judge`]).
     ///
     /// Err: the loss a failed read names, or the lost device a value above every submission's is.

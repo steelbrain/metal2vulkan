@@ -616,7 +616,7 @@ pub(crate) enum Own {
         memory_type: u32,
         bytes: u64,
         /// Of a dma-buf's import whose buffer is a sparse one, which its memory is bound into
-        /// ([`bound_block`]), that buffer's; else why its address is not taken again.
+        /// ([`crate::import::Sparse`]), that buffer's; else why its address is not taken again.
         #[cfg(unix)]
         bound: Result<Bound, Unreplayable>,
     },
@@ -627,21 +627,19 @@ pub(crate) enum Own {
         bytes: u64,
     },
     /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]), of `bytes` together:
-    /// its sparse buffer, which its chunks' imports are bound into. Its memory is its chunks', each
-    /// a block of its own given back after it ([`sparse_block`]).
+    /// its sparse buffer, which its dma-bufs' imports are bound into.
     #[cfg(unix)]
     Sparse { bytes: u64, bound: Bound },
-    /// One dma-buf's import under such a buffer: memory and no buffer.
+    /// One dma-buf's import under the buffer of such a block, or of a dma-buf's one import:
+    /// memory, of the type `memory_type`, and no buffer ([`Beneath`]).
     #[cfg(unix)]
-    Chunk,
+    Chunk { memory_type: u32 },
 }
 
 /// A sparse buffer that dma-bufs' imports are bound into ([`crate::import::Sparse`]).
 #[cfg(unix)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Bound {
-    /// The value its bind signals on the binds' timeline.
-    pub(crate) bind: u64,
     /// The bytes of the sparse address space its memory requirements name.
     pub(crate) space: u64,
     /// Its opaque capture address, where it was made for capture and replay.
@@ -738,7 +736,7 @@ impl Memory {
 
     /// The sparse buffer it reaches its dma-bufs through, where it is such an import.
     #[cfg(unix)]
-    fn sparse(&self) -> Option<Bound> {
+    pub(crate) fn sparse(&self) -> Option<Bound> {
         match self.own {
             Some(Own::Import { bound, .. }) => bound.ok(),
             Some(Own::Sparse { bound, .. }) => Some(bound),
@@ -845,16 +843,18 @@ pub(crate) type Release = Box<dyn FnOnce() + Send>;
 pub(crate) struct Block {
     pub(crate) memory: Memory,
     core: Arc<Core>,
-    /// An import's release, which runs once its memory is freed: behind a lock, as the block is
-    /// shared between threads and the release is only `Send`.
-    release: Mutex<Option<Release>>,
+    /// An import's release ([`Ending`]).
+    release: Option<Arc<Ending>>,
     /// Of host memory's import, the number of its making, by which its pages wait to go back
     /// ([`crate::settle::Settle`]); 0 for any other block, which waits for nothing.
     made: u64,
-    /// An import over several dma-bufs' chunks, in order (`sparse_block`, on Unix): given back
-    /// after this one, so the block-maker thread destroys the sparse buffer before it frees any
-    /// of their memory, the last of them holding the release.
-    _chunks: Vec<Block>,
+    /// The value on the binds' timeline that this block's free waits for ([`bound`]): of the last
+    /// bind that names its sparse buffer, or its memory; 0 where none does
+    /// (`crate::import::Sparse`, on Unix).
+    bind: AtomicU64,
+    /// Of an import of dma-bufs, the imports its buffer is bound to: given back after this one, so
+    /// the block-maker thread destroys the buffer before it frees any of their memory.
+    beneath: Mutex<Beneath>,
     /// Of an exported block: set once a public call hands out a device address of its memory
     /// ([`address_out`](Self::address_out)), which the textures over it read at each submission
     /// (`crate::over::PrivateOvers`). `None` for every other block, a block of the pool among
@@ -867,14 +867,35 @@ pub(crate) struct Block {
     /// over its buffers in images of their own take the Shared rules from then on
     /// (`crate::over::PrivateOvers`).
     pub(crate) unseen_writers: AtomicBool,
-    /// Of a dma-buf's one import (`crate::Device::import_dma_buf`) on a device that may lay a
-    /// texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign queue family and
-    /// the modifier extension): a duplicate of the dma-buf's fd, the block's own, from which each
-    /// such texture's own import of the dma-buf is made (`crate::texture`'s `Bind::InPlace`).
-    /// Closed with the block, once the consumer's hold, its buffers and the textures over them
-    /// are gone. `None` for every other block.
+    /// Of the import beneath a block of one dma-buf (`crate::Device::import_dma_buf`) on a device
+    /// that may lay a texture over it as an explicit `DRM_FORMAT_MOD_LINEAR` image (the foreign
+    /// queue family and the modifier extension): a duplicate of the dma-buf's fd, the runtime's
+    /// own, from which each such texture's own import of the dma-buf is made (`crate::texture`'s
+    /// `Bind::InPlace`). Closed with the import, once no block's buffer is bound to it and no
+    /// texture holds it. `None` for every other block.
     #[cfg(unix)]
     pub(crate) dma_buf: Option<std::os::fd::OwnedFd>,
+}
+
+/// The dma-bufs' imports a block's buffer is bound to, each a block of its own
+/// (`Own::Chunk`, on Unix) that any number of blocks share: in order, one behind the other,
+/// or, once the block has moved (`crate::Device::move_blocks`, on Unix), the one it moved to.
+#[derive(Default)]
+struct Beneath {
+    /// The offset in the first of them of the block's first byte.
+    at: u64,
+    imports: Vec<Arc<Block>>,
+}
+
+/// An import's release, which the block and the imports made with it hold: it runs once the last
+/// of them is freed ([`free_own`]). Behind a lock, as a block is shared between threads and the
+/// release is only `Send`.
+struct Ending(Mutex<Release>);
+
+impl Ending {
+    fn of(release: Option<Release>) -> Option<Arc<Ending>> {
+        release.map(|release| Arc::new(Ending(Mutex::new(release))))
+    }
 }
 
 impl Block {
@@ -885,9 +906,10 @@ impl Block {
             unseen_writers: AtomicBool::new(false),
             memory,
             core,
-            release: Mutex::new(None),
+            release: None,
             made: 0,
-            _chunks: Vec::new(),
+            bind: AtomicU64::new(0),
+            beneath: Mutex::default(),
             #[cfg(unix)]
             dma_buf: None,
         }
@@ -904,33 +926,61 @@ impl Block {
         }
     }
 
-    /// An import's block ([`import`]), whose `release` runs once its memory is freed.
+    /// Host memory's import's block ([`import`]), whose `release` runs once its memory is freed.
     pub(crate) fn imported(memory: Memory, core: Arc<Core>, release: Option<Release>) -> Block {
         let mut block = Block::new(memory, core);
-        if let Some(Own::Import {
-            handle: crate::ImportHandle::HostMemory,
-            ..
-        }) = memory.own
-        {
-            block.made = block.core.settle.made();
-        }
-        block.release = Mutex::new(release);
+        block.made = block.core.settle.made();
+        block.release = Ending::of(release);
         block
     }
 
-    /// This dma-buf import's block, holding `fd`, a duplicate of the dma-buf's fd
-    /// ([`dma_buf`](Self::dma_buf)).
+    /// The import a block of one dma-buf lies in, and the offset there of its first byte; `None`
+    /// for every other block. The import lives while the caller holds it, whatever the block moves
+    /// to meanwhile.
+    pub(crate) fn beneath(&self) -> Option<(Arc<Block>, u64)> {
+        let one = matches!(self.memory.own, Some(Own::Import { .. }));
+        let beneath = lock(&self.beneath);
+        let import = beneath.imports.first().filter(|_| one)?;
+        Some((Arc::clone(import), beneath.at))
+    }
+
+    /// The memory type of the imports the block's buffer is bound to; `None` for a block of no
+    /// dma-buf.
     #[cfg(unix)]
-    pub(crate) fn holding_dma_buf(mut self, fd: Option<std::os::fd::OwnedFd>) -> Block {
-        self.dma_buf = fd;
-        self
+    pub(crate) fn beneath_type(&self) -> Option<u32> {
+        match lock(&self.beneath).imports.first()?.memory.own {
+            Some(Own::Chunk { memory_type }) => Some(memory_type),
+            _ => None,
+        }
+    }
+
+    /// After the bind that signals `bind` bound the block's buffer to `import` from the byte `at`
+    /// (`crate::Device::move_blocks`): the block holds that import alone, and the ones it leaves
+    /// are freed once nothing else holds them.
+    #[cfg(unix)]
+    pub(crate) fn moved(&self, import: &Arc<Block>, at: u64, bind: u64) {
+        let to = Beneath {
+            at,
+            imports: vec![Arc::clone(import)],
+        };
+        let left = std::mem::replace(&mut *lock(&self.beneath), to);
+        for block in (left.imports.iter().map(|left| &**left)).chain([self, &**import]) {
+            block.bind.fetch_max(bind, Ordering::AcqRel);
+        }
+    }
+
+    /// After a bind of the block's buffer to `import` failed: the driver may have changed the
+    /// binding, or not, so the block holds that import with its own, both over the same pages.
+    #[cfg(unix)]
+    pub(crate) fn also_beneath(&self, import: &Arc<Block>) {
+        lock(&self.beneath).imports.push(Arc::clone(import));
     }
 }
 
 /// Notes an imported or exported block's allocation of its own among the device's ranges a shader
 /// reaches by device address (`crate::fault::Spans`), until [`free_own`] frees it. A block of the
-/// pool, whose allocation is noted, and a chunk under an import over several dma-bufs, which has no
-/// buffer, are not.
+/// pool, whose allocation is noted, and a dma-buf's import beneath a block ([`Beneath`]), which has
+/// no buffer, are not.
 fn note(core: &Core, memory: &Memory) {
     let kind = match memory.own {
         None => return,
@@ -939,7 +989,7 @@ fn note(core: &Core, memory: &Memory) {
         #[cfg(unix)]
         Some(Own::Sparse { .. }) => RangeKind::Sparse,
         #[cfg(unix)]
-        Some(Own::Chunk) => return,
+        Some(Own::Chunk { .. }) => return,
     };
     (core.spans).made(memory.buffer, memory.address, memory.len, kind);
 }
@@ -947,8 +997,10 @@ fn note(core: &Core, memory: &Memory) {
 /// An imported or exported block given back, for the block-maker thread to free.
 struct Given {
     memory: Memory,
-    /// An import's, which runs once the memory is freed.
-    release: Option<Release>,
+    /// An import's.
+    release: Option<Arc<Ending>>,
+    /// The value on the binds' timeline it waits for ([`Block::bind`]).
+    bind: u64,
     /// The number of the making it waits to see settled ([`crate::settle::Settle`]), else 0.
     made: u64,
 }
@@ -956,15 +1008,17 @@ struct Given {
 impl Drop for Block {
     fn drop(&mut self) {
         if self.memory.own.is_some() {
-            let release = (self.release.get_mut())
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
+            #[cfg(unix)]
+            if self.memory.imported() {
+                self.core.imports.forget(self.memory.id);
+            }
             let (settle, len) = (&self.core.settle, self.memory.len);
             // Settled already, it waits for nothing.
             let held = self.made != 0 && settle.hold(&self.core, self.made, len);
             self.core.pool.give_back_own(Given {
                 memory: self.memory,
-                release,
+                release: self.release.take(),
+                bind: *self.bind.get_mut(),
                 made: if held { self.made } else { 0 },
             });
         } else {
@@ -3653,7 +3707,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 let (given, wait) = state.owned.pop_front().expect("the oldest is over");
                 let free = Freeing::begin(pool, &mut state);
                 drop(state);
-                binding = !bound(&core, &given.memory);
+                binding = !bound(&core, given.bind);
                 settling = !binding && !core.settle.over(&core, given.made);
                 if binding {
                     core.counters.count(Metric::SparseBindReads);
@@ -4701,93 +4755,112 @@ pub(crate) unsafe fn free_chunk(core: &Core, memory: vk::DeviceMemory, bytes: u6
     core.counters.import_freed(bytes);
 }
 
-/// What [`sparse_block`] and [`bound_block`] make a block of `len` bytes of: the sparse buffer, its
-/// chunks' imports in order with their lengths, the memory type they are of, the buffer's bind, and
-/// the block's numbers.
+/// What [`sparse_block`] makes a block of `len` bytes of: the sparse buffer, its dma-bufs' imports
+/// in order with their lengths, the memory type they are of, the value its bind signals, the
+/// block's numbers, and, for a block of one dma-buf, the runtime's fd of it.
 #[cfg(unix)]
 pub(crate) struct SparseParts {
     pub(crate) buffer: vk::Buffer,
     pub(crate) len: u64,
-    pub(crate) chunks: Vec<(vk::DeviceMemory, u64)>,
+    pub(crate) imports: Vec<(vk::DeviceMemory, u64)>,
     pub(crate) index: u32,
     pub(crate) bound: Bound,
+    pub(crate) bind: u64,
     pub(crate) numbers: (BlockId, AllocationId),
+    pub(crate) dma_buf: Option<std::os::fd::OwnedFd>,
 }
 
-/// The block of a dma-buf's one import whose buffer is a sparse one ([`Own::Import`]'s `bound`):
-/// as an import with a plain buffer ([`import`]) in all but its buffer, its memory the import's,
-/// which an image over it binds in.
-#[cfg(unix)]
-pub(crate) fn bound_block(core: &Arc<Core>, parts: SparseParts, release: Option<Release>) -> Block {
-    let SparseParts {
-        buffer,
-        len,
-        chunks,
-        index,
-        bound,
-        numbers,
-    } = parts;
-    let (memory, bytes) = chunks.first().copied().unwrap_or_default();
-    let own = Own::Import {
-        handle: crate::ImportHandle::DmaBuf,
-        memory_type: index,
-        bytes,
-        bound: Ok(bound),
-    };
-    let memory = Memory {
-        memory,
-        buffer,
-        // SAFETY: the buffer has device-address usage, and it is sparse.
-        address: unsafe { address_of(core, buffer) },
-        ..Memory::own(core, MemoryClass::Shared, len, numbers, index, own)
-    };
-    Block::imported(memory, Arc::clone(core), release)
-}
-
-/// The block of an import over several dma-bufs: Shared, as an import is, over the sparse buffer
-/// from its first byte, at the buffer's device address, never mapped. Each chunk is a block of its
-/// own under it ([`Block::_chunks`]), of the same numbers, its memory and no buffer, the last one
-/// holding `release`.
+/// The block of an import of dma-bufs whose buffer is a sparse one: of `handle`, one's
+/// ([`Own::Import`]) or several's ([`Own::Sparse`]). Shared, as an import is, over the sparse
+/// buffer from its first byte, at the buffer's device address, never mapped; its imports beneath
+/// it ([`beneath_block`]).
 #[cfg(unix)]
 pub(crate) fn sparse_block(
     core: &Arc<Core>,
+    handle: crate::ImportHandle,
     parts: SparseParts,
     release: Option<Release>,
 ) -> Block {
     let SparseParts {
         buffer,
         len,
-        chunks,
+        imports,
         index,
         bound,
+        bind,
         numbers,
+        dma_buf,
     } = parts;
-    // SAFETY: the buffer has device-address usage, and it is sparse. Its addresses run over its
-    // whole size (`VUID-VkDeviceAddress-size-11364`), across its chunks.
-    let address = unsafe { address_of(core, buffer) };
-    let own = |len, own| Memory::own(core, MemoryClass::Shared, len, numbers, index, own);
-    let chunk = |(memory, len): (vk::DeviceMemory, u64), release: Option<Release>| {
-        let held = Memory {
-            memory,
-            ..own(len, Own::Chunk)
-        };
-        Block::imported(held, Arc::clone(core), release)
-    };
-    let bytes = chunks.iter().map(|&(_, bytes)| bytes).sum();
-    let chunks = match chunks.split_last() {
-        Some((&last, before)) => (before.iter())
-            .map(|&before| chunk(before, None))
-            .chain(std::iter::once(chunk(last, release)))
-            .collect(),
-        None => Vec::new(),
+    let bytes = imports.iter().map(|&(_, bytes)| bytes).sum();
+    let own = match handle {
+        crate::ImportHandle::DmaBufs => Own::Sparse { bytes, bound },
+        handle => Own::Import {
+            handle,
+            memory_type: index,
+            bytes,
+            bound: Ok(bound),
+        },
     };
     let memory = Memory {
         buffer,
-        address,
-        ..own(len, Own::Sparse { bytes, bound })
+        // SAFETY: the buffer has device-address usage, and it is sparse. Its addresses run over
+        // its whole size (`VUID-VkDeviceAddress-size-11364`), across its imports.
+        address: unsafe { address_of(core, buffer) },
+        ..Memory::own(core, MemoryClass::Shared, len, numbers, index, own)
     };
+    beneath_block(core, memory, (imports, index, bind), dma_buf, release)
+}
+
+/// The block of a dma-buf's one import whose buffer is a plain one, bound to it: `memory`, whose
+/// allocation becomes the import beneath it.
+#[cfg(unix)]
+pub(crate) fn plain_block(
+    core: &Arc<Core>,
+    memory: Memory,
+    index: u32,
+    dma_buf: Option<std::os::fd::OwnedFd>,
+    release: Option<Release>,
+) -> Block {
+    let imports = vec![(memory.memory, memory.bytes())];
+    let memory = Memory {
+        memory: vk::DeviceMemory::null(),
+        ..memory
+    };
+    beneath_block(core, memory, (imports, index, 0), dma_buf, release)
+}
+
+/// The block of `memory`, a buffer with no memory of its own, over `imports`, each with its length,
+/// of the memory type `index`, which the bind that signals `bind` binds: each a block of its own
+/// beneath it, of the same numbers, its memory and no buffer ([`Beneath`]). `release` runs once the
+/// block and they are freed; `dma_buf` is the first one's fd.
+#[cfg(unix)]
+fn beneath_block(
+    core: &Arc<Core>,
+    memory: Memory,
+    (imports, index, bind): (Vec<(vk::DeviceMemory, u64)>, u32, u64),
+    mut dma_buf: Option<std::os::fd::OwnedFd>,
+    release: Option<Release>,
+) -> Block {
+    let release = Ending::of(release);
     let mut block = Block::new(memory, Arc::clone(core));
-    block._chunks = chunks;
+    let numbers = (memory.id, memory.allocation);
+    let own = Own::Chunk { memory_type: index };
+    let imports = (imports.into_iter())
+        .map(|(import, len)| {
+            let import = Memory {
+                memory: import,
+                ..Memory::own(core, MemoryClass::Shared, len, numbers, index, own)
+            };
+            let mut import = Block::new(import, Arc::clone(core));
+            import.release.clone_from(&release);
+            import.bind = AtomicU64::new(bind);
+            import.dma_buf = dma_buf.take();
+            Arc::new(import)
+        })
+        .collect();
+    block.beneath = Mutex::new(Beneath { at: 0, imports });
+    block.bind = AtomicU64::new(bind);
+    block.release = release;
     block
 }
 
@@ -4939,10 +5012,10 @@ pub(crate) unsafe fn export_surface(
 }
 
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
-/// import's release, as the bytes are the consumer's alone again; of an import over several
-/// dma-bufs, the sparse buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's
-/// sparse buffer's is, and of each of its chunks, the memory alone, the last one's release after
-/// it. The submissions made during the `vkFreeMemory` are counted. `freeing`, this free in flight
+/// import's release where nothing made with it is left ([`Ending`]), as the bytes are the
+/// consumer's alone again. Of a block of dma-bufs, the buffer alone, its last bind complete
+/// ([`bound`]), and of each import beneath it, once no block's buffer is bound to it, the memory
+/// alone. The submissions made during the `vkFreeMemory` are counted. `freeing`, this free in flight
 /// ([`Freeing`]), ends once the allocation has left the count of those live, which a call at the
 /// device's `maxMemoryAllocationCount` waits for ([`Pool::await_frees`]), and before the release
 /// runs, which may wait for that call's thread.
@@ -4950,60 +5023,58 @@ fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     let Given {
         memory,
         release,
+        bind: _,
         made,
     } = given;
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
     // SAFETY: no GPU work that uses the block is pending (a command buffer or upload that uses it
     // holds it until it retires), and no buffer of it is left. A sparse buffer's bind, the one use
     // of it no command buffer held, completed before it was taken out of the queue, or before the
-    // teardown that frees it (`VUID-vkDestroyBuffer-buffer-00922`). A chunk's buffer is null.
+    // teardown that frees it (`VUID-vkDestroyBuffer-buffer-00922`). The buffer of an import beneath
+    // a block is null.
     unsafe { core.device.destroy_buffer(memory.buffer, None) };
     #[cfg(unix)]
     if let (Some(bound), Some(sparse)) = (memory.sparse(), core.imports.sparse.as_ref()) {
         sparse.unreserve(bound.space);
     }
-    // An import over several dma-bufs: its chunks, given back after it and freed in that order,
-    // free the memory.
-    #[cfg(unix)]
-    if matches!(memory.own, Some(Own::Sparse { .. })) {
-        return;
-    }
-    // SAFETY: as above; nothing else is bound to the memory.
-    unsafe { free(&core.device, memory.memory) };
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    core.pool.meet(|at| matches!(at, GateAt::Counted));
-    core.counters.fall(Gauge::Blocks);
-    if made != 0 {
-        core.settle.let_go(memory.len);
-    }
-    match memory.own {
-        Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
-        _ => core.counters.import_freed(memory.bytes()),
+    // The imports beneath a block of dma-bufs free its memory. A null handle is that block's.
+    if memory.memory != vk::DeviceMemory::null() {
+        // SAFETY: as above; nothing else is bound to the memory: each buffer that was, was
+        // destroyed before this, or a completed bind bound it to other memory.
+        unsafe { free(&core.device, memory.memory) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        core.pool.meet(|at| matches!(at, GateAt::Counted));
+        core.counters.fall(Gauge::Blocks);
+        if made != 0 {
+            core.settle.let_go(memory.len);
+        }
+        match memory.own {
+            Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
+            _ => core.counters.import_freed(memory.bytes()),
+        }
     }
     if let Some(freeing) = freeing {
         freeing.ended();
     }
-    if let Some(release) = release {
-        release();
+    // The last to hold it runs it.
+    if let Some(Ending(release)) = release.and_then(Arc::into_inner) {
+        (release.into_inner().unwrap_or_else(PoisonError::into_inner))();
     }
 }
 
 /// Whether an imported or exported block given back may be freed as far as Vulkan's own work on it
-/// goes: for an import of dma-bufs whose buffer is a sparse one, once its bind completed, which no
-/// command buffer orders and none of the block's may have waited for, read on the host without
-/// waiting ([`Sparse::reached`](crate::import::Sparse::reached)); for every other block, at once.
-/// Its chunks, given back after it, wait behind it in the queue.
+/// goes: once the bind that signals `bind`, the last that names its sparse buffer or its memory,
+/// completed, which no command buffer orders and none of the block's may have waited for, read on
+/// the host without waiting ([`Sparse::reached`](crate::import::Sparse::reached)); at once where
+/// none does (0).
 #[cfg(unix)]
-fn bound(core: &Core, memory: &Memory) -> bool {
-    match (memory.sparse(), core.imports.sparse.as_ref()) {
-        (Some(bound), Some(sparse)) => sparse.reached(core, bound.bind),
-        _ => true,
-    }
+fn bound(core: &Core, bind: u64) -> bool {
+    bind == 0 || (core.imports.sparse.as_ref()).is_none_or(|sparse| sparse.reached(core, bind))
 }
 
 /// Whether a block given back may be freed: at once, where no import is over several dma-bufs.
 #[cfg(not(unix))]
-fn bound(_: &Core, _: &Memory) -> bool {
+fn bound(_: &Core, _: u64) -> bool {
     true
 }
 
@@ -5104,7 +5175,7 @@ pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
             own
         };
         if !(core.pool.reaching.over(wait)
-            && bound(core, &given.memory)
+            && bound(core, given.bind)
             && core.settle.now(core, given.made, deadline))
         {
             let mut state = core.pool.lock();

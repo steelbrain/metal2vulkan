@@ -37,18 +37,22 @@ use crate::counters::Metric;
 #[cfg(unix)]
 use crate::device::lock;
 use crate::device::{Core, Device};
-use crate::error::{Error, Limit};
 #[cfg(unix)]
-use crate::error::{Refusal, Unreplayable};
+use crate::error::{BlockMoveRefused, Refusal, Unreplayable};
+use crate::error::{Error, Limit};
 use crate::floor;
+#[cfg(unix)]
+use crate::memory::BlockId;
 use crate::memory::{self, Mapping, Own, Release};
 use ash::vk;
+#[cfg(unix)]
+use std::collections::HashMap;
 use std::ptr::NonNull;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 #[cfg(unix)]
-use std::sync::OnceLock;
+use std::sync::{OnceLock, Weak};
 
 /// No Metal counterpart: the handle an import takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,6 +94,10 @@ pub(crate) struct Imports {
     /// ([`binds_dma_bufs`]) and its granule holds ([`Sparse::new`]).
     #[cfg(unix)]
     pub(crate) sparse: Option<Sparse>,
+    /// The live blocks of dma-bufs by number, each until its last handle and its last user are gone,
+    /// for [`Device::move_blocks`]: [`Core::claims`] knows a block no longer than its handle lives.
+    #[cfg(unix)]
+    blocks: std::sync::Mutex<HashMap<BlockId, Weak<memory::Block>>>,
     /// The host-visible and host-coherent memory types, one bit each.
     pub(crate) coherent: u32,
     /// What the dma-buf rule reads of the device's memory types ([`dma_buf_type`]).
@@ -189,6 +197,8 @@ impl Imports {
             dma_buf,
             #[cfg(unix)]
             sparse: None,
+            #[cfg(unix)]
+            blocks: std::sync::Mutex::default(),
             coherent,
             #[cfg(unix)]
             dma_buf_types,
@@ -212,6 +222,18 @@ impl Imports {
         };
         let sparse = (binds.filter(|_| self.dma_buf.is_some())).and_then(made);
         Imports { sparse, ..self }
+    }
+
+    /// The live block of dma-bufs of the number `id`.
+    #[cfg(unix)]
+    fn block(&self, id: BlockId) -> Option<Arc<memory::Block>> {
+        lock(&self.blocks).get(&id).and_then(Weak::upgrade)
+    }
+
+    /// As the block `id` goes.
+    #[cfg(unix)]
+    pub(crate) fn forget(&self, id: BlockId) {
+        lock(&self.blocks).remove(&id);
     }
 
     /// At the device's teardown, once it is idle and every import is freed: the binds' timeline.
@@ -309,6 +331,12 @@ pub(crate) fn sparse_flags(replays: bool) -> vk::BufferCreateFlags {
 /// and every later one is ordered after it. A block given back waits in the block-maker thread's
 /// queue until the timeline reads the value ([`Sparse::reached`]) before the buffer goes, for a
 /// block no command buffer used; the thread waits for nothing meanwhile.
+///
+/// A block moves to another import by a second bind of its buffer ([`Device::move_blocks`]), made
+/// only while no submission is in flight ([`When::Idle`]): Vulkan has the application order a
+/// change of a binding against the accesses through it, and a shader may reach any block by its
+/// address, so every submission counts. The queue's lock is held from that check to the bind's
+/// return, so a commit meanwhile submits after the bind, and waits for it as above.
 #[cfg(unix)]
 pub(crate) struct Sparse {
     /// What a chunk's length is a multiple of ([`Device::dma_buf_granule`]).
@@ -328,6 +356,9 @@ pub(crate) struct Sparse {
     /// The value of a bind no submission has waited for yet, 0 where none. Written under the
     /// runtime queue's lock, by a bind, and taken under it by the next submission.
     owed: AtomicU64,
+    /// Held while blocks move ([`Device::move_blocks`]), so what a block's buffer is bound to and
+    /// what the block holds beneath it change in one order.
+    moving: std::sync::Mutex<()>,
     /// For the device tests: what every read of a bind answers while a hold stands, [`PENDING`]
     /// or [`LOST`], else 0, the driver's own answer ([`hold_binds`](Self::hold_binds),
     /// [`reached`](Self::reached)).
@@ -338,6 +369,16 @@ pub(crate) struct Sparse {
     /// ([`gate_binds`](Self::gate_binds)).
     #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
     gate: std::sync::Mutex<Option<vk::Semaphore>>,
+}
+
+/// When [`Sparse::bind`] binds.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum When {
+    /// At once: nothing uses the buffers yet.
+    New,
+    /// Only where every submission made has completed ([`crate::complete::Done::all_reached`]).
+    Idle,
 }
 
 /// For the device tests: a held bind reads as one not yet complete ([`Sparse::hold_binds`]).
@@ -373,6 +414,7 @@ impl Sparse {
             timeline: OnceLock::new(),
             last: AtomicU64::new(0),
             owed: AtomicU64::new(0),
+            moving: std::sync::Mutex::new(()),
             #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
             held: std::sync::atomic::AtomicU8::new(0),
             #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
@@ -446,23 +488,36 @@ impl Sparse {
         self.live.fetch_sub(len, Relaxed);
     }
 
-    /// Binds `binds` into `buffer` by one `vkQueueBindSparse` on the runtime's queue, under its
-    /// lock, signalling the timeline's next value, which it returns and which the next submission
-    /// waits for. Counted in [`Metrics::sparse_binds`](crate::Metrics::sparse_binds).
+    /// Binds each buffer's `binds` into it by one `vkQueueBindSparse` on the runtime's queue, under
+    /// its lock, signalling the timeline's next value, which it returns and which the next
+    /// submission waits for; `None`, with nothing bound, where `when` does not hold. Counted in
+    /// [`Metrics::sparse_binds`](crate::Metrics::sparse_binds).
     ///
-    /// Err: [`Error::Vulkan`] where the timeline cannot be made or the bind fails.
+    /// Err: [`Error::Vulkan`] where the timeline cannot be made or the bind fails, or, for
+    /// [`When::Idle`], where the wait for the work submitted does.
     ///
     /// # Safety
     ///
-    /// `buffer` is a sparse buffer of `core`'s device that nothing uses, and each bind lies in it
+    /// Each buffer is a sparse buffer of `core`'s device that nothing uses, or, with
+    /// [`When::Idle`], that nothing but the runtime's submissions uses, and each bind lies in it
     /// and in its memory, at its alignment, in a type it takes.
     unsafe fn bind(
         &self,
         core: &Core,
-        buffer: vk::Buffer,
-        binds: &[vk::SparseMemoryBind],
-    ) -> Result<u64, Error> {
+        buffers: &[(vk::Buffer, &[vk::SparseMemoryBind])],
+        when: When,
+    ) -> Result<Option<u64>, Error> {
+        let buffer_binds: Vec<_> = (buffers.iter())
+            .map(|&(buffer, binds)| {
+                vk::SparseBufferMemoryBindInfo::default()
+                    .buffer(buffer)
+                    .binds(binds)
+            })
+            .collect();
         let queue = lock(&core.queue);
+        if matches!(when, When::Idle) && !core.done.all_reached(core)? {
+            return Ok(None);
+        }
         let timeline = match self.timeline.get() {
             Some(&timeline) => timeline,
             None => {
@@ -472,9 +527,6 @@ impl Sparse {
             }
         };
         let value = self.last.load(Relaxed) + 1;
-        let buffer_binds = [vk::SparseBufferMemoryBindInfo::default()
-            .buffer(buffer)
-            .binds(binds)];
         let signals = [timeline];
         let values = [value];
         let mut timeline_info =
@@ -495,7 +547,7 @@ impl Sparse {
         };
         let info = info.push_next(&mut timeline_info);
         core.counters.count(Metric::SparseBinds);
-        // SAFETY: the caller's for the buffer and the binds; the queue's family binds sparse
+        // SAFETY: the caller's for the buffers and the binds; the queue's family binds sparse
         // memory ([`binds_dma_bufs`]) and the queue is held; the value is above every value the
         // timeline was given, all of them signalled under this lock.
         unsafe {
@@ -506,7 +558,7 @@ impl Sparse {
         self.last.store(value, Relaxed);
         self.owed.store(value, Relaxed);
         drop(queue);
-        Ok(value)
+        Ok(Some(value))
     }
 
     /// The timeline and the value of a bind no submission has waited for yet, which the calling
@@ -750,7 +802,7 @@ impl Device {
     /// may name another file since. After a failure past the import (binding its buffer), the
     /// import is freed, and the fd with it. On a device that enables
     /// `VK_EXT_image_drm_format_modifier` and `VK_EXT_queue_family_foreign`, the block also keeps
-    /// a duplicate of the fd while it lives, from which a texture over a buffer in it that the
+    /// a duplicate of the fd while its import lives, from which a texture over a buffer in it that the
     /// device's linear image does not take makes its own import
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): one more open fd of the process for
     /// each such block, closed when the block's import is freed.
@@ -849,10 +901,8 @@ impl Device {
         // SAFETY: as above.
         let memory =
             unsafe { memory::import(core, (len, index), length, handle.vk(), None, own, import) }?;
-        let info = memory.info();
-        let block =
-            memory::Block::imported(memory, Arc::clone(core), release).holding_dma_buf(duplicate);
-        Ok((Block::claim(core, info, block), index))
+        let block = memory::plain_block(core, memory, index, duplicate, release);
+        Ok((claim_dma_bufs(core, block)?, index))
     }
 
     /// No Metal counterpart: what [`Device::import_dma_bufs`] cuts at. Each dma-buf's length,
@@ -1020,6 +1070,127 @@ impl Device {
         )
     }
 
+    /// No Metal counterpart: blocks over dma-bufs moved into another block's one dma-buf, which names
+    /// the same pages: a device then holds one import for all of them, and each `vkQueueSubmit2`
+    /// names one buffer object to the kernel in place of many, which is what the call is for
+    /// (RADV hands the kernel every import of the device with each submission).
+    ///
+    /// Each of `moves` is a block's number and the offset of its first byte in `onto`, a multiple of
+    /// [`Device::dma_buf_granule`]. A block is found by its number while anything holds it: its
+    /// handle, a buffer of it or a texture over one, or a command buffer. The consumer made `onto`
+    /// by [`Device::import_dma_buf`], on any thread and beside any work, over one dma-buf that holds
+    /// each block's pages at its offset, in the block's order and with its padding (a udmabuf takes
+    /// any pages, the same page many times included). The runtime cannot check that they are the
+    /// same pages: a block moved to others reads those.
+    ///
+    /// A moved block is what it was: its number, its length, its device address, its buffers and
+    /// their bindings, and its capture ([`Block::capture_info`]). Its sparse `VkBuffer` is bound
+    /// anew, all of it, from its old import to `onto`'s; the call copies nothing. The old import
+    /// is given to the block-maker thread as the call returns and freed there, unless something
+    /// else holds it: another block moved into it, or a texture in place over a buffer of the block
+    /// ([`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place)), which stays on the
+    /// old import, over the same pages, until it goes. A texture made after the move takes `onto`'s
+    /// import. A block may move again.
+    ///
+    /// The call is refused while any submission of the runtime's has not completed
+    /// ([`BlockMoveRefused::InFlight`]), whatever blocks it uses, as a shader may reach any block
+    /// by its address; the consumer tries again when the queue is next idle, in the completed
+    /// handler of the last command buffer in flight, for one. It waits for nothing on the GPU. The
+    /// check and one `vkQueueBindSparse` for all of `moves` run under the runtime's queue lock,
+    /// which a commit's `vkQueueSubmit2` waits for; that submission then waits for the bind on the
+    /// GPU ([`Metrics::sparse_binds`](crate::Metrics::sparse_binds)). The lock is held for longer
+    /// the more blocks a call moves, so a consumer moves a few at a time: one to four fit a short
+    /// idle gap.
+    ///
+    /// All of `moves` move, or none: every refusal comes before the bind. After a bind that fails,
+    /// each block reaches its pages through either import, and holds both.
+    ///
+    /// The releases: each block's own runs once the block is gone and the import made with it is
+    /// freed, so never at the move. `onto`'s runs once `onto` is gone and so is every block moved
+    /// into it; the consumer may drop its handle of `onto` at once. Until then every page of
+    /// `onto`'s dma-buf stays the import's, those of blocks already gone too.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for an `onto` of another device; [`Limit::NoImport`] where
+    /// [`Device::dma_buf_granule`] is `None`; [`Refusal::BlockMove`], which names the block and why;
+    /// [`Error::Vulkan`] where the bind fails; [`Error::Quiesced`].
+    #[cfg(unix)]
+    pub fn move_blocks(&self, onto: &Block, moves: &[(BlockId, u64)]) -> Result<(), Error> {
+        let core = self.core();
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        if !onto.is_of(core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let handle = ImportHandle::DmaBufs;
+        let Some(sparse) = &core.imports.sparse else {
+            return Err(Error::Limit(Limit::NoImport { handle }));
+        };
+        let refused = |block, cause| Error::Refused(Refusal::BlockMove { block, cause });
+        let _moving = lock(&sparse.moving);
+        let (_, target) = onto.held()?;
+        let (import, base) =
+            (target.beneath()).ok_or_else(|| refused(onto.id, BlockMoveRefused::Onto))?;
+        let place = Onto {
+            len: target.memory.bytes(),
+            memory_type: target.beneath_type(),
+            granule: sparse.granule,
+        };
+        let mut held = Vec::with_capacity(moves.len());
+        for (at, &(block, offset)) in moves.iter().enumerate() {
+            let Some(member) = core.imports.block(block) else {
+                // A handle's block of another kind, or none.
+                let cause = match lock(&core.claims).contains_key(&block) {
+                    true => BlockMoveRefused::NotSparse,
+                    false => BlockMoveRefused::Gone,
+                };
+                return Err(refused(block, cause));
+            };
+            let twice = (moves[..at].iter()).any(|&(other, _)| other == block);
+            let moved = Member {
+                len: member.memory.bytes(),
+                sparse: member.memory.sparse().is_some(),
+                memory_type: member.beneath_type(),
+                repeated: twice || block == onto.id,
+            };
+            check_move(&place, &moved, offset).map_err(|cause| refused(block, cause))?;
+            held.push((member, base + offset));
+        }
+        let Some(&(first, _)) = moves.first() else {
+            return Ok(());
+        };
+        let binds: Vec<_> = (held.iter())
+            .map(|(member, at)| {
+                let (buffer, _) = member.memory.range(0);
+                let bind = vk::SparseMemoryBind::default()
+                    .size(member.memory.bytes())
+                    .memory(import.memory.device_memory())
+                    .memory_offset(*at);
+                (buffer, [bind])
+            })
+            .collect();
+        let buffers: Vec<_> = (binds.iter()).map(|(b, bind)| (*b, &bind[..])).collect();
+        // SAFETY: each buffer is a sparse one of the device's for dma-bufs, live while `held`
+        // holds its block, and the runtime's submissions alone use it; its one bind covers it, at
+        // a multiple of the granule in an import of a dma-buf of the type its own were
+        // (`check_move`).
+        match unsafe { sparse.bind(core, &buffers, When::Idle) } {
+            Ok(Some(bind)) => {
+                for (member, at) in &held {
+                    member.moved(&import, *at, bind);
+                }
+                Ok(())
+            }
+            Ok(None) => Err(refused(first, BlockMoveRefused::InFlight)),
+            Err(error) => {
+                for (member, _) in &held {
+                    member.also_beneath(&import);
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// The block of `length` bytes over a sparse buffer that the imports of `chunks`, one dma-buf's
     /// or several's, are bound into, each at its offset ([`Device::import_dma_buf`],
     /// [`Device::import_dma_bufs`]); `reserved` is the buffer's memory requirements, of the chunks'
@@ -1143,15 +1314,14 @@ impl Device {
         // SAFETY: the buffer is new and unused; each bind lies in it at a multiple of its
         // alignment, from the first byte of an import of at least its size, of a type the buffer
         // takes, imported for the handle the buffer names (`VUID-VkSparseMemoryBind-memory-02731`).
-        let bind = match unsafe { sparse.bind(core, buffer, &binds) } {
-            Ok(bind) => bind,
+        let bind = match unsafe { sparse.bind(core, &[(buffer, &binds)], When::New) } {
+            Ok(bind) => bind.unwrap_or_default(),
             Err(error) => {
                 undo(&made);
                 return Err(error);
             }
         };
         let bound = memory::Bound {
-            bind,
             space: reserved.kept(),
             // SAFETY: the buffer was made for capture and replay, with that feature enabled.
             opaque: (sparse.replays).then(|| unsafe { memory::opaque_address_of(core, buffer) }),
@@ -1159,19 +1329,15 @@ impl Device {
         let parts = memory::SparseParts {
             buffer,
             len: length,
-            chunks: made,
+            imports: made,
             index,
             bound,
+            bind,
             numbers,
+            dma_buf: duplicate,
         };
-        let block = match handle {
-            ImportHandle::DmaBuf => {
-                memory::bound_block(core, parts, release).holding_dma_buf(duplicate)
-            }
-            _ => memory::sparse_block(core, parts, release),
-        };
-        let info = block.memory.info();
-        Ok((Block::claim(core, info, block), index))
+        let block = memory::sparse_block(core, handle, parts, release);
+        Ok((claim_dma_bufs(core, block)?, index))
     }
 
     /// `newBufferWithBytesNoCopy:length:options:deallocator:`'s memory, from host memory: a block
@@ -1386,6 +1552,57 @@ fn chunks_len(
     Ok(len)
 }
 
+/// What [`check_move`] reads of the block others move into: the bytes of its dma-buf's import that
+/// are its own, their memory type, and the device's granule.
+#[cfg(unix)]
+pub(crate) struct Onto {
+    pub(crate) len: u64,
+    pub(crate) memory_type: Option<u32>,
+    pub(crate) granule: u64,
+}
+
+/// What [`check_move`] reads of a block to move: its imports' bytes, whether its buffer is a sparse
+/// one, its imports' memory type, and whether the call names it before, or as the block to move
+/// into.
+#[cfg(unix)]
+pub(crate) struct Member {
+    pub(crate) len: u64,
+    pub(crate) sparse: bool,
+    pub(crate) memory_type: Option<u32>,
+    pub(crate) repeated: bool,
+}
+
+/// Whether `member` moves to the byte `offset` of `onto` ([`Device::move_blocks`]), or why not.
+#[cfg(unix)]
+pub(crate) fn check_move(
+    onto: &Onto,
+    member: &Member,
+    offset: u64,
+) -> Result<(), BlockMoveRefused> {
+    let &Onto {
+        len,
+        memory_type,
+        granule,
+    } = onto;
+    if !member.sparse {
+        return Err(BlockMoveRefused::NotSparse);
+    }
+    if member.repeated {
+        return Err(BlockMoveRefused::Repeated);
+    }
+    if !offset.is_multiple_of(granule) {
+        return Err(BlockMoveRefused::Offset { offset, granule });
+    }
+    if (offset.checked_add(member.len)).is_none_or(|end| end > len) {
+        let bytes = member.len;
+        return Err(BlockMoveRefused::Range { offset, bytes, len });
+    }
+    if member.memory_type != memory_type {
+        return Err(BlockMoveRefused::MemoryType);
+    }
+    Ok(())
+}
+
 /// The block's `length` in an import of `len` bytes of dma-bufs: some bytes, within them, and less
 /// than a granule below them ([`Device::dma_buf_granule`]), or all of them where the device has
 /// none. Err: [`Refusal::ImportLength`].
@@ -1437,6 +1654,16 @@ fn claim(core: &Arc<Core>, memory: memory::Memory, release: Option<Release>) -> 
     let info = memory.info();
     let block = memory::Block::imported(memory, Arc::clone(core), release);
     Block::claim(core, info, block)
+}
+
+/// The consumer's handle of a block of dma-bufs, which the device finds by its number while
+/// anything holds it ([`Imports::blocks`]).
+#[cfg(unix)]
+fn claim_dma_bufs(core: &Arc<Core>, block: memory::Block) -> Result<Block, Error> {
+    let block = Block::claim(core, block.memory.info(), block);
+    let (_, held) = block.held()?;
+    lock(&core.imports.blocks).insert(block.id, Arc::downgrade(&held));
+    Ok(block)
 }
 
 /// A duplicate of the dma-buf fd `fd`, the runtime's own: a block's, from which a texture over it

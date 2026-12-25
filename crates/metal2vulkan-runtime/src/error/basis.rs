@@ -35,6 +35,7 @@ impl Refusal {
             Refusal::ReplayKind { .. } => RefusalBasis::Ours,
             Refusal::ReplayLength { .. } => RefusalBasis::Ours,
             Refusal::ImportLength { .. } => RefusalBasis::Ours,
+            Refusal::BlockMove { .. } => RefusalBasis::Ours,
             Refusal::Unreplayable { .. } => RefusalBasis::Ours,
             Refusal::NoCommandBuffers => RefusalBasis::Ours,
             Refusal::EncoderOpen => RefusalBasis::MetalDocumented,

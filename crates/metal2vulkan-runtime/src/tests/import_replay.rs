@@ -6,7 +6,8 @@
 //! buffer in it and its padding is bounded, typed; a kernel that reads past a buffer over the whole
 //! block reads zeros, not the padding's bytes; and, on a device that says it replays an import's
 //! address (`Device::dma_buf_replay_granule`), imports of one dma-buf and of several, whole and
-//! padded, captured on one device beside blocks of the pool, are imported again at their device
+//! padded, captured on one device beside blocks of the pool, the same again once each moved into
+//! another dma-buf of its pages (`Device::move_blocks`), are imported again at their device
 //! addresses, over new dma-bufs of the same bytes, on a second device and in a new process, where
 //! commands read and write them through; an import of a length off the granule is refused its
 //! capture for its length, and a replay of another identity, another kind or other bytes is refused
@@ -14,6 +15,7 @@
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
+    use crate::tests::block_moves::on_device::moved;
     use crate::tests::capture_replay::on_device::{capture_of, child, numbers_of};
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
@@ -154,6 +156,16 @@ mod on_device {
                 "{name}: import {index}"
             );
             through(name, &device, &import, (index, &file), 0);
+            // Moved into one dma-buf of the same pages, it is captured as before.
+            let total = cuts.iter().sum();
+            let memfd = OwnedFd::from(file.try_clone().expect("the memfd"));
+            let whole = udmabuf(&memfd, 0, total).expect("a dma-buf");
+            let (onto, _) = (device.import_dma_buf((whole, total), total, None))
+                .unwrap_or_else(|error| panic!("{name}: import {index}'s pages: {error}"));
+            moved(name, &device, &onto, &[(import.id, 0)]);
+            drop(onto);
+            assert_eq!(capture(&import), captured, "{name}: import {index} moved");
+            through(name, &device, &import, (index, &file), 1);
             held.push((import, file));
         }
         let private = block(MemoryClass::Private);

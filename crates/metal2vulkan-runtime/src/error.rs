@@ -440,6 +440,20 @@ pub enum Refusal {
         /// without one.
         granule: u64,
     },
+    /// A move of blocks into another block's dma-buf (`Device::move_blocks`, on Unix) that one of
+    /// them does not take, or that comes while work is in flight: no block moves. Metal has no
+    /// counterpart: a Metal buffer's memory stays.
+    ///
+    /// Basis: ours (a block's buffer is bound anew only where Vulkan binds a sparse buffer, and
+    /// while no submission can reach it).
+    BlockMove {
+        /// The block refused: the one that does not move, the one to move into for
+        /// [`BlockMoveRefused::Onto`], or the first of those to move for
+        /// [`BlockMoveRefused::InFlight`].
+        block: BlockId,
+        /// Why.
+        cause: BlockMoveRefused,
+    },
     /// A block that cannot be taken again at its device address, asked for its capture
     /// ([`Block::capture_info`](crate::Block::capture_info)), or a replay
     /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and
@@ -3683,6 +3697,43 @@ pub enum Unreplayable {
     NoAddress,
 }
 
+/// No Metal counterpart: why blocks do not move into another block's dma-buf
+/// (`Device::move_blocks`, on Unix; [`Refusal::BlockMove`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockMoveRefused {
+    /// A submission of the runtime's has not completed. The same call may go once it has.
+    InFlight,
+    /// The block to move into is not over one dma-buf (`Device::import_dma_buf`, on Unix).
+    Onto,
+    /// No block has the number: the last thing that held it is gone, or it was never one of this
+    /// device's, or its memory is not dma-bufs' and its handle is gone.
+    Gone,
+    /// The block's buffer is bound to its memory for good: a block of no dma-buf, or one over a
+    /// single dma-buf (`Device::import_dma_buf`, on Unix) whose address no later device gives
+    /// again ([`Refusal::Unreplayable`]). A block over several dma-bufs is never refused so.
+    NotSparse,
+    /// The call names the block twice, or as the block to move into too.
+    Repeated,
+    /// The offset is no multiple of the granule.
+    Offset {
+        /// The offset asked for.
+        offset: u64,
+        /// `Device::dma_buf_granule`.
+        granule: u64,
+    },
+    /// The block's bytes, its padding included, end past the dma-buf's.
+    Range {
+        /// The offset asked for.
+        offset: u64,
+        /// The block's dma-bufs' bytes.
+        bytes: u64,
+        /// The bytes of the dma-buf to move into.
+        len: u64,
+    },
+    /// The two blocks' imports are of different memory types.
+    MemoryType,
+}
+
 /// No Metal counterpart: why a device takes no zeros of another's indirect command buffers again
 /// ([`Refusal::IndirectCommandZeros`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3964,6 +4015,38 @@ impl fmt::Display for Refusal {
                 "an import ({handle:?}) of {len} bytes as a block of {length} bytes: a block takes \
                  all but less than {granule} bytes of its import"
             ),
+            Refusal::BlockMove { block, cause } => match cause {
+                BlockMoveRefused::InFlight => f.write_str(
+                    "blocks move into another's dma-buf only while no submission is in flight",
+                ),
+                BlockMoveRefused::Onto => write!(
+                    f,
+                    "{block:?} is not over one dma-buf, so no block moves into it"
+                ),
+                BlockMoveRefused::Gone => write!(f, "{block:?} does not move: it is gone"),
+                BlockMoveRefused::NotSparse => write!(
+                    f,
+                    "{block:?} does not move: its buffer is bound to its memory for good"
+                ),
+                BlockMoveRefused::Repeated => {
+                    write!(f, "{block:?} is named more than once in a move of blocks")
+                }
+                BlockMoveRefused::Offset { offset, granule } => write!(
+                    f,
+                    "{block:?} does not move to the byte {offset} of a dma-buf: no multiple of \
+                     {granule}"
+                ),
+                BlockMoveRefused::Range { offset, bytes, len } => write!(
+                    f,
+                    "{block:?} does not move to the byte {offset} of a dma-buf: its {bytes} bytes \
+                     end past the dma-buf's {len}"
+                ),
+                BlockMoveRefused::MemoryType => write!(
+                    f,
+                    "{block:?} does not move: the dma-buf to move into is imported into another \
+                     memory type"
+                ),
+            },
             Refusal::Unreplayable { cause } => write!(
                 f,
                 "the block cannot be taken again at its device address: {}",

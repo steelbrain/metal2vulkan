@@ -1258,7 +1258,8 @@ mod on_device {
     /// (`memory::Block::dma_buf`).
     fn holds_duplicate(block: &Block) -> bool {
         let (_, held) = block.held().expect("a live block");
-        held.dma_buf.is_some()
+        let (import, _) = held.beneath().expect("the import beneath it");
+        import.dma_buf.is_some()
     }
 
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
@@ -1919,7 +1920,8 @@ mod on_device {
                     let (_, imported) = open_fds(of);
                     let duplicate = {
                         let (_, held) = block.held().expect("a live block");
-                        (held.dma_buf.as_ref()).map(AsRawFd::as_raw_fd)
+                        let (import, _) = held.beneath().expect("the import beneath it");
+                        (import.dma_buf.as_ref()).map(AsRawFd::as_raw_fd)
                     };
                     let duplicate = duplicate.expect("the block's duplicate");
                     assert!(

@@ -1069,8 +1069,12 @@ consumer's.
   0.354 µs; on lavapipe none measured. That cost is the driver's: the runtime's own part is the
   next submission's one wait for each bind, and one atomic read a submission on a device that
   offers the call, with blocks live or not.
+- `Device::move_blocks(onto, moves)` (unix) takes that cost off a consumer with many small imports:
+  it moves blocks of dma-bufs into `onto`, one more block the consumer made by `import_dma_buf` over
+  one dma-buf that holds the same pages, each block's at an offset that is a multiple of the
+  granule (Moved blocks, below).
 
-Each call returns the block and the index of the memory type it imported into, and refuses before
+Each import returns the block and the index of the memory type it imported into, and refuses before
 any allocation is attempted.
 
 On Windows, nothing may store to the pages while `import_host_memory` runs: no CPU store, through
@@ -1118,6 +1122,42 @@ Nothing else moved past the rounds' spread on any of the three: an empty command
 small fill's commit, their time to completion and bursts of them, beside 0, 1 and 40 live imports;
 and the GPU's copies of 16 and 64 MiB out of an import and its scattered and in-order shader reads
 of one, within 1%.
+
+Moved blocks: a driver may name every import of the device to the kernel with every submission, as
+RADV does, whatever the submission uses. A consumer whose guest keeps many small no-copy buffers
+brings their number down with `Device::move_blocks`. It makes one dma-buf of all their pages (a
+udmabuf takes runs of any pages, a spare page named again and again for the padding), imports it
+with `import_dma_buf` on any thread and beside any work, and then moves the blocks, by their
+numbers, a few a call.
+
+- A move binds a block's sparse buffer, whole, to the new import, by `vkQueueBindSparse`: the same
+  buffer at the same device address, so its number, its length, its `gpu_address`, every
+  `Buffer` in it and its capture are what they were, and nothing is copied. That the dma-buf holds
+  the block's pages in its order is the consumer's word: the runtime cannot read which pages a
+  dma-buf names, and a block moved over others reads those.
+- It is refused, with nothing moved, while any submission of the runtime's has not completed
+  (`BlockMoveRefused::InFlight`): Vulkan leaves it to the application to order a change of a
+  sparse binding against the accesses through it, and a shader may reach any block by its address.
+  The consumer calls it when its queue has run empty, for one from the completed handler of the last
+  command buffer in flight, and again at the next such moment where it was refused. The runtime's
+  own submissions count, an upload's among them.
+- The check and the bind hold the runtime's queue lock. A commit that comes meanwhile makes its
+  `vkQueueSubmit2` after the bind, and that submission waits on the GPU for the bind's timeline
+  value, as it does after an import over several dma-bufs. The call waits for nothing on the GPU.
+- The bind takes the host longer the more blocks it moves: one to four a call fit a short idle gap.
+- The imports a block leaves are freed on the block-maker thread once nothing holds them. A
+  texture in place over a buffer of the block is bound in the import it was made in, and holds it
+  until it goes; it and the buffer stay two views of the same pages, ordered by the same global
+  memory barriers as before the move. A texture made later takes the new import.
+- Each block's `release` still runs at that block's end, never at the move. `onto`'s runs once
+  `onto` and every block moved into it are gone; the consumer drops its handle of `onto` as soon as
+  it has moved what it wants there. Until then all of that dma-buf's pages stay imported, those of
+  blocks already gone too, so it is for blocks that live long.
+- Any other refusal is `Refusal::BlockMove` too and names the block: gone, an offset off the
+  granule or past the dma-buf's end, another memory type, named twice, or a buffer that is not a
+  sparse one. A block over several dma-bufs always has a sparse one, and a block over one dma-buf
+  where its address can be taken again (Replaying a block's address). A device without a granule
+  refuses the call with `Limit::NoImport`.
 
 On Linux 6.11 to 7.1 a udmabuf made over the pages of a large folio is malformed: one of its entries
 is a 4 KiB page at an offset past that page's size, and the AMD kernel driver's import of it then

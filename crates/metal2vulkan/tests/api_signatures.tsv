@@ -587,6 +587,7 @@ enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, Par
 enum	metal2vulkan-runtime::AttachmentReadCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentReadCause
 enum	metal2vulkan-runtime::AttachmentUsageCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentUsageCause
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
+enum	metal2vulkan-runtime::BlockMoveRefused	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BlockMoveRefused
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
 enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
 enum	metal2vulkan-runtime::ChromaPairsGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsGap
@@ -6277,6 +6278,7 @@ method	metal2vulkan-runtime::Device::max_threadgroup_memory_length	pub fn max_th
 method	metal2vulkan-runtime::Device::memory_types	pub fn memory_types(&self) -> floor::MemoryTypes
 method	metal2vulkan-runtime::Device::minimum_linear_texture_alignment	pub fn minimum_linear_texture_alignment(&self, pixel_format: PixelFormat) -> Result<u64, Error>
 method	metal2vulkan-runtime::Device::minimum_texture_buffer_alignment	pub fn minimum_texture_buffer_alignment(&self, pixel_format: PixelFormat) -> Result<u64, Error>
+method	metal2vulkan-runtime::Device::move_blocks	#[cfg(unix)] pub fn move_blocks(&self, onto: &Block, moves: &[(BlockId, u64)]) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::new	pub fn new(physical: &PhysicalDevice, options: DeviceOptions) -> Result<Device, Error>
 method	metal2vulkan-runtime::Device::new_buffer	pub fn new_buffer(&self, block: BlockId, offset: u64, length: u64, zero_from: Option<u64>) -> Result<Buffer, Error>
 method	metal2vulkan-runtime::Device::new_command_queue	pub fn new_command_queue(&self, max_command_buffer_count: u32) -> Result<CommandQueue, Error>
@@ -8841,6 +8843,14 @@ variant	metal2vulkan-runtime::AttachmentUsageCause::Samples	Samples
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
+variant	metal2vulkan-runtime::BlockMoveRefused::Gone	Gone
+variant	metal2vulkan-runtime::BlockMoveRefused::InFlight	InFlight
+variant	metal2vulkan-runtime::BlockMoveRefused::MemoryType	MemoryType
+variant	metal2vulkan-runtime::BlockMoveRefused::NotSparse	NotSparse
+variant	metal2vulkan-runtime::BlockMoveRefused::Offset	Offset { offset: u64, granule: u64 }
+variant	metal2vulkan-runtime::BlockMoveRefused::Onto	Onto
+variant	metal2vulkan-runtime::BlockMoveRefused::Range	Range { offset: u64, bytes: u64, len: u64 }
+variant	metal2vulkan-runtime::BlockMoveRefused::Repeated	Repeated
 variant	metal2vulkan-runtime::BoundState::Compute	Compute(u64)
 variant	metal2vulkan-runtime::BoundState::Render	Render(u64)
 variant	metal2vulkan-runtime::BufferTextureClass::Compressed	Compressed
@@ -9152,6 +9162,7 @@ variant	metal2vulkan-runtime::Refusal::ArgumentPlace	ArgumentPlace { place: u64,
 variant	metal2vulkan-runtime::Refusal::AttachmentFormat	AttachmentFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::AttachmentPlace	AttachmentPlace { level: u32, slice: u32 }
 variant	metal2vulkan-runtime::Refusal::AttachmentUsage	AttachmentUsage { pixel_format: PixelFormat, cause: AttachmentUsageCause }
+variant	metal2vulkan-runtime::Refusal::BlockMove	BlockMove { block: BlockId, cause: BlockMoveRefused }
 variant	metal2vulkan-runtime::Refusal::BufferCopyLayout	BufferCopyLayout { offset: u64, bytes_per_row: u64, bytes_per_image: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferCopyOverlap	BufferCopyOverlap { source_offset: u64, destination_offset: u64, size: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferCopyRange	BufferCopyRange { offset: u64, size: u64, len: u64 }
