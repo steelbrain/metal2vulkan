@@ -47,13 +47,13 @@ pub fn all() -> Vec<Scene> {
 /// The bytes from one binding's place to the next, a multiple Metal asks of every Mac.
 const SLOT: u32 = 256;
 /// The bytes of a row of [`SIDES`], and of all of it.
-const ROW: u32 = 4 * SIDES[0];
+pub(super) const ROW: u32 = 4 * SIDES[0];
 const LENGTH: usize = (ROW * SIDES[1]) as usize;
-const WHOLE: ScissorBox = ScissorBox::new(0, 0, SIDES[0] as u64, SIDES[1] as u64);
+pub(super) const WHOLE: ScissorBox = ScissorBox::new(0, 0, SIDES[0] as u64, SIDES[1] as u64);
 
 /// Two places a rectangle, its corners and its colour: rectangle `n` where draw `n` of the pass lies,
 /// in the colour of draw `n + by`.
-fn rectangles(of: std::ops::Range<u32>, by: u32) -> Vec<u8> {
+pub(super) fn rectangles(of: std::ops::Range<u32>, by: u32) -> Vec<u8> {
     of.flat_map(|n| {
         [
             padded(corners(n), SLOT as usize),
@@ -65,7 +65,10 @@ fn rectangles(of: std::ops::Range<u32>, by: u32) -> Vec<u8> {
 }
 
 /// The steps that draw the rectangles `of` of `buffer`.
-fn drawn_from(buffer: Handle, of: std::ops::Range<u32>) -> impl Iterator<Item = RenderStep> {
+pub(super) fn drawn_from(
+    buffer: Handle,
+    of: std::ops::Range<u32>,
+) -> impl Iterator<Item = RenderStep> {
     of.flat_map(move |n| {
         let offset = u64::from(2 * SLOT * n);
         [
@@ -85,7 +88,7 @@ fn drawn_from(buffer: Handle, of: std::ops::Range<u32>) -> impl Iterator<Item = 
 }
 
 /// The texels of a picture of [`SIDES`], opaque.
-fn texels(seed: u32) -> Vec<u8> {
+pub(super) fn texels(seed: u32) -> Vec<u8> {
     (0..DRAWS)
         .flat_map(|n| {
             (0xff00_0000 | (n.wrapping_mul(0x0005_0709 + 2 * seed) & 0x00ff_ffff)).to_le_bytes()
@@ -94,14 +97,14 @@ fn texels(seed: u32) -> Vec<u8> {
 }
 
 /// What draws rectangles and what draws a texture whole.
-struct Draws {
-    solid: Handle,
+pub(super) struct Draws {
+    pub(super) solid: Handle,
     reads: Handle,
     corners: Handle,
 }
 
 impl Draws {
-    fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
+    pub(super) fn new(b: &mut Bench<'_>) -> Result<Self, Abort> {
         Ok(Self {
             solid: solid(b)?,
             reads: plain(b, "tob_read", ColorState::new(FORMAT))?,
@@ -110,7 +113,7 @@ impl Draws {
     }
 
     /// `texture` inside `box_`, then the rectangles `of` of `buffer`.
-    fn over(
+    pub(super) fn over(
         &self,
         texture: Handle,
         box_: ScissorBox,
@@ -139,10 +142,10 @@ fn read(texture: Handle, into: Handle) -> RenderWork {
 
 /// What the frames leave, each copied out by its own command buffer.
 #[derive(Default)]
-struct Left(Vec<(String, Handle)>);
+pub(super) struct Left(Vec<(String, Handle)>);
 
 impl Left {
-    fn copy(
+    pub(super) fn copy(
         &mut self,
         b: &mut Bench<'_>,
         name: String,
@@ -153,7 +156,7 @@ impl Left {
         Ok(read(texture, into))
     }
 
-    fn show(self, b: &mut Bench<'_>) -> Result<(), Abort> {
+    pub(super) fn show(self, b: &mut Bench<'_>) -> Result<(), Abort> {
         for (name, buffer) in self.0 {
             let bytes = b.read(buffer, LENGTH)?;
             b.shows(&name, bytes, Element::U8, ROW);

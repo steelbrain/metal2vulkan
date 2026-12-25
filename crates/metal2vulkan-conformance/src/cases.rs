@@ -225,6 +225,7 @@ pub mod nan_integer_conversions;
 pub mod nearest_positions;
 pub mod nil_texture_slots;
 pub mod norm_storage_writes;
+pub mod objects_let_go;
 pub mod one_level_filters;
 pub mod one_pass_limits;
 pub mod open_gl_passes;
@@ -699,6 +700,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(stage_frames::all()),
         boxed(fresh_pipelines::all()),
         boxed(long_command_buffers::all()),
+        boxed(objects_let_go::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
