@@ -197,6 +197,7 @@ pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
 pub mod linked_functions;
+pub mod long_command_buffers;
 pub mod long_threadgroups;
 pub mod made_patches;
 pub mod managed_draws;
@@ -697,6 +698,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(host_rings::all()),
         boxed(stage_frames::all()),
         boxed(fresh_pipelines::all()),
+        boxed(long_command_buffers::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),

@@ -47,12 +47,12 @@ pub fn all() -> Vec<Scene> {
     ]
 }
 
-const SIDES: [u32; 2] = [64, 32];
-const DRAWS: u32 = SIDES[0] * SIDES[1];
-const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
+pub(super) const SIDES: [u32; 2] = [64, 32];
+pub(super) const DRAWS: u32 = SIDES[0] * SIDES[1];
+pub(super) const FORMAT: PixelFormat = PixelFormat::RGBA8Unorm;
 
 /// The corners of what draw `n` covers, in Metal's coordinates.
-fn corners(n: u32) -> [f32; 4] {
+pub(super) fn corners(n: u32) -> [f32; 4] {
     let (x, y) = (n % SIDES[0], n / SIDES[0] % SIDES[1]);
     let across = |x: u32| x.min(SIDES[0]) as f32 / 32.0 - 1.0;
     let up = |y: u32| 1.0 - y as f32 / 16.0;
@@ -60,12 +60,12 @@ fn corners(n: u32) -> [f32; 4] {
 }
 
 /// The colour of draw `n`, which no other of the pass has.
-fn color(n: u32) -> [f32; 4] {
+pub(super) fn color(n: u32) -> [f32; 4] {
     [n & 0xff, (n >> 8) * 16, (n * 37 + 11) & 0xff, 255].map(|code| code as f32 / 255.0)
 }
 
 /// `values`, and zeros to `length` bytes.
-fn padded(values: [f32; 4], length: usize) -> Vec<u8> {
+pub(super) fn padded(values: [f32; 4], length: usize) -> Vec<u8> {
     let mut bytes: Vec<u8> = values
         .iter()
         .flat_map(|value| value.to_le_bytes())
@@ -74,7 +74,7 @@ fn padded(values: [f32; 4], length: usize) -> Vec<u8> {
     bytes
 }
 
-fn solid(b: &mut Bench<'_>) -> Result<Handle, Abort> {
+pub(super) fn solid(b: &mut Bench<'_>) -> Result<Handle, Abort> {
     let colors = [Some(ColorState::new(FORMAT))];
     let spec = RenderPipelineSpec::new("tob_rect", "tob_solid", &colors);
     b.pipeline(FIXTURE, &spec)
