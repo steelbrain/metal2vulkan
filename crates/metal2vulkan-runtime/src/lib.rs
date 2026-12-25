@@ -9,6 +9,7 @@
 
 #![warn(missing_docs)]
 
+mod additions;
 mod agreed;
 mod alias;
 mod arena;
@@ -102,6 +103,7 @@ mod unordered;
 mod unsubmitted;
 mod visibility;
 
+pub use additions::RenderPipelineFunctionsDescriptor;
 pub use arrays::{IndexClass, IndexGrant, ResourceId};
 pub use blit::{BlitCommandEncoder, BlitOption, BufferLayout, TexturePlace};
 pub use block::Block;
@@ -119,13 +121,14 @@ pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoded::{CommandFactors, CommandPatches, IndirectRenderCommand};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
-    AttachmentReadCause, AttachmentUsageCause, BlockMoveRefused, BufferTextureClass,
-    ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind,
-    KernelInputKind, Limit, PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal,
-    RefusalBasis, RenderPassKind, RenderPipelineKind, ReplayDiffers, ReplayGap,
-    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
-    TextureBytesCause, TextureContentsCause, TextureContentsDiffers, TextureFormatCause,
-    TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap, ZerosRefused,
+    AddedFunctionsCause, AttachmentReadCause, AttachmentUsageCause, BlockMoveRefused,
+    BufferTextureClass, ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap,
+    IndirectCommandsKind, KernelInputKind, Limit, PartialThreadgroupsCause,
+    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
+    ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
+    TextureBacking, TextureBytesCause, TextureContentsCause, TextureContentsDiffers,
+    TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
+    ZerosRefused,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

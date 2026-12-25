@@ -997,7 +997,7 @@ MTLComputePipeline.h	MTLComputePipelineState	method	imageblockMemoryLengthForDim
 MTLComputePipeline.h	MTLComputePipelineState	property	supportIndirectCommandBuffers		I	runtime	ComputePipelineState::support_indirect_command_buffers			
 MTLComputePipeline.h	MTLComputePipelineState	property	gpuResourceID		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLComputePipeline.h	MTLComputePipelineState	method	functionHandleWithFunction:		I	runtime	ComputePipelineState::function_handle			
-MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithAdditionalBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithAdditionalBinaryFunctions:error:		I	runtime	ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions			
 MTLComputePipeline.h	MTLComputePipelineState	method	newVisibleFunctionTableWithDescriptor:		I	runtime	ComputePipelineState::new_visible_function_table			
 MTLComputePipeline.h	MTLComputePipelineState	method	newIntersectionFunctionTableWithDescriptor:		O			ray tracing		
 MTLComputePipeline.h	MTLComputePipelineState	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
@@ -1792,10 +1792,10 @@ MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	maxVertexCallStackDepth
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	maxFragmentCallStackDepth		I	translator	RenderPipelineDescriptor.max_fragment_call_stack_depth			
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	method	reset		I	translator	RenderPipelineDescriptor::new	a plain value: assign a new one		
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	class	MTLRenderPipelineFunctionsDescriptor		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	vertexAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	fragmentAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	tileAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	class	MTLRenderPipelineFunctionsDescriptor		I	runtime	RenderPipelineFunctionsDescriptor			
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	vertexAdditionalBinaryFunctions		I	runtime	RenderPipelineFunctionsDescriptor.vertex_additional_binary_functions			
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	fragmentAdditionalBinaryFunctions		I	runtime	RenderPipelineFunctionsDescriptor.fragment_additional_binary_functions			
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	tileAdditionalBinaryFunctions		I	runtime	RenderPipelineFunctionsDescriptor.tile_additional_binary_functions			
 MTLRenderPipeline.h	MTLRenderPipelineState	protocol	MTLRenderPipelineState		I	runtime	RenderPipelineState			
 MTLRenderPipeline.h	MTLRenderPipelineState	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLRenderPipeline.h	MTLRenderPipelineState	property	device		M			a query or call metal2vulkan-runtime does not answer	S	queries
@@ -1818,7 +1818,7 @@ MTLRenderPipeline.h	MTLRenderPipelineState	property	gpuResourceID		M			a query o
 MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithFunction:stage:		I	runtime	RenderPipelineState::function_handle			
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newVisibleFunctionTableWithDescriptor:stage:		I	runtime	RenderPipelineState::new_visible_function_table			
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newIntersectionFunctionTableWithDescriptor:stage:		O			ray tracing		
-MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithAdditionalBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithAdditionalBinaryFunctions:error:		I	runtime	RenderPipelineState::new_render_pipeline_state_with_additional_binary_functions			
 MTLRenderPipeline.h	MTLRenderPipelineState	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
 MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerTileThreadgroup		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerObjectThreadgroup		I	runtime	RenderPipelineState::required_threads_per_object_threadgroup			

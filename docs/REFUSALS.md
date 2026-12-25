@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 124 | 124 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 125 | 125 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 29 | 29 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 40 | 30 | 0 | 0 | 54 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 41 | 30 | 0 | 0 | 54 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 27 | 0 | 0 | 0 |
 
@@ -258,6 +258,7 @@ Columns:
 | `TextureArgumentIndex` | A texture argument index past Metal's 128 entries (`setTexture`) | every device (a public call's own check of its arguments) | `metal-documented`: the texture argument table has 128 entries per stage on Apple GPUs | 2: `crates/metal2vulkan-runtime/src/encoder.rs (set_texture)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (set_texture)` | `-` |
 | `SamplerArgumentIndex` | A sampler argument index past Metal's 16 entries (`setSamplerState`) | every device (a public call's own check of its arguments) | `metal-documented`: the sampler argument table has 16 entries per stage | 1: `crates/metal2vulkan-runtime/src/tables.rs (bind_sampler)` | `-` |
 | `FunctionTableIndex` | A visible-function table's entry at or past its size (`VisibleFunctionTable::set_function`, `set_functions`), which writes nothing | every device (a public call's own check of its arguments) | `ours`: the runtime writes no byte past a table's words | 1: `crates/metal2vulkan-runtime/src/function_table.rs (set_functions)` | `-` |
+| `AddedFunctions` | Binary functions a made pipeline state does not take (`ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions`,... | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a compute and a render state's call with a function made by newFunctionWithName: fail with code 1 | 1: `crates/metal2vulkan-runtime/src/additions.rs (refused)` | `-` |
 | `SamplerIds` | A consumer's answer to `Device::new_compute_pipeline_state`'s numbered samplers with another count of indices | every device (a public call's own check of its arguments) | `ours`: each numbered sampler takes one index | 1: `crates/metal2vulkan-runtime/src/pipeline.rs (number_samplers)` | `-` |
 | `NoBufferAtIndex` | `setBufferOffset` at an index where no buffer is bound, or a draw whose vertex descriptor reads a vertex buffer index where none is bound | every device (a public call's own check of its arguments) | `ours`: there is no buffer whose offset to change, and none whose vertices the draw reads; Metal's validation stops such a draw | 4: `crates/metal2vulkan-runtime/src/encoder.rs (offset_buffer)`, `crates/metal2vulkan-runtime/src/encoder.rs (offset_buffer_past)` (+2) | `-` |
 | `ThreadgroupSize` | A threadgroup of no threads, or of more than Metal's `maxTotalThreadsPerThreadgroup` for the kernel (a required size's threads, where the... | every device (a public call's own check of its arguments) | `metal-documented`: a threadgroup's threads total at most the state's `maxTotalThreadsPerThreadgroup`, an object or mesh threadgroup's at most the state's `maxTotalThreadsPerObjectThreadgroup` or `maxTotalThreadsPerMeshThreadgroup` | 4: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`, `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)` (+2) | `-` |
@@ -588,6 +589,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::TextureArgumentIndex`: `crates/metal2vulkan-runtime/src/encoder.rs (set_texture)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (set_texture)`
 - `rt:Refusal::SamplerArgumentIndex`: `crates/metal2vulkan-runtime/src/tables.rs (bind_sampler)`
 - `rt:Refusal::FunctionTableIndex`: `crates/metal2vulkan-runtime/src/function_table.rs (set_functions)`
+- `rt:Refusal::AddedFunctions`: `crates/metal2vulkan-runtime/src/additions.rs (refused)`
 - `rt:Refusal::SamplerIds`: `crates/metal2vulkan-runtime/src/pipeline.rs (number_samplers)`
 - `rt:Refusal::NoBufferAtIndex`: `crates/metal2vulkan-runtime/src/encoder.rs (offset_buffer)`; `crates/metal2vulkan-runtime/src/encoder.rs (offset_buffer_past)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (find)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (set_buffer_offset)`
 - `rt:Refusal::ThreadgroupSize`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`; `crates/metal2vulkan-runtime/src/encoder.rs (size_checked)`; `crates/metal2vulkan-runtime/src/mesh_draw.rs (checked)`; `crates/metal2vulkan-runtime/src/mesh_draw.rs (of)`

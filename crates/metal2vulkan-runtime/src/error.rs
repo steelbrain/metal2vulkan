@@ -626,6 +626,18 @@ pub enum Refusal {
         /// The table's size, its `functionCount`.
         count: u32,
     },
+    /// Binary functions a made pipeline state does not take
+    /// ([`ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions`](crate::ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions),
+    /// [`RenderPipelineState::new_render_pipeline_state_with_additional_binary_functions`](crate::RenderPipelineState::new_render_pipeline_state_with_additional_binary_functions)):
+    /// no state is made. Metal's answer to a function that is not compiled to a binary is nil and
+    /// the error "Failed to allocate a new pipeline".
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a compute and a render state's call
+    /// with a function made by newFunctionWithName: fail with code 1).
+    AddedFunctions {
+        /// What rules them out.
+        cause: AddedFunctionsCause,
+    },
     /// A consumer's answer to
     /// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state)'s
     /// numbered samplers with another count of indices. Metal has no counterpart: Metal numbers
@@ -3717,6 +3729,23 @@ pub enum BlockMoveRefused {
     MemoryType,
 }
 
+/// No Metal counterpart: why a pipeline state takes no binary function added to it
+/// ([`Refusal::AddedFunctions`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddedFunctionsCause {
+    /// A function that is not compiled to a binary (`LinkedFunction::precompiled`).
+    NotPrecompiled {
+        /// Its place among the functions added to its stage.
+        index: usize,
+    },
+    /// A mesh pipeline state, of which plain Metal ends the process at the call.
+    MeshState,
+    /// A stage the consumer compiled (`StageSource::Compiled`), whose linked functions are fixed.
+    /// Metal's stages are functions, so it has no such call.
+    CompiledStage,
+}
+
 /// No Metal counterpart: why a device takes no zeros of another's indirect command buffers again
 /// ([`Refusal::IndirectCommandZeros`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4110,6 +4139,18 @@ impl fmt::Display for Refusal {
             Refusal::FunctionTableIndex { index, count } => {
                 write!(f, "function table entry {index} is past its {count} entries")
             }
+            Refusal::AddedFunctions { cause } => match cause {
+                AddedFunctionsCause::NotPrecompiled { index } => {
+                    write!(f, "added function {index} is not compiled to a binary")
+                }
+                AddedFunctionsCause::MeshState => {
+                    write!(f, "a mesh pipeline state takes no additional functions")
+                }
+                AddedFunctionsCause::CompiledStage => write!(
+                    f,
+                    "a stage the consumer compiled takes no additional functions"
+                ),
+            },
             Refusal::SamplerIds { numbered, given } => write!(
                 f,
                 "{given} sampler indices were given for the {numbered} samplers the state numbers"

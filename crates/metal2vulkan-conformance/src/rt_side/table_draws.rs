@@ -51,6 +51,8 @@ impl RtSide<'_> {
             let vertex = stage(state, TableStage::Vertex, VERTEX)?;
             let mut descriptor = rt::RenderPipelineDescriptor::new(vertex);
             descriptor.fragment = Some(stage(state, TableStage::Fragment, FRAGMENT)?);
+            descriptor.support_adding_vertex_binary_functions = !spec.added.is_empty();
+            descriptor.support_adding_fragment_binary_functions = !spec.added.is_empty();
             descriptor.color_attachments[0] =
                 Some(rt::ColorAttachmentDescriptor::new(TARGET_FORMAT));
             states.push(
@@ -58,6 +60,26 @@ impl RtSide<'_> {
                     .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
                     .map_err(|error| on.failure(&error))?,
             );
+        }
+        for added in spec.added {
+            let given = |stage: TableStage| {
+                (TableDraws::given(added, stage).iter())
+                    .map(|name| {
+                        let function = defining.function(name).map_err(translated)?;
+                        Ok(rt::LinkedFunction::new(function).with_precompiled(true))
+                    })
+                    .collect::<Answer<Vec<_>>>()
+            };
+            let mut functions = rt::RenderPipelineFunctionsDescriptor::new();
+            functions.vertex_additional_binary_functions = given(TableStage::Vertex)?;
+            functions.fragment_additional_binary_functions = given(TableStage::Fragment)?;
+            let state = numbered(&states, added.state, "pipeline state")?
+                .new_render_pipeline_state_with_additional_binary_functions(
+                    &functions,
+                    |samplers| Ok(on.sampler_ids(samplers)),
+                )
+                .map_err(|error| on.failure(&error))?;
+            states.push(state);
         }
         let mut tables = Vec::with_capacity(spec.tables.len());
         for table in spec.tables {

@@ -7,6 +7,7 @@
 //! | [`REWRITTEN`] | entries left unset, set between two passes, set between two draws of one encoder, and unset again: a draw calls what the entry holds when the pass runs |
 //! | [`TWO_STATES`] | one pass that takes two pipelines by turns, each with tables of its own, whose stages link the functions in another order |
 //! | [`OTHER_FUNCTIONS`] | a pipeline whose vertex stage links one function and its fragment stage two others: a table of one entry, and one of three with its end unset |
+//! | [`ADDED_FUNCTIONS`] | a state made of another by adding binary functions, to the vertex stage and then to the fragment stage: tables that hold the first functions and the added ones, in one pass with the first state |
 //!
 //! [`super::visible_tables`] asks the same tables one stage and one draw at a time. No table is
 //! called past its size, and none is bound beside a state that did not make it.
@@ -15,7 +16,7 @@ use crate::case::{made, Abort, Case, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::table_draws::{
-    LinkingState, StageTable, TableDraws, TableStage, TableStep, FRAGMENT, VERTEX,
+    AddedTo, LinkingState, StageTable, TableDraws, TableStage, TableStep, FRAGMENT, VERTEX,
 };
 use crate::transcript::{Node, Observed, Sites, Value};
 use TableStage::{Fragment, Vertex};
@@ -26,6 +27,8 @@ pub const CHANGED: &str = "table-draws-changed-between-draws";
 pub const REWRITTEN: &str = "table-draws-entries-rewritten";
 pub const TWO_STATES: &str = "table-draws-two-pipelines-by-turns";
 pub const OTHER_FUNCTIONS: &str = "table-draws-other-functions-by-stage";
+
+pub const ADDED_FUNCTIONS: &str = "table-draws-functions-added-to-a-state";
 
 /// The library of the two functions that draw, and the one of the functions their tables hold.
 const CALLER: Fixture = Fixture::new("engine/table_draws");
@@ -61,11 +64,12 @@ pub struct TableDrawsCase {
 }
 
 /// The family.
-const CASES: [TableDrawsCase; 4] = [
+const CASES: [TableDrawsCase; 5] = [
     TableDrawsCase {
         name: CHANGED,
         spec: TableDraws {
             states: &[ALL_THREE],
+            added: &[],
             tables: &[
                 table(0, Vertex, &[ADD, MUL]),
                 table(0, Vertex, &[MUL, SUB]),
@@ -96,6 +100,7 @@ const CASES: [TableDrawsCase; 4] = [
         name: REWRITTEN,
         spec: TableDraws {
             states: &[ALL_THREE],
+            added: &[],
             tables: &[
                 table(0, Vertex, &[ADD, None]),
                 table(0, Fragment, &[None, MUL]),
@@ -148,6 +153,7 @@ const CASES: [TableDrawsCase; 4] = [
                     fragment: &["table_mul", "table_sub", "table_add"],
                 },
             ],
+            added: &[],
             tables: &[
                 table(0, Vertex, &[ADD, SUB]),
                 table(0, Fragment, &[MUL, ADD]),
@@ -181,6 +187,7 @@ const CASES: [TableDrawsCase; 4] = [
                 vertex: &["table_mul"],
                 fragment: &["table_sub", "table_add"],
             }],
+            added: &[],
             tables: &[
                 table(0, Vertex, &[MUL]),
                 table(0, Fragment, &[ADD, SUB, None]),
@@ -188,9 +195,56 @@ const CASES: [TableDrawsCase; 4] = [
             passes: &[&[State(0), Bind(0), Bind(1), Draw(0), Draw(7)]],
         },
     },
+    TableDrawsCase {
+        name: ADDED_FUNCTIONS,
+        spec: TableDraws {
+            states: &[LinkingState {
+                vertex: &["table_add"],
+                fragment: &["table_mul"],
+            }],
+            added: &[
+                AddedTo {
+                    state: 0,
+                    vertex: &["table_mul"],
+                    fragment: &[],
+                },
+                AddedTo {
+                    state: 1,
+                    vertex: &["table_sub"],
+                    fragment: &["table_add"],
+                },
+            ],
+            tables: &[
+                table(0, Vertex, &[ADD, None]),
+                table(0, Fragment, &[MUL, None]),
+                table(1, Vertex, &[MUL, ADD]),
+                table(1, Fragment, &[None, MUL]),
+                table(2, Vertex, &[SUB, MUL]),
+                table(2, Fragment, &[ADD, MUL]),
+            ],
+            passes: &[&[
+                State(0),
+                Bind(0),
+                Bind(1),
+                Draw(1),
+                State(1),
+                Bind(2),
+                Bind(3),
+                Draw(2),
+                State(2),
+                Bind(4),
+                Bind(5),
+                Draw(3),
+                State(0),
+                Bind(0),
+                Bind(1),
+                Draw(4),
+            ]],
+        },
+    },
 ];
 
-pub fn all() -> [TableDrawsCase; 4] {
+pub fn all() -> [TableDrawsCase; 5] {
     CASES
 }
 

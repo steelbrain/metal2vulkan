@@ -25,6 +25,11 @@
 //!   there, with nothing said of it to the encoder: a member's, an array element's or a selected
 //!   one's; an empty table, a null entry and the resource ID 0 write their markers (the owned
 //!   fixture `uni_argument_tables`): the words Metal writes on an Apple M3 Max.
+//! - A state made of another by adding binary functions answers the first state's handles and one
+//!   for each function added, and its dispatch calls the added functions, through a table of its own
+//!   and through one the first state made; the first state answers none for them. A function not
+//!   compiled to a binary is refused, and one named for a stage a render state lacks is added to
+//!   nothing.
 //! - An entry past the table's size is `Refusal::FunctionTableIndex` and writes nothing; two
 //!   tables answer two non-zero resource IDs.
 //!
@@ -36,10 +41,11 @@ mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device, ran, Arena};
     use crate::tests::draw::on_device::fixture;
     use crate::{
-        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
-        DispatchType, DrawInputCause, Error, FunctionDescriptor, FunctionHandle, Gap, Library,
-        LinkedFunction, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineKind, SizeAndAlign,
+        AddedFunctionsCause, Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder,
+        ComputePipelineDescriptor, ComputePipelineState, DispatchType, DrawInputCause, Error,
+        FunctionDescriptor, FunctionHandle, Gap, Library, LinkedFunction, LoadAction, MemoryClass,
+        PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineFunctionsDescriptor, RenderPipelineKind, RenderPipelineState, SizeAndAlign,
         StageSource, StoreAction, TextureDescriptor, TextureType, TextureUsage,
         VisibleFunctionTable, VisibleFunctionTableDescriptor,
     };
@@ -192,6 +198,134 @@ mod on_device {
                 assert_eq!(words(out), expect, "{name}: dispatch {at}");
             }
             println!("{name}: every entry called the function it holds");
+        });
+    }
+
+    /// `newComputePipelineStateWithAdditionalBinaryFunctions:` and the render state's call: the
+    /// words of the handles, the function each entry calls, and what is refused.
+    #[test]
+    fn every_device_adds_binary_functions_to_a_made_state() {
+        let (caller, vertices, functions) = (
+            fixture("visible_table_caller"),
+            fixture("vft_vertex_caller"),
+            fixture("visible_table_functions"),
+        );
+        let plain = |name: &str| LinkedFunction::new(functions.function(name).expect(name));
+        let binary = |name: &str| plain(name).with_precompiled(true);
+        let source = |library: &Library, name: &str| {
+            let linked = LinkedFunctions::new().with_function(plain("table_add"));
+            StageSource::Function(
+                FunctionDescriptor::new(library.function(name).expect(name)).with_linked(linked),
+            )
+        };
+        let kernel = ComputePipelineDescriptor::new(source(&caller, "visible_table_dispatch"));
+        let mut points = RenderPipelineDescriptor::new(source(&vertices, "vft_vertex_dispatch"));
+        points.rasterization_enabled = false;
+        let (add, mul, minus): (Op, Op, Op) =
+            (|a, b| a + b, |a, b| a * b, |a, b| a.wrapping_sub(b));
+        let refused = |error: Option<Error>, index: usize, case: &str| {
+            assert!(
+                matches!(
+                    error,
+                    Some(Error::Refused(Refusal::AddedFunctions {
+                        cause: AddedFunctionsCause::NotPrecompiled { index: at },
+                    })) if at == index
+                ),
+                "{case}: {error:?}"
+            );
+        };
+        each_device(|name, _, device| {
+            let samplers = crate::tests::no_constexpr_samplers;
+            let first = (device.new_compute_pipeline_state(&kernel, samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let more = |of: &ComputePipelineState, added: &[LinkedFunction]| {
+                of.new_compute_pipeline_state_with_additional_binary_functions(added, samplers)
+            };
+            let made = |of: &ComputePipelineState, added: &[LinkedFunction]| {
+                more(of, added).unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let second = made(&first, &[binary("table_mul")]);
+            let third = made(&second, &[binary("table_sub"), binary("table_add")]);
+            let alike = made(&second, &[]);
+            for (state, linked) in [(&first, 1), (&second, 2), (&third, 3), (&alike, 2)] {
+                for (at, function) in (0u32..).zip(["table_add", "table_mul", "table_sub"]) {
+                    let word = (state.function_handle(&plain(function))).map(FunctionHandle::word);
+                    assert_eq!(
+                        word,
+                        (at < linked).then_some(2 + at),
+                        "{name}: {function} of the state that links {linked}"
+                    );
+                }
+            }
+            let added = [binary("table_mul"), plain("table_sub")];
+            refused(more(&first, &added).err(), 1, name);
+
+            let table = |state: &ComputePipelineState, entries: &[&str]| {
+                let wanted = VisibleFunctionTableDescriptor::new(entries.len() as u64);
+                let table = (state.new_visible_function_table(&wanted)).expect("a table");
+                let handles: Vec<_> = (entries.iter())
+                    .map(|entry| state.function_handle(&plain(entry)))
+                    .collect();
+                table.set_functions(&handles, 0).expect("the range");
+                table
+            };
+            let of_first = table(&first, &["table_add"]);
+            let of_third = table(&third, &["table_sub", "table_add", "table_mul"]);
+            let mut arena = Arena::new(&device);
+            let outs = [(); 3].map(|()| arena.buffer());
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            let runs = [
+                (&first, &of_first),
+                (&third, &of_first),
+                (&third, &of_third),
+            ];
+            for (out, (state, table)) in outs.iter().zip(runs) {
+                encoder.set_compute_pipeline_state(state).expect("a state");
+                dispatch(&mut encoder, out, Some(table));
+            }
+            encoder.end_encoding();
+            ran(name, &command_buffer);
+            let expect = [
+                expected(&[Some(add)]),
+                expected(&[Some(add)]),
+                expected(&[Some(minus), Some(add), Some(mul)]),
+            ];
+            for (at, (out, expect)) in outs.iter().zip(expect).enumerate() {
+                assert_eq!(words(out), expect, "{name}: dispatch {at}");
+            }
+
+            // A render state without a fragment function: the vertex function's alone.
+            let first = (device.new_render_pipeline_state(&points, samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut added = RenderPipelineFunctionsDescriptor::new();
+            added.vertex_additional_binary_functions = vec![binary("table_mul")];
+            added.fragment_additional_binary_functions = vec![plain("table_sub")];
+            added.tile_additional_binary_functions = vec![plain("table_sub")];
+            let second = first
+                .new_render_pipeline_state_with_additional_binary_functions(&added, samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let handle = |state: &RenderPipelineState, function, stage| {
+                (state.function_handle(&plain(function), stage)).map(FunctionHandle::word)
+            };
+            assert_eq!(handle(&first, "table_mul", Stage::Vertex), None, "{name}");
+            for (function, word) in [("table_add", 2), ("table_mul", 3)] {
+                let found = handle(&second, function, Stage::Vertex);
+                assert_eq!(found, Some(word), "{name}: {function}");
+            }
+            assert_eq!(
+                handle(&second, "table_sub", Stage::Fragment),
+                None,
+                "{name}"
+            );
+            added.vertex_additional_binary_functions = vec![plain("table_mul")];
+            let error = first
+                .new_render_pipeline_state_with_additional_binary_functions(&added, samplers)
+                .err();
+            refused(error, 0, name);
+            println!("{name}: a state with functions added calls them");
         });
     }
 

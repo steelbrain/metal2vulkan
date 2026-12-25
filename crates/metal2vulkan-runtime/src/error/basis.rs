@@ -55,6 +55,7 @@ impl Refusal {
             Refusal::TextureArgumentIndex { .. } => RefusalBasis::MetalDocumented,
             Refusal::SamplerArgumentIndex { .. } => RefusalBasis::MetalDocumented,
             Refusal::FunctionTableIndex { .. } => RefusalBasis::Ours,
+            Refusal::AddedFunctions { .. } => RefusalBasis::MetalMeasured,
             Refusal::SamplerIds { .. } => RefusalBasis::Ours,
             Refusal::NoBufferAtIndex { .. } => RefusalBasis::Ours,
             Refusal::ThreadgroupSize { .. } => RefusalBasis::MetalDocumented,

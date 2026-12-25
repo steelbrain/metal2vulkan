@@ -1435,54 +1435,61 @@ impl crate::Device {
         descriptor: &ComputePipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<ComputePipelineState, Error> {
-        (self.compute_pipeline_state(descriptor, sampler_ids))
-            .map_err(|error| error.of_stages([&descriptor.kernel]))
+        compute_pipeline_state(self.core(), descriptor, sampler_ids)
     }
+}
 
-    /// [`new_compute_pipeline_state`](Self::new_compute_pipeline_state), its translator's error
-    /// naming no function.
-    fn compute_pipeline_state(
-        &self,
-        descriptor: &ComputePipelineDescriptor,
-        sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
-    ) -> Result<ComputePipelineState, Error> {
-        // The kernel is the same with and without `supportIndirectCommandBuffers`, so both are one
-        // content: the state alone keeps the flag.
-        let for_commands = descriptor.support_indirect_command_buffers;
-        let mut plain = None;
-        let descriptor = match for_commands {
-            true => {
-                let plain = plain.insert(descriptor.clone());
-                plain.support_indirect_command_buffers = false;
-                &*plain
-            }
-            false => descriptor,
-        };
-        let core = self.core();
-        let key = KernelKey::compute(core, descriptor);
-        let compiled = match core.kernels.find(&key) {
-            Some(compiled) => compiled,
-            None => {
-                let compiled = Arc::new(Compiled::of(core, descriptor, &key.made_for)?);
-                core.kernels.keep(key.clone(), compiled, &core.counters)
-            }
-        };
-        let numbered = number(core, &compiled.whole.interface, sampler_ids)?;
-        let source = matches!(descriptor.kernel, StageSource::Function(_))
-            .then(|| (descriptor.clone(), key));
-        Ok(ComputePipelineState {
-            inner: Arc::new(PipelineInner {
-                compiled,
-                tag: AtomicU64::new(0),
-                numbered,
-                for_commands,
-                source,
-                taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-                extended: Made::default(),
-                kept_addresses: OnceLock::new(),
-            }),
-        })
-    }
+/// [`Device::new_compute_pipeline_state`](crate::Device::new_compute_pipeline_state) of `core`'s
+/// device.
+pub(crate) fn compute_pipeline_state(
+    core: &Arc<Core>,
+    descriptor: &ComputePipelineDescriptor,
+    sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
+) -> Result<ComputePipelineState, Error> {
+    (state_of(core, descriptor, sampler_ids)).map_err(|error| error.of_stages([&descriptor.kernel]))
+}
+
+/// [`compute_pipeline_state`], its translator's error naming no function.
+fn state_of(
+    core: &Arc<Core>,
+    descriptor: &ComputePipelineDescriptor,
+    sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
+) -> Result<ComputePipelineState, Error> {
+    // The kernel is the same with and without `supportIndirectCommandBuffers`, so both are one
+    // content: the state alone keeps the flag.
+    let for_commands = descriptor.support_indirect_command_buffers;
+    let mut plain = None;
+    let descriptor = match for_commands {
+        true => {
+            let plain = plain.insert(descriptor.clone());
+            plain.support_indirect_command_buffers = false;
+            &*plain
+        }
+        false => descriptor,
+    };
+    let key = KernelKey::compute(core, descriptor);
+    let compiled = match core.kernels.find(&key) {
+        Some(compiled) => compiled,
+        None => {
+            let compiled = Arc::new(Compiled::of(core, descriptor, &key.made_for)?);
+            core.kernels.keep(key.clone(), compiled, &core.counters)
+        }
+    };
+    let numbered = number(core, &compiled.whole.interface, sampler_ids)?;
+    let source =
+        matches!(descriptor.kernel, StageSource::Function(_)).then(|| (descriptor.clone(), key));
+    Ok(ComputePipelineState {
+        inner: Arc::new(PipelineInner {
+            compiled,
+            tag: AtomicU64::new(0),
+            numbered,
+            for_commands,
+            source,
+            taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
+            extended: Made::default(),
+            kept_addresses: OnceLock::new(),
+        }),
+    })
 }
 
 impl Compiled {

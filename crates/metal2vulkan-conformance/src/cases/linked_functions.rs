@@ -7,6 +7,7 @@
 //! | [`OF_OTHER_TYPES`] | functions declared with one type and defined with another, where Metal passes each argument by position |
 //! | [`UNDER_ANOTHER_NAME`] | functions linked under `specializedName`, with a constant's value and without one, and one no reference names |
 //! | [`COMPILED_TO_A_BINARY`] | functions linked in `binaryFunctions`: a table calls them beside and in place of the ones of `functions`, a function both lists hold and two of one name have a handle each, and a reference calls none of them, so one only they resolve is refused |
+//! | [`ADDED_TO_A_STATE`] | binary functions added to a made state, once and twice, beside a function of `functions` and one of `binaryFunctions`: one the state links already, one of a linked function's name, none; and one not compiled to a binary, which Metal refuses |
 //! | [`ONE_NAME_IN_A_TABLE`], [`ONE_NAME_REFERRED_TO`] | two libraries define a function of one name with other bodies: a table calls each through its own handle, one of them linked in `binaryFunctions`; a reference calls the one of `functions`, whichever library that is |
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
@@ -35,6 +36,7 @@ pub const BY_NAME: &str = "linked-functions-by-name";
 pub const OF_OTHER_TYPES: &str = "linked-functions-of-other-types";
 pub const UNDER_ANOTHER_NAME: &str = "linked-functions-under-another-name";
 pub const COMPILED_TO_A_BINARY: &str = "linked-functions-compiled-to-a-binary";
+pub const ADDED_TO_A_STATE: &str = "linked-functions-added-to-a-state";
 pub const ONE_NAME_IN_A_TABLE: &str = "linked-functions-of-one-name-in-a-table";
 pub const ONE_NAME_REFERRED_TO: &str = "linked-functions-of-one-name-referred-to";
 pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffers";
@@ -60,7 +62,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 13] {
+pub fn all() -> [LinkedFunctions; 14] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -89,6 +91,13 @@ pub fn all() -> [LinkedFunctions; 13] {
             functions: "visible_table_functions",
             another: None,
             runs: compiled_to_a_binary,
+        },
+        LinkedFunctions {
+            name: ADDED_TO_A_STATE,
+            caller: "visible_table_caller",
+            functions: "visible_table_functions",
+            another: Some("linked_other_functions"),
+            runs: added_to_a_state,
         },
         LinkedFunctions {
             name: ONE_NAME_IN_A_TABLE,
@@ -302,6 +311,49 @@ fn compiled_to_a_binary() -> Vec<(String, LinkedRun)> {
         (
             "reference/binary-alone",
             referred(vec![named(add), binary(mul)]),
+        ),
+    ];
+    runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
+}
+
+/// `visible_table_dispatch` over a table of every function its state links or was given after, in
+/// that order. No run but the one Metal refuses names `table_half`: while a function compiled to a
+/// binary lives, Metal's `newFunctionWithName:` answers that one.
+fn added_to_a_state() -> Vec<(String, LinkedRun)> {
+    let (named, binary) = (Linked::named, Linked::binary);
+    let called = |linked: Vec<Linked>, added: Vec<Vec<Linked>>| {
+        let entries = linked.len() + added.iter().flatten().count();
+        LinkedRun {
+            tables: vec![(0..entries).map(Some).collect()],
+            linked,
+            added,
+            second: Second::Table(0),
+            ..LinkedRun::new("visible_table_dispatch", THREADS)
+        }
+    };
+    let (add, mul, sub) = ("table_add", "table_mul", "table_sub");
+    let runs = [
+        ("one", called(vec![named(add)], vec![vec![binary(mul)]])),
+        (
+            "two-in-two-calls",
+            called(vec![named(add)], vec![vec![binary(mul)], vec![binary(sub)]]),
+        ),
+        (
+            "beside-a-binary",
+            called(vec![named(add), binary(sub)], vec![vec![binary(mul)]]),
+        ),
+        (
+            "linked-already",
+            called(vec![named(add), named(mul)], vec![vec![binary(add)]]),
+        ),
+        (
+            "of-a-linked-name",
+            called(vec![named(add)], vec![vec![binary(add).of_another()]]),
+        ),
+        ("none", called(vec![named(mul)], vec![Vec::new()])),
+        (
+            "not-compiled-to-a-binary",
+            called(vec![named(add)], vec![vec![named("table_half")]]),
         ),
     ];
     runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
@@ -721,6 +773,19 @@ mod tests {
                 each(|x| if x % 3 == 2 { x * 3 } else { x + 3 })
             }
             (COMPILED_TO_A_BINARY, "reference/in-both-lists") => each(|x| x + 5 + x * 2),
+            (ADDED_TO_A_STATE, "not-compiled-to-a-binary") => None,
+            (ADDED_TO_A_STATE, _) => each(|x| {
+                let (add, mul, sub) = (x + 3, x * 3, x.wrapping_sub(3));
+                let entries = match site {
+                    "one" => vec![add, mul],
+                    "two-in-two-calls" => vec![add, mul, sub],
+                    "beside-a-binary" => vec![add, sub, mul],
+                    "linked-already" => vec![add, mul, add],
+                    "of-a-linked-name" => vec![add, add + 100],
+                    _ => vec![mul],
+                };
+                entries[x as usize % entries.len()]
+            }),
             (ONE_NAME_IN_A_TABLE, "other-alone") => {
                 each(|x| if x % 2 == 0 { x + 103 } else { x * 3 })
             }

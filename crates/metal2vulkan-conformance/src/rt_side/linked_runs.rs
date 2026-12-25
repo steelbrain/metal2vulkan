@@ -17,8 +17,8 @@ fn of_rt(error: rt::Error) -> Failure {
     Failure::of_rt(&error)
 }
 
-/// Whether Metal refuses the creation too: [`refuses_as_metal`]'s errors, and a visible function
-/// no linked function is.
+/// Whether Metal refuses the creation too: [`refuses_as_metal`]'s errors, a visible function no
+/// linked function is, and a function added that is not compiled to a binary.
 fn refused(error: &rt::Error) -> bool {
     refuses_as_metal(error)
         || matches!(
@@ -26,7 +26,9 @@ fn refused(error: &rt::Error) -> bool {
             rt::Error::Translation {
                 error: Error::NeedsInput(RuntimeInput::LinkedFunction { .. }),
                 ..
-            }
+            } | rt::Error::Refused(rt::Refusal::AddedFunctions {
+                cause: rt::AddedFunctionsCause::NotPrecompiled { .. }
+            })
         )
 }
 
@@ -80,13 +82,13 @@ impl RtSide<'_> {
             .map(|library| self.held_library(*library).cloned())
             .collect::<Answer<Vec<_>>>()?;
         let mut held = Vec::new();
-        for linked in &run.linked {
+        for linked in run.functions() {
             let library = linked.defining.of(&caller, &functions)?;
             let function = linked_function(on, library, linked.name, &linked.made)?;
             held.push(function.with_precompiled(linked.binary));
         }
         let mut linked = LinkedFunctions::new();
-        for function in held.iter().cloned() {
+        for function in held.iter().take(run.linked.len()).cloned() {
             match function.precompiled {
                 true => linked.binary_functions.push(function),
                 false => linked = linked.with_function(function),
@@ -106,9 +108,21 @@ impl RtSide<'_> {
         if let Some(recursion) = &run.recursion {
             descriptor.max_call_stack_depth = recursion.call_stack;
         }
-        let state = match (on.device)
-            .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
-        {
+        descriptor.support_adding_binary_functions = !run.added.is_empty();
+        let mut made = (on.device)
+            .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)));
+        let mut rest = held.get(run.linked.len()..).unwrap_or_default();
+        for added in &run.added {
+            let (functions, after) = rest.split_at(added.len());
+            rest = after;
+            made = made.and_then(|state| {
+                state.new_compute_pipeline_state_with_additional_binary_functions(
+                    functions,
+                    |samplers| Ok(on.sampler_ids(samplers)),
+                )
+            });
+        }
+        let state = match made {
             Ok(state) => state,
             Err(error) if refused(&error) => return Ok(LinkedOutcome::REFUSED),
             Err(error) => return Err(on.failure(&error)),

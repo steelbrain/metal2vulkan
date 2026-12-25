@@ -7102,6 +7102,17 @@ cache is answered compile-required on both.
   index (`set_vertex_visible_function_table`, `set_fragment_visible_function_table`; the range
   calls are loops of them) as `set_vertex_buffer` binds a buffer, and a draw calls through it as a
   dispatch does.
+- `ComputePipelineState::new_compute_pipeline_state_with_additional_binary_functions` is
+  `newComputePipelineStateWithAdditionalBinaryFunctions:error:`, and
+  `RenderPipelineState::new_render_pipeline_state_with_additional_binary_functions` with a
+  `RenderPipelineFunctionsDescriptor` is `newRenderPipelineStateWithAdditionalBinaryFunctions:error:`:
+  a state of the first one's descriptor whose stages link the functions added in
+  `binary_functions` too. The handles the first state answers keep their words, so a table the
+  first state made calls the same functions under the new one. A function that is not compiled to a
+  binary (`LinkedFunction::precompiled`), a mesh state and a stage the consumer compiled are
+  `Refusal::AddedFunctions`; a function named for a stage the state lacks is added to nothing. Metal
+  links the binaries to the code it has; this compiles each stage again, in the time a new state of
+  that content takes.
 - `ComputePipelineState::new_visible_function_table_in` takes the words' place from the consumer:
   an offset of a Shared block of the pool, a multiple of 256, of the bytes
   `ComputePipelineState::visible_function_table_size_and_align` answers, refused as an indirect

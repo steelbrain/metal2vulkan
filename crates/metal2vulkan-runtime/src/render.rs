@@ -1733,15 +1733,7 @@ impl crate::Device {
         descriptor: &RenderPipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
-        let core = self.core();
-        let stages = || std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
-        // A state made for indirect command buffers, whose commands' draws take no content of
-        // their own, holds the map of extended-range textures from the start.
-        let lowers = !descriptor.support_indirect_command_buffers
-            && stages().any(|stage| matches!(stage, StageSource::Function(_)));
-        let made_for = MadeFor::of(Chroma::own(core.extended(lowers)));
-        render_pipeline_state(core, descriptor, made_for, Asked::default(), sampler_ids)
-            .map_err(|error| error.of_stages(stages()))
+        render_state_of(self.core(), descriptor, sampler_ids)
     }
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, without reflection.
@@ -1826,7 +1818,23 @@ impl crate::Device {
 }
 
 /// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state) of `core`'s
-/// device, its translator's error naming no function; with `arrays` (bit `i` colour `i`), the
+/// device.
+pub(crate) fn render_state_of(
+    core: &Arc<Core>,
+    descriptor: &RenderPipelineDescriptor,
+    sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
+) -> Result<RenderPipelineState, Error> {
+    let stages = || std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
+    // A state made for indirect command buffers, whose commands' draws take no content of
+    // their own, holds the map of extended-range textures from the start.
+    let lowers = !descriptor.support_indirect_command_buffers
+        && stages().any(|stage| matches!(stage, StageSource::Function(_)));
+    let made_for = MadeFor::of(Chroma::own(core.extended(lowers)));
+    render_pipeline_state(core, descriptor, made_for, Asked::default(), sampler_ids)
+        .map_err(|error| error.of_stages(stages()))
+}
+
+/// [`render_state_of`], its translator's error naming no function; with `arrays` (bit `i` colour `i`), the
 /// content whose fragment
 /// function fetches those colours through an element holding a 2D array view
 /// (`LoweringInputs::arrayed_fetches`), and with `words` (bit `i` the vertex function's buffer
@@ -4964,6 +4972,11 @@ impl RenderInner {
     /// The device core the state was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.compiled.core
+    }
+
+    /// The descriptor the state was made of; none for a mesh state.
+    pub(crate) fn descriptor(&self) -> Option<&RenderPipelineDescriptor> {
+        self.descriptor.as_ref()
     }
 
     /// The functions the state's function of `stage` links; none for a stage it has none of.

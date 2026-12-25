@@ -3138,7 +3138,7 @@ impl Side for MetalSide {
             .map(|library| self.held_library(*library))
             .collect::<Answer<Vec<_>>>()?;
         let mut held = Vec::new();
-        for linked in &run.linked {
+        for linked in run.functions() {
             let library = linked.defining.of(&caller, &functions)?;
             // Every function a case links is one its library makes: a creation refused here is no
             // answer of the pipeline's.
@@ -3153,7 +3153,8 @@ impl Side for MetalSide {
         };
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&entry));
-        if !held.is_empty() {
+        descriptor.setSupportAddingBinaryFunctions(!run.added.is_empty());
+        if !run.linked.is_empty() {
             let linked = MTLLinkedFunctions::linkedFunctions();
             let of = |binary| -> Vec<_> {
                 let both = held.iter().zip(&run.linked);
@@ -3181,6 +3182,19 @@ impl Side for MetalSide {
         else {
             return Ok(LinkedOutcome::REFUSED);
         };
+        let mut state: Retained<ProtocolObject<dyn MTLComputePipelineState>> = state;
+        let mut rest = held.get(run.linked.len()..).unwrap_or_default();
+        for added in &run.added {
+            let (functions, after) = rest.split_at(added.len());
+            rest = after;
+            let functions = NSArray::from_retained_slice(functions);
+            let Ok(more) =
+                state.newComputePipelineStateWithAdditionalBinaryFunctions_error(&functions)
+            else {
+                return Ok(LinkedOutcome::REFUSED);
+            };
+            state = more;
+        }
         if run.threads == 0 {
             return Ok(LinkedOutcome {
                 refused: false,

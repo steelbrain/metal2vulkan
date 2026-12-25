@@ -38,6 +38,16 @@ pub struct LinkingState {
     pub fragment: &'static [&'static str],
 }
 
+/// One state made of another by `newRenderPipelineStateWithAdditionalBinaryFunctions:error:`: the
+/// state's number, and `vertexAdditionalBinaryFunctions` and `fragmentAdditionalBinaryFunctions`,
+/// each function compiled to a binary.
+#[derive(Clone, Copy, Debug)]
+pub struct AddedTo {
+    pub state: usize,
+    pub vertex: &'static [&'static str],
+    pub fragment: &'static [&'static str],
+}
+
 /// One table: its state by number, its stage, and a function's name or nil for each entry.
 #[derive(Clone, Copy, Debug)]
 pub struct StageTable {
@@ -70,6 +80,8 @@ pub enum TableStep {
 #[derive(Clone, Copy, Debug)]
 pub struct TableDraws {
     pub states: &'static [LinkingState],
+    /// The states made of others, numbered after `states`, each made of an earlier one.
+    pub added: &'static [AddedTo],
     pub tables: &'static [StageTable],
     pub passes: &'static [&'static [TableStep]],
 }
@@ -77,7 +89,26 @@ pub struct TableDraws {
 impl TableDraws {
     /// The words a case's input fingerprint covers: every field, as the source writes it.
     pub fn words(&self) -> Vec<u8> {
-        format!("{self:?}").into_bytes()
+        let Self {
+            states,
+            tables,
+            passes,
+            added,
+        } = self;
+        let mut words =
+            format!("TableDraws {{ states: {states:?}, tables: {tables:?}, passes: {passes:?} }}");
+        if !added.is_empty() {
+            words.push_str(&format!("added: {added:?}"));
+        }
+        words.into_bytes()
+    }
+
+    /// The functions added to `stage` in the state that `added` makes.
+    pub(crate) fn given(added: &AddedTo, stage: TableStage) -> &'static [&'static str] {
+        match stage {
+            TableStage::Vertex => added.vertex,
+            TableStage::Fragment => added.fragment,
+        }
     }
 
     /// The `stage`'s linked functions of `state`.

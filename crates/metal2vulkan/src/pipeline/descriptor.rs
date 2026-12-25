@@ -302,8 +302,9 @@ pub struct LinkedFunction {
     pub specialized: bool,
     /// The function was made compiled to a binary (`MTLFunctionOptionCompileToBinary`), as
     /// Metal requires of a function in `binary_functions` and of a binary function added to a
-    /// made pipeline state; the runtime checks it, refusing one that is not as Metal does. The
-    /// translation links the function's AIR either way, so it is not part of any key.
+    /// made pipeline state. The runtime refuses an added one that is not, as Metal does, and
+    /// links one in `binary_functions` all the same, where Metal makes no state. The translation
+    /// links the function's AIR either way, so it is not part of any key.
     pub precompiled: bool,
 }
 
