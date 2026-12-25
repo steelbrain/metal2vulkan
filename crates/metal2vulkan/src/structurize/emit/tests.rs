@@ -996,15 +996,11 @@ fn an_exit_dispatch_of_many_ways_is_switches_of_few() {
 }
 
 #[test]
-fn wide_switch_literals_are_not_implemented() {
+fn a_literal_wider_than_a_selector_is_a_broken_invariant() {
     let mut g = TestCfg::from_successors(&[vec![1, 2], vec![], vec![]]);
     g.blocks[0].kind = crate::structurize::testkit::TestKind::Switch(vec![1 << 40]);
     let err = emit_one(&g).unwrap_err();
-    let Error::Unsupported(u) = err else {
-        panic!("expected Unsupported, got {err:?}");
-    };
-    assert_eq!(u.feature, crate::error::Feature::WideSwitchLiteral);
-    assert_eq!(u.needs, crate::error::Needs::NotImplemented);
+    assert!(matches!(err, Error::Internal(_)), "{err:?}");
 }
 
 #[test]

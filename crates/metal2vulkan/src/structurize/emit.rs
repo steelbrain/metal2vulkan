@@ -20,7 +20,7 @@
 //!
 //! Before anything is emitted, one metered pass over the arena checks what the builder cannot:
 //! the tree is P7 output (no `Block`/`Jump`), selector indices are in range, switch literals fit
-//! the 32-bit selector (wider ones are `Unsupported{NotImplemented}`), and the construct nesting
+//! the 32-bit selector, and the construct nesting
 //! depth is within `Limit::ConstructNesting`. The builder nests constructs by closure scope, so
 //! emission recurses once per nested construct; that cap bounds the stack (a `Seq` inside a `Seq`
 //! is walked with an explicit stack and costs nothing).
@@ -35,7 +35,7 @@
 
 use crate::air::ir::{BlockId, InstId, ValueId};
 use crate::budget::{Growth, Meter, CONSTRUCT_NESTING};
-use crate::error::{invariant, Error, Feature, Limit, Unsupported};
+use crate::error::{invariant, Error, Limit};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, ControlRule};
@@ -263,8 +263,9 @@ fn check_tree(s: &Structured, meter: &mut Meter) -> Result<(), Error> {
                         .iter()
                         .any(|(lits, _)| lits.iter().any(|&l| l > u64::from(u32::MAX))) =>
                 {
-                    return Err(Error::Unsupported(Unsupported::not_implemented(
-                        Feature::WideSwitchLiteral,
+                    // `air::canon` numbers the cases of such a switch.
+                    return Err(invariant(format!(
+                        "{id:?}: a literal wider than its selector"
                     )));
                 }
                 _ => {}
@@ -292,7 +293,7 @@ fn check_tree(s: &Structured, meter: &mut Meter) -> Result<(), Error> {
 /// allocated, after each block's code and inside it ([`Poll`]), so an oversized module is refused
 /// while it grows, and returned when the walk ends: the caller owns the builder and charges what
 /// it holds. A refusal from the pre-pass
-/// (`Limit:: ConstructNesting`, `Unsupported`) leaves `fb` untouched; a builder error aborts the
+/// (`Limit::ConstructNesting`) leaves `fb` untouched; a builder error aborts the
 /// function (the builder is not rolled back).
 pub fn emit(
     s: &Structured,

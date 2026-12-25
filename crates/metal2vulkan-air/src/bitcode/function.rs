@@ -93,6 +93,7 @@ use crate::ir::{
     IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, ParamAttrs, RangeMd, Sym, Symbols,
     SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
 };
+use crate::ir::{Global, GlobalId};
 
 const B: u32 = FUNCTION_BLOCK;
 

@@ -8016,7 +8016,6 @@ variant	metal2vulkan-air::error::Feature::VertexAmplification	VertexAmplificatio
 variant	metal2vulkan-air::error::Feature::VertexInputLayout	VertexInputLayout
 variant	metal2vulkan-air::error::Feature::VertexStepRate	VertexStepRate
 variant	metal2vulkan-air::error::Feature::VulkanVersion	VulkanVersion
-variant	metal2vulkan-air::error::Feature::WideSwitchLiteral	WideSwitchLiteral
 variant	metal2vulkan-air::error::Feature::ZeroedThreadgroupMemory	ZeroedThreadgroupMemory
 variant	metal2vulkan-air::error::GenericPointer::Aggregate	Aggregate
 variant	metal2vulkan-air::error::GenericPointer::Call	Call
@@ -10165,7 +10164,6 @@ variant	metal2vulkan::error::Feature::VertexAmplification	VertexAmplification
 variant	metal2vulkan::error::Feature::VertexInputLayout	VertexInputLayout
 variant	metal2vulkan::error::Feature::VertexStepRate	VertexStepRate
 variant	metal2vulkan::error::Feature::VulkanVersion	VulkanVersion
-variant	metal2vulkan::error::Feature::WideSwitchLiteral	WideSwitchLiteral
 variant	metal2vulkan::error::Feature::ZeroedThreadgroupMemory	ZeroedThreadgroupMemory
 variant	metal2vulkan::error::FormatCause::AlphaInRedBlend	AlphaInRedBlend
 variant	metal2vulkan::error::FormatCause::ExtendedRangeBlend	ExtendedRangeBlend

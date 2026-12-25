@@ -978,9 +978,6 @@ pub enum Feature {
     /// shaped structs of other names). A call at a function type whose arguments differ from the
     /// parameters in count or shape is `InvalidInput(Canon(CallTypeMismatch))`.
     DirectCall,
-    /// A switch case literal wider than 32 bits: the structurizer emits 32-bit `OpSwitch`
-    /// selectors.
-    WideSwitchLiteral,
     /// An instruction, intrinsic, or interface element of a lowering family that the family does
     /// not lower, where no other feature names it.
     Lowering(LowerFamily),

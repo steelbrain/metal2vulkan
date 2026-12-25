@@ -841,6 +841,7 @@ impl<'a> ModuleDecoder<'a> {
             types,
             consts,
             funcs,
+            globals,
             metadata,
             data_layout,
             ..

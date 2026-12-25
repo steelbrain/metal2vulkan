@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-forms-wide-switches",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/wide_switches.ll",
+      "entry": "switch_on_a_long",
+      "source_sha256": "899342e3ce17e3985b4ee32a74300a23bebbf0200a874a4df5842fee9154863a"
+    },
+    {
+      "fixture": "forms/wide_switches.air.ll",
+      "entry": "switch_on_a_long",
+      "source_sha256": "9a958a8672edb5b8e0edb13b81dacc18b9cba583c680c93b5898d4fab465c08d"
+    },
+    {
+      "fixture": "forms/wide_switches.ll",
+      "entry": "switch_on_a_signed_long",
+      "source_sha256": "899342e3ce17e3985b4ee32a74300a23bebbf0200a874a4df5842fee9154863a"
+    },
+    {
+      "fixture": "forms/wide_switches.air.ll",
+      "entry": "switch_on_a_signed_long",
+      "source_sha256": "9a958a8672edb5b8e0edb13b81dacc18b9cba583c680c93b5898d4fab465c08d"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "899342e3ce17e3985b4ee32a74300a23bebbf0200a874a4df5842fee9154863a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9a958a8672edb5b8e0edb13b81dacc18b9cba583c680c93b5898d4fab465c08d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a switch over 64-bit words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "53ff2e3ebe0d4a8585dbdfddc33ca27125a48aca1ee45ae84dc7d9cb38259edf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a switch over signed 64-bit words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0b139ab9ba8d240daa37504e4cc728f4517caa64ccef9f0fc46d927587da7952"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a switch over 64-bit words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "CwAAABYAAAAhAAAALAAAAGMAAABjAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a switch over signed 64-bit words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAIAAAADAAAA/f///wAAAAADAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 24
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 6,
+                            "row_pitch": 24,
+                            "rows": 1,
+                            "image_pitch": 24,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

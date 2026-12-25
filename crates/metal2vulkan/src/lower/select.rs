@@ -85,7 +85,8 @@ pub enum SelectorForm {
     /// An `i8`/`i16`: zero-extended (case literals are zero-extended bit patterns).
     ZeroExtend,
     /// An `i64`: its low word when the high word is 0, else `miss`, a `u32` that is no case
-    /// literal of any switch on the value (literals fit 32 bits, WideSwitchLiteral).
+    /// literal of any switch on the value (literals fit 32 bits: `air::canon` numbers the cases
+    /// of a switch whose do not).
     Narrow64 { miss: u32 },
 }
 
@@ -1022,7 +1023,7 @@ fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
 }
 
 /// The smallest `u32` that is no literal of `literals`. One exists whenever fewer than 2^32
-/// literals fit 32 bits (the structurizer refuses wider ones, `WideSwitchLiteral`).
+/// literals fit 32 bits (`air::canon` leaves no wider one).
 pub fn miss_literal(literals: &BTreeSet<u64>) -> Option<u32> {
     let mut miss = 0u64;
     for &l in literals {

@@ -177,6 +177,7 @@ mod table_copy;
 mod tests;
 mod unroll;
 mod vector_data;
+mod wide_switch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -792,6 +793,10 @@ pub fn specialize_dynamic(
     // its multiply and addition, and each `mul24` and `mad24` call the 32-bit product of its
     // operands' low 24 bits (and the addition).
     let body = routine::expand(body, &mut parts, m)?;
+    // Switches over 64-bit integers whose literals take more than 32 bits, each on the number of
+    // its case.
+    let params = entry_params(&parts, func)?.to_vec();
+    let body = wide_switch::expand(body, &mut parts, &params, m)?;
     // Aggregate loads and stores of buffer, threadgroup and stack memory as their members'
     // accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;

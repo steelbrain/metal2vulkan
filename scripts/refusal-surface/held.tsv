@@ -65,7 +65,6 @@ feature	GpuEncodedIndirectCommands	case kernel-commands-beside-their-states
 feature	IdentityDomains	case fixture-xr-bicubic
 feature	SubgroupOperations	case discard-quad-sum-placement
 feature	DirectCall	none
-feature	WideSwitchLiteral	owed
 feature	Lowering	case fixture-parked-heap-handles
 feature	SamplerAddressMode	host ?
 feature	AlphaToOne	host ?
