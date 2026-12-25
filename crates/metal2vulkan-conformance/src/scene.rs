@@ -1139,6 +1139,13 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
         RenderWork::WaitForEvent(value) | RenderWork::SignalEvent(value) => {
             words.extend(value.to_le_bytes());
         }
+        RenderWork::Compute { dispatching, steps } => {
+            let pass = ComputePass {
+                dispatching: *dispatching,
+                steps,
+            };
+            words.extend(pass.words());
+        }
         RenderWork::Dispatch(dispatch) => {
             for (_, offset) in &dispatch.buffers {
                 words.extend(offset.to_le_bytes());

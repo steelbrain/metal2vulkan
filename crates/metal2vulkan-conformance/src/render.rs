@@ -58,6 +58,7 @@
 //! descriptor unchanged. There is no second spelling to keep in step.
 
 use crate::case::{Answer, Failure, Handle};
+use crate::compute_pass::{ComputeStep, Dispatching};
 use crate::function_facts::ConstantValue;
 use crate::indirect_commands::RenderCommandStep;
 use crate::steps::{calls, steps};
@@ -3277,6 +3278,11 @@ pub enum RenderWork {
         /// The buffers the commands' functions reach, and whether they are written.
         used: Vec<(Handle, bool)>,
     } => "executeCommandsInBuffer",
+    /// One compute encoder of `steps`, ended.
+    Compute {
+        dispatching: Dispatching,
+        steps: Vec<ComputeStep>,
+    } => "computeCommandEncoder",
     /// One compute encoder that sets `pipeline` and binds `buffers` from index 0, and then runs
     /// `count` of an indirect command buffer's commands from `first`, which inherit both.
     InheritedComputeCommands {

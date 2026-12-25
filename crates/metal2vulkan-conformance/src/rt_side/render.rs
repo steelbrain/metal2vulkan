@@ -9,6 +9,7 @@
 use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
+use crate::compute_pass::{ComputePass, ComputeStep};
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::render::{
     let_go, AttachmentPlace, CommitsAt, MeshPipelineSpec, NewFunctions, NewPipelines, Queued,
@@ -752,6 +753,15 @@ impl RtSide<'_> {
                     encoder.end_encoding();
                     encoded
                 })(),
+                RenderWork::Compute { dispatching, steps } => {
+                    let pass = ComputePass {
+                        dispatching: *dispatching,
+                        steps,
+                    };
+                    (self.encode_compute_pass(command_buffer, &pass)).and_then(|refused| {
+                        refused.into_iter().flatten().next().map_or(Ok(()), Err)
+                    })
+                }
                 RenderWork::ResetCommands {
                     commands,
                     first,
@@ -807,6 +817,13 @@ impl RtSide<'_> {
                 match piece {
                     RenderWork::Dispatch(dispatch) => {
                         self.dispatched.insert(dispatch.pipeline.0 as usize);
+                    }
+                    RenderWork::Compute { steps, .. } => {
+                        self.dispatched
+                            .extend(steps.iter().filter_map(|step| match step {
+                                ComputeStep::Pipeline(state) => Some(state.0 as usize),
+                                _ => None,
+                            }));
                     }
                     RenderWork::Pass(pass) => {
                         self.drawn

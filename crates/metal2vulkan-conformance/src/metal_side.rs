@@ -6726,33 +6726,10 @@ impl Side for MetalSide {
 
     fn compute_pass(&mut self, pass: &ComputePass<'_>) -> Answer<ComputePassOutcome> {
         let command_buffer = command_buffer_of(&self.queue)?;
-        // The type is written out rather than inferred from the `match`, so that the coverage
-        // derivation can resolve the receiver of the getter below: a call whose receiver does not
-        // type is attributed to no item at all, which is how `dispatchType` came to read
-        // unexercised while this very line read it.
-        let encoder: Retained<ProtocolObject<dyn MTLComputeCommandEncoder>> =
-            match pass.dispatching {
-                Dispatching::Serial => command_buffer.computeCommandEncoder(),
-                Dispatching::Concurrent => command_buffer
-                    .computeCommandEncoderWithDispatchType(MTLDispatchType::Concurrent),
-            }
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", pass.dispatching.call()))?;
-        // Read into its own binding, rather than as the scrutinee of the `match`: the coverage
-        // derivation reads a call's receiver as the expression before the dot, and `match encoder`
-        // is not a receiver it can type — which is how this very line left `dispatchType` reading
-        // unexercised.
-        let answered = encoder.dispatchType();
-        let dispatch_type = Value::unit_variant(match answered {
-            MTLDispatchType::Concurrent => "Concurrent",
-            _ => "Serial",
-        });
+        let dispatch_type = self.encode_compute_pass(&command_buffer, pass)?;
         // Metal's encoder methods answer nothing, so no step of this side can refuse. A refusal of
         // ours then compares against Metal's answer at that step and reads as a refusal.
         let refused = vec![None; pass.steps.len()];
-        for step in pass.steps {
-            self.encode_compute_step(&encoder, step)?;
-        }
-        encoder.endEncoding();
         command_buffer.commit();
         waited(&command_buffer);
         let error = command_buffer
@@ -10581,6 +10558,13 @@ impl MetalSide {
                     let event = event.ok_or_else(no_event)?;
                     command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(event), *value);
                 }
+                RenderWork::Compute { dispatching, steps } => {
+                    let pass = ComputePass {
+                        dispatching: *dispatching,
+                        steps,
+                    };
+                    self.encode_compute_pass(command_buffer, &pass)?;
+                }
                 RenderWork::Dispatch(dispatch) => {
                     self.encode_dispatch(command_buffer, dispatch)?;
                 }
@@ -13360,6 +13344,39 @@ impl MetalSide {
         }
         encoder.endEncoding();
         Ok(())
+    }
+
+    /// One compute encoder of `command_buffer` with `pass`'s steps, ended: its `dispatchType`.
+    fn encode_compute_pass(
+        &self,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+        pass: &ComputePass<'_>,
+    ) -> Answer<Value> {
+        // The type is written out rather than inferred from the `match`, so that the coverage
+        // derivation can resolve the receiver of the getter below: a call whose receiver does not
+        // type is attributed to no item at all, which is how `dispatchType` came to read
+        // unexercised while this very line read it.
+        let encoder: Retained<ProtocolObject<dyn MTLComputeCommandEncoder>> =
+            match pass.dispatching {
+                Dispatching::Serial => command_buffer.computeCommandEncoder(),
+                Dispatching::Concurrent => command_buffer
+                    .computeCommandEncoderWithDispatchType(MTLDispatchType::Concurrent),
+            }
+            .ok_or_else(|| Failure::named("ComputeCommandEncoder", pass.dispatching.call()))?;
+        // Read into its own binding, rather than as the scrutinee of the `match`: the coverage
+        // derivation reads a call's receiver as the expression before the dot, and `match encoder`
+        // is not a receiver it can type — which is how this very line left `dispatchType` reading
+        // unexercised.
+        let answered = encoder.dispatchType();
+        let dispatch_type = Value::unit_variant(match answered {
+            MTLDispatchType::Concurrent => "Concurrent",
+            _ => "Serial",
+        });
+        for step in pass.steps {
+            self.encode_compute_step(&encoder, step)?;
+        }
+        encoder.endEncoding();
+        Ok(dispatch_type)
     }
 
     /// Encode one command of a compute pass into `encoder`.

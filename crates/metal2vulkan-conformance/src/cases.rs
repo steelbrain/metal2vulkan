@@ -40,6 +40,7 @@ pub mod alpha_to_one_formats;
 pub mod api_probes;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
+pub mod argument_turns;
 pub mod asked_again;
 pub mod asked_more;
 pub mod asked_once;
@@ -816,6 +817,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(edge_functions::all()),
         boxed([bicubic_texel_classes::BicubicTexelClasses]),
         boxed(written_buffers::all()),
+        boxed(argument_turns::all()),
         boxed(color_hand_overs::all()),
         boxed(sample_turns::all()),
         boxed(asked_once::all()),

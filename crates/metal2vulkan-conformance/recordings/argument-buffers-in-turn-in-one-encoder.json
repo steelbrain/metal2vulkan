@@ -1,0 +1,2889 @@
+{
+  "format": 1,
+  "case": "argument-buffers-in-turn-in-one-encoder",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_write_slots",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_write_slots",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_read",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_read",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_read_nested",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_read_nested",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_write",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_write",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_read_slots",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_read_slots",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.ll",
+      "entry": "at_write_nested",
+      "source_sha256": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+    },
+    {
+      "fixture": "shader_programs/argument_turns.air.ll",
+      "entry": "at_write_nested",
+      "source_sha256": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "serial/slots/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:shader_programs/argument_turns",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a6a14fc117d8b92955801b7fa2a7f6bb90216331611f74cba913dffb7659816"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:shader_programs/argument_turns",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5aa16246e8999edd6d3cfece25e49c194f7b69459f24e654c863fc49da12a337"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "670fb9525c43a557d2d0641b06f06a0b77b02fe766ba105b86c114278530f8f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/slots/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5b4fd3388b78ff1ea289122443dbe6b2aa32d9bec29d30f142d5b83b5caf940a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31469b3ee0e4700aa0195e8992fbe0f79138556e857cca6c107b335e8472daca"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0d169b32cf43cb0b56b82b440f0ffd96e15ed9c1e083d6b8c5c089831e3d542e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/an-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b7aedf61337553b703db3db04962470c902b8abfe03fff7cef63db53076ac76c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7b62073daa519324e397d707b83e8075466a842ffd59fd4b716b16f521d3485d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0264cd78e81599ad94646febe259e21ea14bf0dfa04ff665fdfeb40e5bbb166f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c0e655c7eefab580be48b7bcb80d6ebd604a8223cc959bd63b95c602d24fec0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af10a0c79e3b76ed57a580da00c1a2bae81ce5b57191ec0b3bb65bfc2e264423"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/slots/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d147282669fee1aedf0f5ff4b64e57cbbaf129432e97a25e4e5b0a39a076063b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5dcbd4d7ce3257da052cffa717993e3be6dcb7e901dcc522070e5061c991e11c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "893a3128c867f9233a04c6edc70c9c549ca2cea1285e8a8b7ba0aec1c5002fbe"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea6212f3a335d5c08a124b934318e7e6fb16632aa5fee1f5d0f45367f2db1032"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "699c0367b68673604278df50bbf9992aea4bd61160d1a77d12b470bfcb99b853"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48a0af0539c6668c5b35a9ba30d3c6f10422acde8dc6e28524a27a0e32448468"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d95854ed7c5544db54e943f9ff16c663f1074cdfdd02a57c25c375af08e8e3cb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8af79ac0a4787fcf0604666ff8591f95ca9bc186b9912051734d96514db14652"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cb8b24f4c74bc9a48baf03f4245907b998b917cbe0694ae100c463aee4254a0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/slots/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3109707d55ff39e884386cb4d9e8aef5d48cdfb71837f626f0e69c2208ced70e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4d65f2f1cbd8fd7f8809016edc0084d4d9152c16d5f334b26d32cd876638f3c5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79d727c5cb57111e0eeb7e1e5bb93a170f08fd30d35d9ca8942ad23269b78105"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "368fabb73fbc3e4c4e78f12fe91d376da48df96373a1f8d13330c743410679b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b13535a98f3ceab2ba519766bc0519213ac275ba9bef27a7d1f83e0e04957e7a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2bdd0122d36d3d5379fb8968406f29abbaaf36afe7a70ad89c7c25c2f71ccb0a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/slots/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5148ffb89921d7c5cf7d9694fbc40208c2f7ffd2e231369a14e3fea2b81eda44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a51455668327fe1097accfb43ec8994f9278c3f023245c15ee334114159df3c0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "791845f97f5176d87fd864e574fff365f0ecf4539f47220366b459491aedcbd2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/0:private",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc7b86391ec13f09bd713e946eed447ea6a4543d19e686d71489783bd20898f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/1:target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "915492f38d67d7c0310a0015840dcaad47e8aa3e7d5e81c4f63366f0648e36a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/2:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eb32fdb5c185de3af176b3f2ef3debec3be4ebf318503828486256eb1c9b0324"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/3:argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4322fd2bc0a137d1375b37b3b2e2b4715b3d3dd7ca9682438d4fea0f8437fad3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/4:zeroed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4779cee98e83f1a1592de4f293107545fabab96772e43de89f3437b35f08938f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/5:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a438034ba1b6c866c14f0abea5b8d92a396c2a9978f0dd4af8e95e2cd9874e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/6:compute-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4e72c9c11ef19afe37436c30f75df90c5a5cd6e68f1db5721ccc6aae393becd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer/7:compute",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a8fa8e56a97266b5c707fc6304865fef8b11982064b5c6dddce31742d20f55a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/slots/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/slots/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/an-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/an-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/an-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/a-nested-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/a-nested-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "serial/a-nested-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/slots/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/slots/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/an-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/an-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/an-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/a-nested-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/a-nested-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-a-scope/a-nested-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/slots/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/slots/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/an-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/an-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/an-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/a-nested-argument-buffer/slots",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/a-nested-argument-buffer/an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "behind-its-resources/a-nested-argument-buffer/a-nested-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 48
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 3,
+                            "image_pitch": 48,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "redundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatR32Uint\n    width = 256\n    height = 256\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageShaderWrite MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 0\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatR32Uint\n    width = 256\n    height = 256\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageShaderWrite MTLTextureUsageRenderTarget\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 0\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>."
+        }
+      }
+    }
+  ]
+}
