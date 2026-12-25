@@ -453,7 +453,9 @@ and the (name id, value) answer pairs.
     sets its own properties: `visibilityResultBuffer`, `visibilityResultType`,
     `renderTargetArrayLength`, `renderTargetWidth`, `renderTargetHeight`,
     `defaultRasterSampleCount`, `defaultColorSampleCount`, `rasterizationRateMap`,
-    `imageblockSampleLength`, `threadgroupMemoryLength`, `tileWidth`, `tileHeight`.
+    `imageblockSampleLength`, `threadgroupMemoryLength`, `tileWidth`, `tileHeight`,
+    `openGlModeEnabled` (Apple's; a bool, of which only `true` is written: a pass without it is not
+    in OpenGL mode).
     `m2v.setColorAttachment` (`[index, map]`), `m2v.setDepthAttachment` (`[map]`) and
     `m2v.setStencilAttachment` (`[map]`) set that attachment's: `texture`, `resolveTexture`,
     `level`, `slice`, `depthPlane`, `resolveLevel`, `resolveSlice`, `resolveDepthPlane`,

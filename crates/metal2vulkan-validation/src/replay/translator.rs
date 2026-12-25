@@ -462,7 +462,7 @@ pub(super) fn stages_state(f: &Fields) -> Result<StagesState, PlayError> {
 }
 
 /// The keys of `m2v.setPass`'s map, a render pass descriptor's own properties.
-pub(super) const PASS_KEYS: [&str; 12] = [
+pub(super) const PASS_KEYS: [&str; 13] = [
     "visibilityResultBuffer",
     "rasterizationRateMap",
     "visibilityResultType",
@@ -475,6 +475,7 @@ pub(super) const PASS_KEYS: [&str; 12] = [
     "threadgroupMemoryLength",
     "tileWidth",
     "tileHeight",
+    "openGlModeEnabled",
 ];
 
 /// The keys every attachment's map holds.

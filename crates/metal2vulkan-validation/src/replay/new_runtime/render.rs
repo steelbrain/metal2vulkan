@@ -534,6 +534,7 @@ impl NewRuntime {
                 .map(|key| f.uint(key).map(|value| (key, value)));
                 let width = f.count("renderTargetWidth")?;
                 let height = f.count("renderTargetHeight")?;
+                let open_gl = f.bool("openGlModeEnabled")?;
                 let pass = self.pass(call.receiver);
                 if let Some(recorded) = recorded_visibility {
                     pass.visibility = recorded;
@@ -558,6 +559,9 @@ impl NewRuntime {
                 }
                 if let Some(height) = height {
                     pass.descriptor.render_target_height = height;
+                }
+                if let Some(open_gl) = open_gl {
+                    pass.descriptor.open_gl_mode_enabled = open_gl;
                 }
             }
             "m2v.setColorAttachment" => {

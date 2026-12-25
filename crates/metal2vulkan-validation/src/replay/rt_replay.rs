@@ -1258,6 +1258,56 @@ fn a_render_encoder_s_residency_declarations_play_through_the_runtime() {
     none_skipped(&report);
 }
 
+/// `openGlModeEnabled` in a pass's `m2v.setPass` plays: a triangle at a clip space z of -0.5, which
+/// a pass in OpenGL mode keeps and any other clips, covers the target under a pass that sets it, and
+/// leaves it the clear's red under one whose record lacks it.
+#[test]
+fn a_pass_plays_in_the_opengl_mode_its_record_sets() {
+    let cache = ScratchCache::new().unwrap();
+    if !rt_device(&cache).supports_open_gl_depth_mode() {
+        eprintln!("REPLAY open-gl-pass the device has no OpenGL depth mode");
+        return;
+    }
+    let dir = ScratchDir::new("rt-replay-open-gl-functions").unwrap();
+    let ll = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");
+    let text = std::fs::read_to_string(ll).unwrap();
+    let at = |z: &str| format!("<float poison, float poison, float {z}, float 1.000000e+00>");
+    let (flat, behind) = (at("0.000000e+00"), at("-5.000000e-01"));
+    assert!(text.contains(&flat), "colored_vertex's z and w");
+    let ll = dir.path().join("behind.ll");
+    std::fs::write(&ll, text.replace(&flat, &behind)).unwrap();
+    let library = library_of(&ll, &[("colored_vertex", 0, 1), ("colored_fragment", 1, 2)]);
+    let red = [255u8, 0, 0, 255].repeat(16);
+    let on = [("openGlModeEnabled", Value::Bool(true))];
+    for (name, on) in [("open-gl-pass", Some(&on)), ("metal-pass", None)] {
+        let fields = on.map_or(&[][..], |on| &on[..]);
+        let expected = if on.is_some() { green() } else { red.clone() };
+        let dir = ScratchDir::new(&format!("rt-replay-{name}")).unwrap();
+        let path = written(&dir, |w| {
+            opened(w)?;
+            functions(w, &library, &["colored_vertex", "colored_fragment"])?;
+            render_state(w, 6, 70)?;
+            target(w, 7, 70, 5)?;
+            let positions = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            buffer_of(w, 8, &floats(&positions))?;
+            buffer_of(w, 9, &floats(&[0.0, 1.0, 0.0, 1.0].repeat(3)))?;
+            let shared = [Value::Uint(64), Value::Uint(0)];
+            w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
+            clearing_pass(w, [11, 7], [1.0, 0.0, 0.0, 1.0], fields)?;
+            rendering(w, [12, 13, 11, 6])?;
+            triangle(w)?;
+            w.call("endEncoding", 13, 0, &[], &[])?;
+            w.call("blitCommandEncoder", 12, 14, &[], &[])?;
+            copied(w, 14, [7, 0], [10, 0])?;
+            finished(w, 14, 12)?;
+            checked(w, 10, &expected)
+        });
+        let (report, _) = play(name, &path);
+        matched(&report);
+        none_skipped(&report);
+    }
+}
+
 /// `setLineWidth:` plays: at width 1 and at width 2 the triangle and the line after it play, and
 /// nothing is skipped, on a device with `wideLines` or without.
 #[test]
