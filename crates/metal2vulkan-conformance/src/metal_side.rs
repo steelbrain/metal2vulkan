@@ -81,7 +81,7 @@ use crate::queue_orders::{
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    let_go, Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, Released, RenderPass,
+    let_go, Blend, ColorState, Dispatch, MeshPipelineSpec, Plane, Queued, Released, RenderPass,
     RenderPipelineSpec, RenderStep, RenderWork, StageFunction, StepResource, TargetSpec,
     VertexStride,
 };
@@ -1515,6 +1515,23 @@ fn command_buffer_of(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
 ) -> Answer<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
     (queue.commandBuffer()).ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))
+}
+
+/// Checks that `size` texels at `origin` lie inside the first level of `texture`.
+fn region_inside(
+    texture: &ProtocolObject<dyn MTLTexture>,
+    origin: [u32; 2],
+    size: [u32; 2],
+) -> Answer<()> {
+    let ends = [0, 1].map(|at| u64::from(origin[at]) + u64::from(size[at]));
+    let sides = [texture.width() as u64, texture.height() as u64];
+    if ends[0] > sides[0] || ends[1] > sides[1] {
+        return Err(Failure::named(
+            "PastTheTexture",
+            format!("{size:?} texels at {origin:?} of a texture of {sides:?}"),
+        ));
+    }
+    Ok(())
 }
 
 /// `blitCommandEncoder` of `command_buffer`.
@@ -6733,247 +6750,34 @@ impl Side for MetalSide {
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; work.len()];
-        for piece in work {
-            match piece {
-                RenderWork::Pass(pass) => self.encode_pass(&command_buffer, pass)?,
-                RenderWork::ReadTexture {
-                    texture,
-                    into,
-                    offset,
-                    row_pitch,
-                    size,
-                    plane,
-                    at,
-                } => self.encode_read_texture(
-                    &command_buffer,
-                    (*texture, *at, *size),
-                    *into,
-                    *offset,
-                    *row_pitch,
-                    *plane,
-                )?,
-                RenderWork::WriteTexture {
-                    from,
-                    offset,
-                    row_pitch,
-                    size,
-                    texture,
-                } => {
-                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
-                        Retained::from(self.held(*from)?);
-                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
-                        Retained::from(self.held_texture(*texture)?);
-                    let bytes = u64::from(*row_pitch) * u64::from(size[1]);
-                    let held = u64::try_from(source.length()).unwrap_or(0);
-                    if offset.checked_add(bytes).is_none_or(|end| end > held) {
-                        return Err(Failure::named(
-                            "PastTheBuffer",
-                            format!("{bytes} bytes at {offset} of a buffer of {held}"),
-                        ));
-                    }
-                    let blit = blit_encoder(&command_buffer)?;
-                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
-                    // checked just above, and the region is inside the texture, as the case
-                    // states.
-                    unsafe {
-                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
-                            &source,
-                            *offset as usize,
-                            *row_pitch as usize,
-                            0,
-                            MTLSize {
-                                width: size[0] as usize,
-                                height: size[1] as usize,
-                                depth: 1,
-                            },
-                            &texture,
-                            0,
-                            0,
-                            MTLOrigin { x: 0, y: 0, z: 0 },
-                        );
-                    }
-                    blit.endEncoding();
-                }
-                RenderWork::Dispatch(dispatch) => {
-                    self.encode_dispatch(&command_buffer, dispatch)?;
-                }
-                RenderWork::CopyBuffer {
-                    from,
-                    from_offset,
-                    into,
-                    into_offset,
-                    length,
-                } => {
-                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
-                        Retained::from(self.held(*from)?);
-                    let destination: Retained<ProtocolObject<dyn MTLBuffer>> =
-                        Retained::from(self.held(*into)?);
-                    for (buffer, offset, what) in [
-                        (&source, *from_offset, "the source"),
-                        (&destination, *into_offset, "the destination"),
-                    ] {
-                        let held = u64::try_from(buffer.length()).unwrap_or(0);
-                        if offset.checked_add(*length).is_none_or(|end| end > held) {
-                            return Err(Failure::named(
-                                "PastTheBuffer",
-                                format!("{length} bytes at {offset} of {what}, of {held}"),
-                            ));
-                        }
-                    }
-                    let blit = blit_encoder(&command_buffer)?;
-                    // SAFETY: both ranges lie inside their own buffer, checked just above.
-                    unsafe {
-                        blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
-                            &source,
-                            *from_offset as usize,
-                            &destination,
-                            *into_offset as usize,
-                            *length as usize,
-                        );
-                    }
-                    blit.endEncoding();
-                }
-                RenderWork::FillBuffer {
-                    buffer,
-                    offset,
-                    length,
-                    value,
-                } => {
-                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
-                        Retained::from(self.held(*buffer)?);
-                    let range = range_inside(&buffer, *offset, *length)?;
-                    let blit = blit_encoder(&command_buffer)?;
-                    blit.fillBuffer_range_value(&buffer, range, *value);
-                    blit.endEncoding();
-                }
-                RenderWork::ModifyBuffer {
-                    buffer,
-                    offset,
-                    bytes,
-                } => {
-                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
-                        Retained::from(self.held(*buffer)?);
-                    let range = range_inside(&buffer, *offset, bytes.len() as u64)?;
-                    // SAFETY: the range lies inside the buffer, checked just above, the host reaches
-                    // a managed buffer's contents, and no command running reads them.
-                    unsafe {
-                        let to = (buffer.contents().as_ptr().cast::<u8>()).add(range.location);
-                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
-                    }
-                    buffer.didModifyRange(range);
-                }
-                RenderWork::ReplaceRegion {
-                    texture,
-                    origin,
-                    size,
-                    row_pitch,
-                    bytes,
-                } => {
-                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
-                        Retained::from(self.held_texture(*texture)?);
-                    replace(
-                        &texture,
-                        &crate::texture::replacing(*origin, *size, *row_pitch, bytes),
-                    )?;
-                }
-                RenderWork::Release(released) => self.release(*released)?,
-                RenderWork::ComputeCommands {
-                    commands,
-                    first,
-                    count,
-                    used,
-                } => {
-                    self.encode_compute_commands(&command_buffer, *commands, *first, *count, used)?;
-                }
-                RenderWork::InheritedComputeCommands {
-                    pipeline,
-                    buffers,
-                    commands,
-                    first,
-                    count,
-                } => {
-                    let state = (self.pipelines.get(pipeline.0 as usize))
-                        .ok_or_else(|| {
-                            Failure::named(
-                                "NoSuchHandle",
-                                format!("compute pipeline {}", pipeline.0),
-                            )
-                        })?
-                        .clone();
-                    let icb = self.held_commands(*commands)?;
-                    let range = commands_range(&icb, *first, *count, "the buffer")?;
-                    let encoder = compute_encoder(&command_buffer)?;
-                    encoder.setComputePipelineState(&state);
-                    for (at, (buffer, offset)) in buffers.iter().enumerate() {
-                        let held = self.held(*buffer)?;
-                        // SAFETY: the buffer is at least as long as the kernel's binding from that
-                        // offset, which the case states, and the encoder outlives the call.
-                        unsafe {
-                            encoder.setBuffer_offset_atIndex(Some(held), *offset as usize, at)
-                        };
-                    }
-                    // SAFETY: the range lies inside the buffer's commands, checked just above, and
-                    // the commands' kernel reaches the buffers this encoder binds alone.
-                    unsafe { encoder.executeCommandsInBuffer_withRange(&icb, range) };
-                    encoder.endEncoding();
-                }
-                RenderWork::ResetCommands {
-                    commands,
-                    first,
-                    count,
-                } => {
-                    let icb = self.held_commands(*commands)?;
-                    let range = commands_range(&icb, *first, *count, "the buffer")?;
-                    let blit = blit_encoder(&command_buffer)?;
-                    // SAFETY: the range lies inside the buffer's commands, checked just above,
-                    // and the buffer outlives the call.
-                    unsafe { blit.resetCommandsInBuffer_withRange(&icb, range) };
-                    blit.endEncoding();
-                }
-                RenderWork::CopyCommands {
-                    from,
-                    first,
-                    count,
-                    into,
-                    into_index,
-                } => {
-                    let source = self.held_commands(*from)?;
-                    let destination = self.held_commands(*into)?;
-                    let range = commands_range(&source, *first, *count, "the source")?;
-                    // A copy that runs past the destination's end corrupts its command 0 on plain
-                    // Metal and its validation stops neither, so the side refuses it here rather
-                    // than asking a device what a corruption reads as.
-                    commands_range(&destination, *into_index, *count, "the destination")?;
-                    let blit = blit_encoder(&command_buffer)?;
-                    // SAFETY: the source range lies inside the source and the same count from
-                    // `into_index` lies inside the destination, both checked just above, and both
-                    // buffers outlive the call.
-                    unsafe {
-                        blit.copyIndirectCommandBuffer_sourceRange_destination_destinationIndex(
-                            &source,
-                            range,
-                            &destination,
-                            *into_index as usize,
-                        );
-                    }
-                    blit.endEncoding();
-                }
-                RenderWork::OptimizeCommands {
-                    commands,
-                    first,
-                    count,
-                } => {
-                    let icb = self.held_commands(*commands)?;
-                    let range = commands_range(&icb, *first, *count, "the buffer")?;
-                    let blit = blit_encoder(&command_buffer)?;
-                    // SAFETY: the range lies inside the buffer's commands, checked just above,
-                    // and the buffer outlives the call.
-                    unsafe { blit.optimizeIndirectCommandBuffer_withRange(&icb, range) };
-                    blit.endEncoding();
-                }
-            }
-        }
+        self.encode_work(&command_buffer, work, None)?;
         Ok(self.finished(command_buffer, refused))
+    }
+
+    fn render_on_queues(&mut self, queued: &[Queued]) -> Answer<Vec<PassOutcome>> {
+        let event = (self.device.newSharedEvent())
+            .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+        let mut made = Vec::new();
+        for Queued { other, work } in queued {
+            if *other {
+                self.other_queue()?;
+            }
+            let command_buffer = command_buffer_of(&self.queue);
+            if *other {
+                self.other_queue()?;
+            }
+            let command_buffer = command_buffer?;
+            self.encode_work(&command_buffer, work, Some(&event))?;
+            made.push((command_buffer, work.len()));
+        }
+        // Every one is encoded before the first is committed, so none waits for a signal that a
+        // refusal kept from being encoded.
+        for (command_buffer, _) in &made {
+            command_buffer.commit();
+        }
+        Ok((made.into_iter())
+            .map(|(command_buffer, pieces)| self.waited_out(command_buffer, vec![None; pieces]))
+            .collect())
     }
 
     fn heap_texture_size_and_align(&mut self, query: &HeapTextureQuery) -> Answer<SizeAndAlign> {
@@ -10371,6 +10175,328 @@ impl MetalSide {
             .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))
     }
 
+    /// Encodes `work` in order. `event` is the one its event commands name, where the call has one.
+    fn encode_work(
+        &mut self,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+        work: &[RenderWork],
+        event: Option<&ProtocolObject<dyn MTLSharedEvent>>,
+    ) -> Answer<()> {
+        let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
+        for piece in work {
+            match piece {
+                RenderWork::Pass(pass) => self.encode_pass(command_buffer, pass)?,
+                RenderWork::ReadTexture {
+                    texture,
+                    into,
+                    offset,
+                    row_pitch,
+                    size,
+                    plane,
+                    at,
+                } => self.encode_read_texture(
+                    command_buffer,
+                    (*texture, *at, *size),
+                    *into,
+                    *offset,
+                    *row_pitch,
+                    *plane,
+                )?,
+                RenderWork::WriteTexture {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*from)?);
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    let bytes = u64::from(*row_pitch) * u64::from(size[1]);
+                    let held = u64::try_from(source.length()).unwrap_or(0);
+                    if offset.checked_add(bytes).is_none_or(|end| end > held) {
+                        return Err(Failure::named(
+                            "PastTheBuffer",
+                            format!("{bytes} bytes at {offset} of a buffer of {held}"),
+                        ));
+                    }
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
+                    // checked just above, and the region is inside the texture, as the case
+                    // states.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            &source,
+                            *offset as usize,
+                            *row_pitch as usize,
+                            0,
+                            MTLSize {
+                                width: size[0] as usize,
+                                height: size[1] as usize,
+                                depth: 1,
+                            },
+                            &texture,
+                            0,
+                            0,
+                            MTLOrigin { x: 0, y: 0, z: 0 },
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::WriteTextureAt {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                    origin,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*from)?);
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    range_inside(&source, *offset, u64::from(*row_pitch) * u64::from(size[1]))?;
+                    region_inside(&texture, *origin, *size)?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset` and
+                    // the region lies inside the texture, both checked just above.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            &source,
+                            *offset as usize,
+                            *row_pitch as usize,
+                            0,
+                            long_size([size[0].into(), size[1].into(), 1]),
+                            &texture,
+                            0,
+                            0,
+                            long_origin([origin[0].into(), origin[1].into(), 0]),
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::CopyTexture {
+                    from,
+                    from_origin,
+                    size,
+                    into,
+                    into_origin,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*from)?);
+                    let destination: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*into)?);
+                    region_inside(&source, *from_origin, *size)?;
+                    region_inside(&destination, *into_origin, *size)?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: each region lies inside its texture, checked just above.
+                    unsafe {
+                        blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            &source,
+                            0,
+                            0,
+                            long_origin([from_origin[0].into(), from_origin[1].into(), 0]),
+                            long_size([size[0].into(), size[1].into(), 1]),
+                            &destination,
+                            0,
+                            0,
+                            long_origin([into_origin[0].into(), into_origin[1].into(), 0]),
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::WaitForEvent(value) => {
+                    let event = event.ok_or_else(no_event)?;
+                    command_buffer
+                        .encodeWaitForEvent_value(ProtocolObject::from_ref(event), *value);
+                }
+                RenderWork::SignalEvent(value) => {
+                    let event = event.ok_or_else(no_event)?;
+                    command_buffer.encodeSignalEvent_value(ProtocolObject::from_ref(event), *value);
+                }
+                RenderWork::Dispatch(dispatch) => {
+                    self.encode_dispatch(command_buffer, dispatch)?;
+                }
+                RenderWork::CopyBuffer {
+                    from,
+                    from_offset,
+                    into,
+                    into_offset,
+                    length,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*from)?);
+                    let destination: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*into)?);
+                    for (buffer, offset, what) in [
+                        (&source, *from_offset, "the source"),
+                        (&destination, *into_offset, "the destination"),
+                    ] {
+                        let held = u64::try_from(buffer.length()).unwrap_or(0);
+                        if offset.checked_add(*length).is_none_or(|end| end > held) {
+                            return Err(Failure::named(
+                                "PastTheBuffer",
+                                format!("{length} bytes at {offset} of {what}, of {held}"),
+                            ));
+                        }
+                    }
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: both ranges lie inside their own buffer, checked just above.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                            &source,
+                            *from_offset as usize,
+                            &destination,
+                            *into_offset as usize,
+                            *length as usize,
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::FillBuffer {
+                    buffer,
+                    offset,
+                    length,
+                    value,
+                } => {
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, *offset, *length)?;
+                    let blit = blit_encoder(command_buffer)?;
+                    blit.fillBuffer_range_value(&buffer, range, *value);
+                    blit.endEncoding();
+                }
+                RenderWork::ModifyBuffer {
+                    buffer,
+                    offset,
+                    bytes,
+                } => {
+                    let buffer: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*buffer)?);
+                    let range = range_inside(&buffer, *offset, bytes.len() as u64)?;
+                    // SAFETY: the range lies inside the buffer, checked just above, the host reaches
+                    // a managed buffer's contents, and no command running reads them.
+                    unsafe {
+                        let to = (buffer.contents().as_ptr().cast::<u8>()).add(range.location);
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+                    }
+                    buffer.didModifyRange(range);
+                }
+                RenderWork::ReplaceRegion {
+                    texture,
+                    origin,
+                    size,
+                    row_pitch,
+                    bytes,
+                } => {
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    replace(
+                        &texture,
+                        &crate::texture::replacing(*origin, *size, *row_pitch, bytes),
+                    )?;
+                }
+                RenderWork::Release(released) => self.release(*released)?,
+                RenderWork::ComputeCommands {
+                    commands,
+                    first,
+                    count,
+                    used,
+                } => {
+                    self.encode_compute_commands(command_buffer, *commands, *first, *count, used)?;
+                }
+                RenderWork::InheritedComputeCommands {
+                    pipeline,
+                    buffers,
+                    commands,
+                    first,
+                    count,
+                } => {
+                    let state = (self.pipelines.get(pipeline.0 as usize))
+                        .ok_or_else(|| {
+                            Failure::named(
+                                "NoSuchHandle",
+                                format!("compute pipeline {}", pipeline.0),
+                            )
+                        })?
+                        .clone();
+                    let icb = self.held_commands(*commands)?;
+                    let range = commands_range(&icb, *first, *count, "the buffer")?;
+                    let encoder = compute_encoder(command_buffer)?;
+                    encoder.setComputePipelineState(&state);
+                    for (at, (buffer, offset)) in buffers.iter().enumerate() {
+                        let held = self.held(*buffer)?;
+                        // SAFETY: the buffer is at least as long as the kernel's binding from that
+                        // offset, which the case states, and the encoder outlives the call.
+                        unsafe {
+                            encoder.setBuffer_offset_atIndex(Some(held), *offset as usize, at)
+                        };
+                    }
+                    // SAFETY: the range lies inside the buffer's commands, checked just above, and
+                    // the commands' kernel reaches the buffers this encoder binds alone.
+                    unsafe { encoder.executeCommandsInBuffer_withRange(&icb, range) };
+                    encoder.endEncoding();
+                }
+                RenderWork::ResetCommands {
+                    commands,
+                    first,
+                    count,
+                } => {
+                    let icb = self.held_commands(*commands)?;
+                    let range = commands_range(&icb, *first, *count, "the buffer")?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the range lies inside the buffer's commands, checked just above,
+                    // and the buffer outlives the call.
+                    unsafe { blit.resetCommandsInBuffer_withRange(&icb, range) };
+                    blit.endEncoding();
+                }
+                RenderWork::CopyCommands {
+                    from,
+                    first,
+                    count,
+                    into,
+                    into_index,
+                } => {
+                    let source = self.held_commands(*from)?;
+                    let destination = self.held_commands(*into)?;
+                    let range = commands_range(&source, *first, *count, "the source")?;
+                    // A copy that runs past the destination's end corrupts its command 0 on plain
+                    // Metal and its validation stops neither, so the side refuses it here rather
+                    // than asking a device what a corruption reads as.
+                    commands_range(&destination, *into_index, *count, "the destination")?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the source range lies inside the source and the same count from
+                    // `into_index` lies inside the destination, both checked just above, and both
+                    // buffers outlive the call.
+                    unsafe {
+                        blit.copyIndirectCommandBuffer_sourceRange_destination_destinationIndex(
+                            &source,
+                            range,
+                            &destination,
+                            *into_index as usize,
+                        );
+                    }
+                    blit.endEncoding();
+                }
+                RenderWork::OptimizeCommands {
+                    commands,
+                    first,
+                    count,
+                } => {
+                    let icb = self.held_commands(*commands)?;
+                    let range = commands_range(&icb, *first, *count, "the buffer")?;
+                    let blit = blit_encoder(command_buffer)?;
+                    // SAFETY: the range lies inside the buffer's commands, checked just above,
+                    // and the buffer outlives the call.
+                    unsafe { blit.optimizeIndirectCommandBuffer_withRange(&icb, range) };
+                    blit.endEncoding();
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// `command_buffer` committed and waited for, then kept: what it ended as, with what each step
     /// `refused`.
     fn finished(
@@ -10379,6 +10505,15 @@ impl MetalSide {
         refused: Vec<Option<Failure>>,
     ) -> PassOutcome {
         command_buffer.commit();
+        self.waited_out(command_buffer, refused)
+    }
+
+    /// Waits for a committed command buffer: its status and its error.
+    fn waited_out(
+        &mut self,
+        command_buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+        refused: Vec<Option<Failure>>,
+    ) -> PassOutcome {
         waited(&command_buffer);
         let error = command_buffer
             .error()

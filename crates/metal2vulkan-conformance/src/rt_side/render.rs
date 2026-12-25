@@ -10,7 +10,7 @@ use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome, Side};
 use crate::render::{
-    let_go, AttachmentPlace, MeshPipelineSpec, Released, RenderPass, RenderPipelineSpec,
+    let_go, AttachmentPlace, MeshPipelineSpec, Queued, Released, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, StageFunction, StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
@@ -25,6 +25,31 @@ use metal2vulkan_runtime as rt;
 /// A typed error of the runtime as the failure it records.
 fn of_rt(error: rt::Error) -> Failure {
     Failure::of_rt(&error)
+}
+
+/// `origin` in the first level and slice of a 2D texture.
+fn flat_place(origin: [u32; 2]) -> rt::TexturePlace {
+    rt::TexturePlace {
+        slice: 0,
+        level: 0,
+        origin: [origin[0], origin[1], 0],
+    }
+}
+
+/// What a committed command buffer ended with, waited for within [`WAIT`].
+fn ended(command_buffer: &rt::CommandBuffer, refused: Vec<Option<Failure>>) -> PassOutcome {
+    let Some(word) = waited_for(command_buffer, WAIT) else {
+        return PassOutcome {
+            refused,
+            status: Value::Nothing(Negative::NeverReturned),
+            error: None,
+        };
+    };
+    PassOutcome {
+        refused,
+        status: Value::unit_variant(word),
+        error: (command_buffer.error()).map(|error| Value::unit_variant(format!("{error:?}"))),
+    }
 }
 
 /// The runtime's load action for a case's.
@@ -327,12 +352,50 @@ impl RtSide<'_> {
     /// One command buffer of `work` in order, committed and waited for within [`WAIT`].
     pub(super) fn run_render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
+        let refused = self.encode_work(&command_buffer, work, None);
+        command_buffer.commit().map_err(of_rt)?;
+        Ok(ended(&command_buffer, refused))
+    }
+
+    /// [`crate::case::Side::render_on_queues`].
+    pub(super) fn run_on_queues(&mut self, queued: &[Queued]) -> Answer<Vec<PassOutcome>> {
+        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let mut made = Vec::new();
+        for Queued { other, work } in queued {
+            if *other {
+                self.other_queue()?;
+            }
+            let command_buffer = self.queue()?.command_buffer().map_err(of_rt);
+            if *other {
+                self.other_queue()?;
+            }
+            let command_buffer = command_buffer?;
+            let refused = self.encode_work(&command_buffer, work, Some(&event));
+            made.push((command_buffer, refused));
+        }
+        for (command_buffer, _) in &made {
+            command_buffer.commit().map_err(of_rt)?;
+        }
+        Ok((made.into_iter())
+            .map(|(command_buffer, refused)| ended(&command_buffer, refused))
+            .collect())
+    }
+
+    /// Encodes `work` in order: why each piece was refused, where one was. `event` is the one its
+    /// event commands name, where the call has one.
+    fn encode_work(
+        &mut self,
+        command_buffer: &rt::CommandBuffer,
+        work: &[RenderWork],
+        event: Option<&rt::SharedEvent>,
+    ) -> Vec<Option<Failure>> {
+        let no_event = || Failure::named("NoEvent", "a command buffer of `render` names none");
         let mut refused = Vec::with_capacity(work.len());
         for piece in work {
             let answered = match piece {
                 RenderWork::Pass(pass) => {
                     let mut notes = Vec::new();
-                    let encoded = self.encode_pass(&command_buffer, pass, &mut notes);
+                    let encoded = self.encode_pass(command_buffer, pass, &mut notes);
                     self.encoder_notes.extend(notes);
                     encoded
                 }
@@ -455,6 +518,52 @@ impl RtSide<'_> {
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),
+                RenderWork::WriteTextureAt {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                    origin,
+                } => (|| {
+                    let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
+                    let layout = rt::BufferLayout {
+                        offset: *offset,
+                        bytes_per_row: u64::from(*row_pitch),
+                        bytes_per_image: 0,
+                    };
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let place = flat_place(*origin);
+                    let copied =
+                        blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
+                    blit.end_encoding();
+                    copied.map_err(of_rt)
+                })(),
+                RenderWork::CopyTexture {
+                    from,
+                    from_origin,
+                    size,
+                    into,
+                    into_origin,
+                } => (|| {
+                    let (from, into) = (self.held_texture(*from)?, self.held_texture(*into)?);
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let copied = blit.copy_from_texture(
+                        from,
+                        flat_place(*from_origin),
+                        [size[0], size[1], 1],
+                        into,
+                        flat_place(*into_origin),
+                    );
+                    blit.end_encoding();
+                    copied.map_err(of_rt)
+                })(),
+                RenderWork::WaitForEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
+                    (command_buffer.encode_wait_for_event(event.as_event(), *value)).map_err(of_rt)
+                }),
+                RenderWork::SignalEvent(value) => (event.ok_or_else(no_event)).and_then(|event| {
+                    (command_buffer.encode_signal_event(event.as_event(), *value)).map_err(of_rt)
+                }),
                 RenderWork::Dispatch(dispatch) => (|| {
                     let state =
                         (self.pipelines.get(dispatch.pipeline.0 as usize)).ok_or_else(|| {
@@ -575,19 +684,7 @@ impl RtSide<'_> {
             }
             refused.push(answered.err());
         }
-        command_buffer.commit().map_err(of_rt)?;
-        let Some(word) = waited_for(&command_buffer, WAIT) else {
-            return Ok(PassOutcome {
-                refused,
-                status: Value::Nothing(Negative::NeverReturned),
-                error: None,
-            });
-        };
-        Ok(PassOutcome {
-            refused,
-            status: Value::unit_variant(word),
-            error: (command_buffer.error()).map(|error| Value::unit_variant(format!("{error:?}"))),
-        })
+        refused
     }
 
     /// One render pass of `pass` encoded into `command_buffer`: its encoder ended with the steps

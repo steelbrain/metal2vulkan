@@ -20,7 +20,7 @@ use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
 use crate::opencl_arguments::{OpenClArgument, OpenClDispatch, OpenClRange};
 use crate::recording::ShaderRef;
 use crate::render::{
-    Dispatch, MeshPipelineSpec, Plane, ReadAt, Released, RenderPipelineSpec, RenderStep,
+    Dispatch, MeshPipelineSpec, Plane, Queued, ReadAt, Released, RenderPipelineSpec, RenderStep,
     RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::TextureRequest;
@@ -652,7 +652,12 @@ impl Bench<'_> {
     /// row, and so does a status other than `Completed`.
     pub fn render(&mut self, work: &[RenderWork]) -> Result<(), Abort> {
         let (status, error) = self.ending(work)?;
-        if matches!(self.on, On::Paper(_)) || status == Value::unit_variant("Completed") {
+        self.completed(&status, error)
+    }
+
+    /// Ends the row where a command buffer's `status` is another than `Completed`.
+    fn completed(&self, status: &Value, error: Option<Value>) -> Result<(), Abort> {
+        if matches!(self.on, On::Paper(_)) || *status == Value::unit_variant("Completed") {
             return Ok(());
         }
         Err(Abort {
@@ -662,6 +667,34 @@ impl Bench<'_> {
                 format!("{status:?}, the error {error:?}"),
             ),
         })
+    }
+
+    /// A command buffer for each of `queued`, committed in their order with none waited for between
+    /// ([`Side::render_on_queues`]): a piece the side refused ends the row, and so does a status other
+    /// than `Completed`.
+    pub fn render_on_queues(&mut self, queued: &[Queued]) -> Result<(), Abort> {
+        let mut words = Vec::new();
+        for Queued { other, work } in queued {
+            words.push(u8::from(*other));
+            words.extend((work.len() as u32).to_le_bytes());
+            for piece in work {
+                piece_words(piece, &mut words);
+            }
+        }
+        let outcomes = self.make("render-on-queues", &words, Vec::new(), |side| {
+            let mut ended = Vec::new();
+            for outcome in side.render_on_queues(queued)? {
+                match outcome.refused.into_iter().flatten().next() {
+                    Some(failure) => return Err(failure),
+                    None => ended.push((outcome.status, outcome.error)),
+                }
+            }
+            Ok(ended)
+        })?;
+        for (status, error) in outcomes {
+            self.completed(&status, error)?;
+        }
+        Ok(())
     }
 
     /// One command buffer of `work`, committed and waited for: its status and its error.
@@ -866,6 +899,33 @@ fn piece_words(piece: &RenderWork, words: &mut Vec<u8>) {
             for number in [*row_pitch, size[0], size[1]] {
                 words.extend(number.to_le_bytes());
             }
+        }
+        RenderWork::WriteTextureAt {
+            from: _,
+            offset,
+            row_pitch,
+            size,
+            texture: _,
+            origin,
+        } => {
+            words.extend(offset.to_le_bytes());
+            for number in [*row_pitch, size[0], size[1], origin[0], origin[1]] {
+                words.extend(number.to_le_bytes());
+            }
+        }
+        RenderWork::CopyTexture {
+            from: _,
+            from_origin,
+            size,
+            into: _,
+            into_origin,
+        } => {
+            for number in from_origin.iter().chain(size).chain(into_origin) {
+                words.extend(number.to_le_bytes());
+            }
+        }
+        RenderWork::WaitForEvent(value) | RenderWork::SignalEvent(value) => {
+            words.extend(value.to_le_bytes());
         }
         RenderWork::Dispatch(dispatch) => {
             for (_, offset) in &dispatch.buffers {

@@ -50,7 +50,7 @@ const PITCH: u32 = 256;
 
 /// The `length` bytes a surface or a picture holds: each below 0x40, so that every half is finite and
 /// the two bits an extended-range word leaves unused are 0.
-fn pattern(length: u32, seed: u32) -> Vec<u8> {
+pub(super) fn pattern(length: u32, seed: u32) -> Vec<u8> {
     (0..length)
         .map(|at| ((at * (2 * seed + 1) + at / 61 + seed) & 0x3f) as u8)
         .collect()

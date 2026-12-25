@@ -2874,6 +2874,14 @@ impl ReadAt {
     }
 }
 
+/// One command buffer of [`crate::case::Side::render_on_queues`]: its work, and whether it is of the
+/// device's other queue ([`crate::case::Side::other_queue`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Queued {
+    pub other: bool,
+    pub work: Vec<RenderWork>,
+}
+
 /// An object a program lets go of ([`RenderWork::Release`]). Its handle then names a new object of
 /// the side's, which takes the memory the old one left where a device gives that out again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2945,6 +2953,30 @@ pub enum RenderWork {
         size: [u32; 2],
         texture: Handle,
     } => "copyFromBufferToTexture",
+    /// [`RenderWork::WriteTexture`] with the region's origin in the texture.
+    WriteTextureAt {
+        from: Handle,
+        offset: u64,
+        row_pitch: u32,
+        size: [u32; 2],
+        texture: Handle,
+        origin: [u32; 2],
+    } => "copyFromBufferToTextureAt",
+    /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:
+    /// destinationLevel:destinationOrigin:` of `size` texels between the first levels and slices of
+    /// two textures, which may be one where the two regions share no texel.
+    CopyTexture {
+        from: Handle,
+        from_origin: [u32; 2],
+        size: [u32; 2],
+        into: Handle,
+        into_origin: [u32; 2],
+    } => "copyFromTextureToTexture",
+    /// `encodeWaitForEvent:value:` of the shared event [`crate::case::Side::render_on_queues`]
+    /// makes.
+    WaitForEvent(value: u64) => "encodeWaitForEvent",
+    /// `encodeSignalEvent:value:` of the same event.
+    SignalEvent(value: u64) => "encodeSignalEvent",
     /// One compute dispatch.
     Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.
