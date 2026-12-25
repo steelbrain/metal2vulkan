@@ -276,6 +276,11 @@ fn weighed_module(
     m.weighted(crate::pipeline::compile::weights::HOIST, |m| {
         crate::spirv::hoist::hoist_uniform_loads(&mut emitted.module, m)
     })?;
+    // Each load of the parameter block goes down to its first use, so the driver holds no
+    // address or limit from the function's top on.
+    m.weighted(crate::pipeline::compile::weights::HOIST, |m| {
+        crate::spirv::sink::sink_block_loads(&mut emitted.module, &emitted.block_lines, m)
+    })?;
     // A structurizer variable whose value no later trip of a loop reads is ended at each
     // trip's top, so the driver carries none of it around the loop.
     crate::spirv::carry::end_dead_carries(&mut emitted.module, m)?;

@@ -3215,6 +3215,7 @@ fn lower_bounded<K>(
             merged,
             fence_words,
             held,
+            ..
         },
         entry_weight,
         own_pixel,

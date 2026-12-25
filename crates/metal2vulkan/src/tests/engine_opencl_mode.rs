@@ -1276,3 +1276,33 @@ fn an_opencl_mode_kernel_takes_arguments_past_metals_buffer_table() {
     plain.open_cl_mode_enabled = false;
     assert!(past(&plain));
 }
+
+/// A kernel that reads 200 buffers in turn loads each one's address and limit from the parameter
+/// block where it reads the buffer, not all at its top, where a driver would hold them in
+/// registers it does not have.
+#[test]
+fn a_kernel_of_many_buffers_loads_each_address_where_it_reads_the_buffer() {
+    use metal2vulkan_devtools::opencl_arguments::fold_module;
+    for stem in ["lavapipe", "amd-780m-radv", "nvidia-rtx50-linux"] {
+        let f = function(&fold_module(200, false), "__entry_many");
+        let d = descriptor(StageSource::Function(f), true);
+        let made = (device(stem).compile_compute_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|error| panic!("{stem}: {error}"));
+        let insts = crate::pipeline::testing::spirv_insts(&made.stage.spirv);
+        let load = crate::spv::Op::Load as u32;
+        // A line of the block is a load aligned to 16; a word of a buffer, one aligned to 4.
+        let mut held = 0i32;
+        let mut most = 0;
+        let mut lines = 0;
+        for inst in insts.iter().filter(|inst| inst[0] & 0xFFFF == load) {
+            match inst.get(5) {
+                Some(16) => (held, lines) = (held + 1, lines + 1),
+                Some(4) => held -= 1,
+                _ => {}
+            }
+            most = most.max(held);
+        }
+        assert!(lines >= 169, "{stem}: {lines} lines of the block");
+        assert!(most <= 34, "{stem}: {most} lines loaded ahead of the reads");
+    }
+}

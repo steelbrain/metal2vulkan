@@ -627,10 +627,14 @@ fn typed_module_of(
     let widest = crate::lower::simd::WidestPin::Weighed;
     let uniform = crate::lower::stage_io::uniform_varyings(&spec, inputs, m)?;
     let plan = crate::lower::select::select(&spec, &memory, p, (inputs, &uniform, widest), m)?;
-    let crate::lower::emit::Emitted { mut module, .. } =
-        crate::lower::emit::emit_module(&spec, &plan, m)?;
+    let crate::lower::emit::Emitted {
+        mut module,
+        block_lines,
+        ..
+    } = crate::lower::emit::emit_module(&spec, &plan, m)?;
     crate::spirv::roll::roll_entry(&mut module, m)?;
     crate::spirv::hoist::hoist_uniform_loads(&mut module, m)?;
+    crate::spirv::sink::sink_block_loads(&mut module, &block_lines, m)?;
     crate::spirv::carry::end_dead_carries(&mut module, m)?;
     module.rederive()?;
     crate::spirv::verify::verify(&module, p, m)?;

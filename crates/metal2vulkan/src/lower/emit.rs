@@ -1594,6 +1594,9 @@ pub struct Emitted {
     /// The places of the module's adds to the device's fence word, which no Metal memory holds:
     /// they are no writes of the function's (`spirv::requirements::writes_memory`).
     pub fence_words: Vec<SValue>,
+    /// The loads of the function's parameter block in its first block
+    /// (`access::table::read_line`), which [`spirv::sink`](crate::spirv::sink) moves.
+    pub block_lines: Vec<SValue>,
     /// The ledger bytes charged for the module as its builder grew: they go when serialization
     /// consumes it.
     pub held: usize,
@@ -1688,6 +1691,12 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
             .chain(&wrapper.fence_words)
             .copied()
             .collect();
+        let block_lines = (em.cx.memo.iter())
+            .filter(|(key, _, at)| {
+                matches!(key, Invariant::BlockLine(_)) && em.cx.entry_block == Some(*at)
+            })
+            .map(|&(_, line, _)| line)
+            .collect();
         held.charge_to(mb.footprint(), m)?;
         // The entry-wrapper hook: a raster order group's body runs inside the interlock
         // critical section of a new entry function, and the body of a function looping over its
@@ -1717,6 +1726,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
             module,
             merged,
             fence_words,
+            block_lines,
             held: held.charged(),
         };
         Ok((emitted, offers))
