@@ -28,7 +28,7 @@
 //!   where every invocation of the quad runs, the function's first block before any instruction
 //!   of the body, at the same operand: a device's `InterpolateAtSample` and `InterpolateAtOffset`
 //!   may read the quad's other invocations, and RADV's are not the input's where some have left
-//!   (`Feature::DivergentInterpolation`). A constant sample or offset is read there and its value
+//!   (`lower::stage_io`). A constant sample or offset is read there and its value
 //!   held (`FragmentStrategy::Hoisted`); at a run-time sample index the interpolant is read there
 //!   at every sample of the pipeline into an array, whose element `index & (n - 1)` the site takes
 //!   (`FragmentStrategy::AtEverySample`). Every invocation pays those reads, whether or not it
@@ -36,9 +36,10 @@
 //!   run-time index. The whole body of a function that loops over its covered samples
 //!   (`super::coverage`) is such a place, the helper invocations of a partly covered quad having
 //!   left the loop: its read at a sample, run-time or constant, takes that array, which the entry
-//!   fills before the loop. Refused, `Feature::DivergentInterpolation`: such a read at a run-time
-//!   offset, at a run-time index of an interpolant that is not a whole variable, or, in a function
-//!   that loops, at any offset or at any sample of such an interpolant. A read in the first block before any discard is made where it
+//!   fills before the loop. At a run-time offset, and in a function that loops at any, the entry
+//!   reads the interpolant's plane there instead and the site evaluates it at the offset
+//!   (`stage_io::InterpolantAt::Plane`), which is the interpolation itself: no range, no grid and
+//!   no first-order answer. A read in the first block before any discard is made where it
 //!   stands. The block that holds the reads made at the entry ends in an `OpBranch` to a new block,
 //!   where the body starts (`fragment::end_entry`): AMD's LLPC sinks a read into the one block
 //!   that uses it where that block follows the read's block alone, and AMDVLK 2025.Q2.1's reads
@@ -54,7 +55,8 @@ use crate::air::ir::{Callee, InstId, InstKind, Value};
 use crate::device::requirements::VkProperty;
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::lower::select::SelectCx;
-use crate::lower::stage_io::{InterpolantAt, InterpolantRead, Place, Source};
+use crate::lower::stage_io;
+use crate::lower::stage_io::{InterpolantAt, InterpolantRead, Source};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::Stage;
 
@@ -86,24 +88,18 @@ pub(super) fn select(
         .find(|p| p.param == param)
         .map(|p| p.source);
     let object = match planned {
-        Some(Source::Interpolant { link, .. }) => Some((link.object, link.place == Place::Whole)),
+        Some(Source::Interpolant { link, .. }) => Some(link.object),
         Some(Source::Absent(_)) => None,
         _ => return Err(cx.invariant("an interpolation function of no interpolant")),
     };
     // A read at a sample or an offset where some of the quad may have left: its operand decides
-    // its form, or its refusal (module docs).
+    // its form (module docs).
     let looped = cx.families.fragment.coverage.is_some_and(|c| c.looped);
     let divergent = matches!(i.at, InterpolateAt::Sample | InterpolateAt::Offset)
         && object.is_some()
         && (looped || quad_may_have_left(cx, at_inst));
     // Before a loop over the covered samples no operand of the body is known, a constant's neither.
     let held = !looped && matches!(args.get(1), Some(Value::Const(_)));
-    if divergent {
-        let whole = object.is_some_and(|(_, whole)| whole);
-        if !held && (i.at == InterpolateAt::Offset || !whole) {
-            return Err(Unsupported::not_implemented(Feature::DivergentInterpolation).into());
-        }
-    }
     let operand = |cx: &mut SelectCx<'_>| {
         let v = *args
             .get(1)
@@ -130,6 +126,11 @@ pub(super) fn select(
                 )
                 .into());
             }
+            if let (true, false, Some(object)) = (divergent, held, object) {
+                stage_io::read_plane(cx, object);
+                let at = InterpolantAt::Plane(offset);
+                return Ok(FragmentStrategy::Interpolate(InterpolantRead { param, at }));
+            }
             let limits = &cx.profile.fields().limits;
             let (min, max) = (
                 limits.min_interpolation_offset_bits,
@@ -146,7 +147,7 @@ pub(super) fn select(
             cx.families.fragment.hoisted.insert(at_inst, read);
             Ok(FragmentStrategy::Hoisted)
         }
-        (true, false, Some((object, _))) => {
+        (true, false, Some(object)) => {
             let n = super::coverage::most_samples(&cx.profile.fields().limits);
             cx.families.stage_io.every_sample.insert(object, n);
             if let Some(c) = cx.families.fragment.coverage.as_mut().filter(|c| c.looped) {

@@ -10,19 +10,19 @@
 //!   columns, so that in every quad of the draw some lanes have left or never read.
 //!
 //! The reference's texels are the values the draw's geometry gives (to a tolerance of the device's
-//! interpolation). Every divergent function's state is refused on every device,
-//! `Unsupported(DivergentInterpolation)`: on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6)
-//! those reads are not the input's. Where a device makes such a state, the test measures it: it
-//! draws the reference's value wherever it reads and what it leaves elsewhere, to the same
-//! tolerance.
+//! interpolation). Every divergent function draws the reference's value wherever it reads and what
+//! it leaves elsewhere, to the same tolerance: on the Radeon RX 7900 XTX (RADV NAVI31, Mesa
+//! 26.2.6) the driver's own reads there are not the input's, so the entry makes them.
+//!
+//! At an offset each column computes, the same flows read the same triangle, and one whose three
+//! vertices have three different `w`: the value is the geometry's with perspective.
 //!
 //! The same triangle over a target of one pixel, whose quad holds the covered invocation and three
 //! helpers, reads at each sample index of four and at the offset, one sample a pixel and four, in
 //! flow the whole quad runs and in control flow the helpers do not run: a loop over
 //! `[[sample_mask]]` (a helper's is empty) by its computed sample index, a branch on
 //! `simd_is_helper_thread()`, and after a `discard_fragment` that the helpers take. The whole
-//! quad's read is the geometry's value at its position; the others are refused, and measured the
-//! same way where made.
+//! quad's read is the geometry's value at its position, and so are the others.
 //!
 //! A function that reads `[[sample_mask]]` and `[[sample_id]]` loops over its covered samples, and
 //! the three helpers of that pixel leave the loop at once. Over the same one pixel, four samples, it
@@ -84,6 +84,39 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         "<float 2.500000e-01, float 2.500000e-01, float 2.500000e-01, float 2.500000e-01>";
     const ZERO: &str = "<4 x float> zeroinitializer";
 
+    /// The offset `%at` of the kind "computed", [`computed`]'s.
+    const COMPUTED: &str = "  %cx = extractelement <4 x float> %0, i64 0\n  %ci = fptosi float %cx to i32\n  %ch = lshr i32 %ci, 1\n  %cq = and i32 %ch, 3\n  %cf = uitofp i32 %cq to float\n  %co = fmul float %cf, 2.500000e-01\n  %at = insertelement <2 x float> <float 0.000000e+00, float 2.500000e-01>, float %co, i64 0\n";
+
+    /// Where the kind "computed" reads in column `x`, from the pixel's centre: a quarter of a
+    /// pixel further right every other column, four in turn from the pixel's left side.
+    fn computed(x: u32) -> (f32, f32) {
+        ((x / 2 % 4) as f32 * 0.25 - 0.5, -0.25)
+    }
+
+    /// A vertex function of a full-screen triangle of three colours whose vertices have `w` 1, 2
+    /// and 4 ([`TILT`]).
+    const TILTED: &str = r#"define { <4 x float>, <4 x float> } @tilted_vertex(i32 %vid) local_unnamed_addr #0 {
+  %one = icmp eq i32 %vid, 1
+  %two = icmp eq i32 %vid, 2
+  %p0 = select i1 %one, <4 x float> <float 6.000000e+00, float -2.000000e+00, float 0.000000e+00, float 2.000000e+00>, <4 x float> <float -1.000000e+00, float -1.000000e+00, float 0.000000e+00, float 1.000000e+00>
+  %p = select i1 %two, <4 x float> <float -4.000000e+00, float 1.200000e+01, float 0.000000e+00, float 4.000000e+00>, <4 x float> %p0
+  %c0 = select i1 %one, <4 x float> <float 0.000000e+00, float 1.000000e+00, float 0.000000e+00, float 1.000000e+00>, <4 x float> <float 1.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>
+  %c = select i1 %two, <4 x float> <float 0.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+00>, <4 x float> %c0
+  %a = insertvalue { <4 x float>, <4 x float> } undef, <4 x float> %p, 0
+  %b = insertvalue { <4 x float>, <4 x float> } %a, <4 x float> %c, 1
+  ret { <4 x float>, <4 x float> } %b
+}
+
+!air.vertex = !{!900}
+!900 = !{ptr @tilted_vertex, !901, !904}
+!901 = !{!902, !903}
+!902 = !{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}
+!903 = !{!"air.vertex_output", !"generated(5colorDv4_f)", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
+!904 = !{!905}
+!905 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}
+"#;
+    const TILT: [f32; 3] = [1.0, 2.0, 4.0];
+
     /// The column's parity test every function starts with: `%odd` is true in the odd columns.
     const PARITY: &str = "  %x = extractelement <4 x float> %0, i64 0\n  %xi = fptosi float %x to i32\n  %bit = and i32 %xi, 1\n  %odd = icmp ne i32 %bit, 0\n";
 
@@ -92,6 +125,10 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
             format!("tail call <4 x float> {what}(ptr addrspace(1) readonly captures(none) %1")
         };
         match kind {
+            "computed" => format!(
+                "{}, <2 x float> %at)",
+                call("@air.interpolate_offset_perspective.v4f32")
+            ),
             "offset" => format!(
                 "{}, {OFFSET})",
                 call("@air.interpolate_offset_perspective.v4f32")
@@ -104,9 +141,10 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     }
 
     /// The function `name` of the reads `kind` ("offset": the offset (0.25, 0.25); "sample": sample
-    /// 0) in `flow`, one sample a pixel.
+    /// 0; "computed": the offset [`computed`] gives the column) in `flow`, one sample a pixel.
     fn single(name: &str, kind: &str, flow: &str) -> String {
-        let r = |n: &str| format!("  %{n} = {}\n", read_at(kind, "0"));
+        let first = if kind == "computed" { COMPUTED } else { "" };
+        let r = |n: &str| format!("{first}  %{n} = {}\n", read_at(kind, "0"));
         let body = match flow {
             "uniform" => format!("{}  ret <4 x float> %v\n", r("v")),
             "branch" => format!(
@@ -237,7 +275,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     fn library() -> Library {
         let mut text = String::from(HEADER);
         let mut defined = Vec::new();
-        for kind in ["offset", "sample"] {
+        for kind in ["offset", "sample", "computed"] {
             for flow in ["uniform", "branch", "loop", "discard"] {
                 let name = format!("{kind}_{flow}");
                 text.push_str(&single(&name, kind, flow));
@@ -261,6 +299,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 defined.push((name, "!23"));
             }
         }
+        text.push_str(TILTED);
         text.push_str(COVERAGE);
         defined.push(("alone_coverage".to_string(), "!23"));
         for (name, index, _) in LOOPING {
@@ -291,21 +330,36 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     }
 
     /// The texels of a draw of `function` into a target `side` a side: a full-screen triangle of
-    /// three colours, one sample a pixel or four resolved; None where the state is refused,
-    /// `Unsupported(DivergentInterpolation)` ([`made`]).
+    /// three colours, one sample a pixel or four resolved.
     fn draw(
         name: &str,
         device: &Device,
-        (examples, fragments): (&Library, &Library),
+        libraries: (&Library, &Library),
         function: &str,
+        size: (u32, u32),
+    ) -> Vec<f32> {
+        draw_of(name, device, libraries, (function, false), size)
+    }
+
+    /// [`draw`], of the triangle whose vertices have three `w` where `tilted` ([`TILTED`]).
+    fn draw_of(
+        name: &str,
+        device: &Device,
+        (examples, fragments): (&Library, &Library),
+        (function, tilted): (&str, bool),
         (side, samples): (u32, u32),
-    ) -> Option<Vec<f32>> {
+    ) -> Vec<f32> {
         let mut d = descriptor(examples, "colored_fragment", PixelFormat::RGBA32Float);
         d.fragment = Some(StageSource::Function(crate::FunctionDescriptor::new(
             fragments.function(function).expect("the function"),
         )));
         d.raster_sample_count = samples;
-        let state = made(&format!("{name}: {function}"), device, &d)?;
+        if tilted {
+            d.vertex = StageSource::Function(crate::FunctionDescriptor::new(
+                fragments.function("tilted_vertex").expect("the function"),
+            ));
+        }
+        let state = made(&format!("{name}: {function}"), device, &d);
         if LOOPING.iter().any(|(looping, ..)| *looping == function) {
             assert!(
                 (state.precision_notes()).contains(&PrecisionNote::LoopedSampleOutputs),
@@ -366,14 +420,9 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         let row = 16 * side as usize;
         let image = row * side as usize;
         let bytes = texels_of(&resolved, 0, 0, image);
-        Some(
-            bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| f32::from_le_bytes(*b))
-                .collect(),
-        )
+        (bytes.as_chunks::<4>().0.iter())
+            .map(|b| f32::from_le_bytes(*b))
+            .collect()
     }
 
     /// The colour the geometry gives pixel `(x, y)` at `(dx, dy)` pixels from its centre (Metal's
@@ -421,136 +470,142 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
 
     const CLEARED: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
-    /// The draws of functions a device may refuse: each made one's wrong texels (`wrong`), each
-    /// refused one's name (`refused`), `Unsupported(DivergentInterpolation)`.
-    #[derive(Default)]
-    struct Measured {
-        wrong: Vec<String>,
-        refused: Vec<String>,
+    /// Fails with every wrong texel of `wrong`, each function's.
+    fn no_wrong(name: &str, wrong: &[String]) {
+        assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
     }
 
-    impl Measured {
-        /// `function`'s texels `got` against `want`, or its refusal where `got` is None.
-        fn take(
-            &mut self,
-            function: &str,
-            got: Option<Vec<f32>>,
-            want: impl Fn(u32, u32) -> [f32; 4],
-        ) {
-            match got {
-                Some(got) => self.wrong.extend(wrong_texels(function, &got, want)),
-                None => self.refused.push(function.to_string()),
-            }
-        }
-
-        /// The device's line, then its failure where a made state drew a wrong texel.
-        fn finish(self, name: &str, refusable: &[String]) {
-            println!(
-                "{name}: {} refused, Unsupported(DivergentInterpolation): {}",
-                self.refused.len(),
-                self.refused.join(", ")
-            );
-            for function in &self.refused {
-                assert!(refusable.contains(function), "{name}: {function} refused");
-            }
-            assert!(self.wrong.is_empty(), "{name}: {}", self.wrong.join("; "));
-        }
-    }
-
-    /// Interpolation at an offset and at sample 0 reads the geometry's value in flow the whole
-    /// quad runs, the reference. In a branch, in a loop and after a discard, where lanes of every
-    /// quad have left or never read, the state is refused, `Unsupported(DivergentInterpolation)`;
-    /// where a device makes it, it reads the reference's value.
-    #[test]
-    fn interpolation_reads_the_same_wherever_the_lane_is() {
-        let (examples, fragments) = (examples(), library());
-        each_device(|name, _, device| {
-            let both = (&examples, &fragments);
-            let mut measured = Measured::default();
-            let mut refusable = Vec::new();
-            for (kind, at) in [("offset", (-0.25, -0.25)), ("sample", (0.0, 0.0))] {
-                let function = format!("{kind}_uniform");
-                let reference = draw(name, &device, both, &function, (SIDE, 1))
-                    .unwrap_or_else(|| panic!("{name}: {function} refused"));
-                measured.take(&function, Some(reference.clone()), |x, y| {
-                    geometry(SIDE, x, y, at)
-                });
-                let value = |x, y| texel(&reference, x, y);
-                let odd = |x: u32| x % 2 == 1;
-                let function = format!("{kind}_branch");
-                let got = draw(name, &device, both, &function, (SIDE, 1));
-                measured.take(
-                    &function,
-                    got,
-                    |x, y| if odd(x) { value(x, y) } else { [0.0; 4] },
-                );
-                refusable.push(function);
-                let function = format!("{kind}_loop");
-                let got = draw(name, &device, both, &function, (SIDE, 1));
-                measured.take(&function, got, |x, y| {
-                    let k = 0.25 * (x % 4) as f32;
-                    value(x, y).map(|c| k * c)
-                });
-                refusable.push(function);
-                let function = format!("{kind}_discard");
-                let got = draw(name, &device, both, &function, (SIDE, 1));
-                measured.take(
-                    &function,
-                    got,
-                    |x, y| if odd(x) { CLEARED } else { value(x, y) },
-                );
-                refusable.push(function);
-            }
-            measured.finish(name, &refusable);
-        });
-    }
-
-    /// Interpolation at the four sample indices of a four-sample pixel, in a branch, in a loop with
-    /// a trip count of its own to each column, and after a discard, is refused,
-    /// `Unsupported(DivergentInterpolation)`; where a device makes it, it reads the reference's
-    /// value (every read made in the first block).
-    #[test]
-    fn interpolation_at_sample_indices_reads_the_same_wherever_the_lane_is() {
-        let (examples, fragments) = (examples(), library());
-        each_device(|name, _, device| {
-            let both = (&examples, &fragments);
-            let mut measured = Measured::default();
-            let first = |function: &str| {
-                draw(name, &device, both, function, (SIDE, 4))
-                    .unwrap_or_else(|| panic!("{name}: {function} refused"))
-            };
-            let reference = first("four_uniform");
-            let reference_loop = first("four_reference_loop");
-            let value = |x, y| texel(&reference, x, y);
-            let odd = |x: u32| x % 2 == 1;
-            let got = draw(name, &device, both, "four_branch", (SIDE, 4));
-            measured.take("four_branch", got, |x, y| {
+    /// The texels of `kind`'s functions in a branch, in a loop and after a discard, where lanes of
+    /// every quad have left or never read, that are not `value`'s where they read and what the
+    /// function leaves elsewhere.
+    fn wrong_flows(
+        kind: &str,
+        draw: impl Fn(&str) -> Vec<f32>,
+        value: impl Fn(u32, u32) -> [f32; 4],
+    ) -> Vec<String> {
+        let odd = |x: u32| x % 2 == 1;
+        let of = |flow: &str, want: &dyn Fn(u32, u32) -> [f32; 4]| {
+            let function = format!("{kind}_{flow}");
+            wrong_texels(&function, &draw(&function), want)
+        };
+        let quarters = |x: u32, y: u32| value(x, y).map(|c| 0.25 * (x % 4) as f32 * c);
+        [
+            of("branch", &|x, y| {
                 if odd(x) {
                     value(x, y)
                 } else {
                     [0.0; 4]
                 }
-            });
-            let got = draw(name, &device, both, "four_discard", (SIDE, 4));
-            measured.take("four_discard", got, |x, y| {
+            }),
+            of("loop", &quarters),
+            of("discard", &|x, y| {
                 if odd(x) {
                     CLEARED
                 } else {
                     value(x, y)
                 }
-            });
-            let got = draw(name, &device, both, "four_loop", (SIDE, 4));
-            measured.take("four_loop", got, |x, y| texel(&reference_loop, x, y));
-            let refusable = ["four_branch", "four_discard", "four_loop"].map(String::from);
-            measured.finish(name, &refusable);
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Interpolation at an offset, at one each column computes and at sample 0 reads the
+    /// geometry's value in flow the whole quad runs, the reference, and the reference's value in a
+    /// branch, in a loop and after a discard.
+    #[test]
+    fn interpolation_reads_the_same_wherever_the_lane_is() {
+        let (examples, fragments) = (examples(), library());
+        each_device(|name, _, device| {
+            let both = (&examples, &fragments);
+            let mut wrong = Vec::new();
+            for kind in ["offset", "computed", "sample"] {
+                let at = |x: u32| match kind {
+                    "offset" => (-0.25, -0.25),
+                    "computed" => computed(x),
+                    _ => (0.0, 0.0),
+                };
+                let draw = |function: &str| draw(name, &device, both, function, (SIDE, 1));
+                let function = format!("{kind}_uniform");
+                let reference = draw(&function);
+                let geometry = |x, y| geometry(SIDE, x, y, at(x));
+                wrong.extend(wrong_texels(&function, &reference, geometry));
+                wrong.extend(wrong_flows(kind, draw, |x, y| texel(&reference, x, y)));
+            }
+            no_wrong(name, &wrong);
+        });
+    }
+
+    /// Over a triangle whose vertices have three `w`, one sample a pixel and four, an offset each
+    /// column computes, read in a branch, in a loop and after a discard, reads the geometry's value
+    /// there with perspective: the weighted sum of the vertices' colours, each over its `w`, over
+    /// that of the `w`s' reciprocals.
+    #[test]
+    fn a_computed_offset_past_a_branch_reads_the_geometry_with_perspective() {
+        let (examples, fragments) = (examples(), library());
+        each_device(|name, _, device| {
+            let mut wrong = Vec::new();
+            for samples in [1, 4] {
+                let draw = |function: &str| {
+                    let both = (&examples, &fragments);
+                    draw_of(name, &device, both, (function, true), (SIDE, samples))
+                };
+                wrong.extend(wrong_flows("computed", draw, |x, y| {
+                    let [a, b, c, _] = geometry(SIDE, x, y, computed(x));
+                    let parts = [a / TILT[0], b / TILT[1], c / TILT[2]];
+                    let sum: f32 = parts.iter().sum();
+                    [parts[0] / sum, parts[1] / sum, parts[2] / sum, 1.0]
+                }));
+            }
+            no_wrong(name, &wrong);
+        });
+    }
+
+    /// Interpolation at the four sample indices of a four-sample pixel, in a branch, in a loop with
+    /// a trip count of its own to each column, and after a discard, reads the reference's value
+    /// (every read made in the first block).
+    #[test]
+    fn interpolation_at_sample_indices_reads_the_same_wherever_the_lane_is() {
+        let (examples, fragments) = (examples(), library());
+        each_device(|name, _, device| {
+            let draw =
+                |function: &str| draw(name, &device, (&examples, &fragments), function, (SIDE, 4));
+            let reference = draw("four_uniform");
+            let reference_loop = draw("four_reference_loop");
+            let value = |x, y| texel(&reference, x, y);
+            let odd = |x: u32| x % 2 == 1;
+            let of = |function: &str, want: &dyn Fn(u32, u32) -> [f32; 4]| {
+                wrong_texels(function, &draw(function), want)
+            };
+            let wrong: Vec<String> = [
+                of("four_branch", &|x, y| {
+                    if odd(x) {
+                        value(x, y)
+                    } else {
+                        [0.0; 4]
+                    }
+                }),
+                of("four_discard", &|x, y| {
+                    if odd(x) {
+                        CLEARED
+                    } else {
+                        value(x, y)
+                    }
+                }),
+                of("four_loop", &|x, y| texel(&reference_loop, x, y)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            no_wrong(name, &wrong);
         });
     }
 
     /// In a target of one pixel, whose quad holds the covered invocation and three helpers, a read
     /// at each sample index and at the offset, one sample a pixel and four, in flow the whole quad
-    /// runs is the geometry's value at its position. In a loop over the sample mask, in a branch
-    /// the helpers skip and after a discard they take, the state is refused,
-    /// `Unsupported(DivergentInterpolation)`; where a device makes it, it reads the same. A control
+    /// runs is the geometry's value at its position, and so it is in a loop over the sample mask, in
+    /// a branch the helpers skip and after a discard they take. A control
     /// reads the sample mask's bits, which the mask loop takes as the pixel's coverage: where they
     /// are not the sample count, the device is named and its mask loop is not measured. A device's
     /// every wrong read is named, with its value, before the test fails.
@@ -559,14 +614,12 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         let (examples, fragments) = (examples(), library());
         each_device(|name, _, device| {
             let both = (&examples, &fragments);
-            let mut measured = Measured::default();
-            let mut refusable = Vec::new();
+            let mut wrong = Vec::new();
             let mut reads = 0;
             for samples in [1, 4] {
                 let n = samples as f32;
-                let got = draw(name, &device, both, "alone_coverage", (1, samples))
-                    .map(|texels| texel(&texels, 0, 0))
-                    .unwrap_or_else(|| panic!("{name}: alone_coverage refused"));
+                let got = draw(name, &device, both, "alone_coverage", (1, samples));
+                let got = texel(&got, 0, 0);
                 // The mask loop reads only where the mask is the pixel's coverage, as Metal's is;
                 // a device whose invocation sees less is named, and its mask loop not measured
                 // (lavapipe's clipper draws the full-screen triangle as a fan whose seam crosses
@@ -603,23 +656,15 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                         let got = draw(name, &device, both, &function, (1, samples));
                         let what = format!("{function} at {samples} samples");
                         reads += 1;
-                        match got.map(|texels| texel(&texels, 0, 0)) {
-                            Some(got) if !close(got, want) => measured
-                                .wrong
-                                .push(format!("{what}: {got:?}, want {want:?}")),
-                            Some(_) => {}
-                            None => measured.refused.push(what.clone()),
-                        }
-                        if flow != "whole" {
-                            refusable.push(what);
-                        } else if measured.refused.last() == Some(&what) {
-                            panic!("{name}: {what} refused");
+                        let got = texel(&got, 0, 0);
+                        if !close(got, want) {
+                            wrong.push(format!("{what}: {got:?}, want {want:?}"));
                         }
                     }
                 }
             }
             assert_eq!(reads, 28, "{name}");
-            measured.finish(name, &refusable);
+            no_wrong(name, &wrong);
         });
     }
 
@@ -633,8 +678,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         each_device(|name, _, device| {
             let mut wrong = Vec::new();
             for (function, _, at) in LOOPING {
-                let texels = draw(name, &device, (&examples, &fragments), function, (1, 4))
-                    .unwrap_or_else(|| panic!("{name}: {function} refused"));
+                let texels = draw(name, &device, (&examples, &fragments), function, (1, 4));
                 let (got, want) = (texel(&texels, 0, 0), geometry(1, 0, 0, at));
                 println!("{name}: {function}: {got:?}, want {want:?}");
                 if !close(got, want) {

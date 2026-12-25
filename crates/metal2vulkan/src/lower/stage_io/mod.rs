@@ -421,6 +421,12 @@ pub struct StageIoPlan {
     /// ([`read_interpolants_at_every_sample`]), and each such read takes its element
     /// ([`interpolate_at_every_sample`]).
     pub every_sample: BTreeMap<usize, u32>,
+    /// By object, the interpolants a fragment function reads at an offset where some of the quad
+    /// may have left ([`InterpolantAt::Plane`]), and whether each is interpolated with
+    /// perspective: the entry reads their planes ([`read_planes`]).
+    pub planes: BTreeMap<usize, bool>,
+    /// The `FragCoord` input's object, whose `w` is the divisor of `planes`' perspective ones.
+    pub plane_coord: Option<usize>,
     /// The `IoRole::PrimitiveId` varying's object, to which a post-tessellation vertex function
     /// compiled under `LoweringInputs::primitive_id_varying` writes the patch's position in its
     /// draw at each return ([`store_primitive_id`]).
@@ -488,6 +494,11 @@ pub struct Declared {
     /// run-time sample index where some of the quad may have left is read into at the entry
     /// ([`read_interpolants_at_every_sample`]).
     pub at_samples: BTreeMap<usize, GlobalId>,
+    /// By object, the `Private` array of three an interpolant's plane is read into at the entry
+    /// ([`read_planes`]).
+    pub planes: BTreeMap<usize, GlobalId>,
+    /// The `Private` array of three `f32`s the plane of `1 / w` is read into there.
+    pub plane_w: Option<GlobalId>,
 }
 
 /// Plan the entry's stage interface: its outputs and execution modes. A kernel has none (and a
@@ -1324,6 +1335,10 @@ pub enum InterpolantAt {
     /// `f32`'s bits; a NaN to `min`), as Vulkan requires
     /// (`PrecisionNote::DeviceInterpolationOffset`).
     Offset { offset: ValueId, min: u32, max: u32 },
+    /// `interpolate_at_offset(offset)` where some of the quad may have left: the interpolant's
+    /// plane, which the entry read where every invocation of the quad runs ([`read_planes`]),
+    /// evaluated at `offset`, moved to the pixel's center ([`CENTER_ORIGIN`]).
+    Plane(ValueId),
 }
 
 /// Metal's offset origin in the coordinates of `InterpolateAtOffset` on a device that reads from
@@ -1335,6 +1350,13 @@ const CENTER_ORIGIN: f32 = 0.5;
 pub struct InterpolantRead {
     pub param: u32,
     pub at: InterpolantAt,
+}
+
+impl InterpolantRead {
+    /// Whether it evaluates the plane the entry read ([`InterpolantAt::Plane`]).
+    pub(crate) fn on_plane(&self) -> bool {
+        matches!(self.at, InterpolantAt::Plane(_))
+    }
 }
 
 /// The zero of form `form` an absent `what` reads ([`Source::Absent`]).
@@ -1410,8 +1432,168 @@ pub fn interpolate(
             let p = pointer(cx, fb, &link)?;
             fb.glsl(GlslOp::InterpolateAtOffset, &[p, v])?
         }
+        InterpolantAt::Plane(offset) => {
+            let o = cx.operand(fb, offset)?;
+            let origin = ops::splat(fb, f32x2, u64::from(CENTER_ORIGIN.to_bits()))?;
+            let moved = fb.binary(BinOp::FSub, o, origin)?;
+            on_plane(cx, fb, link.object, moved)?
+        }
     };
     to_lowered(cx, fb, &link, x)
+}
+
+/// Plan the read of interpolant `object`'s plane at the entry ([`StageIoPlan::planes`]).
+pub(crate) fn read_plane(cx: &mut SelectCx<'_>, object: usize) {
+    use crate::spirv::ir::Interpolation;
+    let perspective = matches!(
+        cx.families.stage_io.objects.get(object),
+        Some(IoObject::User { deco, .. }) if deco.interpolation != Interpolation::NoPerspective
+    );
+    if perspective && cx.families.stage_io.plane_coord.is_none() {
+        cx.families.stage_io.plane_coord = Some(frag_coord(cx));
+    }
+    cx.families.stage_io.planes.insert(object, perspective);
+}
+
+/// The `Private` variable of a plane of values of type `ty`: at the pixel's center, and its
+/// steps a pixel to the right and a pixel down.
+fn plane_of(mb: &mut ModuleBuilder, ty: TypeId) -> BResult<GlobalId> {
+    let u32_ = mb.uint_ty(32)?;
+    let len = mb.scalar_const(u32_, 3)?;
+    let array = mb.ty(SType::Array {
+        elem: ty,
+        len,
+        stride: None,
+    })?;
+    mb.plain_global(StorageClass::Private, array, None)
+}
+
+/// The variable of a plane the plan reads and no declaration holds.
+fn undeclared() -> crate::spirv::error::BuildError {
+    use crate::spirv::error::{BuildError, Dangling};
+    BuildError::Dangling(Dangling::Value(SValue::new(u32::MAX)))
+}
+
+/// `x`, an `f32`, in each lane of a value of `like`'s type.
+fn widened(fb: &mut FunctionBuilder<'_>, x: SValue, like: SValue) -> BResult<SValue> {
+    let ty = fb.value_ty(like)?;
+    let lanes = match fb.module().types().get(ty)? {
+        SType::Vector { len, .. } => usize::from(*len),
+        _ => return Ok(x),
+    };
+    fb.composite_construct(ty, &vec![x; lanes])
+}
+
+/// Read the plane of each interpolant a fragment function reads at an offset where some of the
+/// quad may have left ([`StageIoPlan::planes`]) into its variable ([`Declared::planes`]), where
+/// every invocation of the quad runs. An interpolant without perspective is linear in the
+/// window: its value at the pixel's center and its derivatives there are its plane. One with
+/// perspective is the quotient of two that are, its product with `1 / w` and `1 / w`, which
+/// `FragCoord.w` is at the location the invocation shades: the product's plane is kept in the
+/// interpolant's variable, and `1 / w`'s, moved to the center, in [`Declared::plane_w`].
+pub(crate) fn read_planes(
+    fb: &mut FunctionBuilder<'_>,
+    sp: &StageIoPlan,
+    d: &Declared,
+) -> BResult<()> {
+    use crate::spirv::ir::{DerivOp, GlslOp};
+    if sp.planes.is_empty() {
+        return Ok(());
+    }
+    let f32x2 = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 2,
+    };
+    let variable = |fb: &mut FunctionBuilder<'_>, object: usize| {
+        let g = d.globals.get(object).copied().ok_or_else(undeclared)?;
+        fb.module().global_value(g)
+    };
+    let keep = |fb: &mut FunctionBuilder<'_>, into: Option<GlobalId>, parts: [SValue; 3]| {
+        let base = fb.module().global_value(into.ok_or_else(undeclared)?)?;
+        for (k, part) in (0..).zip(parts) {
+            let at = fb.u32_value(k)?;
+            let place = fb.access_chain(base, &[at])?;
+            fb.store(place, part, MemAccess::default())?;
+        }
+        Ok::<(), crate::spirv::error::BuildError>(())
+    };
+    let w = match sp.plane_coord {
+        None => None,
+        Some(object) => {
+            let coord = variable(fb, object)?;
+            let coord = fb.load(coord, MemAccess::default())?;
+            let w = fb.composite_extract(coord, &[3])?;
+            let dx = fb.derivative(DerivOp::DPdx, w)?;
+            let dy = fb.derivative(DerivOp::DPdy, w)?;
+            let at = fb.vector_shuffle(coord, coord, &[0, 1])?;
+            let at = fb.glsl(GlslOp::Fract, &[at])?;
+            let half = ops::splat(fb, f32x2, u64::from(CENTER_ORIGIN.to_bits()))?;
+            let back = fb.binary(BinOp::FSub, half, at)?;
+            let w = stepped(fb, [w, dx, dy], back)?;
+            keep(fb, d.plane_w, [w, dx, dy])?;
+            Some(w)
+        }
+    };
+    let center = ops::splat(fb, f32x2, 0)?;
+    for (&object, &perspective) in &sp.planes {
+        let p = variable(fb, object)?;
+        let x = fb.glsl(GlslOp::InterpolateAtOffset, &[p, center])?;
+        let x = match (perspective, w) {
+            (false, _) => x,
+            (true, Some(w)) => {
+                let w = widened(fb, w, x)?;
+                fb.binary(BinOp::FMul, x, w)?
+            }
+            (true, None) => return Err(undeclared()),
+        };
+        let dx = fb.derivative(DerivOp::DPdx, x)?;
+        let dy = fb.derivative(DerivOp::DPdy, x)?;
+        keep(fb, d.planes.get(&object).copied(), [x, dx, dy])?;
+    }
+    Ok(())
+}
+
+/// The value of a plane (at a location, and its steps a pixel right and a pixel down) `by` pixels
+/// from there.
+fn stepped(fb: &mut FunctionBuilder<'_>, [x, dx, dy]: [SValue; 3], by: SValue) -> BResult<SValue> {
+    let mut sum = x;
+    for (axis, step) in (0..).zip([dx, dy]) {
+        let along = fb.composite_extract(by, &[axis])?;
+        let along = widened(fb, along, step)?;
+        let moved = fb.binary(BinOp::FMul, step, along)?;
+        sum = fb.binary(BinOp::FAdd, sum, moved)?;
+    }
+    Ok(sum)
+}
+
+/// Interpolant `object` `by` pixels from the pixel's center: its plane there, over that of
+/// `1 / w` with perspective ([`read_planes`]).
+fn on_plane(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    object: usize,
+    by: SValue,
+) -> BResult<SValue> {
+    let at = |fb: &mut FunctionBuilder<'_>, plane: Option<GlobalId>| {
+        let base = fb.module().global_value(plane.ok_or_else(undeclared)?)?;
+        let mut part = |k| {
+            let k = fb.u32_value(k)?;
+            let place = fb.access_chain(base, &[k])?;
+            fb.load(place, MemAccess::default())
+        };
+        let parts = [part(0)?, part(1)?, part(2)?];
+        stepped(fb, parts, by)
+    };
+    let d = &cx.decl.families.stage_io;
+    let x = at(fb, d.planes.get(&object).copied())?;
+    match cx.plan.families.stage_io.planes.get(&object) {
+        Some(false) => Ok(x),
+        _ => {
+            let w = at(fb, d.plane_w)?;
+            let w = widened(fb, w, x)?;
+            fb.binary(BinOp::FDiv, x, w)
+        }
+    }
 }
 
 /// The sample of the pass of the loop over the covered samples: the fragment family's
@@ -2410,6 +2592,10 @@ pub fn declare(
 ) -> BResult<Declared> {
     let sp = &plan.families.stage_io;
     let mut d = Declared::default();
+    if sp.plane_coord.is_some() {
+        let f32_ = mb.f32_ty()?;
+        d.plane_w = Some(plane_of(mb, f32_)?);
+    }
     // The sample-qualified varyings a looping entry reads at every sample before the loop, and
     // how many samples.
     let before_loop = plan
@@ -2457,6 +2643,9 @@ pub fn declare(
                     })?;
                     d.at_samples
                         .insert(i, mb.plain_global(StorageClass::Private, array, None)?);
+                }
+                if sp.planes.contains_key(&i) {
+                    d.planes.insert(i, plane_of(mb, ty)?);
                 }
                 let g = mb.io(key.clone(), *dir, ty, *deco)?;
                 // An input of a key the mesh function writes per primitive.

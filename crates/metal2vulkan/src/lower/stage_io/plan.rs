@@ -532,8 +532,7 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
 /// `air.interpolate_*` call, all of one result type. Any other use (a `select` or `phi` choosing
 /// the interpolant at run time, a store, a call, another operand) is not lowered
 /// (`Feature::PullModelInterpolation`). Where a read at a sample or an offset lies, and so whether
-/// it is made at the entry or refused (`Feature::DivergentInterpolation`), is the fragment
-/// family's (`lower::fragment`'s `interpolate`).
+/// it is made at the entry, is the fragment family's (`lower::fragment`'s `interpolate`).
 pub(super) fn interpolant_reads(
     cx: &SelectCx<'_>,
     param: u32,

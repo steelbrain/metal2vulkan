@@ -4,14 +4,15 @@
 //! The owned fixture `fragment_interpolate_in_branch_and_loop` reads `interpolate_at_offset` at a
 //! constant offset in a branch and `interpolate_at_sample` at sample 0 in a loop whose trip count
 //! is the invocation's own, where some of the quad's invocations are elsewhere. RADV's
-//! `InterpolateAtOffset` and `InterpolateAtSample` read values that are not the input's there
-//! (`Feature::DivergentInterpolation`), so each read is made at the entry, where every invocation
+//! `InterpolateAtOffset` and `InterpolateAtSample` read values that are not the input's there, so
+//! each read is made at the entry, where every invocation
 //! of the quad runs, and the site takes its value (`lower::fragment`'s `interpolate`): the module's
 //! every interpolation instruction lies in a function's first block.
 //!
 //! Functions this test writes read an interpolant where some of the quad may have left: in a
 //! branch on a value the function loads, in a branch the helpers skip, after a `discard_fragment`
-//! that some invocations take, and at a run-time sample index in a branch. In each, every read's
+//! that some invocations take, and at a run-time sample index and a run-time offset in a branch. In
+//! each, every read's
 //! block ends in an `OpBranch` to a block that does not use the read, so no read shares a block
 //! with a conditional branch and no block that uses a read follows the read's block alone. AMD's
 //! LLPC (AMDVLK 2025.Q2.1) records an interpolant read as a non-convergent call and runs
@@ -40,7 +41,7 @@ fn an_interpolant_read_in_a_branch_and_a_loop_is_made_in_the_first_block_on_ever
         let a = compile(&bc, "interpolate_in_branch_and_loop", p)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
         let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let (first, later) = interpolations_by_block(&words);
+        let (first, later) = interpolations(&words, false);
         assert_eq!(
             (first, later),
             (2, 0),
@@ -50,9 +51,9 @@ fn an_interpolant_read_in_a_branch_and_a_loop_is_made_in_the_first_block_on_ever
     assert!(profiles.len() > 10, "{} profiles", profiles.len());
 }
 
-/// The `InterpolateAtSample` and `InterpolateAtOffset` instructions of `words` in the first block
-/// of a function, and in any later block.
-fn interpolations_by_block(words: &[u32]) -> (usize, usize) {
+/// The `InterpolateAtSample` and `InterpolateAtOffset` instructions of `words`, or with
+/// `offsets` the latter alone, in the first block of a function, and in any later block.
+pub(super) fn interpolations(words: &[u32], offsets: bool) -> (usize, usize) {
     let (mut first, mut later) = (0, 0);
     let mut labels = 0;
     let mut at = 5;
@@ -64,7 +65,7 @@ fn interpolations_by_block(words: &[u32]) -> (usize, usize) {
             labels += 1;
         } else if op == Op::ExtInst as u32 && count >= 5 {
             let inst = words[at + 4];
-            if inst == GlslStd450Op::InterpolateAtSample as u32
+            if (inst == GlslStd450Op::InterpolateAtSample as u32 && !offsets)
                 || inst == GlslStd450Op::InterpolateAtOffset as u32
             {
                 match labels {
@@ -109,9 +110,9 @@ const JOIN: &str = "  br label %done\n\ndone:\n  %r = phi <4 x float> [ %v, %rea
 
 /// Each shape's name and its function's body and declarations: a read in a branch on `trips`, in
 /// a branch the helpers skip (`simd_is_helper_thread`), after a `discard_fragment` the odd values
-/// take, and at the run-time sample index `trips` in a branch (read at every sample of the
-/// pipeline).
-fn shapes() -> [(&'static str, String); 4] {
+/// take, at the run-time sample index `trips` in a branch (read at every sample of the pipeline),
+/// and at a run-time offset of `trips` there (the plane read, and evaluated at the site).
+fn shapes() -> [(&'static str, String); 5] {
     [
         (
             "branch",
@@ -128,6 +129,10 @@ fn shapes() -> [(&'static str, String); 4] {
         (
             "index",
             format!("{ODD}  br i1 %is_odd, label %read, label %done\n\nread:\n  %v = call <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1) %color, i32 %n)\n{JOIN}declare <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1), i32)\n"),
+        ),
+        (
+            "computed",
+            format!("{ODD}  br i1 %is_odd, label %read, label %done\n\nread:\n  %f = uitofp i32 %n to float\n  %o = insertelement <2 x float> <float 2.500000e-01, float 2.500000e-01>, float %f, i64 0\n  %v = call <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1) %color, <2 x float> %o)\n{JOIN}{OFFSET_DECL}"),
         ),
     ]
 }

@@ -30,6 +30,7 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::testing::description;
+use crate::spirv::testing::check_words_valid;
 
 const VERTEX: &str = "pm_place";
 
@@ -87,14 +88,14 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a
 /// branch to a discard), where some of the quad's invocations may have left, at a run-time offset
-/// (loaded from a buffer), is not lowered on any profile: `NotImplemented(DivergentInterpolation)`.
-/// Every profile refuses it so at one sample, and at four samples where it rasterizes four, so a
-/// profile that compiles it or refuses it otherwise fails the count.
+/// (loaded from a buffer), is lowered on every profile: at one sample, and at four samples where it
+/// rasterizes four. The module reads each interpolant at an offset in a function's first block
+/// alone, its plane's center, and the site evaluates the plane.
 #[test]
-fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
+fn an_offset_read_where_the_quad_may_have_left_evaluates_the_plane_the_entry_read() {
     let lib = library("pull_model_interpolants");
     let stems = stems();
-    let mut refused = [0; 2];
+    let mut made = [0; 2];
     for stem in &stems {
         let dev = Device::from_queries(description(stem).expect("description")).expect("device");
         for (at, samples) in [1, 4].into_iter().enumerate() {
@@ -105,23 +106,29 @@ fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
                 (PixelFormat::RGBA32Float, 2),
                 samples,
             );
-            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+            let pipeline = match dev.compile_render_pipeline(&d, &Budget::standard()) {
                 Err(Error::Unsupported(u)) if u.feature == Feature::RasterSampleCount => {
                     assert!(samples > 1, "{what}: {u:?}");
+                    continue;
                 }
-                Err(Error::Unsupported(u))
-                    if u.feature == Feature::DivergentInterpolation
-                        && u.needs == Needs::NotImplemented =>
-                {
-                    refused[at] += 1;
-                }
-                Err(e) => panic!("{what}: {e:?}"),
-                Ok(_) => panic!("{what}: compiled"),
+                result => result.unwrap_or_else(|e| panic!("{what}: {e:?}")),
+            };
+            let (mut first, mut later) = (0, 0);
+            for m in &pipeline.stages {
+                check_words_valid(&m.spirv, &pipeline.requirements, dev.profile())
+                    .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
+                let (f, l) = super::engine_interpolate_flow::interpolations(&m.spirv, false);
+                (first, later) = (first + f, later + l);
             }
+            assert!(
+                first > 0 && later == 0,
+                "{what}: {first} reads, {later} past the entry"
+            );
+            made[at] += 1;
         }
     }
-    assert_eq!(refused[0], stems.len(), "at one sample: {refused:?}");
-    assert!(refused[1] > 0, "at four samples: {refused:?}");
+    assert_eq!(made[0], stems.len(), "at one sample: {made:?}");
+    assert!(made[1] > 0, "at four samples: {made:?}");
 }
 
 /// A render pipeline's graphics state states whether its fragment module statically uses

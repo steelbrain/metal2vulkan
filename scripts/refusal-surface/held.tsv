@@ -46,7 +46,6 @@ feature	Barycentrics	lacks draw-facts-inputs
 feature	StencilExport	lacks stencil-outputs-of-samples
 feature	SampleRateShading	host	The runtime's floor requires `sampleRateShading`, and every test device interpolates at an offset from the pixel's centre
 feature	PullModelInterpolation	case drawn-pull-model-selected
-feature	DivergentInterpolation	case drawn-pull-model-interpolants
 feature	PixelCoverageAtSampleRate	case drawn-coverage-loop
 feature	InterfaceComponents	host ?
 feature	UnmatchedVarying	none

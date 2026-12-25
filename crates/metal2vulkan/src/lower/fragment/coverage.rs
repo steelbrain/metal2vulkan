@@ -310,6 +310,8 @@ pub(super) fn wrap(
     // Where the driver's interpolation needs the whole quad, the sample-qualified varyings at
     // every sample, before the quad's helpers leave the loop.
     crate::lower::stage_io::read_at_every_sample(&mut fb, plan, decl)?;
+    // And the planes of the interpolants it reads at an offset.
+    crate::lower::stage_io::read_planes(&mut fb, &plan.families.stage_io, &decl.stage_io)?;
     let kept = match super::sample_mask_output(plan) {
         Some(i) => Some(decl.stage_io.globals.get(i).copied().ok_or_else(|| {
             invariant("a looping fragment function's sample mask output without its variable")

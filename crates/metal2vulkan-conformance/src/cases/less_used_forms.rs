@@ -53,7 +53,10 @@ pub fn all() -> Vec<Scene> {
             "private-array-past-the-floor-counted-in-a-buffer",
             counted_in_a_buffer,
         ),
-        Scene::new("offsets-read-from-a-buffer-past-a-branch", offsets),
+        Scene::new("offsets-read-from-a-buffer-past-a-branch", offsets).announcing(&[
+            Degradation::DeviceInterpolation,
+            Degradation::ExtrapolatedInterpolation,
+        ]),
     ]
 }
 

@@ -845,8 +845,8 @@ declare <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1), 
 /// A looping function's interpolant read at a sample, a run-time or a constant one, in its first
 /// block, which runs inside the loop, where the helper invocations of a partly covered quad have
 /// left: it is read at every sample a pipeline of the device may have, by constant, before the
-/// loop, as a sample-qualified varying is. A read at an offset, whose operand is the body's, is
-/// refused (`Feature::DivergentInterpolation`).
+/// loop, as a sample-qualified varying is. One read at an offset, whose operand is the body's, has
+/// its plane read there: at the pixel's center, an offset of 0, and at no sample.
 #[test]
 fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
     use crate::pipeline::testing::{compile_with, link_and_validate, llvm_assemble_text};
@@ -856,7 +856,7 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
     let at_offset = "  %v = call <4 x float> @air.interpolate_offset_perspective.v4f32(ptr addrspace(1) %color, <2 x float> <float 2.500000e-01, float 2.500000e-01>)\n";
     let mut inputs = LoweringInputs::new();
     inputs.multisampled = true;
-    for (what, read, made) in [
+    for (what, read, sampled) in [
         ("run-time", at_sample("%sample"), true),
         ("constant", at_sample("1"), true),
         ("offset", at_offset.to_owned(), false),
@@ -867,20 +867,20 @@ fn a_looping_function_reads_its_interpolant_at_every_sample_before_the_loop() {
             let what = format!("{what} on {stem}");
             let a = match compile_with(&bc, "looped", &p, &inputs) {
                 Ok(a) => a,
-                Err(Error::Unsupported(u)) => {
-                    let divergent = u.feature == Feature::DivergentInterpolation;
-                    assert!(!(made && divergent), "{what}: {u:?}");
-                    checked += usize::from(divergent);
-                    continue;
-                }
+                Err(Error::Unsupported(_)) => continue,
                 Err(e) => panic!("{what}: {e}"),
             };
-            assert!(made, "{what}: made inside the loop");
             let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             assert!(shape(&words).loops, "{what}: no loop");
             let reads = interpolated_samples(&words);
             let every: Vec<Option<u32>> = (0..reads.len() as u32).map(Some).collect();
-            assert!(reads.len() >= 4, "{what}: {reads:?}");
+            assert_eq!(reads.len() >= 4, sampled, "{what}: {reads:?}");
+            let planes = super::engine_interpolate_flow::interpolations(&words, true);
+            assert_eq!(
+                planes,
+                (usize::from(!sampled), 0),
+                "{what}: the plane's read"
+            );
             assert_eq!(reads, every, "{what}");
             checked += 1;
         }

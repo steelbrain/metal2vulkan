@@ -144,6 +144,9 @@ impl FamilyStrategy for FragmentStrategy {
             // their constants.
             FragmentStrategy::SamplePosition(_) => 96,
             FragmentStrategy::IsHelperThread => 32,
+            // An offset's move, the plane's six parts, its value and its divisor there, and the
+            // entry's reads of them, charged once a site.
+            FragmentStrategy::Interpolate(read) if read.on_plane() => 192,
             // An offset's move and clamp, and their constants, or a sample's mask; the read is
             // the parameter's use (`stage_io`).
             FragmentStrategy::Interpolate(_) => 32,
@@ -515,7 +518,15 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         let x = crate::lower::stage_io::interpolate(cx, fb, &read)?;
         cx.hold(result, x);
     }
-    crate::lower::stage_io::read_interpolants_at_every_sample(cx, fb)
+    crate::lower::stage_io::read_interpolants_at_every_sample(cx, fb)?;
+    // A looping function's are read before the loop (`coverage::wrap`).
+    match loops(cx.plan) {
+        true => Ok(()),
+        false => {
+            let declared = &cx.decl.families.stage_io;
+            crate::lower::stage_io::read_planes(fb, &cx.plan.families.stage_io, declared)
+        }
+    }
 }
 
 /// After the entry hooks, where [`emit_entry`] made a read where some of the quad may have left:
@@ -527,8 +538,9 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
 /// the read's quad derivative sees invocations that have left. The boundary holds against that
 /// pass order, not by a rule of the spec, which lets these reads stand anywhere.
 pub fn end_entry(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    let sp = &cx.plan.families.stage_io;
     let reads = !cx.plan.families.fragment.hoisted.is_empty()
-        || !(cx.plan.families.stage_io.every_sample.is_empty() || loops(cx.plan));
+        || !(sp.every_sample.is_empty() && sp.planes.is_empty() || loops(cx.plan));
     if reads {
         fb.branch_to_new_block()
     } else {
