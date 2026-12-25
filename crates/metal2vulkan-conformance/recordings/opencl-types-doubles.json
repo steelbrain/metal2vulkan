@@ -1,0 +1,3200 @@
+{
+  "format": 1,
+  "case": "opencl-types-doubles",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "opencl-types-doubles.ll",
+      "entry": "__entry_many",
+      "source_sha256": "f2f8ac6ca76f399546abfd9d264fa2a8c9024a746122e885fa03b1c6a2690d45"
+    },
+    {
+      "fixture": "opencl-types-doubles.air.ll",
+      "entry": "__entry_many",
+      "source_sha256": "974dbd868f91bff46d7dfddc0bc64723d98e5e27f75a6911f24e74e4c05a4a55"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2f8ac6ca76f399546abfd9d264fa2a8c9024a746122e885fa03b1c6a2690d45"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "974dbd868f91bff46d7dfddc0bc64723d98e5e27f75a6911f24e74e4c05a4a55"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "bindings",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "count",
+                      "observed": {
+                        "value": {
+                          "uint": 15
+                        }
+                      }
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/3/a0",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a0"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 3
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 8
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 8
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 89
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 89
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/4/a1",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a1"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 4
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 16
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 16
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble2"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 90
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble2"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 90
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 16
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 16
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/5/a2",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a2"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 5
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble3"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 91
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble3"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 91
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/6/a3",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a3"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 6
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble4"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 92
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble4"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 92
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/7/a4",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a4"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 7
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 64
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 64
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble8"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 113
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble8"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 113
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/8/a5",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a5"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 8
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 128
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 128
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble16"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 114
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble16"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 114
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 128
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 128
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/9/a6",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a6"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 9
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 8
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 8
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 89
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 89
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/10/a7",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a7"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 10
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 16
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 16
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble2"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 90
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble2"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 90
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 16
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 16
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/11/a8",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a8"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 11
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble3"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 91
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble3"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 91
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/12/a9",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a9"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 12
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 32
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble4"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 92
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble4"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 92
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 32
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/13/a10",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a10"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 13
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 64
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 64
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble8"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 113
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble8"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 113
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/14/a11",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "a11"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 14
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 128
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 128
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeDouble16"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 114
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeDouble16"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 114
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 128
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 128
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/0/__global_offset_and_num_dims",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "__global_offset_and_num_dims"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 0
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 4
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 4
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeUInt"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 33
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeUInt"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 33
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/1/__printf_buffer",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "__printf_buffer"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadWrite"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 1
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 1
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 1
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 1
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeChar"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 45
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeChar"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 45
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadWrite"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 1
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 1
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 1
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "MTLBindingTypeBuffer/2/__image_order_data_type_table",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "__image_order_data_type_table"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "type",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingTypeBuffer"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "access",
+                          "observed": {
+                            "value": {
+                              "fields": {
+                                "name": {
+                                  "lines": [
+                                    "MTLBindingAccessReadOnly"
+                                  ]
+                                },
+                                "raw": {
+                                  "uint": 0
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "index",
+                          "observed": {
+                            "value": {
+                              "uint": 2
+                            }
+                          }
+                        },
+                        {
+                          "name": "used",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "argument",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "buffer",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "alignment",
+                              "observed": {
+                                "value": {
+                                  "uint": 4
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_size",
+                              "observed": {
+                                "value": {
+                                  "uint": 4
+                                }
+                              }
+                            },
+                            {
+                              "name": "data_type",
+                              "observed": {
+                                "value": {
+                                  "fields": {
+                                    "name": {
+                                      "lines": [
+                                        "MTLDataTypeUInt"
+                                      ]
+                                    },
+                                    "raw": {
+                                      "uint": 33
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "struct_type",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "None",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "pointer_type",
+                              "observed": {
+                                "value": "absent"
+                              },
+                              "children": [
+                                {
+                                  "name": "element_type",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLDataTypeUInt"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 33
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "access",
+                                  "observed": {
+                                    "value": {
+                                      "fields": {
+                                        "name": {
+                                          "lines": [
+                                            "MTLBindingAccessReadOnly"
+                                          ]
+                                        },
+                                        "raw": {
+                                          "uint": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "alignment",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "data_size",
+                                  "observed": {
+                                    "value": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element_is_argument_buffer",
+                                  "observed": {
+                                    "value": {
+                                      "bool": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "name": "element",
+                                  "observed": {
+                                    "value": {
+                                      "variant": {
+                                        "name": "Plain",
+                                        "payload": "absent"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

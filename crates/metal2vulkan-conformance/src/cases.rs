@@ -172,6 +172,7 @@ pub mod nearest_positions;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
 pub mod opencl_arguments;
+pub mod opencl_types;
 pub mod padded_blends;
 pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
@@ -340,6 +341,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(argument_encoder_crossings::all()),
         boxed(function_bindings::all()),
         boxed(opencl_arguments::all()),
+        boxed(opencl_types::all()),
         boxed(function_facts::all()),
         boxed(library_facts::all()),
         boxed(pipeline_facts::all()),

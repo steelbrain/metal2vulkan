@@ -1691,6 +1691,14 @@ impl Side for RtSide<'_> {
         self.library(source)
     }
 
+    fn open_cl_bindings(
+        &mut self,
+        library: Handle,
+        entry: &str,
+    ) -> Answer<Vec<crate::function_bindings::BindingFacts>> {
+        self.reflected_open_cl(library, entry)
+    }
+
     fn open_cl_dispatch(
         &mut self,
         library: Handle,

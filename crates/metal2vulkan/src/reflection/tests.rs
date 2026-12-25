@@ -44,6 +44,18 @@ fn the_type_grammar_names_metal_data_types() {
         ("ulong", Some(DataType::ULong)),
         // Matrices are float and half only; widths are 2 to 4.
         ("int2x2", None),
+        // OpenCL C's double and vectors of 8 and 16, by the raw values Metal answers.
+        ("double", DataType::try_from(89).ok()),
+        ("double3", DataType::try_from(91).ok()),
+        ("double16", DataType::try_from(114).ok()),
+        ("float8", DataType::try_from(93).ok()),
+        ("half16", DataType::try_from(96).ok()),
+        ("uint16", DataType::try_from(100).ok()),
+        ("bool8", None),
+        ("bfloat16", None),
+        ("float12", None),
+        ("float8x8", None),
+        ("void", None),
         ("float5", None),
         ("float1", None),
         ("ReflectionArgs", None),

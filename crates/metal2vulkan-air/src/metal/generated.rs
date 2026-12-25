@@ -102,6 +102,32 @@ metal_enum! {
         BFloat4 = 124, "MTLDataTypeBFloat4";
         DepthStencilState = 139, "MTLDataTypeDepthStencilState";
         Tensor = 140, "MTLDataTypeTensor";
+        Double = 89, "MTLDataTypeDouble";
+        Double2 = 90, "MTLDataTypeDouble2";
+        Double3 = 91, "MTLDataTypeDouble3";
+        Double4 = 92, "MTLDataTypeDouble4";
+        Float8 = 93, "MTLDataTypeFloat8";
+        Float16 = 94, "MTLDataTypeFloat16";
+        Half8 = 95, "MTLDataTypeHalf8";
+        Half16 = 96, "MTLDataTypeHalf16";
+        Int8 = 97, "MTLDataTypeInt8";
+        Int16 = 98, "MTLDataTypeInt16";
+        UInt8 = 99, "MTLDataTypeUInt8";
+        UInt16 = 100, "MTLDataTypeUInt16";
+        Short8 = 101, "MTLDataTypeShort8";
+        Short16 = 102, "MTLDataTypeShort16";
+        UShort8 = 103, "MTLDataTypeUShort8";
+        UShort16 = 104, "MTLDataTypeUShort16";
+        Char8 = 105, "MTLDataTypeChar8";
+        Char16 = 106, "MTLDataTypeChar16";
+        UChar8 = 107, "MTLDataTypeUChar8";
+        UChar16 = 108, "MTLDataTypeUChar16";
+        Long8 = 109, "MTLDataTypeLong8";
+        Long16 = 110, "MTLDataTypeLong16";
+        ULong8 = 111, "MTLDataTypeULong8";
+        ULong16 = 112, "MTLDataTypeULong16";
+        Double8 = 113, "MTLDataTypeDouble8";
+        Double16 = 114, "MTLDataTypeDouble16";
     }
     aliases {
     }

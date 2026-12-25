@@ -375,6 +375,45 @@ fn an_opencl_mode_pipeline_reflects_its_arguments_past_the_hidden_buffers() {
     );
 }
 
+/// A vector of 8 or 16, a `double` and a pointer to `void` reflect as Metal answers them on an M3 Max
+/// (macOS 27.0.1, the conformance crate's probe `opencl_kernel_forms.m`): the first by data types no
+/// header declares, the last of size 0, alignment 0 (4 of a `__constant` one) and data type 0.
+#[test]
+fn an_opencl_mode_pipeline_reflects_wide_double_and_untyped_arguments() {
+    use metal2vulkan_devtools::opencl_arguments::{arguments, module, retyped};
+    let types = [
+        ("float8", Some((32, 32))),
+        ("uchar16", Some((16, 16))),
+        ("double", Some((8, 8))),
+        ("double3", Some((32, 32))),
+        ("half16", Some((32, 32))),
+        ("void", None),
+        ("ulong16", Some((128, 128))),
+        ("void", None),
+    ];
+    let text = retyped(&module(&arguments(6, 2)), &types);
+    let k = function(&text, "__entry_many");
+    let answers: Vec<_> = (rows(&descriptor(StageSource::Function(k), true))
+        .iter()
+        .take(8))
+    .map(|(_, _, index, _, _, buffer)| {
+        let (size, align, ty) = buffer.expect("a buffer");
+        (*index, size, align, ty.as_raw())
+    })
+    .collect();
+    let want = [
+        (3, 32, 32, 93),
+        (4, 16, 16, 108),
+        (5, 8, 8, 89),
+        (6, 32, 32, 91),
+        (7, 32, 32, 96),
+        (8, 0, 0, 0),
+        (9, 128, 128, 112),
+        (10, 0, 4, 0),
+    ];
+    assert_eq!(answers, want);
+}
+
 /// In OpenCL mode the kernel compiles, its key apart from the plain one's, and its artifact
 /// records the mode; a compiled kernel serves only a pipeline of the mode it was compiled in
 /// (`InvalidDescriptor(OpenClMode)`). Without the mode, `get_global_offset` and `get_work_dim`

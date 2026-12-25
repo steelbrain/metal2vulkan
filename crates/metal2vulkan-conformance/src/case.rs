@@ -2103,6 +2103,14 @@ side! { pub trait Side {
     /// assembled module itself.
     fn open_cl_library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;
 
+    /// What the reflection of a pipeline of OpenCL mode of `library`'s `entry` answers, as
+    /// [`compute_pipeline_bindings`](Side::compute_pipeline_bindings) reads it.
+    fn open_cl_bindings(
+        &mut self,
+        library: Handle,
+        entry: &str,
+    ) -> Answer<Vec<crate::function_bindings::BindingFacts>>;
+
     /// A pipeline of OpenCL mode of `library`'s kernel ([`crate::opencl_arguments`]), its arguments
     /// bound where the side's own reflection puts them, dispatched and waited for: the bytes each
     /// pointer's buffer holds after, in the kernel's order.

@@ -77,6 +77,37 @@ EXHAUSTIVE = {
 # value, where it prints one (an Apple M3 Max on macOS 26.7 and an Apple M4 on macOS 27.0.1).
 # Programs that page Core Video surfaces create textures in the pixel formats.
 PRIVATE = {
+    # What Metal reflects an OpenCL C kernel's `double` arguments and its vectors of 8 and 16 as, a
+    # pointee, a value and a structure's member alike, on an M3 Max under macOS 27.0.1 (the
+    # conformance crate's `probes/opencl_kernel_forms.m`). The names are ours, after the headers'.
+    "MTLDataType": [
+        ("MTLDataTypeDouble", 89),
+        ("MTLDataTypeDouble2", 90),
+        ("MTLDataTypeDouble3", 91),
+        ("MTLDataTypeDouble4", 92),
+        ("MTLDataTypeFloat8", 93),
+        ("MTLDataTypeFloat16", 94),
+        ("MTLDataTypeHalf8", 95),
+        ("MTLDataTypeHalf16", 96),
+        ("MTLDataTypeInt8", 97),
+        ("MTLDataTypeInt16", 98),
+        ("MTLDataTypeUInt8", 99),
+        ("MTLDataTypeUInt16", 100),
+        ("MTLDataTypeShort8", 101),
+        ("MTLDataTypeShort16", 102),
+        ("MTLDataTypeUShort8", 103),
+        ("MTLDataTypeUShort16", 104),
+        ("MTLDataTypeChar8", 105),
+        ("MTLDataTypeChar16", 106),
+        ("MTLDataTypeUChar8", 107),
+        ("MTLDataTypeUChar16", 108),
+        ("MTLDataTypeLong8", 109),
+        ("MTLDataTypeLong16", 110),
+        ("MTLDataTypeULong8", 111),
+        ("MTLDataTypeULong16", 112),
+        ("MTLDataTypeDouble8", 113),
+        ("MTLDataTypeDouble16", 114),
+    ],
     "MTLPixelFormat": [
         ("MTLPixelFormatARGB8Unorm", 84),
         ("MTLPixelFormatRGB10A8_2P_XR10", 550),

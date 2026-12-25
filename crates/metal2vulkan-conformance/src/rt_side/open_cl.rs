@@ -1,8 +1,10 @@
 //! The rt side's dispatch of a pipeline of OpenCL mode: each argument at the index the runtime's
 //! own reflection gives it.
 
+use super::reflection::all;
 use super::{waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, Side};
+use crate::function_bindings::BindingFacts;
 use crate::opencl_arguments::{
     OpenClArgument, OpenClDispatch, HIDDEN_BUFFERS, OFFSET_AND_DIMENSIONS,
 };
@@ -13,6 +15,19 @@ use metal2vulkan_runtime as rt;
 const HIDDEN_BYTES: usize = 1024;
 
 impl RtSide<'_> {
+    /// [`Side::open_cl_bindings`].
+    pub(super) fn reflected_open_cl(
+        &self,
+        library: Handle,
+        entry: &str,
+    ) -> Answer<Vec<BindingFacts>> {
+        let mut descriptor = rt::ComputePipelineDescriptor::new(self.kernel(library, entry)?);
+        descriptor.open_cl_mode_enabled = true;
+        let held = (descriptor.reflection(&Budget::standard()))
+            .map_err(|error| self.on.translation_failure(&error))?;
+        Ok(all(held.bindings()))
+    }
+
     /// [`Side::open_cl_dispatch`]: a pointer's buffer bound, a value's bytes set
     /// (`setBytes:length:atIndex:`).
     pub(super) fn dispatched_open_cl(
@@ -82,6 +97,8 @@ impl RtSide<'_> {
         if let Some(error) = command_buffer.error() {
             return Err(Failure::named("CommandBuffer", format!("{error:?}")));
         }
+        self.dispatched.insert(self.pipelines.len());
+        self.pipelines.push(state);
         let mut held = Vec::new();
         for (argument, buffer) in dispatch.arguments.iter().zip(&buffers) {
             if let (OpenClArgument::Pointer(bytes), Some(buffer)) = (argument, buffer) {

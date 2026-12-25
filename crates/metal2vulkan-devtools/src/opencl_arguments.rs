@@ -161,6 +161,40 @@ pub fn hinted(text: &str) -> String {
 !90001 = !{!\"air.work_group_size_hint\", i32 64, i32 1, i32 1}\n"
 }
 
+/// What an argument's node states of its type: the type's name, and its size and alignment, which a
+/// pointer to `void` states neither of.
+pub type Typed<'a> = (&'a str, Option<(u32, u32)>);
+
+/// `text`, one of the modules here, argument `k`'s node naming `types[k]`, as Apple's OpenCL compiler
+/// names it for an argument declared so. A value named with no size is a `__constant` pointer. The
+/// code still reads each argument as a `uint`.
+pub fn retyped(text: &str, types: &[Typed<'_>]) -> String {
+    let mut out = text.to_owned();
+    for (k, &(name, layout)) in types.iter().enumerate() {
+        let own = format!(
+            "!\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"a{k}\"}}"
+        );
+        assert_eq!(out.matches(&own).count(), 1);
+        let sized = layout.map_or(String::new(), |(size, align)| {
+            format!(
+                "!\"air.arg_type_size\", i32 {size}, !\"air.arg_type_align_size\", i32 {align}, "
+            )
+        });
+        let named =
+            format!("{sized}!\"air.arg_type_name\", !\"{name}\", !\"air.arg_name\", !\"a{k}\"}}");
+        out = out.replace(&own, &named);
+        if layout.is_none() {
+            let value =
+                format!("!{{i32 {k}, !\"air.constant\", !\"air.location_index\", i32 {k}, i32 1, ");
+            let pointer = format!(
+                "!{{i32 {k}, !\"air.buffer\", !\"air.location_index\", i32 {k}, i32 1, !\"air.read\", !\"air.address_space\", i32 2, "
+            );
+            out = out.replace(&value, &pointer);
+        }
+    }
+    out
+}
+
 /// The word argument `k` holds for thread `thread`, a value every thread's.
 pub fn held(arguments: &[Argument], k: usize, thread: u32) -> u32 {
     let own = match arguments[k] {

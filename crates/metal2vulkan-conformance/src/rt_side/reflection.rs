@@ -46,7 +46,7 @@ fn reflected() -> Field<bool> {
     Err(options_are_the_consumers())
 }
 
-fn all(bindings: &[reflection::Binding]) -> Vec<BindingFacts> {
+pub(super) fn all(bindings: &[reflection::Binding]) -> Vec<BindingFacts> {
     bindings.iter().map(binding_facts).collect()
 }
 

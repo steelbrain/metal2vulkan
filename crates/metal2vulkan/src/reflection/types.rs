@@ -6,10 +6,11 @@
 
 use crate::metal::{DataType, TextureType};
 
-/// The MSL scalar types and the `MTLDataType` name each one's family has.
-const SCALARS: [(&str, &str); 12] = [
+/// The MSL and OpenCL C scalar types and the `MTLDataType` name each one's family has.
+const SCALARS: [(&str, &str); 13] = [
     ("float", "Float"),
     ("half", "Half"),
+    ("double", "Double"),
     ("bfloat", "BFloat"),
     ("int", "Int"),
     ("uint", "UInt"),
@@ -23,7 +24,8 @@ const SCALARS: [(&str, &str); 12] = [
 ];
 
 /// The `MTLDataType` of an MSL scalar, vector or matrix type (`float`, `uint4`, `half3x3`,
-/// `packed_float3`), or `None` for any other spelling.
+/// `packed_float3`), or of an OpenCL C `double` or vector of 8 or 16, or `None` for any other
+/// spelling.
 pub(super) fn data_type(name: &str) -> Option<DataType> {
     let name = name.strip_prefix("packed_").unwrap_or(name);
     let (base, family) = SCALARS
@@ -33,7 +35,9 @@ pub(super) fn data_type(name: &str) -> Option<DataType> {
     let shape = &name[base.len()..];
     let valid = match shape.as_bytes() {
         [] => true,
-        [n] => (b'2'..=b'4').contains(n),
+        [n] if (b'2'..=b'4').contains(n) => true,
+        // OpenCL C's wider vectors, which it has of every scalar but `bool`.
+        b"8" | b"16" => !matches!(family, "Bool" | "BFloat"),
         // Matrices exist for float and half only.
         [c, b'x', r] => {
             matches!(family, "Float" | "Half")

@@ -207,6 +207,16 @@ impl MetalSide {
         Ok(keep(&mut self.libraries, library))
     }
 
+    /// [`Side::open_cl_bindings`].
+    pub(super) fn reflected_open_cl(
+        &mut self,
+        library: Handle,
+        entry: &str,
+    ) -> Answer<Vec<BindingFacts>> {
+        let (_, bindings) = self.open_cl_pipeline(library, entry)?;
+        Ok(bindings)
+    }
+
     /// [`Side::open_cl_dispatch`].
     pub(super) fn dispatched_open_cl(
         &mut self,
