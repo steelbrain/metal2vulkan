@@ -84,6 +84,9 @@ binary!(Real, f32, real: Add add FAdd, Sub sub FSub, Mul mul FMul, Div div FDiv)
 binary!(Whole, u32, whole: Add add Add, Sub sub Sub, Mul mul Mul, Div div UDiv, Rem rem URem,
     BitAnd bitand And, BitOr bitor Or, BitXor bitxor Xor, Shl shl Shl, Shr shr LShr);
 
+/// 1.5 times 2^23: a `float` added to it is rounded to an integer.
+const SHIFT: f32 = 12_582_912.0;
+
 impl<'m, M: Machine> Real<'m, M> {
     pub fn bits(self) -> Whole<'m, M> {
         let (on, v) = (self.on, self.on.bits(self.v));
@@ -123,9 +126,15 @@ impl<'m, M: Machine> Real<'m, M> {
 
     /// The nearest integer, for a magnitude below 2^22: as a `float`, and in two's complement.
     pub fn nearest(self) -> (Real<'m, M>, Whole<'m, M>) {
-        const SHIFT: f32 = 12_582_912.0;
         let moved = self + SHIFT;
         (moved - SHIFT, moved.bits() - SHIFT.to_bits())
+    }
+
+    /// [`nearest`](Self::nearest) with the `float` negated, to be added where that would be
+    /// subtracted ([`super::functions`] subtracts no such difference).
+    pub fn less_nearest(self) -> (Real<'m, M>, Whole<'m, M>) {
+        let moved = self + SHIFT;
+        (self.constant(SHIFT) - moved, moved.bits() - SHIFT.to_bits())
     }
 
     pub fn truncated(self) -> Whole<'m, M> {

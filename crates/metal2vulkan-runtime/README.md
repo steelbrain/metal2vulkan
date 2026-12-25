@@ -3694,6 +3694,10 @@ same colour with the larger mantissas.
   5.40 ms with all three (the least and the most of 12 rounds: 1.98 to 2.11 ms with none, 5.19 to
   5.51 ms with any). For the same `BGRA8Unorm` image RADV, and ANV on the Iris Xe's generation, keep
   their colour compression with all three (read in the source of Mesa 26.3.1, not timed).
+- On KosmicKrisp (Mesa 26.3.1, an M3 Max) `a - ((a + b) - b)` can answer 0 where a program states it
+  without fast maths, though the translator decorates each operation `NoContraction`: the driver
+  hands Metal the outer subtraction as the addition of a negation, and Apple's compiler takes a
+  negation as fast maths wherever it stands. The translator's own functions avoid that form.
 - On ANV (Mesa 26.2.6, an Iris Xe) a depth array of 16 samples whose height is one or two past a
   multiple of four can lose the first two rows of a slice: where a pass cleared the slice before
   it, the driver's resolve of that one, at its first use as a copy's source after the pass, writes

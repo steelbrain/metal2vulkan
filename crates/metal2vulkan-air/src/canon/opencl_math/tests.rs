@@ -6,6 +6,7 @@ use super::words::Machine;
 use crate::intrinsics::{AirIntrinsic, OpenClMathFn as F};
 use crate::ir::{BinOp, CastOp, IntPredicate};
 use metal2vulkan_devtools::opencl_maths::{bounded, operands, remquo, ulps, words, BOUNDS};
+use std::cell::RefCell;
 
 /// The host, a word at a time. `off` moves each quotient and root by that many units in the last
 /// place, and `flush` makes each denormal operand and result a zero, as a device may answer them.
@@ -380,4 +381,126 @@ fn each_function_answers_its_edges() {
             &format!("remainder({x:e}, {y:e})"),
         );
     }
+}
+
+/// An operation of a function, its operands by their number.
+#[derive(Clone, Copy, PartialEq)]
+enum Node {
+    Real(u32),
+    Sum(usize, usize),
+    Difference(usize, usize),
+    Pick(usize, usize),
+    Bits(usize),
+    Other,
+}
+
+/// Records each operation of a function, and each subtraction of a difference `u - c` whose `u` is
+/// a sum with `c`.
+#[derive(Default)]
+struct Written {
+    nodes: RefCell<Vec<Node>>,
+    subtracted: RefCell<Vec<usize>>,
+}
+
+impl Written {
+    fn add(&self, node: Node) -> usize {
+        let mut nodes = self.nodes.borrow_mut();
+        nodes.push(node);
+        nodes.len() - 1
+    }
+
+    /// `v`, or what it is picked from.
+    fn all(&self, v: usize) -> Vec<Node> {
+        let node = self.nodes.borrow()[v];
+        match node {
+            Node::Pick(t, f) => [self.all(t), self.all(f)].concat(),
+            _ => vec![node],
+        }
+    }
+
+    /// Whether one of what `v` is or is picked from is a difference `u - c`, `u` a sum with `c`.
+    fn gives_back(&self, v: usize) -> bool {
+        let same = |a: usize, b: usize| {
+            let nodes = self.nodes.borrow();
+            a == b || matches!((nodes[a], nodes[b]), (Node::Real(a), Node::Real(b)) if a == b)
+        };
+        self.all(v).into_iter().any(|of| match of {
+            Node::Difference(u, c) => (self.all(u).into_iter())
+                .any(|u| matches!(u, Node::Sum(a, b) if same(a, c) || same(b, c))),
+            _ => false,
+        })
+    }
+}
+
+impl Machine for Written {
+    type Word = usize;
+    type Flag = ();
+
+    fn real(&self, v: f32) -> usize {
+        self.add(Node::Real(v.to_bits()))
+    }
+    fn whole(&self, _: u32) -> usize {
+        self.add(Node::Other)
+    }
+    fn bin(&self, op: BinOp, a: usize, b: usize) -> usize {
+        let node = match op {
+            BinOp::FAdd => Node::Sum(a, b),
+            BinOp::FSub => Node::Difference(a, b),
+            _ => Node::Other,
+        };
+        let v = self.add(node);
+        if op == BinOp::FSub && self.gives_back(b) {
+            self.subtracted.borrow_mut().push(v);
+        }
+        v
+    }
+    fn convert(&self, _: CastOp, _: usize) -> usize {
+        self.add(Node::Other)
+    }
+    fn bits(&self, v: usize) -> usize {
+        self.add(Node::Bits(v))
+    }
+    fn as_real(&self, v: usize) -> usize {
+        match self.nodes.borrow()[v] {
+            Node::Bits(of) => of,
+            _ => v,
+        }
+    }
+    fn sqrt(&self, _: usize) -> usize {
+        self.add(Node::Other)
+    }
+    fn compare(&self, _: IntPredicate, _: usize, _: usize) {}
+    fn below(&self, _: usize, _: usize) {}
+    fn logic(&self, _: BinOp, (): (), (): ()) {}
+    fn pick(&self, (): (), t: usize, f: usize, _: bool) -> usize {
+        self.add(Node::Pick(t, f))
+    }
+    fn repeat(
+        &self,
+        _: usize,
+        carried: &[usize],
+        step: &mut dyn FnMut(usize, &[usize]) -> Vec<usize>,
+    ) -> Vec<usize> {
+        step(self.add(Node::Other), carried)
+    }
+}
+
+/// No function subtracts `u - c` where `u` is a sum with `c`: KosmicKrisp answers 0 for
+/// `a - ((a + c) - c)` ([`super::functions`]' docs).
+#[test]
+fn no_function_subtracts_what_a_sum_gives_back() {
+    let mut found = Vec::new();
+    for stem in BOUNDS
+        .map(|(stem, _)| stem)
+        .into_iter()
+        .chain(["lgamma_r", "remquo"])
+    {
+        let on = Written::default();
+        let (x, y) = (on.add(Node::Other), on.add(Node::Other));
+        answer(&on, named(stem), x, Some(y));
+        if !on.subtracted.borrow().is_empty() {
+            found.push((stem, on.subtracted.borrow().len()));
+        }
+    }
+    assert!(found.is_empty(), "{found:?}");
 }

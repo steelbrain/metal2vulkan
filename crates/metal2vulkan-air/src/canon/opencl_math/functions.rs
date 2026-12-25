@@ -5,6 +5,12 @@
 //! `double`), whose error its constant states relative to the function's result. The reductions are
 //! the textbook ones: an argument is brought into the polynomial's range by operations that round
 //! nothing, or whose rounding is carried along in a second `float`.
+//!
+//! Nothing here subtracts `u - c` where `u` is a sum with `c`: what `u = a + c` rounded away is
+//! written `a + (c - u)`, not `a - (u - c)`, which is the same value from as many operations.
+//! Mesa's compiler makes that outer subtraction the addition of a negation, and Apple's gives a
+//! negation every fast-maths licence even where its statement forbids them. So KosmicKrisp takes
+//! `-(u - c)` for `-a` and answers 0, whatever `NoContraction` the operations carry.
 
 use super::words::{Machine, Real, Truth, Whole};
 use std::f32::consts::{FRAC_1_PI, LN_2};
@@ -271,7 +277,7 @@ pub(super) fn log1p<'m, M: Machine>(x: Real<'m, M>) -> Real<'m, M> {
     let a = x.magnitude();
     let u = x + 1.0;
     // What the addition rounded away.
-    let lost = a.under(ONE).pick(x - (u - 1.0), x.constant(1.0) - (u - x));
+    let lost = a.under(ONE).pick(x + (x.constant(1.0) - u), (x - u) + 1.0);
     let value = logarithm(u.bits(), lost / u);
     // Below 2^-12, the series' first two terms.
     let value = a.under(0x3980_0000).pick(x - x * x * 0.5, value);
@@ -376,8 +382,8 @@ pub(super) fn erfc<'m, M: Machine>(x: Real<'m, M>) -> Real<'m, M> {
 /// complement.
 fn floor<'m, M: Machine>(x: Real<'m, M>) -> (Real<'m, M>, Whole<'m, M>) {
     let (n, k) = x.nearest();
-    let above = x.below(n);
-    (above.pick(n - 1.0, n), above.choose(k - 1, k))
+    let k = x.below(n).choose(k - 1, k);
+    (k.signed(), k)
 }
 
 /// `from` times `first + i step` for each `i` below `count`.
@@ -453,8 +459,8 @@ pub(super) fn lgamma<'m, M: Machine>(x: Real<'m, M>) -> (Real<'m, M>, Whole<'m, 
     let value = middle.pick(moved - logs, moved + logs);
     let value = far.pick(stirling, value);
     // Euler's reflection: `ln(pi / |a sin(pi a)|) - lgamma(a)`.
-    let (nearest, _) = a.over(0x4a80_0000).pick(x.constant(1.0), of).nearest();
-    let r = a.over(0x4a80_0000).pick(x.constant(0.0), of - nearest);
+    let (nearest, _) = (a.over(0x4a80_0000).pick(x.constant(1.0), of)).less_nearest();
+    let r = a.over(0x4a80_0000).pick(x.constant(0.0), of + nearest);
     let z = r * r;
     let sine = (r * std::f32::consts::PI + r * (z * z.polynomial(&SINPI))).magnitude();
     let (bits, grown) = normal((sine.real() * of).bits());
@@ -488,7 +494,7 @@ fn raised<'m, M: Machine>(a: Whole<'m, M>, high: Real<'m, M>, low: Real<'m, M>) 
     let first = sh * 2.0 * 1.442_382_8;
     let second = sh * 2.0 * 0.000_312_228_64 + rest * std::f32::consts::LOG2_E;
     let sum = k + first;
-    let lost = k.magnitude().eq(0).pick(k, first - (sum - k));
+    let lost = k.magnitude().eq(0).pick(k, first + (k - sum));
     let all = sum + (lost + second);
     let lh = all.head();
     let ll = (lost + second) - (lh - sum);
@@ -496,8 +502,8 @@ fn raised<'m, M: Machine>(a: Whole<'m, M>, high: Real<'m, M>, low: Real<'m, M>) 
     let p = ph + pl;
     let out = p.magnitude().over(0x4316_0000);
     let (ph, pl) = (out.pick(p.constant(0.0), ph), out.pick(p.constant(0.0), pl));
-    let (n, k) = (ph + pl).nearest();
-    let g = (ph - n) + pl;
+    let (n, k) = (ph + pl).less_nearest();
+    let g = (ph + n) + pl;
     let e = g * g.polynomial(&EXP2) + 1.0;
     let half = ((k + 512) >> 1) - 256;
     let value = e * power(half) * power(k - half);
