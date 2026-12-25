@@ -159,6 +159,7 @@ impl RenderCommandEncoder {
         self.factor_scale = from.factor_scale;
         self.patch_control_points = from.patch_control_points;
         self.past = from.past;
+        self.past_open_gl = from.past_open_gl;
         self.mapped = from.mapped;
         self.tests = from.tests;
         self.viewports = from.viewports;
@@ -176,6 +177,7 @@ impl RenderCommandEncoder {
         self.depth_bias = from.depth_bias;
         if let Some(state) = &from.base {
             self.renders_into = from.renders_into;
+            self.set_failed = from.set_failed;
             // SAFETY: as above.
             let lent = unsafe { building.lend_render_pipeline(state) };
             (self.command_buffer).bound(state.inner.tag.load(Relaxed), true);

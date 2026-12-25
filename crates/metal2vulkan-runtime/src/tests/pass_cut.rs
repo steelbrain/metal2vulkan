@@ -11,6 +11,9 @@
 //!   pieces stored, whose store action is `DontCare`. The first command buffer commits at once, and
 //!   the second answers `EncoderOpen` until the encoder ends. A copy committed between two pieces
 //!   copies.
+//! - A depth range set before a cut holds after it, with a depth attachment: in OpenGL mode, whose
+//!   clip volume reaches down to `-w`, one that Vulkan takes there, and in a plain pass one past
+//!   `[0, 1]`. A draw behind the cut, with nothing set since, draws as the one ahead of it.
 //! - A pass whose draw reads its attachment through a texture is cut before that draw and holds the
 //!   uncut texels, with the attachment feedback loop and without it; after the draw it is kept
 //!   whole, but where the draw reads its input attachment in place.
@@ -39,7 +42,7 @@ mod on_device {
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, state, target, texels,
+        descriptor, examples, floats, library, pass, read, readable, stage, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
     use crate::tests::managed::on_device::new_managed;
@@ -56,7 +59,7 @@ mod on_device {
         VisibilityResultMode, Winding, YCbCrMatrix, YCbCrRange,
     };
     use metal2vulkan::metal::BlendFactor;
-    use metal2vulkan_devtools::fixtures_dir;
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::sync::Arc;
     use std::thread;
     use std::time::Duration;
@@ -397,6 +400,83 @@ mod on_device {
         let d = descriptors(&library, 4);
         each_device(|name, _, device| {
             cuts_draw_the_same(name, &device, &d);
+        });
+    }
+
+    /// A pass with a depth attachment, in OpenGL mode and not, whose viewport's depth range is set
+    /// once: a draw of clip depth `z` into the left half, a cut, and the same into the right half.
+    /// Each writes its `[[position]].z`, -9 where nothing drew: the range maps -1 to 1 in the
+    /// mode, and 0 to 1 without it.
+    #[test]
+    fn every_device_draws_behind_a_cut_through_the_depth_range_set_before_it() {
+        let library = library(&engine_dir().join("depth_past_range.ll"));
+        each_device(|name, _, device| {
+            // Clip depth -0.5 is outside a plain pass's volume, and depth 1.25 is not the range's
+            // that Vulkan takes, 0 to 1.
+            for (open_gl, [znear, zfar], z, drawn) in [
+                (true, [0.5, 1.0], -0.5_f32, 0.25_f32),
+                (false, [-0.5, 3.0], 0.5, 1.25),
+            ] {
+                let name = &format!("{name}, OpenGL mode {open_gl}");
+                if open_gl && !device.supports_open_gl_depth_mode() {
+                    println!("SKIPPED {name}: the device takes no pass in the mode");
+                    continue;
+                }
+                let mut d = RenderPipelineDescriptor::new(stage(&library, "dpr_cover"));
+                d.fragment = Some(stage(&library, "dpr_position"));
+                d.color_attachments[0] =
+                    Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float));
+                d.depth_format = Some(PixelFormat::Depth32Float);
+                d.private.open_gl_mode_enabled = open_gl;
+                let state = state(name, &device, &d);
+                let usage = TextureUsage::RENDER_TARGET;
+                let color = target(&device, PixelFormat::R32Float, usage);
+                let mut p = pass(&color, None);
+                p.color_attachments[0].clear_color = ClearColor::new(-9.0, 0.0, 0.0, 0.0);
+                p.depth_attachment.texture =
+                    Some(target(&device, PixelFormat::Depth32Float, usage));
+                p.depth_attachment.load_action = LoadAction::Clear;
+                p.open_gl_mode_enabled = open_gl;
+                let queue = device.new_command_queue(4).expect("a queue");
+                let mut held = queue.command_buffer().expect("a command buffer");
+                let mut encoder = ok(name, held.render_command_encoder(&p));
+                ok(name, encoder.set_render_pipeline_state(&state));
+                let side = f64::from(SIDE);
+                let viewport = Viewport {
+                    origin_x: 0.0,
+                    origin_y: 0.0,
+                    width: side,
+                    height: side,
+                    znear,
+                    zfar,
+                };
+                ok(name, encoder.set_viewport(viewport));
+                ok(name, encoder.set_vertex_bytes(&z.to_le_bytes(), 0));
+                let half = u64::from(SIDE / 2);
+                for x in [0, half] {
+                    if x > 0 {
+                        cut(name, &queue, &mut encoder, &mut held);
+                    }
+                    encoder.set_scissor_rect(ScissorRect {
+                        x,
+                        y: 0,
+                        width: half,
+                        height: SIDE.into(),
+                    });
+                    ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                ran(name, &held);
+                let row: Vec<f32> = (read(&color, 4)[..4 * SIDE as usize].as_chunks::<4>().0)
+                    .iter()
+                    .map(|texel| f32::from_le_bytes(*texel))
+                    .collect();
+                let expected = [drawn; SIDE as usize];
+                assert_eq!(
+                    row, expected,
+                    "{name}: the depths ahead of the cut and behind it"
+                );
+            }
         });
     }
 
