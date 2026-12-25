@@ -229,6 +229,7 @@ pub mod mesh_resources;
 pub mod mesh_simd_groups;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
+pub mod nil_layers;
 pub mod nil_texture_slots;
 pub mod norm_storage_writes;
 pub mod objects_let_go;
@@ -852,6 +853,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(one_pass_limits::all()),
         boxed(counted_limits::all()),
         boxed(device_counts::all()),
+        boxed(nil_layers::all()),
         viewport_cuts::all(),
         viewport_maps::all(),
     ];
