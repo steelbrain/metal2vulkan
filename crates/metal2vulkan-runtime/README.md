@@ -5558,6 +5558,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   buffers of one dispatch each took 23.88 µs a command buffer with the start alone, 21.57 with
   the end alone and 21.29 with neither, medians of 40 runs. Writing the start at the
   bottom-of-pipe stage costs the same, 23.68.
+- On NVIDIA's driver a command buffer's `gpu_start_time` is sometimes late, after part of its work
+  has run, so its GPU run reads short; its `gpu_end_time` is its work's end. Vulkan allows it: a
+  timestamp may be latched at any logically later stage, and nothing recorded after it waits for
+  it. In plays of one recorded game on an RTX 3090 (620.85.02), of the command buffers that ran
+  200 µs or more, about 3 in 100 reported a start up to 1.4 ms late, each judged against the same
+  command buffer's run in the other plays. Written at the bottom of the pipe, or with a barrier
+  after it, the start was late as often: 2 to 4 in 100. None was seen in a program of short command
+  buffers on an RTX 3090, an RTX 5080 Laptop, a Radeon 780M and an Iris Xe.
 - On lavapipe a command buffer's completion waits for all the device's later work, of every
   queue: the driver's read of query results waits for the whole device to idle
   (`lvp_GetQueryPoolResults`, with or without `VK_QUERY_RESULT_WAIT_BIT`), and the completion
