@@ -26,6 +26,7 @@ mod engine_air_2_9;
 mod engine_alpha_coverage;
 mod engine_amplification;
 mod engine_arena;
+mod engine_arena_rounds;
 mod engine_argument_buffer_causes;
 mod engine_arith;
 mod engine_arith_causes;

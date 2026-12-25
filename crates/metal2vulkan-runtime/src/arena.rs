@@ -8,8 +8,9 @@
 //!   those are more. A dispatch whose invocations' slots pass it runs as several dispatches, each
 //!   of as many whole workgroups as the budget holds ([`piece`]), each one's region carrying its
 //!   first threadgroup in Metal's grid (`crate::encoder`). An indirect dispatch, whose counts the
-//!   runtime never reads, cannot be split or sized: it is refused
-//!   ([`Gap::IndirectPrivateArena`](crate::Gap::IndirectPrivateArena)).
+//!   runtime never reads, is one dispatch of as many workgroups as [`COUNTED_BYTES`] of slots
+//!   hold ([`counted`]): the kernel reads the counts at the address the dispatch pushes
+//!   (`PushField::GroupCountsAddress`), and its workgroups share the threadgroups out in rounds.
 //! - **Memory.** A Private block of the pool, never zeroed: Metal's private memory is undefined
 //!   until the thread writes it. The device keeps a weak reference to the last block it took; each
 //!   command buffer that dispatches into a block keeps it until it retires, so the block goes back
@@ -64,6 +65,20 @@ pub(crate) fn piece(
         room = (room / along).max(1);
         along as u32
     })
+}
+
+/// The most bytes the slots of an indirect dispatch take, whatever its counts: 256 MiB. A bound of
+/// memory, not of time: the dispatch takes its slots before any count is known.
+const COUNTED_BYTES: u64 = 256 << 20;
+
+/// The workgroups of an indirect dispatch, along `x`, of `invocations` invocations each whose
+/// slots are `slot_bytes` each: as many as [`COUNTED_BYTES`] hold within `budget` and the device's
+/// `max` workgroups, at least one, and at most the 65,535 the translator's rounds take
+/// (`RuntimeFact::PrivateArena`).
+pub(crate) fn counted(invocations: u64, slot_bytes: u32, budget: u64, max: u32) -> u32 {
+    let slots = budget.min(COUNTED_BYTES) / u64::from(slot_bytes);
+    let most = u64::from(max.min(65_535));
+    (slots / invocations.max(1)).clamp(1, most) as u32
 }
 
 /// The block a dispatch on `core` whose slots take `len` bytes reaches its slots in, and whether

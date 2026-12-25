@@ -54,6 +54,8 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/cache/mod.rs", "the `Hash256` re-export device/derive.rs names a profile's fingerprint with, and RUNTIME_VERSION itself, which cannot be among the sources it versions"),
         ("metal2vulkan/src/error/mod.rs", "the error vocabulary: the runtime's code decides which error a run reports, and a record keeps the error as reported"),
         ("metal2vulkan/src/lower/access/imageblock.rs", compile),
+        ("metal2vulkan/src/lower/access/local.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (the rounds of an indirect dispatch, each of which starts the kernel's variables again at their initializers); what it produces is in the compiled pipeline"),
+        ("metal2vulkan/src/lower/access/mod.rs", "compile-time translation, reached only as the parent of lower/access/local.rs; what it produces is in the compiled pipeline"),
         ("metal2vulkan/src/lower/access/tile.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the compiled pipeline"),
         // The block decode (`bind/block_decode.rs`) and its exact division
         // (`lower/arith/exact_division.rs`) reach the numeric forms and the constant emission at

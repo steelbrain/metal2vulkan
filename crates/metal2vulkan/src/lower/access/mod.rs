@@ -1523,6 +1523,28 @@ fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error>
     Ok(())
 }
 
+/// The three threadgroup counts at `address` (Metal's `MTLDispatchThreadgroupsIndirectArguments`,
+/// three `u32`s at a multiple of 4).
+pub(crate) fn group_counts(fb: &mut FunctionBuilder<'_>, address: SValue) -> BResult<[SValue; 3]> {
+    let u32_ = fb.uint_ty(32)?;
+    let access = crate::spirv::ir::MemAccess {
+        aligned: Some(4),
+        ..crate::spirv::ir::MemAccess::default()
+    };
+    let mut count = |at: u64| {
+        let place = match at {
+            0 => address,
+            at => {
+                let offset = fb.u64_value(4 * at)?;
+                fb.binary(crate::spirv::ir::BinOp::IAdd, address, offset)?
+            }
+        };
+        let place = fb.device_place(place, u32_)?;
+        fb.load(place, access)
+    };
+    Ok([count(0)?, count(1)?, count(2)?])
+}
+
 /// The `DispatchRegion` value (`array<uvec4, 2>`) of a folded object function's draw: its own
 /// field, as the draw pushed it (its threadgroup size `L`, and its threads per grid and partial
 /// flag where the draw states them), whose first `xyz`, a region base no folded function reads,
@@ -1532,23 +1554,8 @@ fn plan_regions(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error>
 pub fn object_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let pushed = cx.held_push_field(fb, PushField::DispatchRegion)?;
     let address = cx.push_field(fb, PushField::GroupCountsAddress)?;
+    let mut words = group_counts(fb, address)?.to_vec();
     let u32_ = fb.uint_ty(32)?;
-    let mut words = Vec::with_capacity(4);
-    for at in 0..3u64 {
-        let at = match at {
-            0 => address,
-            at => {
-                let offset = fb.u64_value(4 * at)?;
-                fb.binary(crate::spirv::ir::BinOp::IAdd, address, offset)?
-            }
-        };
-        let place = fb.device_place(at, u32_)?;
-        let access = crate::spirv::ir::MemAccess {
-            aligned: Some(4),
-            ..crate::spirv::ir::MemAccess::default()
-        };
-        words.push(fb.load(place, access)?);
-    }
     let first = fb.composite_extract(pushed, &[0])?;
     words.push(fb.composite_extract(first, &[3])?);
     let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;

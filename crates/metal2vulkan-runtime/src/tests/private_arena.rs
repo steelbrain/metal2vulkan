@@ -16,7 +16,9 @@
 //! block the dispatch took new, and none for a kernel without an arena, whose dispatches beside
 //! it add no barrier.
 //!
-//! A third test takes a new arena block while the consumer's map hook (`BlockMappings::map`)
+//! Another runs its threadgroups counted in a buffer, which its workgroups share out in rounds.
+//!
+//! Another takes a new arena block while the consumer's map hook (`BlockMappings::map`)
 //! holds the dispatching thread, and checks that a dispatch on another thread goes on.
 //!
 //! On the host alone: the starts of a split grid's pieces (`encoder::next_piece`), how many there
@@ -92,7 +94,7 @@ fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
 pub(crate) mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{each_device, each_device_with, ran, PATIENCE};
-    use crate::tests::draw::on_device::first_words;
+    use crate::tests::draw::on_device::{first_words, write};
     use crate::{
         AllocationId, AllocationInfo, BlockMappings, Buffer, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
@@ -361,6 +363,94 @@ entry:
             drop((arena, plain, out));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
+    }
+
+    /// An indirect dispatch of `arena` runs the threadgroups its buffer counts, whose number the
+    /// runtime never reads: 8 of them, a count of 0, and 1 by 2 by 3 that a dispatch before it in
+    /// the encoder writes, each 4 bytes into its buffer, in one piece of the arena, of as many
+    /// workgroups as 256 MiB hold and, under a budget of one threadgroup's slots, of one, which
+    /// runs them all in rounds.
+    #[test]
+    fn every_device_runs_an_arena_kernel_whose_threadgroups_a_buffer_counts() {
+        let threads = (GROUPS * THREADS) as usize;
+        for n in [7176u32, 51_200] {
+            let bitcode = llvm_assemble_text(&module(n));
+            let library = Library::from_air(&bitcode).expect("the library");
+            let want: Vec<u32> = (0..threads as u32).map(|gid| reference(n, gid)).collect();
+            let group = u64::from(THREADS) * u64::from(4 * n);
+            each_device(|name, _, device| {
+                let arena = state(name, &device, &library, "arena");
+                let plain = state(name, &device, &library, "plain");
+                let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
+                let buffer = |at: u64| {
+                    (device.new_buffer(block.id, 4096 * at, 4096, Some(0))).expect("a buffer")
+                };
+                let put = |buffer: &Buffer, words: &[u32]| {
+                    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+                    write(buffer, &bytes);
+                };
+                let outs: Vec<Buffer> = (0..3).map(buffer).collect();
+                let (host, none, gpu) = (buffer(3), buffer(4), buffer(5));
+                put(&host, &[u32::MAX, GROUPS, 1, 1]);
+                put(&none, &[u32::MAX, GROUPS, 0, 1]);
+                for budget in [0, group] {
+                    for out in &outs {
+                        put(out, &[0xEEEE_EEEE; 1024]);
+                    }
+                    put(&gpu, &[0; 64]);
+                    device.core().stands.arena_budget.store(budget, Relaxed);
+                    let what =
+                        format!("{name}: {n} words, budget {}", device.core().arena_budget());
+                    let before = device.counters().metrics();
+                    let queue = device.new_command_queue(1).expect("a queue");
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    // Its words are the threads' indices: 1, 2 and 3 from its second.
+                    encoder.set_compute_pipeline_state(&plain).expect("a state");
+                    encoder.set_buffer(Some(&gpu), 0, 0).expect("the counts");
+                    (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    encoder.set_compute_pipeline_state(&arena).expect("a state");
+                    for (counts, out) in [&host, &none, &gpu].into_iter().zip(&outs) {
+                        encoder.set_buffer(Some(out), 0, 0).expect("out");
+                        (encoder.dispatch_threadgroups_with_indirect_buffer(
+                            counts,
+                            4,
+                            [THREADS, 1, 1],
+                        ))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    }
+                    encoder.end_encoding();
+                    ran(&what, &command_buffer);
+                    let after = device.counters().metrics();
+                    let pieces = after.private_arena_pieces - before.private_arena_pieces;
+                    assert_eq!(pieces, 3, "{what}: a piece a dispatch");
+                    let untouched = [0xEEEE_EEEE; 1024];
+                    assert_eq!(
+                        first_words(&outs[0], threads),
+                        want,
+                        "{what}: 8 threadgroups"
+                    );
+                    assert_eq!(first_words(&outs[1], 1024), untouched, "{what}: none");
+                    // The kernel reads its position along x alone: the six write one threadgroup's
+                    // words.
+                    let one = THREADS as usize;
+                    let got = first_words(&outs[2], 1024);
+                    assert_eq!(
+                        got[..one],
+                        want[..one],
+                        "{what}: the counts a dispatch wrote"
+                    );
+                    assert_eq!(got[one..], untouched[one..], "{what}: past them");
+                    println!("{what}: three dispatches counted in buffers, a piece each");
+                }
+                device.core().stands.arena_budget.store(0, Relaxed);
+                drop((arena, plain, outs, host, none, gpu));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            });
+        }
     }
 
     /// The words of the race's kernel, 36 KiB a thread: the dispatch of [`GROUPS`] threadgroups

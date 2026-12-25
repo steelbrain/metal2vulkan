@@ -123,8 +123,12 @@ pub enum RuntimeFact {
     /// `slot_bytes` (a multiple of 16) for each invocation of a dispatch, at the address it pushes
     /// (`PushField::PrivateArenaAddress`, which says which slot an invocation takes). A dispatch
     /// whose invocations' slots pass what the runtime keeps runs as several dispatches, each of
-    /// them in its own slots' memory or ordered after the last one that used it. The kernel's own
-    /// bytes decide it, never a device fact.
+    /// them in its own slots' memory or ordered after the last one that used it. A dispatch whose
+    /// counts the GPU holds alone is one of `D` by 1 by 1 workgroups, `D` as many as the runtime
+    /// keeps slots for and at most 65,535, that pushes the counts' address
+    /// (`PushField::GroupCountsAddress`): the kernel's workgroup `w` runs threadgroups `w`,
+    /// `w + D`, `w + 2D` and on of those counts, up to 2^32 - 2^16 of them, each as Metal starts
+    /// it. The kernel's own bytes decide it, never a device fact.
     PrivateArena { slot_bytes: u32 },
     /// The fragment function writes `[[stencil]]` on a profile without
     /// `VK_EXT_shader_stencil_export` (`FragmentCaps::stencil_export`): it stores no stencil

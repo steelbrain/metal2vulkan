@@ -5856,9 +5856,13 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   dispatch of a kernel without an arena takes no such barrier. Those barriers leave the dispatch
   in the hazard sets, so a later dispatch that depends on it takes its barrier as after any other.
   `Metrics::private_arena_dispatches`, `private_arena_pieces` and `private_arena_blocks` count
-  them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel
-  is `Gap::IndirectPrivateArena`: the GPU reads its counts, so the runtime can neither size its
-  arena nor split it.
+  them, and `private_arena_allocations` the takes that allocated. An indirect dispatch of such a kernel,
+  whose counts the GPU alone reads, is one piece of as many workgroups as 256 MiB of slots hold,
+  within that budget: the kernel reads the counts at the address the dispatch pushes
+  (`PushField::GroupCountsAddress`), and workgroup `w` of `D` runs threadgroups `w`, `w + D` and on,
+  each with its threadgroup memory at zero and its thread-local variables at their initializers.
+  The 256 MiB bounds the memory a dispatch takes before any count is known, the same on every
+  device. A larger grid runs in more rounds, and their time against a longer block is not measured.
 - The program-scope constants of a function of any stage, where they are 4 KiB or more together, and
   a constant that one pointer may name where it may also hold an address loaded from memory, are not
   in its module: the pipeline content holds them once

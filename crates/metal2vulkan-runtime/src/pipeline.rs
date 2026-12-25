@@ -1135,12 +1135,15 @@ pub(crate) fn words_of(views: &[(u32, bool)], fields: &[Field]) -> Vec<Option<Pl
 
 /// Those of a kernel's parameters `fields` that a dispatch gives values of its own while the
 /// encoder's state and argument tables stay as they are: its grid's region, the stage-in region,
-/// which the encoder sets apart from them, and its private arena's address.
+/// which the encoder sets apart from them, its private arena's address, and its counts'.
 pub(crate) fn of_each_dispatch(fields: &[Field]) -> Vec<Field> {
     let own = |field: &&Field| {
         matches!(
             field.value,
-            FieldValue::DispatchRegion | FieldValue::StageInRegion | FieldValue::PrivateArena
+            FieldValue::DispatchRegion
+                | FieldValue::StageInRegion
+                | FieldValue::PrivateArena
+                | FieldValue::GroupCounts
         )
     };
     fields.iter().filter(own).copied().collect()
@@ -1335,7 +1338,8 @@ pub(crate) enum FieldValue {
     IndirectLayout,
     /// A `u64`: the address of a mesh draw's three threadgroup counts, Metal's
     /// `MTLDispatchThreadgroupsIndirectArguments`, which a mesh render pipeline's object function,
-    /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`).
+    /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`); or, in a kernel
+    /// with a private arena, of an indirect dispatch's, 0 for a direct one.
     GroupCounts,
     /// A `uvec2`: where the texture bound at the slot is held as rows of its buffer for the
     /// dispatch (`crate::encoder`), its pitch in texels, then its width in bits 0-15 and its
@@ -2262,6 +2266,7 @@ pub(crate) fn interface(
                 },
                 (PushField::ZeroAddress, _) => FieldValue::ZeroAddress,
                 (PushField::PrivateArenaAddress, _) => FieldValue::PrivateArena,
+                (PushField::GroupCountsAddress, _) => FieldValue::GroupCounts,
                 (PushField::ConstantDataAddress, _) if stage.constant_data.is_some() => {
                     FieldValue::ConstantData
                 }

@@ -1779,14 +1779,6 @@ pub enum Gap {
         /// Why the variant does not run it.
         site: PartialThreadgroupsSite,
     },
-    /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` of a
-    /// kernel whose private memory lives in the runtime's arena, past the translator's floor
-    /// (`crate::arena`): the GPU reads the counts and the runtime never does, so it can neither
-    /// size the arena for the dispatch nor split it under the arena's budget. Metal runs it.
-    /// Refused at the dispatch; the state's direct dispatches run.
-    ///
-    /// Basis: ours (not built).
-    IndirectPrivateArena,
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) made with a swizzle
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or a view of one made with one
     /// ([`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)),
@@ -4545,9 +4537,6 @@ impl fmt::Display for Gap {
             Gap::ImageblockLength => {
                 f.write_str("the state's imageblock length is not measured against Metal's")
             }
-            Gap::IndirectPrivateArena => f.write_str(
-                "an indirect dispatch of a kernel whose private memory is in the runtime's arena",
-            ),
             Gap::PartialSimdgroups {
                 threads_per_threadgroup,
                 width,

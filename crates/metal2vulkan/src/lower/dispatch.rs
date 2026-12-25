@@ -169,6 +169,19 @@
 //! counts times `L`, wrapping as Metal's do, or the region's grid where its draw states one (a draw
 //! of threads). So the counts need nothing beside them.
 //!
+//! **Rounds** ([`wrap_entry`]). A kernel whose private arena lives in device memory
+//! (`memory::plan::ArenaLayout::device`) needs a slot of it for every invocation that may run at
+//! once, and an indirect dispatch's threadgroups are counted by the GPU alone, so the consumer
+//! can size no arena for them. It dispatches `D` by 1 by 1 workgroups instead, as many as the arena it
+//! took holds, and names the counts' address (`PushField::GroupCountsAddress`): workgroup `w` runs
+//! Metal's threadgroups `w`, `w + D`, `w + 2D` and on below their number, in rounds of the
+//! entry's wrapper around the body, each on the slots its invocations have for the whole dispatch.
+//! The body reads its threadgroup's position and the counts where another kernel reads
+//! `WorkgroupId` and `NumWorkgroups`, in variables the wrapper writes. What a new threadgroup finds
+//! as Metal starts it, a round after the first finds so too: its threadgroup memory zeroed again and
+//! its thread-local variables at their initializers. Any other dispatch names no counts, and its
+//! workgroups are Metal's threadgroups, one round each.
+//!
 //! **Facts.** A flattened kernel depends on `LocalSizeConstraint{multiple}` (the tier's subgroup
 //! size), and a kernel's partial-threadgroups variant that runs its grid in tiles on `GridTiles`.
 //! The threadgroup's size is its specialization constants, and a grid it reads its
@@ -192,8 +205,10 @@ use crate::pipeline::sym::{Axis, DispatchKeys, PushField, SpecKey};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{ConstId, DemoteTy, GlobalId, ScalarTy, TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, ConvOp, ExecMode, GlslOp, IoDir, MemAccess, Type, UnOp};
+use crate::spirv::ids::{ConstId, DemoteTy, FuncId, GlobalId, ScalarTy, TypeId, Value as SValue};
+use crate::spirv::ir::{
+    BinOp, ConstBits, ConvOp, ExecMode, GlslOp, IoDir, MemAccess, StorageClass, Type, UnOp,
+};
 
 /// The builder's error for a value the declarations do not hold.
 fn dangling_value() -> crate::spirv::error::BuildError {
@@ -770,6 +785,94 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     Ok(())
 }
 
+/// The variable a wrapper writes a `uvec3` of the body's to ([`wrap_entry`]).
+fn var_of_the_wrapper(mb: &mut ModuleBuilder, uvec3: TypeId) -> BResult<GlobalId> {
+    mb.plain_global(StorageClass::Private, uvec3, None)
+}
+
+/// The most threadgroups an indirect dispatch runs in rounds: `u32`'s, less the most workgroups
+/// a dispatch has along an axis (Vulkan asks 65,535 of a device, and a consumer launches no
+/// more), so a round's step never wraps. Each threadgroup's threads keep more than 16 KiB, so no
+/// device runs as many before it calls the dispatch hung.
+const MOST_GROUPS: u64 = 0xFFFF_0000;
+
+/// The entry-wrapper hook of a kernel that runs in rounds (the module docs): `body` between
+/// writing the threadgroup it runs to its variables, once for each of the workgroup's rounds. Any
+/// other function's body is its entry.
+pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> BResult<FuncId> {
+    let decl: &crate::lower::emit::Declared = cx.decl;
+    let Some(kernel) = decl.families.dispatch.kernel.as_ref() else {
+        return Ok(body);
+    };
+    let (Some(launched), Some(at), Some(groups)) =
+        (kernel.launched, kernel.workgroup_id, kernel.num_workgroups)
+    else {
+        return Ok(body);
+    };
+    let uvec3 = kernel.uvec3;
+    let void = mb.ty(Type::Void)?;
+    let mut fb = mb.function(void)?;
+    let address = cx.push_field(&mut fb, PushField::GroupCountsAddress)?;
+    let none = fb.u64_value(0)?;
+    let counted = fb.binary(BinOp::INotEqual, address, none)?;
+    let workgroup = kernel.load(&mut fb, Some(launched[0]))?;
+    let workgroups = kernel.load(&mut fb, Some(launched[1]))?;
+    let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let counts = crate::lower::access::group_counts(fb, address)?;
+        Ok(ArmEnd::FallThrough(vec![
+            fb.composite_construct(uvec3, &counts)?
+        ]))
+    });
+    let own: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![workgroups])));
+    let counts = fb.if_(&mut (), counted, read, Some(own))?;
+    let counts = *counts.0.first().ok_or_else(dangling_value)?;
+    let held = fb.module().global_value(groups)?;
+    fb.store(held, counts, MemAccess::default())?;
+    // The rounds: from the workgroup's index by the dispatch's workgroups to Metal's threadgroups,
+    // or, where the dispatch names no counts, the one round of its own.
+    let [zero, one] = [fb.u32_value(0)?, fb.u32_value(1)?];
+    let [cx_, cy, cz] = [0, 1, 2].map(|axis| fb.composite_extract(counts, &[axis]));
+    let (width, height, depth) = (cx_?, cy?, cz?);
+    let u64_ = fb.uint_ty(64)?;
+    let mut total = fb.convert(ConvOp::UConvert, width, u64_)?;
+    for side in [height, depth] {
+        let side = fb.convert(ConvOp::UConvert, side, u64_)?;
+        total = fb.binary(BinOp::IMul, total, side)?;
+    }
+    let most = fb.u64_value(MOST_GROUPS)?;
+    let past = fb.binary(BinOp::UGreaterThan, total, most)?;
+    let total = fb.select(past, most, total)?;
+    let u32_ = fb.uint_ty(32)?;
+    let total = fb.convert(ConvOp::UConvert, total, u32_)?;
+    let index = fb.composite_extract(workgroup, &[0])?;
+    let step = fb.composite_extract(workgroups, &[0])?;
+    let first = fb.select(counted, index, zero)?;
+    let step = fb.select(counted, step, one)?;
+    let limit = fb.select(counted, total, one)?;
+    fb.strided(cx, (first, step), limit, move |fb, cx, round| {
+        let later = fb.binary(BinOp::INotEqual, round, first)?;
+        let again: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
+            crate::lower::access::local::start_again(cx, fb)?;
+            Ok(ArmEnd::FallThrough(Vec::new()))
+        });
+        fb.if_(cx, later, again, None)?;
+        // Metal's threadgroup `round` of the counts, along x, then y, then z: no count is 0
+        // where a round runs.
+        let x = fb.binary(BinOp::UMod, round, width)?;
+        let rows = fb.binary(BinOp::UDiv, round, width)?;
+        let y = fb.binary(BinOp::UMod, rows, height)?;
+        let z = fb.binary(BinOp::UDiv, rows, height)?;
+        let place = fb.composite_construct(uvec3, &[x, y, z])?;
+        let place = fb.select(counted, place, workgroup)?;
+        let held = fb.module().global_value(at)?;
+        fb.store(held, place, MemAccess::default())?;
+        fb.call(body, &[])?;
+        Ok(())
+    })?;
+    fb.ret(None)?;
+    fb.finish()
+}
+
 /// The value of dispatch builtin parameter `b` in its lowered representation, derived in the open
 /// block ([`emit_entry`] derives each in the function's first block).
 fn param_value(
@@ -856,8 +959,13 @@ pub struct KernelDecl {
     multi_region: Option<ConstId>,
     local_id: Option<GlobalId>,
     local_index: Option<GlobalId>,
+    /// The position of the threadgroup the body runs in its dispatch, and the dispatch's
+    /// threadgroups: `WorkgroupId` and `NumWorkgroups`, or in a kernel that runs in rounds the
+    /// variables its wrapper writes them to ([`wrap_entry`]).
     workgroup_id: Option<GlobalId>,
     num_workgroups: Option<GlobalId>,
+    /// `WorkgroupId` and `NumWorkgroups` of a kernel that runs in rounds.
+    launched: Option<[GlobalId; 2]>,
     subgroup_id: Option<GlobalId>,
     /// `SubgroupSize`, declared only where the stage pins no size ([`Self::pinned_subgroup_size`]).
     subgroup_size: Option<GlobalId>,
@@ -1171,11 +1279,27 @@ impl KernelDecl {
             var(needs.workgroup_id, B::WorkgroupId, uvec3)?,
             var(needs.num_workgroups, B::NumWorkgroups, uvec3)?,
         );
+        let draw_index = var(dp.folded_groups, B::DrawIndex, u32_)?;
+        // A private arena's kernel needs both ([`Needs::of`]).
+        let (launched, workgroup_id, num_workgroups) = match (workgroup_id, num_workgroups) {
+            (Some(at), Some(groups)) if dp.private_arena => {
+                let mut held = || var_of_the_wrapper(mb, uvec3);
+                (Some([at, groups]), Some(held()?), Some(held()?))
+            }
+            (at, groups) => (None, at, groups),
+        };
+        let mut var = |on: bool, b: crate::spv::BuiltIn, ty: TypeId| -> BResult<Option<GlobalId>> {
+            if on {
+                mb.builtin(b, IoDir::Input, ty).map(Some)
+            } else {
+                Ok(None)
+            }
+        };
         Ok(KernelDecl {
             form: dp.local_size,
             tile: dp.tile,
             tile_sized: dp.tile_sized,
-            draw_index: var(dp.folded_groups, B::DrawIndex, u32_)?,
+            draw_index,
             uvec3,
             size,
             workgroup,
@@ -1189,6 +1313,7 @@ impl KernelDecl {
             local_index: var(index, B::LocalInvocationIndex, u32_)?,
             workgroup_id,
             num_workgroups,
+            launched,
             subgroup_id: var(subgroups, B::SubgroupId, u32_)?,
             subgroup_size: var(
                 subgroups && dp.pinned_subgroup_size.is_none(),
@@ -1203,6 +1328,14 @@ impl KernelDecl {
         })
     }
 
+    /// The invocation's index in its workgroup and the workgroup's invocations, of a kernel
+    /// that runs in rounds.
+    pub(crate) fn invocation(&self, fb: &mut FunctionBuilder<'_>) -> BResult<(SValue, SValue)> {
+        let index = self.load(fb, self.local_index)?;
+        let size = fb.module().const_value(self.workgroup)?;
+        Ok((index, Self::volume(fb, size)?))
+    }
+
     /// The device address (a `u64`) of the invocation's slot of `slot_bytes` in the private
     /// arena at `arena` (`PushField::PrivateArenaAddress`): `arena + i · slot_bytes` for its index
     /// in its dispatch `i = ((wz · ny + wy) · nx + wx) · n + LocalInvocationIndex`, `n` the
@@ -1214,8 +1347,12 @@ impl KernelDecl {
         arena: SValue,
         slot_bytes: u32,
     ) -> BResult<SValue> {
-        let wg = self.load(fb, self.workgroup_id)?;
-        let groups = self.load(fb, self.num_workgroups)?;
+        let (at, groups) = match self.launched {
+            Some([at, groups]) => (Some(at), Some(groups)),
+            None => (self.workgroup_id, self.num_workgroups),
+        };
+        let wg = self.load(fb, at)?;
+        let groups = self.load(fb, groups)?;
         let index = self.load(fb, self.local_index)?;
         let size = fb.module().const_value(self.workgroup)?;
         let n = Self::volume(fb, size)?;

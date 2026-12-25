@@ -462,7 +462,11 @@ pub enum PushField {
     /// object function's grid in threadgroups (`lower::dispatch`'s folded groups), which it reads
     /// there, its threadgroup size, its threads per grid where the draw states them, and its
     /// partial flag in its [`PushField::DispatchRegion`]. An indirect buffer holds counts in this
-    /// layout. Placed after the region, so the push window always holds it.
+    /// layout. Placed after the region, so the push window always holds it. A kernel with a private
+    /// arena past the floor (`RuntimeFact::PrivateArena`) takes one too: 0 for a dispatch the
+    /// consumer counts, whose workgroups are its threadgroups, and for an indirect one the
+    /// address of its counts, whose threadgroups the kernel's workgroups run in rounds
+    /// (`RuntimeFact::PrivateArena` states the dispatch).
     GroupCountsAddress,
     /// Residual bind offset of a descriptor-form slot: the bind offset minus the descriptor base,
     /// modulo 2^32. A kernel's uniform view of a constant-space argument has none: its descriptor

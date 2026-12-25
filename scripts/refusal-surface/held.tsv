@@ -202,7 +202,6 @@ rt:Gap	StageIn:IndirectRegion	case stage-in-region-clamps
 rt:Gap	ImageblockLength	case pipeline-facts-compute-imageblock
 rt:Gap	PartialSimdgroups	owed
 rt:Gap	PartialThreadgroups	host ?	a device whose subgroups cannot take the kernel's SIMD-group width
-rt:Gap	IndirectPrivateArena	case private-array-past-the-floor-counted-in-a-buffer
 rt:Gap	TextureBufferSwizzle	case texel-swizzles-r32float
 rt:Gap	TextureFormat	case astc-10x10-hdr
 rt:Gap	ChromaPairsUse:RenderTarget	metal ?	no render pipeline takes the format

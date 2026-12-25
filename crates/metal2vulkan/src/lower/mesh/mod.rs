@@ -1357,7 +1357,7 @@ pub fn emit(
 
 /// The open block's workgroup barrier over threadgroup memory, which also orders the mesh
 /// outputs' writes, as GLSL's `barrier()` in a mesh shader does.
-fn barrier(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+pub(crate) fn barrier(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     let flags = MemFlags {
         threadgroup: true,
         ..Default::default()

@@ -146,7 +146,7 @@ use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{DemoteTy, GlobalId, Value as SValue};
+use crate::spirv::ids::{ConstId as SpirvConst, DemoteTy, GlobalId, Value as SValue};
 use crate::spirv::ir::{
     BinOp, ConstBits, Constant, ConvOp, GlslOp, MemAccess, StorageClass, Type as SType,
 };
@@ -519,6 +519,8 @@ pub struct TypedObject {
     pub ty: TypedTy,
     pub count: u32,
     pub init: Option<Init>,
+    /// A thread-local global (`Global::thread_local`), which the thread writes.
+    pub thread: bool,
 }
 
 /// The arenas and typed objects a function uses, fixed while selecting.
@@ -571,6 +573,10 @@ pub struct LocalDecl {
     pub payload: Option<ArenaDecl>,
     /// Each typed object's variable: `Private`, or a typed threadgroup object's `Workgroup`.
     pub typed: Vec<(Home, GlobalId)>,
+    /// The variables a threadgroup after the first of its workgroup starts with again, each with
+    /// the constant it holds then: the typed threadgroup objects, which are zero, and the
+    /// thread-local globals ([`start_again`]).
+    starts: Vec<(StorageClass, GlobalId, SpirvConst)>,
 }
 
 /// The home of pointer value `v`, if it points into an arena or a typed object.
@@ -724,6 +730,10 @@ fn use_home(cx: &mut SelectCx<'_>, home: Home, m: &mut Meter) -> Result<(), Erro
         Some(f) => (f.leaf, u64::from(f.leaves) + 1),
         None => object(cx, home)?,
     };
+    let thread = match home {
+        Home::Constant(i) => const_global(cx, i)?.thread_local,
+        _ => false,
+    };
     let tt = alloca::typed_ty(cx.entry, cx.profile, ty, fragments(cx, home), m)??;
     // A refusal past the shape releases it.
     let (count, init) = match count_and_init(cx, home, count, &tt, m) {
@@ -753,6 +763,7 @@ fn use_home(cx: &mut SelectCx<'_>, home: Home, m: &mut Meter) -> Result<(), Erro
         ty: tt,
         count,
         init,
+        thread,
     });
     local.positions.insert(home, at);
     Ok(())
@@ -817,6 +828,9 @@ fn device_arena(cx: &mut SelectCx<'_>, size: u64) -> Result<(), Error> {
         u32::try_from(slot).map_err(|_| Error::LimitExceeded(Limit::PrivateArenaBytes))?;
     cx.push
         .insert(crate::pipeline::sym::PushField::PrivateArenaAddress);
+    // An indirect dispatch's counts, which its rounds run (`lower::dispatch`).
+    cx.push
+        .insert(crate::pipeline::sym::PushField::GroupCountsAddress);
     cx.facts.insert(RuntimeFact::PrivateArena { slot_bytes });
     Ok(())
 }
@@ -1259,8 +1273,12 @@ pub fn param_value(
 
 /// Declare a typed object's variable: an array of `count` elements, `Private` with a constant
 /// global's initializer, or a typed threadgroup object's `Workgroup` one, with a null initializer
-/// where the plan's threadgroup memory is `zeroed`.
-fn declare_typed(mb: &mut ModuleBuilder, o: &TypedObject, zeroed: bool) -> BResult<GlobalId> {
+/// where the plan's threadgroup memory is `zeroed`. Its storage class and its initializer.
+fn declare_typed(
+    mb: &mut ModuleBuilder,
+    o: &TypedObject,
+    zeroed: bool,
+) -> BResult<(GlobalId, StorageClass, Option<SpirvConst>)> {
     let (elem, types) = alloca::spirv_types(mb, &o.ty)?;
     let (elem, table) = match &o.init {
         Some(i) => {
@@ -1293,15 +1311,86 @@ fn declare_typed(mb: &mut ModuleBuilder, o: &TypedObject, zeroed: bool) -> BResu
         Home::Shared(_) => StorageClass::Workgroup,
         _ => StorageClass::Private,
     };
-    mb.plain_global(class, ty, init)
+    Ok((mb.plain_global(class, ty, init)?, class, init))
+}
+
+/// Starts the function's memory again as its declarations do, for the threadgroup a workgroup
+/// runs after another (`lower::dispatch::wrap_entry`): past a workgroup barrier, the
+/// threadgroup arena and each typed threadgroup object at zero, shared out among the
+/// invocations, and past another each invocation's thread-local globals at their initializers.
+/// A function without threadgroup memory needs neither barrier. Memory Metal leaves undefined, a
+/// thread's arrays, keeps what the last threadgroup left.
+pub(crate) fn start_again(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    let decl: &crate::lower::emit::Declared = cx.decl;
+    let local = &decl.families.access.local;
+    let shared = |class: StorageClass| class == StorageClass::Workgroup;
+    let arena = local.tg.as_ref().map(|tg| &tg.decl);
+    if arena.is_some() || local.starts.iter().any(|&(class, ..)| shared(class)) {
+        let Some(kernel) = decl.families.dispatch.kernel.as_ref() else {
+            return Err(cx.fail("threadgroup memory started again outside a kernel"));
+        };
+        let coherence = crate::lower::sync::memory_model::coherence(cx.plan);
+        crate::lower::mesh::barrier(cx, fb)?;
+        let (index, threads) = kernel.invocation(fb)?;
+        if let Some((global, bytes)) = arena.and_then(|a| Some((a.global?, a.array?))) {
+            let floats = arena.is_some_and(|a| a.floats);
+            let word = if floats {
+                fb.f32_ty()?
+            } else {
+                fb.uint_ty(32)?
+            };
+            let zero = fb.scalar_value(word, 0)?;
+            let bytes = fb.module().const_value(bytes)?;
+            let two = fb.u32_value(2)?;
+            let words = fb.binary(BinOp::ShiftRightLogical, bytes, two)?;
+            fb.strided(&mut (), (index, threads), words, move |fb, _, at| {
+                let base = fb.module().global_value(global)?;
+                let place = fb.access_chain(base, &[at])?;
+                let access = coherence.access(fb, MemAccess::default(), true)?;
+                fb.store(place, zero, access)
+            })?;
+        }
+        let zero = fb.u32_value(0)?;
+        let first = fb.binary(BinOp::IEqual, index, zero)?;
+        let objects: Vec<_> = (local.starts.iter())
+            .filter(|&&(class, ..)| shared(class))
+            .map(|&(_, global, value)| (global, value))
+            .collect();
+        if !objects.is_empty() {
+            let store: ArmFn<'_, ()> = Box::new(move |fb, _| {
+                for (global, value) in objects {
+                    let place = fb.module().global_value(global)?;
+                    let value = fb.module().const_value(value)?;
+                    let access = coherence.access(fb, MemAccess::default(), true)?;
+                    fb.store(place, value, access)?;
+                }
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            fb.if_(&mut (), first, store, None)?;
+        }
+        crate::lower::mesh::barrier(cx, fb)?;
+    }
+    for &(class, global, value) in &local.starts {
+        if !shared(class) {
+            let place = fb.module().global_value(global)?;
+            let value = fb.module().const_value(value)?;
+            fb.store(place, value, MemAccess::default())?;
+        }
+    }
+    Ok(())
 }
 
 /// Declare the arenas and typed objects the plan uses.
 pub fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<LocalDecl> {
     let p = &plan.families.access.local;
     let mut typed = Vec::with_capacity(p.typed.len());
+    let mut starts = Vec::new();
     for o in &p.typed {
-        typed.push((o.home, declare_typed(mb, o, p.zeroed)?));
+        let (global, class, init) = declare_typed(mb, o, p.zeroed)?;
+        typed.push((o.home, global));
+        if let (Some(init), true) = (init, o.thread || class == StorageClass::Workgroup) {
+            starts.push((class, global, init));
+        }
     }
     Ok(LocalDecl {
         tg: match &p.tg {
@@ -1317,6 +1406,7 @@ pub fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<LocalDecl> {
             None => None,
         },
         typed,
+        starts,
     })
 }
 

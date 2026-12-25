@@ -362,7 +362,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   invocation's index in its Vulkan dispatch, `((wz * ny + wy) * nx + wx) * n` plus its
   `LocalInvocationIndex` (`n` the workgroup's invocations), counted in 32 bits. The consumer
   supplies `count * slot_bytes` bytes for each dispatch of `count` invocations, and keeps a
-  dispatch's invocations under `2^32`. The memory needs no zeros: Metal's private memory is
+  dispatch's invocations under `2^32`. Such a kernel's `PushField::GroupCountsAddress` is 0 for
+  a dispatch whose counts the consumer knows. For an indirect one, whose counts it does not, it
+  dispatches `D` by 1 by 1 workgroups, `D` as many as its memory holds slots for and at most
+  65,535, and pushes the address of the three counts: workgroup `w` runs the threadgroups `w`,
+  `w + D`, `w + 2D` and on. The memory needs no zeros: Metal's private memory is
   undefined until the thread writes it. Every precision note is
   static there: no constant or variant decides one. So far they lower a kernel that reaches memory
   through its buffer slots and the device addresses it loads (an argument buffer's pointer

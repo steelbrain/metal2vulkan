@@ -1766,11 +1766,6 @@ impl ComputeCommandEncoder {
         };
         let (choice, module, kernel) =
             decide(inner, direct, size, Need::Dispatch(state.descriptor()))?;
-        // A private arena is sized and split by the dispatch's counts, which an indirect
-        // dispatch's GPU reads alone (`crate::arena`).
-        if kernel.interface.private_arena.is_some() && direct.is_none() {
-            return Err(Error::Unsupported(Gap::IndirectPrivateArena));
-        }
         let Choice {
             local,
             nominal,
@@ -2051,11 +2046,7 @@ impl ComputeCommandEncoder {
                     Some(slot_bytes) => {
                         let piece = limit.iter().map(|&n| u64::from(n)).product::<u64>();
                         let need = piece * invocations() * u64::from(slot_bytes);
-                        let (block, fresh) = arena::take(&self.core, need, core.arena_budget())?;
-                        let building = recording(&mut self.building);
-                        building.keep_block(&block);
-                        building.count(Metric::PrivateArenaDispatches);
-                        Some((block.memory.address, fresh))
+                        Some(slots(&self.core, recording(&mut self.building), need)?)
                     }
                 };
                 let mut first = true;
@@ -2065,7 +2056,7 @@ impl ComputeCommandEncoder {
                         std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
                     let region = region(base, threads, ragged)?;
                     let address = arena.map_or(0, |(address, _)| address);
-                    let regions = (&region, &self.stage_in_region, address);
+                    let regions = (&region, &self.stage_in_region, [address, 0]);
                     self.parameters.fill(
                         (interface, self.facts.filled),
                         (table, self.facts.nil, align, self.facts.rows),
@@ -2115,18 +2106,38 @@ impl ComputeCommandEncoder {
             }
             (None, Grid::Indirect(buffer, offset)) => {
                 let region = region([0; 3], [0; 3], false)?;
-                let regions = (&region, &self.stage_in_region, 0);
+                let (reached, at) = buffer.device_range();
+                let mut launch = Launch::Indirect(reached, at + offset);
+                let mut own = [0; 2];
+                // Its workgroups share out the threadgroups the counts name, which the kernel
+                // reads there (`arena::counted`).
+                if let Some(slot_bytes) = interface.private_arena {
+                    let max = limits.max_group_count[0];
+                    let groups =
+                        arena::counted(invocations(), slot_bytes, core.arena_budget(), max);
+                    let need = u64::from(groups) * invocations() * u64::from(slot_bytes);
+                    let building = recording(&mut self.building);
+                    let (address, fresh) = slots(&self.core, building, need)?;
+                    if !fresh {
+                        building.owe(Owed::ArenaPiece);
+                    }
+                    building.count(Metric::PrivateArenaPieces);
+                    launch = Launch::Direct([groups, 1, 1]);
+                    own = [address, BufferObject::gpu_address(buffer) + offset];
+                }
+                let regions = (&region, &self.stage_in_region, own);
                 let facts = (table, self.facts.nil, align, self.facts.rows);
                 self.parameters
                     .fill((interface, self.facts.filled), facts, past, ids, regions);
                 self.facts.filled = true;
-                let (reached, at) = buffer.device_range();
-                recording(&mut self.building).record_dispatch(
-                    core,
-                    (vk_pipeline, interface.planes),
-                    &mut self.parameters,
-                    &Launch::Indirect(reached, at + offset),
-                )
+                let building = recording(&mut self.building);
+                let pipeline = (vk_pipeline, interface.planes);
+                building.record_dispatch(core, pipeline, &mut self.parameters, &launch)?;
+                // As behind a direct one's pieces.
+                if interface.private_arena.is_some() {
+                    building.mark_dispatch(interface, &accesses);
+                }
+                Ok(())
             }
             (None, Grid::Direct(_)) => return Ok(()),
         };
@@ -2196,6 +2207,15 @@ impl ComputeCommandEncoder {
         }
         rows
     }
+}
+
+/// The address of a dispatch's slots of the private arena, `need` bytes of a block `building` keeps
+/// (`crate::arena`), and whether the dispatch took the block new.
+fn slots(core: &Arc<Core>, building: &mut Building, need: u64) -> Result<(u64, bool), Error> {
+    let (block, fresh) = arena::take(core, need, core.arena_budget())?;
+    building.keep_block(&block);
+    building.count(Metric::PrivateArenaDispatches);
+    Ok((block.memory.address, fresh))
 }
 
 /// Metal's check of a dispatch's threadgroup `size` against a state's whole module `interface`,
@@ -2593,7 +2613,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], &Region, u64),
+        regions: (&[u8; 32], &Region, [u64; 2]),
     ) {
         if filled {
             self.write(
@@ -2680,7 +2700,7 @@ impl Parameters {
                         interface,
                         facts,
                         &[],
-                        (&[0; 32], &Region::default(), 0),
+                        (&[0; 32], &Region::default(), [0; 2]),
                     );
                 }
             }
@@ -2707,7 +2727,7 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], &Region, u64),
+        regions: (&[u8; 32], &Region, [u64; 2]),
     ) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wrote = WROTE_SLOTS.get();
@@ -2732,7 +2752,7 @@ impl Parameters {
         interface: &Interface,
         (table, (nil, zero), align, rows): (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
-        (region, stage_in, arena): (&[u8; 32], &Region, u64),
+        (region, stage_in, [arena, counts]): (&[u8; 32], &Region, [u64; 2]),
     ) {
         for field in fields {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2806,6 +2826,7 @@ impl Parameters {
                 }
                 FieldValue::DispatchRegion => bytes[at..at + 32].copy_from_slice(region),
                 FieldValue::PrivateArena => bytes[at..at + 8].copy_from_slice(&arena.to_le_bytes()),
+                FieldValue::GroupCounts => bytes[at..at + 8].copy_from_slice(&counts.to_le_bytes()),
                 FieldValue::ConstantData => {
                     let address = (interface.constant_data.as_ref()).map_or(0, Constants::address);
                     bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
@@ -2853,8 +2874,7 @@ impl Parameters {
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase
                 | FieldValue::IndirectRecords
-                | FieldValue::IndirectLayout
-                | FieldValue::GroupCounts => {}
+                | FieldValue::IndirectLayout => {}
             }
         }
     }
