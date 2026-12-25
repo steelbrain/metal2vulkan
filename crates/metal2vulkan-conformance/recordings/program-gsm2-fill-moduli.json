@@ -1,0 +1,349 @@
+{
+  "format": 1,
+  "case": "program-gsm2-fill-moduli",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_fill_moduli.ll",
+      "entry": "fill_function_constant_modulo",
+      "source_sha256": "3593b8ca9529c878a5207f276d21b6f6686a859368820624fbae2366a360e3b7"
+    },
+    {
+      "fixture": "engine/gsm2_fill_moduli.air.ll",
+      "entry": "fill_function_constant_modulo",
+      "source_sha256": "c0c8e5c8dd6d1e3ceaea3dcea33ae194e3d7cd0192cf81effd5cfef5925c46e9"
+    },
+    {
+      "fixture": "engine/gsm2_fill_moduli.ll",
+      "entry": "fill_constant_moduli",
+      "source_sha256": "3593b8ca9529c878a5207f276d21b6f6686a859368820624fbae2366a360e3b7"
+    },
+    {
+      "fixture": "engine/gsm2_fill_moduli.air.ll",
+      "entry": "fill_constant_moduli",
+      "source_sha256": "c0c8e5c8dd6d1e3ceaea3dcea33ae194e3d7cd0192cf81effd5cfef5925c46e9"
+    },
+    {
+      "fixture": "engine/gsm2_fill_moduli.ll",
+      "entry": "fill_runtime_moduli",
+      "source_sha256": "3593b8ca9529c878a5207f276d21b6f6686a859368820624fbae2366a360e3b7"
+    },
+    {
+      "fixture": "engine/gsm2_fill_moduli.air.ll",
+      "entry": "fill_runtime_moduli",
+      "source_sha256": "c0c8e5c8dd6d1e3ceaea3dcea33ae194e3d7cd0192cf81effd5cfef5925c46e9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3593b8ca9529c878a5207f276d21b6f6686a859368820624fbae2366a360e3b7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0c8e5c8dd6d1e3ceaea3dcea33ae194e3d7cd0192cf81effd5cfef5925c46e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-and-simdgroup-fills-by-a-function-constant-modulo-of-3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "69fe8d3a60f4a7272b9bcc292f78116faa3dab21133fe869fb222f3af6ffc137"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-and-simdgroup-fills-by-constant-moduli-metal-rounds-up",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a28e6b3122811afa876aa13775514aaab4c51e651bcceb6ed94c967abd9a638"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-and-simdgroup-fills-by-runtime-moduli-3-8-0-and-16",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6290c521a8d9d32372b88ea8e95df30c99ea1570881f77f044aaa1cb1d5eb882"
+                        }
+                      }
+                    },
+                    {
+                      "name": "quad-and-simdgroup-fills-by-runtime-moduli-5-32-1-and-4",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f39942401ac1f13437e4c1ccd87c7a08278314df564cc2c55e1b0b40c30165f0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "quad-and-simdgroup-fills-by-a-function-constant-modulo-of-3",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOB5RAAAgL8AAABAAAAAvwAAAL8AgHpEAACAvwDgeUQAgHlEAACAvwAAAMAAAADAAACAPwCAeUQAAIC/AEB6RACAekQAAIA/AAAAQAAAAEAAAIC/AIB6RAAAgD8AwHlEAEB6RAAAAD8AAABAAACAPwAAgD8AgHpEAAAAPwBAekQAQHpEAACAPwAAAD8AAIA/AACAvwAgekQAAIA/AMB5RADAeUQAAAA/AACAPwAAgL8AAIA/AEB6RAAAAD8AQHpEAEB6RAAAgD8AAABAAACAPwAAgD8AgHpEAACAPwBAekQAQHpEAACAPwAAAMAAAIA/AAAAPwCAeUQAAIA/ACB6RADgeUQAAIC/AAAAQAAAAL8AAAC/AIB6RAAAgL8A4HlEAIB5RAAAgL8AAADAAAAAwAAAgD8AgHlEAACAvwBAekQAgHpEAACAPwAAAEAAAABAAACAvwCAekQAAIA/AMB5RABAekQAAAA/AAAAQAAAgD8AAIA/AIB6RAAAAD8AQHpEAEB6RAAAgD8AAAA/AACAPwAAgL8AIHpEAACAPwDAeUQAwHlEAAAAPwAAgD8AAIC/AACAPwBAekQAAAA/AEB6RABAekQAAIA/AAAAQAAAgD8AAIA/AIB6RAAAgD8AQHpEAEB6RAAAgD8AAADAAACAPwAAAD8AgHlEAACAPwAgekQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-and-simdgroup-fills-by-constant-moduli-metal-rounds-up",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AOB5RAAAgL8AQHpEAAAAvwDgeUQAAAC/AOB5RAAAgL8A4HlEAAAAvwDAeUQAAIC/AAAAQAAAAL8AwHlEAACAvwAAAEAAgHpEAAAAQAAAAL8AgHpEAAAAwADgeUQAAADAAAAAvwCAekQAgHlEAAAAvwDgeUQAAAC/AAAAvwAAAMAA4HlEAACAPwAAAEAAAABAAACAvwDgeUQAAABAAAAAwAAAgL8AwHlEAACAvwAAgD8AwHlEAACAvwAAAL8AAIC/AIB5RAAAgL8AAAC/AACAPwBAekQAAIA/AIB5RAAAgL8AQHpEAAAAwADAeUQAAIA/AAAAwAAAAMAAAIC/AACAvwAAAMAAgHlEAAAAwAAAAMAAgHlEAAAAQACAeUQAAABAAACAPwCAeUQAAAC/AAAAwACAeUQAAADAAACAPwCAekQAgHlEAACAvwAAAMAAAABAAACAvwBAekQAAADAAIB6RAAAgL8AwHlEAACAvwDgeUQAwHlEAACAPwAAgD8AAIA/AIB6RAAAgD8AQHpEAACAvwDAeUQAAIC/AIB6RAAAgD8AwHlEAAAAQABAekQAAAA/AAAAQAAAAEAAIHpEAACAPwAAAEAAgHpEAAAAQAAAAEAAgHpEAAAAQACAekQAAIA/AACAvwCAekQAQHpEAAAAQACAekQAAABAAACAvwAAAEAAgHpEAACAPwAAAEAAgHpEAACAPwDAeUQAAABAAAAAQAAAgD8AQHpEAACAPwAAgD8AQHpEAAAAPwAAgL8A4HlEAEB6RAAAAD8AAIC/AACAPwBAekQAAIA/AEB6RAAAAD8AQHpEAACAPwAgekQAwHlEAAAAQAAAgD8AAIA/AAAAPwAAAEAAgHpEAAAAQAAAgD8AgHpEAAAAPwBAekQA4HlEAACAPwCAekQAAABAAACAPwBAekQAAIA/AACAPwCAekQAQHpEAACAvwAAAEAAgHlEAAAAPwBAekQAAABAAIB6RAAAAD8AIHpEAAAAPwDAeUQAIHpEAACAPwAAgD8AQHpEAEB6RAAAgD8AQHpEAACAvwDAeUQAAIC/AEB6RAAAgD8AwHlEAACAPwBAekQAAAA/AAAAPwAAgD8AIHpEAACAPwAAAD8AIHpEAAAAPwAAgD8AIHpEAACAPwBAekQAAIC/AACAvwAgekQAwHlEAACAPwBAekQAAIA/AACAvwAAgD8AQHpEAACAPwAAAD8AAABAAACAPwDAeUQAAAA/AACAPwAAgD8AQHpEAACAPwAAgD8AQHpEAAAAPwAAgL8AAIA/AMB5RAAAAD8AAIC/AACAPwBAekQAAIA/AMB5RAAAAD8AQHpEAACAvwAgekQAAIA/AACAPwAAgL8AAIA/AAAAPwAAgD8AQHpEAACAPwAAgL8AQHpEAAAAQADAeUQAAIA/AACAPwBAekQAAIA/AACAvwDAeUQAAIC/AACAPwAgekQAwHlEAACAPwAAgD8AAADAAAAAPwBAekQAAIA/ACB6RAAAAD8AIHpEAAAAPwDAeUQAIHpEAACAPwAAgD8AAAA/AEB6RAAAgD8AIHpEAACAPwBAekQAAIA/AEB6RAAAgD8AQHpEAACAPwBAekQAAIA/AAAAQAAAgD8AQHpEAACAPwAAAEAAgHpEAAAAQAAAgD8AgHpEAAAAwABAekQAAIA/AACAPwCAekQAQHpEAACAPwBAekQAAIA/AACAPwAAAMAAQHpEAAAAPwAAAEAAIHpEAACAPwBAekQAAABAAAAAwAAAgD8AQHpEAACAPwAAAD8AQHpEAACAPwAAgD8AwHlEAEB6RAAAgD8AAIA/AAAAPwAgekQAAAA/AEB6RAAAgD8AIHpEAACAPwBAekQAQHpEAAAAwAAAgD8AAIA/AACAPwAAAMAAgHlEAAAAwAAAgD8AgHlEAIB6RABAekQAQHpEAAAAPwCAeUQAAIA/AACAPwBAekQAAIA/AAAAPwCAekQAQHpEAOB5RAAAAMAAQHpEAACAPwAgekQAAADAAIB6RAAAgD8AQHpEAACAPwBAekQAQHpEAMB5RAAAAD8AQHpEAOB5RAAAgL8AQHpEAAAAvwDgeUQAAAC/AOB5RAAAgL8A4HlEAAAAvwDAeUQAAIC/AAAAQAAAAL8AwHlEAACAvwAAAEAAgHpEAAAAQAAAAL8AgHpEAAAAwADgeUQAAADAAAAAvwCAekQAgHlEAAAAvwDgeUQAAAC/AAAAvwAAAMAA4HlEAACAPwAAAEAAAABAAACAvwDgeUQAAABAAAAAwAAAgL8AwHlEAACAvwAAgD8AwHlEAACAvwAAAL8AAIC/AIB5RAAAgL8AAAC/AACAPwBAekQAAIA/AIB5RAAAgL8AQHpEAAAAwADAeUQAAIA/AAAAwAAAAMAAAIC/AACAvwAAAMAAgHlEAAAAwAAAAMAAgHlEAAAAQACAeUQAAABAAACAPwCAeUQAAAC/AAAAwACAeUQAAADAAACAPwCAekQAgHlEAACAvwAAAMAAAABAAACAvwBAekQAAADAAIB6RAAAgL8AwHlEAACAvwDgeUQAwHlEAACAPwAAgD8AAIA/AIB6RAAAgD8AQHpEAACAvwDAeUQAAIC/AIB6RAAAgD8AwHlEAAAAQABAekQAAAA/AAAAQAAAAEAAIHpEAACAPwAAAEAAgHpEAAAAQAAAAEAAgHpEAAAAQACAekQAAIA/AACAvwCAekQAQHpEAAAAQACAekQAAABAAACAvwAAAEAAgHpEAACAPwAAAEAAgHpEAACAPwDAeUQAAABAAAAAQAAAgD8AQHpEAACAPwAAgD8AQHpEAAAAPwAAgL8A4HlEAEB6RAAAAD8AAIC/AACAPwBAekQAAIA/AEB6RAAAAD8AQHpEAACAPwAgekQAwHlEAAAAQAAAgD8AAIA/AAAAPwAAAEAAgHpEAAAAQAAAgD8AgHpEAAAAPwBAekQA4HlEAACAPwCAekQAAABAAACAPwBAekQAAIA/AACAPwCAekQAQHpEAACAvwAAAEAAgHlEAAAAPwBAekQAAABAAIB6RAAAAD8AIHpEAAAAPwDAeUQAIHpEAACAPwAAgD8AQHpEAEB6RAAAgD8AQHpEAACAvwDAeUQAAIC/AEB6RAAAgD8AwHlEAACAPwBAekQAAAA/AAAAPwAAgD8AIHpEAACAPwAAAD8AIHpEAAAAPwAAgD8AIHpEAACAPwBAekQAAIC/AACAvwAgekQAwHlEAACAPwBAekQAAIA/AACAvwAAgD8AQHpEAACAPwAAAD8AAABAAACAPwDAeUQAAAA/AACAPwAAgD8AQHpEAACAPwAAgD8AQHpEAAAAPwAAgL8AAIA/AMB5RAAAAD8AAIC/AACAPwBAekQAAIA/AMB5RAAAAD8AQHpEAACAvwAgekQAAIA/AACAPwAAgL8AAIA/AAAAPwAAgD8AQHpEAACAPwAAgL8AQHpEAAAAQADAeUQAAIA/AACAPwBAekQAAIA/AACAvwDAeUQAAIC/AACAPwAgekQAwHlEAACAPwAAgD8AAADAAAAAPwBAekQAAIA/ACB6RAAAAD8AIHpEAAAAPwDAeUQAIHpEAACAPwAAgD8AAAA/AEB6RAAAgD8AIHpEAACAPwBAekQAAIA/AEB6RAAAgD8AQHpEAACAPwBAekQAAIA/AAAAQAAAgD8AQHpEAACAPwAAAEAAgHpEAAAAQAAAgD8AgHpEAAAAwABAekQAAIA/AACAPwCAekQAQHpEAACAPwBAekQAAIA/AACAPwAAAMAAQHpEAAAAPwAAAEAAIHpEAACAPwBAekQAAABAAAAAwAAAgD8AQHpEAACAPwAAAD8AQHpEAACAPwAAgD8AwHlEAEB6RAAAgD8AAIA/AAAAPwAgekQAAAA/AEB6RAAAgD8AIHpEAACAPwBAekQAQHpEAAAAwAAAgD8AAIA/AACAPwAAAMAAgHlEAAAAwAAAgD8AgHlEAIB6RABAekQAQHpEAAAAPwCAeUQAAIA/AACAPwBAekQAAIA/AAAAPwCAekQAQHpEAOB5RAAAAMAAQHpEAACAPwAgekQAAADAAIB6RAAAgD8AQHpEAACAPwBAekQAQHpEAMB5RAAAAD8AQHpE"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-and-simdgroup-fills-by-runtime-moduli-3-8-0-and-16",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAEAAAABAAACAvwAAAEAAAABAAAAAQABAekQAAAC/AAAAvwAAAL8AAAC/AAAAvwAAAL8AAAC/ACB6RAAAgL8AAIC/AACAvwAAAMAAAIC/AACAvwAAgL8AQHpEAAAAvwAAAL8AAAC/AACAPwAAAL8AAAC/AAAAvwAAAEAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAvwAAgD8AAIA/AACAPwAAAMAAAIA/AACAPwAAgD8AAIC/AACAvwAAgL8AAIC/AIB6RAAAgL8AAIC/AACAvwAAAL8AAADAAAAAwAAAAMAA4HlEAAAAwAAAAMAAAADAAAAAwAAAAEAAAABAAAAAQAAAgD8AAABAAAAAQAAAAEAAAIA/AACAvwAAgL8AAIC/AAAAQAAAgL8AAIC/AACAvwAAgL8AAIA/AACAPwAAgD8AAABAAACAPwAAgD8AAIA/AAAAwAAAAEAAAABAAAAAQAAAgD8AAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAPwAAAEAAAABAAAAAQAAAgL8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAD8AAAA/AAAAPwCAekQAAAA/AAAAPwAAAD8AAABAAACAPwAAgD8AAIA/AMB5RAAAgD8AAIA/AACAPwAAAEAAAAA/AAAAPwAAAD8AAIA/AAAAPwAAAD8AAAA/ACB6RAAAgL8AAIC/AACAvwAAgD8AAIC/AACAvwAAgL8AQHpEAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBAekQAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwAAgD8AAIC/AACAPwAAgD8AAIA/AACAvwAAgD8AAIA/AACAPwAAgD8AAAA/AAAAPwAAAD8AIHpEAAAAPwAAAD8AAAA/AACAPwAAgL8AAIC/AACAvwDAeUQAAIC/AACAvwAAgL8AAIA/AAAAQAAAAEAAAABAAACAPwAAAEAAAABAAAAAQAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AACAPwAAAMAAAIA/AACAPwAAgD8AAIC/AACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AACAPwAAAEAAAADAAAAAwAAAAMAAAIA/AAAAwAAAAMAAAADAAACAPwAAAD8AAAA/AAAAPwAAgD8AAAA/AAAAPwAAAD8AAIA/AACAPwAAgD8AAIA/AIB6RAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQHpEAACAPwAAgD8AAIA/AAAAwAAAAEAAAABAAAAAQAAAgL8AAABAAAAAQAAAAEAAQHpEAAAAvwAAAL8AAAC/AAAAvwAAAL8AAAC/AAAAvwAgekQAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAIC/AEB6RAAAAL8AAAC/AAAAvwAAgD8AAAC/AAAAvwAAAL8AAABAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAL8AAIA/AACAPwAAgD8AAADAAACAPwAAgD8AAIA/AACAvwAAgL8AAIC/AACAvwCAekQAAIC/AACAvwAAgL8AAAC/AAAAwAAAAMAAAADAAOB5RAAAAMAAAADAAAAAwAAAAMAAAABAAAAAQAAAAEAAAIA/AAAAQAAAAEAAAABAAACAPwAAgL8AAIC/AACAvwAAAEAAAIC/AACAvwAAgL8AAIC/AACAPwAAgD8AAIA/AAAAQAAAgD8AAIA/AACAPwAAAMAAAABAAAAAQAAAAEAAAIA/AAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAD8AAABAAAAAQAAAAEAAAIC/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAAA/AAAAPwAAAD8AgHpEAAAAPwAAAD8AAAA/AAAAQAAAgD8AAIA/AACAPwDAeUQAAIA/AACAPwAAgD8AAABAAAAAPwAAAD8AAAA/AACAPwAAAD8AAAA/AAAAPwAgekQAAIC/AACAvwAAgL8AAIA/AACAvwAAgL8AAIC/AEB6RAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AQHpEAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwAAgD8AAAA/AACAPwAAgD8AAIA/AACAvwAAgD8AAIA/AACAPwAAgL8AAIA/AACAPwAAgD8AAIA/AAAAPwAAAD8AAAA/ACB6RAAAAD8AAAA/AAAAPwAAgD8AAIC/AACAvwAAgL8AwHlEAACAvwAAgL8AAIC/AACAPwAAAEAAAABAAAAAQAAAgD8AAABAAAAAQAAAAEAAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwAAgD8AAADAAACAPwAAgD8AAIA/AACAvwAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwAAgD8AAABAAAAAwAAAAMAAAADAAACAPwAAAMAAAADAAAAAwAAAgD8AAAA/AAAAPwAAAD8AAIA/AAAAPwAAAD8AAAA/AACAPwAAgD8AAIA/AACAPwCAekQAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AEB6RAAAgD8AAIA/AACAPwAAAMA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "quad-and-simdgroup-fills-by-runtime-moduli-5-32-1-and-4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAQAAAAEAAAABAAAAAvwAAAEAAAABAAACAvwDAeUQAAAC/AAAAvwAAAL8AAIC/AAAAvwAAAL8AAAC/AOB5RAAAgL8AAIC/AACAvwAAAL8AAIC/AACAvwCAekQAAABAAAAAvwAAAL8AAAC/AAAAwAAAAL8AAAC/AOB5RAAAAL8AAADAAAAAwAAAAMAAAIA/AAAAwAAAAMAAAIC/AMB5RAAAgD8AAIA/AACAPwAAgL8AAIA/AACAPwAAAMAAgHlEAACAvwAAgL8AAIC/AAAAwAAAgL8AAIC/AIB5RAAAAMAAAADAAAAAwAAAAMAAAABAAAAAwAAAAMAAQHpEAACAPwAAAEAAAABAAAAAQAAAgL8AAABAAAAAQAAAgD8AQHpEAACAvwAAgL8AAIC/AACAPwAAgL8AAIC/AAAAQACAekQAAIA/AACAPwAAgD8AAABAAACAPwAAgD8AgHpEAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQADAeUQAAIC/AAAAQAAAAEAAAABAAACAPwAAAEAAAABAAAAAPwAgekQAAIA/AACAPwAAgD8AAAA/AACAPwAAgD8AAIA/AEB6RAAAAD8AAAA/AAAAPwAAgD8AAAA/AAAAPwCAekQAAABAAACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AEB6RAAAgD8AAAA/AAAAPwAAAD8AAIC/AAAAPwAAAD8AAIA/AEB6RAAAgL8AAIC/AACAvwAAgD8AAIC/AACAvwAAgD8AQHpEAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/ACB6RAAAAD8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AwHlEAACAvwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAD8AIHpEAACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AACAvwDAeUQAAAA/AAAAPwAAAD8AAIC/AAAAPwAAAD8AQHpEAACAPwAAgL8AAIC/AACAvwAAAEAAAIC/AACAvwBAekQAAIA/AAAAQAAAAEAAAABAAACAPwAAAEAAAABAAACAPwBAekQAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AEB6RAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwCAekQAAABAAACAPwAAgD8AAIA/AAAAwAAAgD8AAIA/AEB6RAAAgD8AAADAAAAAwAAAAMAAAAA/AAAAwAAAAMAAAIA/AEB6RAAAAD8AAAA/AAAAPwAAgD8AAAA/AAAAPwAAgD8AQHpEAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AIB5RAAAAMAAAIA/AACAPwAAgD8AgHpEAACAPwAAgD8AIHpEAAAAPwAAAEAAAABAAAAAQAAAAL8AAABAAAAAQAAAgL8AwHlEAAAAvwAAAL8AAAC/AACAvwAAAL8AAAC/AAAAvwDgeUQAAIC/AACAvwAAgL8AAAC/AACAvwAAgL8AgHpEAAAAQAAAAL8AAAC/AAAAvwAAAMAAAAC/AAAAvwDgeUQAAAC/AAAAwAAAAMAAAADAAACAPwAAAMAAAADAAACAvwDAeUQAAIA/AACAPwAAgD8AAIC/AACAPwAAgD8AAADAAIB5RAAAgL8AAIC/AACAvwAAAMAAAIC/AACAvwCAeUQAAADAAAAAwAAAAMAAAADAAAAAQAAAAMAAAADAAEB6RAAAgD8AAABAAAAAQAAAAEAAAIC/AAAAQAAAAEAAAIA/AEB6RAAAgL8AAIC/AACAvwAAgD8AAIC/AACAvwAAAEAAgHpEAACAPwAAgD8AAIA/AAAAQAAAgD8AAIA/AIB6RAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAwHlEAACAvwAAAEAAAABAAAAAQAAAgD8AAABAAAAAQAAAAD8AIHpEAACAPwAAgD8AAIA/AAAAPwAAgD8AAIA/AACAPwBAekQAAAA/AAAAPwAAAD8AAIA/AAAAPwAAAD8AgHpEAAAAQAAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwBAekQAAIA/AAAAPwAAAD8AAAA/AACAvwAAAD8AAAA/AACAPwBAekQAAIC/AACAvwAAgL8AAIA/AACAvwAAgL8AAIA/AEB6RAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAgekQAAAA/AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AMB5RAAAgL8AAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AAAA/ACB6RAAAgD8AAIA/AACAPwAAAD8AAIA/AACAPwAAgL8AwHlEAAAAPwAAAD8AAAA/AACAvwAAAD8AAAA/AEB6RAAAgD8AAIC/AACAvwAAgL8AAABAAACAvwAAgL8AQHpEAACAPwAAAEAAAABAAAAAQAAAgD8AAABAAAAAQAAAgD8AQHpEAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwBAekQAAIA/AACAPwAAgD8AAIA/AACAPwAAgD8AgHpEAAAAQAAAgD8AAIA/AACAPwAAAMAAAIA/AACAPwBAekQAAIA/AAAAwAAAAMAAAADAAAAAPwAAAMAAAADAAACAPwBAekQAAAA/AAAAPwAAAD8AAIA/AAAAPwAAAD8AAIA/AEB6RAAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwCAeUQAAADAAACAPwAAgD8AAIA/AIB6RAAAgD8AAIA/ACB6RAAAAD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

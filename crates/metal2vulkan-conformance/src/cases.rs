@@ -195,6 +195,7 @@ pub mod pixel_samplers;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
 pub mod private_render_state;
+pub mod programs;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
@@ -544,6 +545,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),
+        boxed(programs::all()),
         boxed(shader_calls::all()),
         boxed(drawn_words::all()),
         boxed([drawn_words::PackedPipelines]),

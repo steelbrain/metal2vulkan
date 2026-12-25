@@ -1,0 +1,444 @@
+{
+  "format": 1,
+  "case": "program-fold-config-kernel",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/fold_config_kernel.ll",
+      "entry": "fold_config",
+      "source_sha256": "c6f72026eaf3a171e81acd6455750a2843ebca603e961340afc60f94fc838103"
+    },
+    {
+      "fixture": "engine/fold_config_kernel.air.ll",
+      "entry": "fold_config",
+      "source_sha256": "6d3da287fb2d0a0da2da711ad02860d8ce19a02e84990297eee849f6d57d6d44"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c6f72026eaf3a171e81acd6455750a2843ebca603e961340afc60f94fc838103"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d3da287fb2d0a0da2da711ad02860d8ce19a02e84990297eee849f6d57d6d44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-specialized-configuration-struct-runs-both-layers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a8ee52df759383c81c27611dedbca5890be518818c1b067e7dfc178362e51234"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-specialized-configuration-struct-runs-only-its-first-layer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5fa2f7a90e9d5df08d378165fedc9460b3d4e65fe4976d50291379c25f16080a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-specialized-configuration-struct-runs-only-its-second-layer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "94abe6bdf905caae29569c2e87c83dd8dae7b75bb8d5ac223f12e76dd39a565c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-specialized-configuration-struct-with-a-count-of-zero-runs-no-layer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f8e1cd6fa1969b6de1491c140507185ff4221bee70ddbfd519b19d92bbd2ca8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the-generic-configuration-path-reads-the-both-layers-configuration-from-its-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5482a4aab2af68b6b6d70cd0f4e41081d1c81ce37368a8686d4778cfdc1c7624"
+                        }
+                      }
+                    },
+                    {
+                      "name": "the-generic-configuration-path-reads-the-second-layer-only-configuration-from-its-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1de6c21199733b0a47abc59a6d75a318844f9749a9588b6647bc633f4d6cec07"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-specialized-configuration-struct-runs-both-layers",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwEABAcBAAkHAUAGBwFADAcBEAUHAZAKBwGQBwcBEA4HAYQEBwHECQcB5AYHASQNBwGkBQcBZAsHAUQIBwEEDwcBQQQHAWEJBwGRBgcBsQwHAVkFBwH5CgcB6QcHAYkOBwHJBAcBKQoHATkHBwGZDQcB8QUHAdELBwGhdwcBgY4HAQBkBwEAeQcBQG4HAUCEBwEQaQcBkH4HAZBzBwEQigcBhGYHAcR7BwHkcAcBJIcHAaRrBwFkgQcBRHYHAQSNBwFBZQcBYXoHAZFvBwGxhQcBWWoHAfl/BwHpdAcBiYsHAclnBwEpfQcBOXIHARk7BwFxKQcBUTcHASEwBwEBPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-specialized-configuration-struct-runs-only-its-first-layer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "cWtaWjH0bcQAejVmyMf8gFRQhCIYyU9N4lQX77He3glioeGraSqp1TWvcHQBNziW0LnDMFAEi1IVhlL94A0aH5yaLbliFfXbcO28RTZsROQX5A8Gx33XoFH2nsITT6Zs1tBpj59GMSln2fhLb1KA9UPVSxT/rhK2xifa0Iy67XINDrWc3It8P5oyBFluvc/7dGeXZTbwXoQIamYmvJMpQIUc8eIgwbgM0EhAr6DOC8luddNrcPqalUCjrTf5JnVWuqE88JDgxBILVoy82g1X36OKHnlhASabiL3pBS04saf1t3jGuG0AYILmy4IbG5Ms3ZRaT5wWYul5zTULJEL9tQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-specialized-configuration-struct-runs-only-its-second-layer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lJ+HB73tpCZpNVAZHit7wep2xrMTrfdzv/2i5lxNzg6IcNKBEb99QD0FqS7yUVThHpUlyeeF0HuTx/v7MBSnLlxmxJWFn+9JkWKb6MahZlZy1BeJGzxD8edv7qMEdvmisLceV1npyT2FRPXxGntAcEa+cZ7vBRwRGzpHuTiXZKyEkw9rLdE6X1lKhgWOm7d5mhljGMNnjsZvnZm5DF0+YDipadQBIRUTrWvghmK1kS2OLr0hF3do4ENzhNPgua+BDPFa6DVQJxyBf9KaNpQCT2LOrTWLAbnol5reiLTTiftgErWpCaQAkDXYMUQKqNxCtt0H918hE16LstCQqOL7EA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-specialized-configuration-struct-with-a-count-of-zero-runs-no-layer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "OTEAAHKqN56rI2885J2m2h0W3nhWkxUXjwpNtciIhFMB+7vxOnTzj3P1Ki6scGLM5eOZah5a0QhX4AinkFdARcnEd+MCT6+BO7fmH3QyHr6tuVVc5ieN+h+wxJhYFfw2kZYz1coga3MDg6IRPAzar3WPEU6u+Ejs532AiiDktyhZWO/GktEmZctsXgME55WhPT3NP3a2BN6vMzx86MlzGiFCq7ham+JWkx4a9cyYUZMFL4kxPqTAz3f5922wgC8M6ftmqiKGnkhbENbmlFcNhc3URCMGW3zBP+ezX3hu6/2x7SKc6jdaOiPAkdhcQcl2lcoAFc5QOLMHl29RQByn7w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the-generic-configuration-path-reads-the-both-layers-configuration-from-its-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwEABAcBAAkHAUAGBwFADAcBEAUHAZAKBwGQBwcBEA4HAYQEBwHECQcB5AYHASQNBwGkBQcBZAsHAUQIBwEEDwcBQQQHAWEJBwGRBgcBsQwHAVkFBwH5CgcB6QcHAYkOBwHJBAcBKQoHATkHBwGZDQcB8QUHAdELBwGhdwcBgY4HAQBkBwEAeQcBQG4HAUCEBwEQaQcBkH4HAZBzBwEQigcBhGYHAcR7BwHkcAcBJIcHAaRrBwFkgQcBRHYHAQSNBwFBZQcBYXoHAZFvBwGxhQcBWWoHAfl/BwHpdAcBiYsHAclnBwEpfQcBOXIHARk7BwFxKQcBUTcHASEwBwEBPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "the-generic-configuration-path-reads-the-second-layer-only-configuration-from-its-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "lJ+HB73tpCZpNVAZHit7wep2xrMTrfdzv/2i5lxNzg6IcNKBEb99QD0FqS7yUVThHpUlyeeF0HuTx/v7MBSnLlxmxJWFn+9JkWKb6MahZlZy1BeJGzxD8edv7qMEdvmisLceV1npyT2FRPXxGntAcEa+cZ7vBRwRGzpHuTiXZKyEkw9rLdE6X1lKhgWOm7d5mhljGMNnjsZvnZm5DF0+YDipadQBIRUTrWvghmK1kS2OLr0hF3do4ENzhNPgua+BDPFa6DVQJxyBf9KaNpQCT2LOrTWLAbnol5reiLTTiftgErWpCaQAkDXYMUQKqNxCtt0H918hE16LstCQqOL7EA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "unused binding in compute encoder at Buffer index 1."
+        }
+      }
+    }
+  ]
+}

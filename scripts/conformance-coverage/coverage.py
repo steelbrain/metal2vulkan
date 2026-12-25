@@ -506,7 +506,8 @@ def recordings(families: dict[str, dict]) -> list[dict]:
     """Every committed recording, with the case module that declares its case's name.
 
     A case's name is a literal of its own module, so the recording and the code it came from are
-    joined by the name itself rather than by a table saying which is which.
+    joined by the name itself rather than by a table saying which is which. The `programs` family's
+    names are the first column of its list, `programs.tsv`.
     """
     # The literals of each module, read from the source as written: a case's name is a string, and
     # the blanking the rest of this derivation needs would take exactly the thing being looked up.
@@ -514,6 +515,9 @@ def recordings(families: dict[str, dict]) -> list[dict]:
         module: set(re.findall(r'"([^"\\\n]*)"', (SRC / "cases" / f"{module}.rs").read_text()))
         for module in families
     }
+    if "programs" in literals:
+        rows = [line.split("\t") for line in (SUITE / "programs.tsv").read_text().splitlines()]
+        literals["programs"] |= {row[0] for row in rows if row[-1] == "runs"}
     refused = refusals(LEDGER.read_text())
     out = []
     for path in sorted((SUITE / "recordings").glob("*.json")):

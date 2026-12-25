@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-atan2-on-the-axes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_atan2_on_the_axes.ll",
+      "entry": "kernel_atan2_on_the_axes",
+      "source_sha256": "a6aa9b13a40a4372ef41960ab990ffd976f5443aa3b8e66b6510ae4c5f8ca50e"
+    },
+    {
+      "fixture": "engine/kernel_atan2_on_the_axes.air.ll",
+      "entry": "kernel_atan2_on_the_axes",
+      "source_sha256": "23ea3b42c78b1fa614cde979ed02b613a7896725553d67978e20848b675be15f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6aa9b13a40a4372ef41960ab990ffd976f5443aa3b8e66b6510ae4c5f8ca50e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23ea3b42c78b1fa614cde979ed02b613a7896725553d67978e20848b675be15f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "atan2-on-the-axes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0042fa8f0b8cb238598eacc8d3cca836cedbf7a933802901e28e06a0fbbb11f7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "atan2-on-the-axes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAACAAABIQgAASMIAAEg+AABIvgAAAAAAAEhCAABIPgAASDoAAAAAAAAAAACA2w9JQNsPyT/bD0k/AAAAANsPSUDbD0nA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 72
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 18,
+                            "row_pitch": 72,
+                            "rows": 1,
+                            "image_pitch": 72,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

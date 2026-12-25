@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-mix-an-infinite-endpoint",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_mix_an_infinite_endpoint.ll",
+      "entry": "kernel_mix_an_infinite_endpoint",
+      "source_sha256": "c11b2c94e24f45dd2ddef4a6d6e822013bd9421db64295acc0b5283ab7d28def"
+    },
+    {
+      "fixture": "engine/kernel_mix_an_infinite_endpoint.air.ll",
+      "entry": "kernel_mix_an_infinite_endpoint",
+      "source_sha256": "637e20c8e0c08b8f06c0e4733e6f5477a4f626652708cc5d305add8d42b62935"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c11b2c94e24f45dd2ddef4a6d6e822013bd9421db64295acc0b5283ab7d28def"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "637e20c8e0c08b8f06c0e4733e6f5477a4f626652708cc5d305add8d42b62935"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mix-an-infinite-endpoint-into-a-nan",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4cb869de4053159465163f7a21552830dbc066744c35be257df32564055385a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "mix-an-infinite-endpoint-into-a-nan",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAgD8AAIA/AACAPwAAgD8AAAAAAADgQAAAQEAAAEBA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 36
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 9,
+                            "row_pitch": 36,
+                            "rows": 1,
+                            "image_pitch": 36,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

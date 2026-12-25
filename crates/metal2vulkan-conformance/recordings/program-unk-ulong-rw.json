@@ -1,0 +1,614 @@
+{
+  "format": 1,
+  "case": "program-unk-ulong-rw",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/unk_ulong_rw.ll",
+      "entry": "unk_ulong_rw",
+      "source_sha256": "6d236ce177cb4f117ac00b63e897e61698f966a274a65af9c99c0bc6c893df7b"
+    },
+    {
+      "fixture": "engine/unk_ulong_rw.air.ll",
+      "entry": "unk_ulong_rw",
+      "source_sha256": "c2d79482627aa8c99fb9f05807058557fad97d2fa97629a331620375ccea1925"
+    },
+    {
+      "fixture": "engine/unk_ulong_rw.ll",
+      "entry": "unk_ulong_access",
+      "source_sha256": "6d236ce177cb4f117ac00b63e897e61698f966a274a65af9c99c0bc6c893df7b"
+    },
+    {
+      "fixture": "engine/unk_ulong_rw.air.ll",
+      "entry": "unk_ulong_access",
+      "source_sha256": "c2d79482627aa8c99fb9f05807058557fad97d2fa97629a331620375ccea1925"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d236ce177cb4f117ac00b63e897e61698f966a274a65af9c99c0bc6c893df7b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c2d79482627aa8c99fb9f05807058557fad97d2fa97629a331620375ccea1925"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-reads-in-and-out-of-bounds-on-six-shapes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "520e17468c27d6926364a17eccec8e01d7d368f691a5b7563bdfbdd018be340b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-sample-and-read-access-reads-in-and-out-of-bounds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8977aa428cd892355359257a4f155436f51b3d3566d20cc70187ab8caeccd4a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-write-access-writes-in-and-out-of-bounds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cdb865976f2c3bab704f8fea5743fe1d2f07841ef32a45bdc23adda65642a2d4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-1d-array-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5d3988155b18b21484ee85f00b212d3a97d84f295fdf402bc8549c23f95c7483"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-1d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "820d00e69de8c359c0f4308595940e4b0020ed8b117a2d2f2ed10aecd463e062"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-2d-array-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01ad16300f8d2c3263f97e180ffe43502e25b03c12cbaef425e47c41143af4bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-2d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6d03e48a6bc02d82789470a8fe0b3f5d73d99e8e6212dc8b9c371c7c8d126e8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-3d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c70d36c852fa9dd89ec5f9bde293fab067a94caa696d3c31e523d1e6f851b096"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b4d960514e18effca0c861c9553f424cadedbf4745372606835f9a1116420813"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ulong-texture-reads-in-and-out-of-bounds-on-six-shapes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2304
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 576,
+                            "row_pitch": 2304,
+                            "rows": 1,
+                            "image_pitch": 2304,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-sample-and-read-access-reads-in-and-out-of-bounds",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "xPQaKWsfuhYAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAABNTcH6UI7wZgAAAAAAAAAAAAAAAAAAAAABAAAAAAAAADtFwk8GxspjAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAhlSDHnioSr4AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAABCxZI0iVpJOQAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAGJ4WuvNX+PSAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAwf3Rfpw8I8IAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAA7ysNzAYmB3QAAAAAAAAAAAAAAAAAAAAABAAAAAAAAALF+Ozk2JLGyAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAt1j+U3YWZboAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAABOfWZg0gqTgAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAADaCgVR6QNukAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA/n9t2xpGn9oAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAADG/RT3C+Dc+gAAAAAAAAAAAAAAAAAAAAABAAAAAAAAADQmMUDJ0Vu8AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAsUrcZiPG+ScAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAANqWXVLFr0DwAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAiwOOlGQjimAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAtcr81afp9pcAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAABMLke5Xwu7zgAAAAAAAAAAAAAAAAAAAAABAAAAAAAAANY9jJORlAnHAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAARbAc3t0PSDwAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAy+IKWfwC43wAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAL2hD2AarHHPAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA3L45FWbeMRUAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAnNGTOJK0k+gAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAIvyQgezbKEBAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAACs9NE3SYl0EAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAACwU0kH7QaLSAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAMil94WQVFcAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAbF1BT1kp/kkAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAADEIZgjXr/TawAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-write-access-writes-in-and-out-of-bounds",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "EULcI7ytqn3BmUVufm4VIqQ97R9XuiwM/MeV8p3FpJ9o1zmNrDoWbYT/57RMS24lxH2C0iYmfNXlcA2n7JdV5BVZnr5znCy2AflDjwf1sWYb7qhxb6RRA++ZkvaZrCmvA/Od44qLVg+VwZAaJwU5Q3j5QI19W+JIMH/Zcrfo0bU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-1d-array-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "q7JaXVrTQeZTe+Yt/gJ3eDiJrPFyQFYViALuF57FiviNnYygJT9vA54YXBiu746eANdpc514fDidIZkg7UPiXj5d19WRox7bex6LsZjvtwzYeXO6eFIxsanhFyVWdxOQnYOWR5ScXpsHKSUuk65WDiLY64Y3aPQ7k7I//5Onxbc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-1d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "gRjyNWS2SfkIKZVyFOaoruPE8E5Om1KnpUn4L982XFbO/tByJmWdGuZ8VToj1l0NXnxQlY8OcrTctNqXiIQ3BQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-2d-array-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "2C5ZoAwoYdQqPDd6YBLe++elM3KZfJRjiCDv6fWWUjterviF1I3GJr90hMimdqIySHtH8N8bTjY0i2sLX8JWF++Qo0yVv7LBrIiqeXg0TtRdcSvO+K4Opb4MHCp0TZWdEHl0voaV/xFHtYXCqBUaBr5YyOqTMKQbo9va+rMgb0JIi1/EtBWp8gXy1qXMxGPW7QJPkBlvmljjIKcfzmSt+QY7QIL0ziOo9g4figYj4hhGNgYtTh8GdCUq/3ggNDneqktQzU4woUN22Bsfy22gxQCqElTr0darwB+nb1SwQ1+Wx2g4HyqpLy80qet47wR+a6gYcJYmzpwESfWiyiKQpg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-2d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "s6YL0y8vuVs1MhiVQqLXqkj6rx7PFNdkYm55f22Snp/mJLaM+FzQB/mO7AlSmQ9A20hVuUUG0ls2NYYVUFmwyTCPVjEUH6Fm99LldM7u6ifTQCl4XS+Fgmm+J8GPmErlkRYLVM3fwim53w0uKUIvIT1HtD+ZkPILJ8ZWi8hLfbg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-3d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "t9cBgxCB0hX0kI8o+UDHgzRwYptg7c/W/6Vk2IKfS+FzbTzqNEQTxc923gFLkhKrmMXRvlF5xZYZOjkpC9EIWvIEX0EnboJKZHbQLcO2pH2stnSdbqo11LRUMsSdfRDahx2BIZDRYs7sUvRlPunikMq3u0dWMqougFww54W3Wyz7/orbz0z0lQw9gWB6DTOQx/3Z2cCCHPNzwpjQ1OpRVceftunIFbwzQ/WxoXKg+pkw7a4SaISOEbtjPdXms/kIMAM7t89BjbR19g53hktZG1egBoxS3+yoaMSlGPrgMiij/PiSG7uijpelqpXuLmkQm4XsF1WTeI77OpJnlHJwtQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-writes-in-and-out-of-bounds-on-a-buffer-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "s28JKNKLH+8sZ868fRZNruk8tBFENNaFj6ROAoL3LIwe0Vk4RYBGOaW+P5HadNlmuGueZpU2OlqLlF7zP3qREg=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "format": 1,
+  "case": "program-kernel-program-scope-buffers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_program_scope_buffers.ll",
+      "entry": "program_scope_buffers",
+      "source_sha256": "ea66626432da344a22c332f9859c267cb53f6ffc7564e145d6428c9b093676f6"
+    },
+    {
+      "fixture": "engine/kernel_program_scope_buffers.air.ll",
+      "entry": "program_scope_buffers",
+      "source_sha256": "e6b10eae111910b21ce044e326ec6a8628514b153d9bde7399b3ef714467d15a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ea66626432da344a22c332f9859c267cb53f6ffc7564e145d6428c9b093676f6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e6b10eae111910b21ce044e326ec6a8628514b153d9bde7399b3ef714467d15a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "program-scope-buffers-read-the-stage-s-buffers-at-their-indices",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "906862a51bf753e6bea419172fe4c205afc257198571254802f493549eed536e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program-scope-buffers-read-the-stage-s-buffers-at-their-indices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "NH7FpyHpoLDq+0BSX75ftBBhxBhNzIz5Js8r6GuGXEOsY9MNOSzxDCKYJKo3qbhSCKJqHuV05T3e0oXgw3K6xyT41bJR0iHLWrtzyA/vxtkAApFNfTCrNpZNmBEb6u3CnBtjHGk7PyKSRZ+55+81E/hgO20VX4CcTh9yQXNMqHIUrsxigcfhisoWNPi/Cx1e8J7pBK1gU5wGKP7Xy/nGKoyPoIiZ1q3wAg9bMJeif1zomxdsRZXeYL5HgxojUtMaBKAowrHI0xM6DllzbxTNUOA3vcndXCjMdl4k13u1gsN8v+qsyf2PGnL0DttHwWAr2FLOA3UXA2EuTGCA04M2HAAAjUMAALDBAACcQQCAr0MAAIRDAABewwAAxEEAgLVDAACrQwAAGMIAADZCAMANRAAABEMAAPfDAACUQQAAQ0MAAJBBAABYwgAA8EAAAHBBAAAAAAAAfsMAAEhBAADYQQAAnEIAAIzCAAAGQgAAZ0MAAHxDAABgwQAA0EAAwBxEAAAKQwAArMIAAG5CAIDfQwAA8EIAAI/DAAAAPwCA5UMAAEZDAADMwgAArEEAwCVEAAC6QwAAOMIAAGpCAICRQwAAgUMAAOzCAAA+QgAA3kIAAHBDAACfwwAAUkIAAPZCAACfQwAABsMAABhBAICjQwAA2EIAAJzCAAA6QgDANEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "compute_pass",
+          "message": "unused binding in compute encoder at Buffer index 1.\nunused binding in compute encoder at Buffer index 2."
+        }
+      }
+    }
+  ]
+}

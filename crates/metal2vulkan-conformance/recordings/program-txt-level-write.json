@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-txt-level-write",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/txt_level_write.ll",
+      "entry": "txt_level_write",
+      "source_sha256": "b5cf6ebdb4e265470dd89b1a21a02deedb60fcb72f5abdb2fe35cac85566bc05"
+    },
+    {
+      "fixture": "engine/txt_level_write.air.ll",
+      "entry": "txt_level_write",
+      "source_sha256": "61aa7c89fcf9d2f02e2f99136a24114310a0fe1928dc3ae09209c5e6ff678b45"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b5cf6ebdb4e265470dd89b1a21a02deedb60fcb72f5abdb2fe35cac85566bc05"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61aa7c89fcf9d2f02e2f99136a24114310a0fe1928dc3ae09209c5e6ff678b45"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-a-half-texture-at-a-level-read-from-a-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d4dcdfecc7df5fadca946925adfc6665d0ba83b30c0f38abbbaac4a9ffb2b9a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "write-a-half-texture-at-a-level-read-from-a-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAA8ADgAPAAAADwAOABAAAAAPAA4AEIAAAA8ADgAAAA8ADwAOAA8ADwAPAA4AEAAPAA8ADgAQgA8ADwAOAAAAEAAPAA4ADwAQAA8ADgAQABAADwAOABCAEAAPAA4AAAAQgA8ADgAPABCADwAOABAAEIAPAA4AEIAQgA8ADg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 4,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

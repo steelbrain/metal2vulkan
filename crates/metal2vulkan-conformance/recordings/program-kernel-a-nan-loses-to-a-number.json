@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-a-nan-loses-to-a-number",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_a_nan_loses_to_a_number.ll",
+      "entry": "kernel_a_nan_loses_to_a_number",
+      "source_sha256": "5916e183f7c1acd626d7ece46d3aed5fafb633cccf8018db683025dd3d6da95a"
+    },
+    {
+      "fixture": "engine/kernel_a_nan_loses_to_a_number.air.ll",
+      "entry": "kernel_a_nan_loses_to_a_number",
+      "source_sha256": "668299ee12cd2574616355f11c1638c988f4e2a9c5afca5756e2a81f0558d1b8"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5916e183f7c1acd626d7ece46d3aed5fafb633cccf8018db683025dd3d6da95a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "668299ee12cd2574616355f11c1638c988f4e2a9c5afca5756e2a81f0558d1b8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-nan-loses-to-a-number-in-four-plain-symbols",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e016431db52181290393e45ce6dc5efbde073e8ad05c2edd44af7fa150e4fa6"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-nan-loses-to-a-number-in-four-plain-symbols",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQAAAQEAAAEBAAABAQAAAIEAAACBAAAAAAAAAgD8AAOhAAAAgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 40
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 10,
+                            "row_pitch": 40,
+                            "rows": 1,
+                            "image_pitch": 40,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

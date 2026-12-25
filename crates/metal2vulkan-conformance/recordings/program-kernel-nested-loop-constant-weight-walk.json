@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-kernel-nested-loop-constant-weight-walk",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_nested_loop_constant_weight_walk.ll",
+      "entry": "nested_loop_constant_weight_walk",
+      "source_sha256": "2b8ea2da0af6143c79d6bc87df3aef2140404bce12324c392064a16cd3c402d7"
+    },
+    {
+      "fixture": "engine/kernel_nested_loop_constant_weight_walk.air.ll",
+      "entry": "nested_loop_constant_weight_walk",
+      "source_sha256": "1c2c9cf5b41596cd4822573d7d5c5cd1f56cd413655f62882800425578b6509f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2b8ea2da0af6143c79d6bc87df3aef2140404bce12324c392064a16cd3c402d7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c2c9cf5b41596cd4822573d7d5c5cd1f56cd413655f62882800425578b6509f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sum-a-constant-weight-run-walked-by-a-nested-loop",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f578cf908b75390548f829a0bb6bc82c6aa36aef5858b8e23b5e6f7bee9f573"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sum-a-constant-weight-run-walked-by-a-nested-loop",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACcQgAAnkIAAKBCAACiQgAApEIAAKZCAACoQgAAqkI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

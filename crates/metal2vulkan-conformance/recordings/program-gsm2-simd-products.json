@@ -1,0 +1,644 @@
+{
+  "format": 1,
+  "case": "program-gsm2-simd-products",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_float_products",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_float_products",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_half_products",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_half_products",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_int_products",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_int_products",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_products_divergent",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_products_divergent",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.ll",
+      "entry": "simd_rotate_up",
+      "source_sha256": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+    },
+    {
+      "fixture": "engine/gsm2_simd_products.air.ll",
+      "entry": "simd_rotate_up",
+      "source_sha256": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7f2a944ec4b3530d6ab721116be1f604398d516329a59999614c6c52308bf3f9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a59588ba89f69b70814f04d5246267bb55a1525692838f143d38008883c88892"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-float-products-in-two-full-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1055a6c89aa2836b5eb8c1fe1074f11bb07170fdfa2636944083735bf8101139"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-float-products-with-partial-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2cd322b81a3fb4cdf311da103efc8b01ee99257f9795aa6bc1a65555ae1a2c36"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-half-products-in-two-full-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c708f4d07a84d6d599fd3788cf4091062217c646071513ed7aaf0b94d93a413"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-half-products-with-partial-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0c28871d76b981a8bd94ff1f07662b87b1444346977eb0894454bd0952dcd20"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-integer-products-in-two-full-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "db66db3c06e258660d8d61fac86f0f204e250b683d0b5d811114128edc47571c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-integer-products-with-partial-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3af77fc016abcf74c6219f7fcba8d941b1cd753c7fda4349534e6ebb19aa4fa6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-products-in-divergent-control-flow",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a74910bc284312becc23725c6e3785db9dd614d87e88a200860385942798910"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-products-in-divergent-control-flow-with-partial-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "de51fe1ae845cc5ac26bb9051d437dfd7ef0d4a25747d595a3bcaf2a1200feed"
+                        }
+                      }
+                    },
+                    {
+                      "name": "simd-shuffle-rotate-up-in-two-full-simdgroups",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e17abcaf447a7e9446fe1e0a0654fcad1f8a781199a3c779c3c1587163bc5d1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "simd-float-products-in-two-full-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEAAAIA/AACAQAAAgEAAAIC/AAAAQAAAgEAAAIBAAACAPwAAgL8AAIBAAACAQAAAAL8AAIA/AACAQAAAgEAAAIA/AAAAvwAAgEAAAIBAAACAPwAAgD8AAIBAAACAQAAAgL8AAIA/AACAQAAAgEAAAABAAACAvwAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAgMAAAIBAAACAQAAAgEAAAIDAAACAwAAAgEAAAIBAAAAAwQAAgMAAAIBAAACAQAAAgMEAAADBAACAQAAAgEAAAIDBAACAwQAAgEAAAIBAAAAAwQAAgMEAAIBAAACAQAAAAMEAAADBAACAQAAAgEAAAIDAAAAAwQAAgEAAAIBAAACAQAAAgMAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAABAAACAQAAAgEAAAIBAAAAAwAAAAEAAAIBAAACAQAAAgMAAAADAAACAQAAAgEAAAIDAAACAwAAAgEAAAIBAAACAwAAAgMAAAIBAAACAQAAAgMAAAIDAAACAQAAAgEAAAABBAACAwAAAgEAAAIBAAACAQAAAAEEAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAAAAQAAAgD8AAIBAAACAQAAAgL8AAABAAACAQAAAgEAAAIA/AACAvwAAgEAAAIBAAAAAvwAAgD8AAIBAAACAQAAAgD8AAAC/AACAQAAAgEAAAIA/AACAPwAAgEAAAIBAAACAvwAAgD8AAIBAAACAQAAAAEAAAIC/AACAQAAAgEAAAIBAAAAAQAAAgEAAAIBAAACAwAAAgEAAAIBAAACAQAAAgMAAAIDAAACAQAAAgEAAAADBAACAwAAAgEAAAIBAAACAwQAAAMEAAIBAAACAQAAAgMEAAIDBAACAQAAAgEAAAADBAACAwQAAgEAAAIBAAAAAwQAAAMEAAIBAAACAQAAAgMAAAADBAACAQAAAgEAAAIBAAACAwAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAgEAAAADAAAAAQAAAgEAAAIBAAACAwAAAAMAAAIBAAACAQAAAgMAAAIDAAACAQAAAgEAAAIDAAACAwAAAgEAAAIBAAACAwAAAgMAAAIBAAACAQAAAAEEAAIDAAACAQAAAgEAAAIBAAAAAQQAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-float-products-with-partial-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAQAAAAEAAAIA/AACAQAAAgEAAAIC/AAAAQAAAgEAAAIBAAACAPwAAgL8AAIBAAACAQAAAAL8AAIA/AACAQAAAgEAAAIA/AAAAvwAAgEAAAIBAAACAPwAAgD8AAIBAAACAQAAAgL8AAIA/AACAQAAAgEAAAABAAACAvwAAgEAAAIBAAACAQAAAAEAAAIBAAACAQAAAgMAAAIBAAACAQAAAgEAAAIDAAACAwAAAgEAAAIBAAAAAwQAAgMAAAIBAAACAQAAAgMEAAADBAACAQAAAgEAAAIDBAACAwQAAgEAAAIBAAAAAwQAAgMEAAIBAAACAQAAAAMEAAADBAACAQAAAgEAAAIDAAAAAwQAAgEAAAIBAAACAQAAAgMAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAABAAACAQAAAgEAAAIBAAAAAwAAAAEAAAIBAAACAQAAAgMAAAADAAACAQAAAgEAAAIDAAACAwAAAgEAAAIBAAACAwAAAgMAAAIBAAACAQAAAgMAAAIDAAACAQAAAgEAAAABBAACAwAAAgEAAAIBAAACAQAAAAEEAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAIBAAACAQAAAgEAAAABAAAAAQAAAgD8AAABAAAAAQAAAgL8AAABAAAAAQAAAAEAAAIA/AACAvwAAAEAAAABAAAAAvwAAgD8AAABAAAAAQAAAgD8AAAC/AAAAQAAAAEAAAIA/AACAPwAAAEAAAABAAACAvwAAgD8AAABAAAAAQAAAAEAAAIC/AAAAQAAAgEAAAABAAACAPwAAgEAAAIBAAAAAwAAAAEAAAIBAAACAQAAAAMAAAADAAACAQAAAgEAAAIDAAAAAwAAAgEAAAIBAAAAAwQAAgMAAAIBAAACAQAAAAMEAAADBAACAQAAAgEAAAIDAAAAAwQAAgEAAAIBAAACAwAAAgMAAAIBAAACAQAAAAMAAAIDAAACAQAAAgEAAAABAAAAAwAAAgEAAAIBAAAAAQAAAAEAAAIBAAACAQAAAAEAAAABAAACAQAAAgEAAAABAAAAAQAAAgEAAAIBAAAAAQAAAAEAAAIBAAACAQAAAgD8AAABAAACAQAAAgEAAAIC/AACAPwAAgEAAAIBAAAAAwAAAgL8AAIBAAACAQAAAAMAAAADAAACAQAAAgEAAAADAAAAAwAAAgEAAAIBAAAAAwAAAAMAAAIBAAACAQAAAgEAAAADAAACAQAAAgEAAAABAAACAQAAAgEAAAIBAAAAAQAAAAEAAAIBAAACAQAAAAEAAAABAAACAQAAAgEAAAIBAAAAAQAAAgEAAAIBAAAAAwAAAgEAAAIBAAACAQAAAAEAAAADAAACAQAAAgEAAAIC/AAAAQAAAgEAAAIBAAAAAQAAAgL8AAIBAAACAQAAAAEAAAABAAACAQAAAgEAAAADAAAAAQAAAgEAAAIBAAACAQAAAAMAAAIBAAACAwAAAAEAAAIA/AACAwAAAgMAAAADAAAAAQAAAgMAAAIDAAAAAwAAAAMAAAIDAAACAwAAAgMAAAADAAACAwAAAgMAAAADBAACAwAAAgMAAAIDAAAAAwQAAAMEAAIDAAACAwAAAgMAAAADBAACAwAAAgMAAAIDAAACAwAAAgMA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1280
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 320,
+                            "row_pitch": 1280,
+                            "rows": 1,
+                            "image_pitch": 1280,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-half-products-in-two-full-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQAQAA8AMAARAC8AEAAvABEADwAvAC8AEQAuAA8ALgARAA8ALgAvABEADwAPAA8AEQAvAA8ADwARABAALwAQABEAEQAQADEAEQAxABEAMQARADEAMQARABEAMgAxADIAEQAzADIAEwARADMAMwAzABEAMgAzABIAEQAyADIAMgARADEAMgARABEAEQAxABEAEQARABEAMQARABEAEQARABEAEQARADEAEQARABEAEQARABAAEQAwABEAMAAQADAAEQAxADAAEQARADEAMQAxABEAMQAxABEAEQAxADEAMQARABIAMQAyABEAEQASABEAEQARABEAMQARABEAEQARABEAEAAPADAAEQAvABAALwARAA8ALwAvABEALgAPAC4AEQAPAC4ALwARAA8ADwAPABEALwAPAA8AEQAQAC8AEAARABEAEAAxABEAMQARADEAEQAxADEAEQARADIAMQAyABEAMwAyABMAEQAzADMAMwARADIAMwASABEAMgAyADIAEQAxADIAEQARABEAMQARABEAEQARADEAEQARABEAEQARABEAEQAxABEAEQARABEAEQAQABEAMAARADAAEAAwABEAMQAwABEAEQAxADEAMQARADEAMQARABEAMQAxADEAEQASADEAMgARABEAEgARABEAEQARADEAEQARABEAEQ="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-half-products-with-partial-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AEQAQAA8AMAARAC8AEAAvABEADwAvAC8AEQAuAA8ALgARAA8ALgAvABEADwAPAA8AEQAvAA8ADwARABAALwAQABEAEQAQADEAEQAxABEAMQARADEAMQARABEAMgAxADIAEQAzADIAEwARADMAMwAzABEAMgAzABIAEQAyADIAMgARADEAMgARABEAEQAxABEAEQARABEAMQARABEAEQARABEAEQARADEAEQARABEAEQARABAAEQAwABEAMAAQADAAEQAxADAAEQARADEAMQAxABEAMQAxABEAEQAxADEAMQARABIAMQAyABEAEQASABEAEQARABEAMQARABEAEQARABAAEAAPADAAEAAvABAALwAQAA8ALwAvABAALgAPAC4AEAAPAC4ALwAQAA8ADwAPABAALwAPAA8AEAAQAC8AEAARABAADwAwABEAMAAQADAAEQAwADAAEAARADEAMAAxABEAMgAxABIAEQAyADIAMgARADEAMgARABEAMQAxADEAEQAwADEAEAARABAAMAAQABEAEAAQADAAEQAQABAAEAARABAAEAAwABEAEAAQABAAEQAPABAALwARAC8ADwAvABEAMAAvABAAEQAwADAAMAARADAAMAAQABEAMAAwADAAEQARADAAMQARABAAEQAQABEAEAAQADAAEQAQABAAEAARABEAEAAxABEAMAARADAAEQAQADAAMAARAC8AEAAvABEAEAAvADAAEQAQABAAEAARADAAEAAQABEAEQAwABEAMQAQAA8AMAAxADAAEAAwADEAMAAwABAAMQAxADAAMQAxADIAMQASADEAMgAyADIAMQAxADIAEQAxADEAMQAxA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 640
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 160,
+                            "row_pitch": 640,
+                            "rows": 1,
+                            "image_pitch": 640,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-integer-products-in-two-full-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1792
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 448,
+                            "row_pitch": 1792,
+                            "rows": 1,
+                            "image_pitch": 1792,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-integer-products-with-partial-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2240
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 560,
+                            "row_pitch": 2240,
+                            "rows": 1,
+                            "image_pitch": 2240,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-products-in-divergent-control-flow",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgwAAA4MAAAIC/AACAPwAAgL8AAAC/AADgwAAA4MAAAIC/AAAAPwAAgL8AAIC/AADgwAAA4MAAAIC/AACAvwAAgL8AAABAAADgwAAA4MAAAIC/AACAQAAAgL8AAIBAAADgwAAA4MAAAIC/AAAAQQAAgL8AAABBAADgwAAA4MAAAIC/AACAQAAAgL8AAABAAADgwAAA4MAAAIC/AAAAwAAAgL8AAADAAADgwAAA4MAAAIC/AAAAwAAAgL8AAIC/AADgwAAA4MAAAIC/AACAPwAAgL8AAIA/AADgwAAA4MAAAIC/AACAPwAAgL8AAADAAADgwAAA4MAAAIC/AACAvwAAgEAAAIA/AADgwAAA4MAAAIBAAAAAQAAAgEAAAADAAADgwAAA4MAAAIBAAACAPwAAgEAAAIA/AADgwAAA4MAAAIBAAACAvwAAgEAAAADAAADgwAAA4MAAAIBAAAAAQAAAgEAAAIBAAADgwAAA4MAAAIBAAAAAQQAAgEAAAIBAAADgwAAA4MAAAIBAAACAQAAAgEAAAIDAAADgwAAA4MAAAIBAAACAwAAAgEAAAIDAAADgwAAA4MAAAIBAAACAwAAAgEAAAIBAAADgwAAA4MAAAIBAAAAAQQAAgEAAAABBAADgwAAA4MAAAIBAAAAAQQAAgEAAAIBAAADgwAAA4MA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-products-in-divergent-control-flow-with-partial-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADgwAAA4MAAAIC/AACAPwAAgL8AAAC/AADgwAAA4MAAAIC/AAAAPwAAgL8AAIC/AADgwAAA4MAAAIC/AACAvwAAgL8AAABAAADgwAAA4MAAAIC/AACAQAAAgL8AAIBAAADgwAAA4MAAAIC/AAAAQQAAgL8AAABBAADgwAAA4MAAAIC/AACAQAAAgL8AAABAAADgwAAA4MAAAIC/AAAAwAAAgL8AAADAAADgwAAA4MAAAIC/AAAAwAAAgL8AAIC/AADgwAAA4MAAAIC/AACAPwAAgL8AAIA/AADgwAAA4MAAAIC/AACAPwAAgL8AAADAAADgwAAA4MAAAIC/AACAvwAAgL8AAIA/AADgwAAA4MAAAIC/AAAAQAAAgL8AAADAAADgwAAA4MAAAIC/AACAPwAAgL8AAIA/AADgwAAA4MAAAABBAACAPwAAAEEAAABAAADgwAAA4MAAAABBAAAAwAAAAEEAAIDAAADgwAAA4MAAAABBAAAAwQAAAEEAAIDAAADgwAAA4MAAAABBAACAwAAAAEEAAIBAAADgwAAA4MAAAABBAACAQAAAAEEAAIBAAADgwAAA4MAAAABBAACAQAAAAEEAAIDAAADgwAAA4MAAAABBAAAAwQAAAEEAAADBAADgwAAA4MAAAABBAAAAwQAAAEEAAIDAAADgwAAA4MAAAABBAACAwAAAAEEAAADBAADgwAAA4MAAAABBAACAQAAAAEEAAADAAADgwAAA4MAAAABBAACAQAAAAEEAAIDAAADgwAAA4MAAAADAAACAPwAAAMAAAIC/AADgwAAA4MAAAADAAACAvwAAAMAAAADAAADgwAAA4MAAAADAAAAAwA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 640
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 160,
+                            "row_pitch": 640,
+                            "rows": 1,
+                            "image_pitch": 640,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "simd-shuffle-rotate-up-in-two-full-simdgroups",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAPwAAAD8AAAA/HwAAAAAAgD8AAIA/AACAPwAAAAAAAIA/AACAPwAAAD8BAAAAAAAAQAAAAEAAAABAAgAAAAAAAL8AAAC/AACAvwMAAAAAAIC/AACAvwAAgD8EAAAAAAAAvwAAAL8AAABABQAAAAAAAMAAAADAAAAAwAYAAAAAAIA/AACAPwAAgD8HAAAAAACAvwAAgL8AAIC/CAAAAAAAAMAAAADAAAAAwAkAAAAAAABAAAAAQAAAAMAKAAAAAACAvwAAgL8AAIC/CwAAAAAAgD8AAIA/AAAAvwwAAAAAAABAAAAAQAAAgL8NAAAAAAAAQAAAAEAAAAC/DgAAAAAAgD8AAIA/AACAPw8AAAAAAAA/AAAAPwAAgL8QAAAAAACAPwAAgD8AAIC/EQAAAAAAAD8AAAA/AACAvxIAAAAAAIC/AACAvwAAgL8TAAAAAACAPwAAgD8AAAC/FAAAAAAAgD8AAIA/AACAPxUAAAAAAIA/AACAPwAAAMAWAAAAAACAPwAAgD8AAIC/FwAAAAAAAD8AAAA/AACAvxgAAAAAAIC/AACAvwAAgL8ZAAAAAAAAQAAAAEAAAABAGgAAAAAAgD8AAIA/AAAAvxsAAAAAAIA/AACAPwAAgL8cAAAAAACAPwAAgD8AAIC/HQAAAAAAAMAAAADAAAAAwB4AAAAAAAA/AAAAPwAAAD8/AAAAAACAPwAAgD8AAIA/IAAAAAAAgD8AAIA/AAAAPyEAAAAAAABAAAAAQAAAAEAiAAAAAAAAvwAAAL8AAIC/IwAAAAAAgL8AAIC/AACAPyQAAAAAAAC/AAAAvwAAAEAlAAAAAAAAwAAAAMAAAADAJgAAAAAAgD8AAIA/AACAPycAAAAAAIC/AACAvwAAgL8oAAAAAAAAwAAAAMAAAADAKQAAAAAAAEAAAABAAAAAwCoAAAAAAIC/AACAvwAAgL8rAAAAAACAPwAAgD8AAAC/LAAAAAAAAEAAAABAAACAvy0AAAAAAABAAAAAQAAAAL8uAAAAAACAPwAAgD8AAIA/LwAAAAAAAD8AAAA/AACAvzAAAAAAAIA/AACAPwAAgL8xAAAAAAAAPwAAAD8AAIC/MgAAAAAAgL8AAIC/AACAvzMAAAAAAIA/AACAPwAAAL80AAAAAACAPwAAgD8AAIA/NQAAAAAAgD8AAIA/AAAAwDYAAAAAAIA/AACAPwAAgL83AAAAAAAAPwAAAD8AAIC/OAAAAAAAgL8AAIC/AACAvzkAAAAAAABAAAAAQAAAAEA6AAAAAACAPwAAgD8AAAC/OwAAAAAAgD8AAIA/AACAvzwAAAAAAIA/AACAPwAAgL89AAAAAAAAwAAAAMAAAADAPgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1024
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 256,
+                            "row_pitch": 1024,
+                            "rows": 1,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,359 @@
+{
+  "format": 1,
+  "case": "program-tail-argument-samplers",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/tail_argument_samplers.ll",
+      "entry": "argument_sampler_compare",
+      "source_sha256": "81900213afb8d4bec95937b1520f0b1c6b96c4ab36b249a0f2d40967edab07a0"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.air.ll",
+      "entry": "argument_sampler_compare",
+      "source_sha256": "5c8eb773e7bb5439edd372259282077f451538b2477a440b01a20f7a137643a9"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.ll",
+      "entry": "argument_sampler_integer",
+      "source_sha256": "81900213afb8d4bec95937b1520f0b1c6b96c4ab36b249a0f2d40967edab07a0"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.air.ll",
+      "entry": "argument_sampler_integer",
+      "source_sha256": "5c8eb773e7bb5439edd372259282077f451538b2477a440b01a20f7a137643a9"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.ll",
+      "entry": "argument_sampler_sample",
+      "source_sha256": "81900213afb8d4bec95937b1520f0b1c6b96c4ab36b249a0f2d40967edab07a0"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.air.ll",
+      "entry": "argument_sampler_sample",
+      "source_sha256": "5c8eb773e7bb5439edd372259282077f451538b2477a440b01a20f7a137643a9"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.ll",
+      "entry": "argument_sampler_edges",
+      "source_sha256": "81900213afb8d4bec95937b1520f0b1c6b96c4ab36b249a0f2d40967edab07a0"
+    },
+    {
+      "fixture": "engine/tail_argument_samplers.air.ll",
+      "entry": "argument_sampler_edges",
+      "source_sha256": "5c8eb773e7bb5439edd372259282077f451538b2477a440b01a20f7a137643a9"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "81900213afb8d4bec95937b1520f0b1c6b96c4ab36b249a0f2d40967edab07a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5c8eb773e7bb5439edd372259282077f451538b2477a440b01a20f7a137643a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "compare-through-a-comparison-sampler-held-beside-its-depth-texture-in-an-argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f0ec9982511d0119d7c5e5757a1f867a097d87bdd4320234327ac1913423af15"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-an-unsigned-texture-through-a-sampler-held-beside-it-in-an-argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "97002a36f62536b29c0eef7f9851fd11424a42aa0c77a0e1c0fa7ed8c2049bbb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-through-a-linear-sampler-held-beside-its-texture-in-an-argument-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "80b805ea5dd38a5a09a6e9a12de06a13549926d1a7bfaf624d7f23b30316d577"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-through-a-pixel-coordinate-sampler-held-in-an-argument-buffer-on-texel-edges",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ae679dadd2a5b75f07c70ad3f6ececf7ba33ac6f6bfb5ab430bac5fe53f38462"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "compare-through-a-comparison-sampler-held-beside-its-depth-texture-in-an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-an-unsigned-texture-through-a-sampler-held-beside-it-in-an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAoAAAAUAAAABwAAAAAAAAAKAAAAFAAAAAcAAAADAAAACwAAABUAAAAHAAAAAwAAAAsAAAAVAAAABwAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-through-a-linear-sampler-held-beside-its-texture-in-an-argument-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAQQAAQEEAAIBAAACAQAAAgEEAABBCAABAQQAAQEEAAIBBAABAQgAAgEEAAIBBAACAQQ=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-through-a-pixel-coordinate-sampler-held-in-an-argument-buffer-on-texel-edges",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAA4EAAAIA/AACAPwAAgD8AAOBAAACAPwAAgD8AAIA/AADgQAAAgD8AAIA/AACAPwAA4EAAAIA/AACAPwAAgD8AAGBBAAAAQAAAAEAAAIA/AABgQQAAAEAAAABAAACAPwAAYEEAAABAAAAAQAAAgD8AAGBBAAAAQAAAAEAAAIA/AACoQQAAQEAAAEBAAACAPwAAqEEAAEBAAABAQAAAgD8AAKhBAABAQAAAQEAAAIA/AACoQQAAQEAAAEBAAACAPwAA4EEAAIBAAACAQAAAgD8AAOBBAACAQAAAgEAAAIA/AADgQQAAgEAAAIBAAACAPwAA4EEAAIBAAACAQAAAgD8AAAxCAACgQAAAoEAAAIA/AAAMQgAAoEAAAKBAAACAPwAADEIAAKBAAACgQAAAgD8AAAxCAACgQAAAoEAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

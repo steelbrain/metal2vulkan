@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a3-multi-level-break-tail",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a3_multi_level_break_tail.ll",
+      "entry": "a3_multi_level_break_tail",
+      "source_sha256": "5a6a35d472bf034bf43ae930abdd6839b3235f1e07c7bc7f097953843ba83606"
+    },
+    {
+      "fixture": "engine/a3_multi_level_break_tail.air.ll",
+      "entry": "a3_multi_level_break_tail",
+      "source_sha256": "f38062a74d8c3753e426341e71bbe483517d9870e7a0accb8c9f63c70eea2f0e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a6a35d472bf034bf43ae930abdd6839b3235f1e07c7bc7f097953843ba83606"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f38062a74d8c3753e426341e71bbe483517d9870e7a0accb8c9f63c70eea2f0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-tail-that-breaks-two-loops-records-which-lanes-run-it-together",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5d7b871fe43732900f4511e4064b263bd9b137b1043a18cb55770c66dc68de68"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-tail-that-breaks-two-loops-records-which-lanes-run-it-together",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "IYRCCAAAAAAKIRRCAwEAAAAAAAD//wAACiEUQgABAABQCKEQAwIAACGEQggBAAAAUAihEAACAAAAAAAA//8AAAohFEIBAQAAAAAAAP//AAAhhEIIAgAAAFAIoRABAgAAAAAAAP//AAAKIRRCAgEAAAAAAAD//wAAIYRCCAMAAABQCKEQAgIAACGEQggAAAAACiEUQgMBAAAAAAAA//8AAAohFEIAAQAAUAihEAMCAAAhhEIIAQAAAFAIoRAAAgAAAAAAAP//AAAKIRRCAQEAAAAAAAD//wAAIYRCCAIAAABQCKEQAQIAAAAAAAD//wAACiEUQgIBAAAAAAAA//8AAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

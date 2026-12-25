@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "program-ilogb-metal41",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/ilogb_metal41.ll",
+      "entry": "ilogb_float",
+      "source_sha256": "0316088e08a555c0269ff062516c1013d3d66509367c26cf16b571d56fa5dbe7"
+    },
+    {
+      "fixture": "engine/ilogb_metal41.air.ll",
+      "entry": "ilogb_float",
+      "source_sha256": "eec875e68fef1bcd85c322ad1e8885b8c742c5ece2bb8ad77899c5709d6c309e"
+    },
+    {
+      "fixture": "engine/ilogb_metal41.ll",
+      "entry": "ilogb_half",
+      "source_sha256": "0316088e08a555c0269ff062516c1013d3d66509367c26cf16b571d56fa5dbe7"
+    },
+    {
+      "fixture": "engine/ilogb_metal41.air.ll",
+      "entry": "ilogb_half",
+      "source_sha256": "eec875e68fef1bcd85c322ad1e8885b8c742c5ece2bb8ad77899c5709d6c309e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0316088e08a555c0269ff062516c1013d3d66509367c26cf16b571d56fa5dbe7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eec875e68fef1bcd85c322ad1e8885b8c742c5ece2bb8ad77899c5709d6c309e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ilogb-of-float-as-metal-4-1-compiles-it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a3903bf045cfb69da4eb242f7eaa18925dd4deccee4d47de6aa54bd3b2c58ab8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ilogb-of-half-as-metal-4-1-compiles-it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48c2e55cb79303927d4e257788bd5d6310f4561810167840dc4d3abe8f4df3b0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ilogb-of-float-as-metal-4-1-compiles-it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIBr////a////2v///9r////a////2v///9r////a////2z///9s////bP///2z///+B////gf///4H///+B////gf///4H///+B////gf///4L///+C////gv///4L///+C////gv///4L///+C////gv///4L///+C////gv///wAAAAAAAAAAAAAAAAAAAAD/////////////////////AAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAQAAAAEAAAD/////////////////////AQAAAAEAAAABAAAAAQAAABgAAAAYAAAAGAAAABgAAAB/AAAAfwAAAH8AAAB/AAAAfwAAAH8AAAB/AAAAfwAAAP///3////9/////f////3////9/////f////3////9/AAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ilogb-of-half-as-metal-4-1-compiles-it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIDo////6P///+j////o////6P///+j////o////6P///+n////p////6f///+n////x////8f////H////x////8f////H////x////8f////L////y////8v////L////y////8v////L////y////8v////L////y////8v///wAAAAAAAAAAAAAAAAAAAAD/////////////////////AAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAQAAAAEAAAD/////////////////////AQAAAAEAAAABAAAAAQAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAP///3////9/////f////3////9/////f////3////9/AAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

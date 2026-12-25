@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a4-sample-grad",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a4_sample_grad.ll",
+      "entry": "a4_sample_grad",
+      "source_sha256": "4aaa5d6e01e79a9f57ced2749e9238b24b92f82fb71dd9faf8635ce4046e61d8"
+    },
+    {
+      "fixture": "engine/a4_sample_grad.air.ll",
+      "entry": "a4_sample_grad",
+      "source_sha256": "b84bc3dd56fd798aeaff086f490c95a85c0e772db1d14c38c81a1e1ff5bf2fc4"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4aaa5d6e01e79a9f57ced2749e9238b24b92f82fb71dd9faf8635ce4046e61d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b84bc3dd56fd798aeaff086f490c95a85c0e772db1d14c38c81a1e1ff5bf2fc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "explicit-gradient-sample-at-texel-centres",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9194ac5f724a78700da61afee30070528a4e3e018fa9134da5237a6ad98c2a56"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "explicit-gradient-sample-at-texel-centres",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAIAAAAA+AACAPwAAwD8AAIC/AAAAPgAAgD8AAEBAAAAAwAAAAD4AAIA/AACQQAAAQMAAAAA+AACAPwAAwEAAAIDAAAAAPgAAgD8AAPBAAACgwAAAAD4AAIA/AAAQQQAAwMAAAAA+AACAPwAAKEEAAODAAAAAPgAAgD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

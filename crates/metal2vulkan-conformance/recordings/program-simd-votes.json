@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-simd-votes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/simd_votes.ll",
+      "entry": "simd_votes",
+      "source_sha256": "2a3a1db674872fa4b2ea5c76294c67c742dd79c1fb4b61bbbea0a070bba94308"
+    },
+    {
+      "fixture": "engine/simd_votes.air.ll",
+      "entry": "simd_votes",
+      "source_sha256": "1f38606faa2811c349ce15f903fc1f6c39f1bbfde66f7940935df6d75b9736a0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a3a1db674872fa4b2ea5c76294c67c742dd79c1fb4b61bbbea0a070bba94308"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1f38606faa2811c349ce15f903fc1f6c39f1bbfde66f7940935df6d75b9736a0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "votes-of-masks-that-are-no-ballot-40-threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9aa0cbec4a1b461c8e306413f3e54bcc630f52ee49b20b7ad80a6badd21f0b2d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "votes-of-masks-that-are-no-ballot-64-threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9299b8a72098afea67d027522c0022b7f1984390f5b278e08d8365086c8cec16"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "votes-of-masks-that-are-no-ballot-40-threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44ehh+OHoYfjh6AAAAABh+OHoYfjh6GH44ehh+OHoYfjh6AAAAABh+OHoAAAAAGH44egAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 320
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 80,
+                            "row_pitch": 320,
+                            "rows": 1,
+                            "image_pitch": 320,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "votes-of-masks-that-are-no-ballot-64-threads",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoYfjh6GH44ehh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44ehh+OHoYfjh6AAAAABh+OHoYfjh6GH44ehh+OHoYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAAYfjh6AAAAABh+OHoAAAAAGH44egAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

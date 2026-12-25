@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-dsm-whole-by-buffer",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dsm_whole_by_buffer.ll",
+      "entry": "dsm_whole_by_buffer",
+      "source_sha256": "d8e7f84ecaa0fcc98d3c3012a32a757b7209fd18fe7b7281c6b268357072a4da"
+    },
+    {
+      "fixture": "engine/dsm_whole_by_buffer.air.ll",
+      "entry": "dsm_whole_by_buffer",
+      "source_sha256": "0c20ea41e5c4042a3655a3df89279f9501cdef8c36193f411082722312a05ab0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8e7f84ecaa0fcc98d3c3012a32a757b7209fd18fe7b7281c6b268357072a4da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0c20ea41e5c4042a3655a3df89279f9501cdef8c36193f411082722312a05ab0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dsm-a-matrix-multiply-add-a-device-word-selects-in-one-whole-simdgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b471d303532bf80fe07ae2d788ef152652b6060b220b2ba867a3cecfa0d9176b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dsm-a-matrix-multiply-add-run-by-the-simdgroups-a-device-word-selects",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d8d2e2af1693682f3a9dbcbf67e54f72543fc8aee4e67bebe5e9271bfb602e29"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dsm-a-matrix-multiply-add-a-device-word-selects-in-one-whole-simdgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0MAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQwCAkEMAgJFDAICSQwCAk0MAgJhDAICZQwCAmkMAgJtDAICgQwCAoUMAgKJDAICjQwCAqEMAgKlDAICqQwCAq0MAgJRDAICVQwCAlkMAgJdDAICcQwCAnUMAgJ5DAICfQwCApEMAgKVDAICmQwCAp0MAgKxDAICtQwCArkMAgK9DAICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "dsm-a-matrix-multiply-add-run-by-the-simdgroups-a-device-word-selects",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0MAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQ6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6sAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQwCAkEMAgJFDAICSQwCAk0MAgJhDAICZQwCAmkMAgJtDAICgQwCAoUMAgKJDAICjQwCAqEMAgKlDAICqQwCAq0MAgJRDAICVQwCAlkMAgJdDAICcQwCAnUMAgJ5DAICfQwCApEMAgKVDAICmQwCAp0MAgKxDAICtQwCArkMAgK9DAICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0MAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQ6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6sAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQwCAkEMAgJFDAICSQwCAk0MAgJhDAICZQwCAmkMAgJtDAICgQwCAoUMAgKJDAICjQwCAqEMAgKlDAICqQwCAq0MAgJRDAICVQwCAlkMAgJdDAICcQwCAnUMAgJ5DAICfQwCApEMAgKVDAICmQwCAp0MAgKxDAICtQwCArkMAgK9D"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 384,
+                            "row_pitch": 1536,
+                            "rows": 1,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

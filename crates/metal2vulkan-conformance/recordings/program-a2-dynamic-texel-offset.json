@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-a2-dynamic-texel-offset",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a2_dynamic_texel_offset.ll",
+      "entry": "a2_dynamic_texel_offset",
+      "source_sha256": "08d5c3fddb45d7430145a1ee05f3eb00d96c0e3487f15e388a20cc6b6083db80"
+    },
+    {
+      "fixture": "engine/a2_dynamic_texel_offset.air.ll",
+      "entry": "a2_dynamic_texel_offset",
+      "source_sha256": "c7377f995ff1e2963777b36e5026ee1cebf4a16370159610be93c7b043dc4e65"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "08d5c3fddb45d7430145a1ee05f3eb00d96c0e3487f15e388a20cc6b6083db80"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c7377f995ff1e2963777b36e5026ee1cebf4a16370159610be93c7b043dc4e65"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-texel-offsets-outside-metals-range-on-a-sample-and-a-gather",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91f0f0c6b837cd6d6ac230a9f696a9b555e3687d778b290f78252ea78f6d96b3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dynamic-texel-offsets-within-metals-range-on-a-sample-and-a-gather",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8fc9112ec04094ef310cee1815359e99fc559800de76548363294daf55a84ccc"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dynamic-texel-offsets-outside-metals-range-on-a-sample-and-a-gather",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AIABRQAAAAAAAAAAAACAPwCABUUAkAVFAJABRQCAAUUAAMREAAAAAAAAAAAAAIA/AADMRAAgzEQAIMREAADERABwAkUAAAAAAAAAAAAAgD8AcAZFAIAGRQCAAkUAcAJFAAAeRQAAAAAAAAAAAACAPwAAIkUAECJFABAeRQAAHkUAgB1FAAAAAAAAAAAAAIA/AIAhRQCQIUUAkB1FAIAdRQCAHUUAAAAAAAAAAAAAgD8AgCFFAJAhRQCQHUUAgB1FAPABRQAAAAAAAAAAAACAPwDwBUUAAAZFAAACRQDwAUUAAAJFAAAAAAAAAAAAAIA/AAAGRQAQBkUAEAJFAAACRQAAAkUAAAAAAAAAAAAAgD8AAAZFABAGRQAQAkUAAAJFAPAFRQAAAAAAAAAAAACAPwDwCUUAAApFAAAGRQDwBUUAAMNEAAAAAAAAAAAAAIA/AADLRAAgy0QAIMNEAADDRADwAUUAAAAAAAAAAAAAgD8A8AVFAAAGRQAAAkUA8AFFAIDkRAAAAAAAAAAAAACAPwCA7EQAoOxEAKDkRACA5EQAAPxEAAAAAAAAAAAAAIA/AAACRQAQAkUAIPxEAAD8RADwAUUAAAAAAAAAAAAAgD8A8AVFAAAGRQAAAkUA8AFFAPABRQAAAAAAAAAAAACAPwDwBUUAAAZFAAACRQDwAUU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "dynamic-texel-offsets-within-metals-range-on-a-sample-and-a-gather",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAACRQAAAAAAAAAAAACAPwAABkUAEAZFABACRQAAAkUAEAJFAAAAAAAAAAAAAIA/ABAGRQAgBkUAIAJFABACRQAABkUAAAAAAAAAAAAAgD8AAApFABAKRQAQBkUAAAZFAOD7RAAAAAAAAAAAAACAPwDwAUUAAAJFAAD8RADg+0QAcB5FAAAAAAAAAAAAAIA/AHAiRQCAIkUAgB5FAHAeRQAAw0QAAAAAAAAAAAAAgD8AAMtEACDLRAAgw0QAAMNEAODERAAAAAAAAAAAAACAPwDgzEQAAM1EAADFRADgxEQAgB1FAAAAAAAAAAAAAIA/AIAhRQCQIUUAkB1FAIAdRQBg3EQAAAAAAAAAAAAAgD8AYOREAIDkRACA3EQAYNxEAKAJRQAAAAAAAAAAAACAPwCgDUUAsA1FALAJRQCgCUUAUBZFAAAAAAAAAAAAAIA/AFAaRQBgGkUAYBZFAFAWRQDQEUUAAAAAAAAAAAAAgD8A0BVFAOAVRQDgEUUA0BFFAEDMRAAAAAAAAAAAAACAPwBA1EQAYNREAGDMRABAzEQAkBlFAAAAAAAAAAAAAIA/AJAdRQCgHUUAoBlFAJAZRQDA/EQAAAAAAAAAAAAAgD8AYAJFAHACRQDg/EQAwPxEAMDrRAAAAAAAAAAAAACAPwDA80QA4PNEAODrRADA60Q="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

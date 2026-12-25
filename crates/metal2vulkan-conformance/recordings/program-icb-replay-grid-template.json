@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-icb-replay-grid-template",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/icb_replay_grid_template.ll",
+      "entry": "icb_replay_grid_template",
+      "source_sha256": "b0a642b3dcee909a501f892c636bf6843bcb8b22222e6fd7ce2725627655c77d"
+    },
+    {
+      "fixture": "engine/icb_replay_grid_template.air.ll",
+      "entry": "icb_replay_grid_template",
+      "source_sha256": "5aefca76d36a129094cbb89162f368a9cc266f84ea8b067fc431e36ae5ca10e7"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0a642b3dcee909a501f892c636bf6843bcb8b22222e6fd7ce2725627655c77d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5aefca76d36a129094cbb89162f368a9cc266f84ea8b067fc431e36ae5ca10e7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-ragged-grid-of-four-by-four-threadgroups-with-a-64-byte-scratch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "895b433153058762c1ed180e74ac508f1bc76953ad66f9c3a8e2806f21cc700f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-ragged-thread-grid-observes-each-threadgroups-size-and-position",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6f2f57be4a440e2450217919359ca4e18166421ea25c0a1006c5a42fcdfcaff7"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-ragged-grid-of-four-by-four-threadgroups-with-a-64-byte-scratch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "fQkAABUJAACoCgAA7AoAAM4HAAC+BQAAAQcAAEkGAAAkBgAAxAYAANUFAAB1BgAAYAYAAAAHAADOBwAAbggAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a-ragged-thread-grid-observes-each-threadgroups-size-and-position",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "WgYAAKoGAAD6BgAASgcAAJoHAADqBwAAOggAAIoIAABVBgAApQYAANsHAAArCAAAewgAAMsIAAAbCQAAawkAALsJAAALCgAA1AYAACQHAABcCQAArAkAAPwJAABMCgAAnAoAAOwKAAA8CwAAhAcAAFMHAAChBgAAAAAAAAAAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

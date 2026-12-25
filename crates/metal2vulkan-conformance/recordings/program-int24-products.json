@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-int24-products",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/int24_products.ll",
+      "entry": "int24_products",
+      "source_sha256": "93fbeb34562f5ddb4a554fa0616d198caadcc2a0256fc6da4467a67f05073956"
+    },
+    {
+      "fixture": "engine/int24_products.air.ll",
+      "entry": "int24_products",
+      "source_sha256": "63ad6257a409ff3e690c40049258463d89e79725c97f9d6b781b214a5076ae2a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "93fbeb34562f5ddb4a554fa0616d198caadcc2a0256fc6da4467a67f05073956"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "63ad6257a409ff3e690c40049258463d89e79725c97f9d6b781b214a5076ae2a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int24-products-in-range",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f24091266ddcda68c2e5068a66a8a2be423dc3e509a3900738543e370ca4c89d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "int24-products-outside-24-bits",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d6f9305cff3476cfdfffb8a0fd652da1c4fb9ad6fd1bb7709457ac48d70c0075"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "int24-products-in-range",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAYAAAACAAD+BQAAgAIAAP///38AVJfbVQAAAAD//38BqewwqwAAAAAAAAAA/v//APr//wL/DwAAVVVVVf7//wH5//+C/w8AAP7///8AAMD//f//fwAAwAAAAEAAAQBA/wAAAAAAAEABVlWVVAAAAAAAAAAAAADA//7//wA5MAAAVVVVVQAAwAD9//+AOTAAAAIAAAADAAAA/////wAAAAD9//8CAAAAAHVWNBXvvq3eACAAAAAAAADvzasA796t3qqqqqrwzasAAAAAAAAwAAAAAID/3ptXAaqqqqrv7q3eeFa0Ed+bVwH8////AACAAHRWNBLvvi3fAQBAAAAAAADPK///8L7t3qqqqqrQK///AAAAAP7/f/8AAAABMdQAAKqqqqrtvi3eeFY0EzLUAAAGAAAABQAAAP7////9////AgAA/QHwf/+autz7VkXVVP0vAAD//38ArGgkAFKFVVX//38Aq2gkAAIAAAAB8P/+AgAA/gKdNgACAAAAVkVVVJq63PwBnTYAAgAA/wAAQA6autz9VVWVY3JgAAAAAEAAAQDA/8e1VVUAAEAAAADA//////+On///AADA//7/fwD/////4/RUVZi6nP79/38A/f//Av3//4L8/////P//fwAAAP8A8N68/////6qaiWcRMlTuACAAAAAAAAC73P6YASAAAAAAAIAGAAAAImSo7QAAAAAAAAAABwAAAMwOU5j///8AAAAAgAAAgAAx1EAM//9/Adt+67ZiqAEAAQBAAAAAAAAMU6yqAgBAAAAAAID+////MdSA5wAAgAAAAAAA/////9t+K5L//38BAAAAgAIAAP0BAAB9AgAA/wEAAH8AAID/qiszIwAAgACqKzMjVJfbVf0vAAD///8AVJfbVfwvAAD+//+A/f//AgAAACsB8H///v//APz//wIAAAArAfB/AP3//4AAAAAAx88/DgAAAAHHzz8OAQBA/3JgAAD+////AQBA/3FgAAD9//9//P///wAAgAAAAEAO//9/APv///8AAIAAAABAD/7/f4AAAAD/eFY0EQAAgAB4VrQSAPD//wAAAADvrq3eAQAAAAAAAAARMlTu/P//AQEAAAARMlRudFY0FAIAAP0AAAAAAPDevAAAAAECAAB9AQAAAO+ujJt4VjQTAADA/wAAAADvvm3eAQAAAAAAAABiqAEAAQCA/wEAAABiqAGAeVa0EQIAAP8AAAAAMdRADAAAgAACAAB/AQAAACCT7up4VrQSAACA/5i6XP4AAAAAmLrc/gDw/wBWNBIAVUVVVlU0EgD//38AVJfbVQAAgAH+/38AU5fb1Zi6XAAAAAD/ABAAAKorMyP9/38B////fv8PAAD/gIh4lbpcAMfPv/H//z8AHCUVR/7/PwAAAEAAAQBA/wAAAP///z8AAABAf5i63P0AAIAA//+//8fPPw4AAIAA//9/gP7/v/8cJZVjmLpc/wDw////7/8AAADA////vwARIjO8AAAAALvM3WYAAACAACAAAAAAAAABAID+ACAAgHhWNBIAAID/AACA//4fAAAAAAAAAPD//3hWtBH+HwCAqqqqqv/v/wAXkQfYAAAAAME7soIAAACAAQBAAAAAAAAAAID/AQBAgHhWNBL//38AAAAAAMfP//8AAAAAAgCAAHhWNBLHz/9/qqqqqgEAgAEA8P8AAPD/AcfPv/HHz7/ySrpZmgMAAABKulmaAgAAgP0vAAD//38AAOD///wvAICXulz/AOD/AADw///NaQMCVjQSAALg//6Yqtz+zGkDglY0EgAC4P//MdTA8wIAAAAx1MDzAQAAgHJgAAAAAEAAAQDA/3FgAICYuhz/AQDAAAAAwP+eV/7///8/AMfPfxyYupz+nVf+f///PwDHz38dESIzvADh4JoXkQfYBlC1tgAAAAD+//8BAQAAAHZWNBQRMlTuACAAAAAAgP+JiIgA/x8AAe++Ld4A8P8AqsvtVQAAAAAAAID3/+//ASIiImgBAAAA774t1gAAAAACAAAAAQAAAHpWNBJiqAEAAQBAAAAAgOPa/jUSAABAAe++LcLHz7/xAgCA/wAAAAAAAIAYxs+/8npWtBEBAAAA774t90q6WZqfD6/vMdTA84YpFkkAAAAA+v//Av////+SutwBVJfbVf0vAAARMtT27FG4VP0vAAFmhylMESIzvAAAAAADAAAAqsvtKhEiM72Yutz+AgAAAP8gQ4AAAAAA/v//AP////+Wutz/AQBA/3JgAAAAAMDzmboc/nJgAAFVVRVJF5EH2AAAAAACAAAAAADA/xeRB9mYutz+AQAAAFVVFVUAAAAAqqqqqgAAAACqqqqqAgAAAAAAgP8CAACA//9/AAAAAAARMlTuAGBFI////wAA8QHNqgrwzUq6WZoAAIAA/v//AQAAAAA5eQd5//9/Af7//4Gqqqqq/////wAAAAH///9/////AQAAAABiqAEAAQAAAP///wBRZ6/eq6qqqjHUwPMAAID/AgAAAAAAAAAgk27S//9/AAIAAICqqqqq"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1920
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 480,
+                            "row_pitch": 1920,
+                            "rows": 1,
+                            "image_pitch": 1920,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int24-products-outside-24-bits",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAIAAAACAAAAAAAACAAAA////fwIAAAECAAAAAwAAAAAAAAACAAABWFVVVQAAAAAAAAAA/v//AQAAAAD///8AVVVVVf7//wL///9/////AAAAAAB4VjQA////f3hWNAEBAID/eFY0AAAAAAABAIAAzauJVQAAAAAAAIAAAQAAAAAAAAAAAAAAVVXVVQEAAAH///9/AAAAAP///wAAAAABAQCA/wIAgP8AAAAAAwAAAHhWNBLyvq3e/f//AgAAAADvvq0A7L6t4aqqqqrwvq0AAAAAAAAAAAB4VjQAEUFS7qqqqqrvvq3e8KxoEhJBUu4AAAAAAgAAAHhWNBLxvq3e/v///wAAgP8AAAAA7b6t3qqqKqoBAAAAAACAAAAAAAB4VjQAAAAAAKqqKqvvvq3e8KxoEgEAAAAAAAAA/////wAAAAD/////eFY0AP7//wEQERH/U1VVVwAAAAACAAAA/f//AlVVVVUCAAAA/P//Av///wCIqct3AgAAAAAAAAD///8A3f4gzZq63P7/////wCcLwgAAAABY4ufAVVVVVQAAAAABAID/AQAAAFVVVVUBAID/AAAAAAEAgP8AAAAAeFY0AAAAAAABAID/VVVVVRAREf//////AAAAAAAAAIAAAAAAAAAAgAEAAADNPAkCAAAAAXfns6wIyiF4/f//AgAAAACydMwi/v//AgAAAIAAAAAA776tAAMAAAAAAAAAAQAAAJlpWKsCAAABAAAAgIipy/8AAAAAh6nLAKqqqqoAAAAA/v///wAAAACqqqqq/////wAAAIAAAAAAAAAAAAIAAAAAAADEAQAAAKqqqqoBAAABAAAARHhWNAB3VjSAwCcLwr8nC0ICAAAA/f//AgIAAAH9//8CAwAAAAAAAAB4VjQAAwAAAP////93VjSAAAAAAAMAAAD+//8BAQAAAP////8DAAAA/v//AgAAAID/////AAAAAP///wAAAAAAeFY0AAAAAACIqcs7eFY0AP////+Hqcu7AAAAAP////8AAAAAeFY0xP//////////AAAAAXdWNEQBAAAAeVY0Eoipy/8AAAASBgAAAAAAAAD1vq3eAQAAAAAAAAAIyiF4////AAEAAAAIyiH4d1Y0E3hWNAAAAAAAzTwJAv///wB4VjSAAQAAALz7tuB3VjQT/v///wAAAADtvq3eAQAAAAAAgP8AAAAAeFY0AAEAgP8AAACA8KxoEsAnC8IAAIAAAAAAAP/////AJwtCAQCAAO++rd53VjQSAgAAAJq63P7/////l7rc/v3//wIDAAAAUlVVWAIAAAACAAAAAwAAAAAAAAABAAAAAgAAgJi63P4BAAAAAwAAAP3//wIAAAAAAAAAgAIAAABSVVVYmLrc/gAAAAABAID/VVVVVQAAgP8BAID/eFY0AAAAAAAAAID/d1Y0gJi63P6Iqcv//v//AAAAAAAAAAAAh6nLf/3//wBVVVVVmLrc/gYAAAAFAAAB/v////3//wARQVLuAAAAALvr/JgAAACA/f//AgAAAADwrGgA/f//gnhWNBLvrGgBAgAAAAEAAP4AAAAAaAOdAHpWNBIBAAB+qqqqqmcDnQEAAAAAAACAAKqqqqoAAICA/v///wAAgP+Iqcv//v//f3hWtBGHqcsA/////wAAAAAAAAAA8KxoAHdWNBIAAACAqqqqqu+saAH9//8C/f//AwAAAAAAAAABzTwJAgAAAADNPAkC////fwAAAAACAAAAAwAAAP///3+autz+AwAAAQYAAAAAAAAAAwAAAP///wCeutz+////fwMAAAD///8BAAAAAAAAAAAAAAAA////fwAAAAABAID/EFOX/////3+Zulz+EFOXAP7///8AAAAAAQCA/wAAAACWutz+////fwEAgP8AAAABEUFS7gAAAM0AAAAA776t3gAAAACIqct3AQAAAAAAAIoIyiF4/f//Av///wCAIFaK/P//A+6+rd/9//8CaAOdAAAAAADvvq0A/P//A+BZ0RIBAAAA3n1b3wAAgACIqcv/AQCAAAAAABIAAAAA/v///wAAAAB4VjQS/f//AO++rd4AAAAAiKnL/wAAgAAAAAAA////AAAAABIBAIAA776t3s08CQIikl5XAAAAAFVVVVUAAAAAAAAAAP////+Yutz+AwAAAAAAAADefVsBm7rc/gAAAAEz07BWEUFS7gAAAAAAAAAABgAAABFBUu+Yutz+/////1tVVVUAAIAAAAAAAP//fwCYutz+eFY0AAAAAAAAAAAAEBER/wAAAAFVVVVVAAAAAAAAADwAAAAAAQAAAAAAAAGYutw6/////1ZVVVUAAAAAqqqqqgAAgACqqiqr////AHhWNAD///+Ad1Y0AQAAAAAIyiF4CQAAAP///wD3iM9Ws6qqqs08CQIBAAAAiKnLdwAAAAC8+7bgAAAAAYipy/eqqqqqAQCA/3hWNAABAIB/d1Y0AQAAgP8AAAAA/v//////fwDvvq3eqKqqqgAAAAD//38AiKnL/wAAAP/vvq3e/v9/AYipy3+qqqqp"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1920
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 480,
+                            "row_pitch": 1920,
+                            "rows": 1,
+                            "image_pitch": 1920,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

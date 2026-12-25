@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-kernel-bit-manipulation",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_bit_manipulation.ll",
+      "entry": "bit_ops",
+      "source_sha256": "0d9f6a0437eb8d6e829cddf00b2339ccd65c4a4a130949a35c3360145dc4a8b5"
+    },
+    {
+      "fixture": "engine/kernel_bit_manipulation.air.ll",
+      "entry": "bit_ops",
+      "source_sha256": "bcecbdf535dcebde826109378c38bc5e7f54755bc868b0a33e1d64a2bfd20b42"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0d9f6a0437eb8d6e829cddf00b2339ccd65c4a4a130949a35c3360145dc4a8b5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bcecbdf535dcebde826109378c38bc5e7f54755bc868b0a33e1d64a2bfd20b42"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bit-manipulation-edge-words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09b76929721a9205ac0a7b98927f07abce3fe0f5a75e7287244b8e2ad45fcd8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "bit-manipulation-mixed-words",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f1d1275fdf03fcae48f8bcc29667cbbd90cccd5b53ca016ddbf6b3d14973a102"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "bit-manipulation-edge-words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAACAAAABAAAAAQAAAAA8AAAAPAAAAHwAAAB8AAAA/AAAAPwAAAAAAAAAAAAAAAAAAAP////8AAAAAAAAAAAAAAAD/////AAAAAAAAAAAAAAAA/////6urq6urq6urq6urq6urq6urq6ur/wAAAP//AAD//////////////////wAA/////////////////wAAAP//AAD/////////////////AAAA//8AAP///////////////yAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP//////////AAAAAAAAAAD//////////wAAAAAAAAAA//////////8AAAAAAAAAAKurq6urq6urq6urq6urq6urq6urAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAABAAAAIAAAACAAAAAAAAAAPwAAAA8AAAAPAAAAHwAAAB8AAAAAAAAAPwAAAAAAAAABAAAAAQAAAP////8AAAAAgAAAAIAAAAD/////AAAAAAAAAIAAAABA/////6urq6urq6urq6urq6urq6urq6urAQAAAAABAAAAAAABAAAAAAAAAAEAgAAAAAAAgAAAAAAAAACAgAAAAACAAAAAgAAAAIAAAAAAAACAAAAAAIAAAAAAAIAAAAAAAAAAgAEAAAABAAAAGAAAAAcAAAA4AAAABwAAAAgAAAAHAAAAGAAAAAcAAAA4AAAABwAAAAAAAAEAAAAAAAAAAf////4AAACAAAAAAAAAAID///9/gAAAAAAAAABAAAAAf////6urq6urq6urq6urq6urq6urq6urAAAAAAEAAAAAAAEAAAAAAAAAAQCAAAAAAACAAAAAAAAAAIAAAAAAAABAAAAAAABAAAAAQAAAAAAAAAAAAQAAAAEAAAABAAAAAAAAAAEAAAABAAAAEAAAAA8AAAAwAAAADwAAAAAAAAAPAAAAEAAAAA8AAAAwAAAADwAAAAAAAQAAAAAAAAABAP///v8AAIAAAAAAAAAAgAD//3//AIAAAAAAAAAAQAAA/3///6urq6urq6urq6urq6urq6urq6urAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAgAAAAAAAAACAAAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAEAAAABAAAAAAAAAB8AAAAgAAAAHwAAAA8AAAAPAAAAAAAAAB8AAAAgAAAAHwAAAAEAAAAAAAAAAQAAAP7///+AAAAAAAAAAIAAAAB/////AAAAgAAAAAAAAABA////f6urq6urq6urq6urq6urq6urq6urgAAAAACAAAAAAACAAAAAAAAAAIAAAQAAAAAAAQAAAAAAAAABgAAAAACAAAAAAACAAAAAgAAAAAACAAAAAgAAAAIAAAAAAAAAAgAAAAEAAAABAAAAHwAAAAAAAAA/AAAAAAAAAA8AAAAAAAAAHwAAAAAAAAA/AAAAAAAAAAAAAIAAAAAAAAAAgP///38AAAABAAAAAAAAAAH////+AQAAAAAAAAAAAABA/f///6urq6urq6urq6urq6urq6urq6ur9wAAALP3AACR1bP3gMSi5pHVs/fN7wAAiavN7wEjRWeJq83v7wAAAO/NAADvzauJZ0UjAe/Nq4nvAAAA780AAO/Nq4lnRSMB782riRQAAAAgAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAJHVs/eAxKLmEREREW4qTAiJq83vASNFZ4iIiIh2VDIQxPfm1QFnRSOIiIiIKjsIGaurq6urq6urq6urq6urq6urq6ur4QAAAGnhAAAtpWnhD4dLwy2laeGWhwAAtKWWh/Dh0sO0pZaHDwAAAA8tAAAPLUtph6XD4Q8tS2nDAAAAQ8sAAEPLUtph6XD4Q8tS2hAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC2laeEPh0vDIiIiItJalh60pZaH8OHSw0RERERLWml4PbQspT8sHQ5EREREJbw0raurq6urq6urq6urq6urq6urq6ur/wAAAP//AAD/////AAAAAP///////wAA/////wAAAAD//////wAAAP//AAD/////////fwAAAID/AAAA//8AAP/////+////AQAAACAAAAAgAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAP////8AAAAA/////wAAAAD/////AAAAAP////8AAAAA/////wAAAAD/////AAAAAKurq6urq6urq6urq6urq6urq6urAAAAAAAAAAAAAAAA/////wAAAAAAAAAAAAAAAP////8AAAAAAAAAAAAAAAAAAAAAAAAAAP////8AAAAAAAAAAAAAAAAAAAAA/////wAAAAAgAAAAIAAAACAAAAAAAAAAIAAAAA8AAAAPAAAAHwAAAB8AAAAAAAAAIAAAAAAAAAD///////////////8AAAAA////////////////AAAAAP///////////////6urq6urq6urq6urq6urq6urq6urqgAAAKqqAACqqqqqqqqqqqqqqqpVVQAAVVVVVVVVVVVVVVVVqgAAAKqqAACqqqqqqqqqqqqqqqqqAAAAqqoAAKqqqqqqqqqqqqqqqhAAAAAgAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAKqqqqqqqqqqAAAAAFVVVVVVVVVVVVVVVQAAAACqqqqqqqqqqlVVVVUAAAAAVVVVVaurq6urq6urq6urq6urq6urq6urAQAAAAEBAAABAAEBAQAAAAEAAQGAgAAAgACAgIAAAACAAICABAAAAAQEAAAEBAQABAQEAAQAAAAQAAAAEBAAABAQABAQEAAQAAAAEAMAAAAEAAAAAAAAAAcAAAAAAAAABwAAAAAAAAAHAAAAAAAAAAcAAAAAAAAABwAAAAEAAQEBAAAAAAABAf7//v6AAICAgAAAAAAAgIB//39/gIAAgAAAAIBAQAAAf3//f6urq6urq6urq6urq6urq6urq6ur/gAAAAD+AAAAAAD+AAAAAAAAAP4AfwAAAAAAfwAAAAAAAAB/9wAAAPAHAADwBwAAAAAAAPAHAAD3AAAAB/AAAAcAAPAAAADwBwAAAAcAAAAHAAAAGQAAAAAAAAA5AAAAAAAAAAkAAAAAAAAAGQAAAAAAAAA5AAAAAAAAAAAAAP4AAAAAAAAA/v///wEAAAB/AAAAAAAAAH////+AfwAAAAAAAAB/AAAAwP//f6urq6urq6urq6urq6urq6urq6ur/wAAAP7/AAAAAP7/AAAAAAAA/v9//wAAAAB//wAAAAAAAH///wAAAP+/AAD/PwCA/z8AAAAAAID/AAAA/v8AAP7/AAD+/wAAAAAAAA8AAAAPAAAAEQAAAAAAAAAxAAAAAAAAAAEAAAAAAAAAEQAAAAAAAAAxAAAAAAAAAAAA/v8AAAAAAAD+////AQAAAH//AAAAAAAAf////4AA/38AAAAAAAD/fwAAAMD/f6urq6urq6urq6urq6urq6urq6urAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAABAAAAIAAAACAAAAAfAAAAIAAAAA8AAAAPAAAAHwAAAB8AAAAfAAAAIAAAAAAAAAAAAACAAAAAgP////8AAAAAAAAAAQAAAAH/////AAAAAAIAAAAAAACA/////6urq6urq6urq6urq6urq6urq6ur"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 3072
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 768,
+                            "row_pitch": 3072,
+                            "rows": 1,
+                            "image_pitch": 3072,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "bit-manipulation-mixed-words",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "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"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 6144
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 1536,
+                            "row_pitch": 6144,
+                            "rows": 1,
+                            "image_pitch": 6144,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

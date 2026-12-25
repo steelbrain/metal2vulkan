@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "program-kernel-inline-asm",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_inline_asm.ll",
+      "entry": "asm_in_loop",
+      "source_sha256": "19c9da280c34a9dbc42c9bb84de89d8f38ebc9d05090e3c18fb5225bbdaace00"
+    },
+    {
+      "fixture": "engine/kernel_inline_asm.air.ll",
+      "entry": "asm_in_loop",
+      "source_sha256": "9c734c5f2d9925e247e2864e56f344a26a31db4f796a4df24e5615bf8da898aa"
+    },
+    {
+      "fixture": "engine/kernel_inline_asm.ll",
+      "entry": "asm_in_helper",
+      "source_sha256": "19c9da280c34a9dbc42c9bb84de89d8f38ebc9d05090e3c18fb5225bbdaace00"
+    },
+    {
+      "fixture": "engine/kernel_inline_asm.air.ll",
+      "entry": "asm_in_helper",
+      "source_sha256": "9c734c5f2d9925e247e2864e56f344a26a31db4f796a4df24e5615bf8da898aa"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "19c9da280c34a9dbc42c9bb84de89d8f38ebc9d05090e3c18fb5225bbdaace00"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c734c5f2d9925e247e2864e56f344a26a31db4f796a4df24e5615bf8da898aa"
+                        }
+                      }
+                    },
+                    {
+                      "name": "empty-asm-in-a-loop-body-runs-every-iteration",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dcb73feef75f060b5895672d31b6dcb4c6f4dc5c1a8cdf2e71d19bf83fe6d6c4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "empty-asm-in-an-inlined-helper",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "418ba47f2b362901cea7111c961235a5da81c6ac0552df91d54628bab3fd51bb"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "empty-asm-in-a-loop-body-runs-every-iteration",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "DwAAAAYAAAAPAAAABgAAABMAAAAGAAAAEwAAAAYAAAAAAAAAAQAAAAMAAAAGAAAACgAAAA8AAACrq6urq6urqwEAAAABAAAABAAAAAYAAAALAAAADwAAAKurq6urq6urAgAAAAUAAAAFAAAABgAAAAwAAAATAAAAq6urq6urq6sDAAAABQAAAAYAAAAGAAAADQAAABMAAACrq6urq6urqw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 160
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 40,
+                            "row_pitch": 160,
+                            "rows": 1,
+                            "image_pitch": 160,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "empty-asm-in-an-inlined-helper",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AQAAAAQAAAAHAAAACgAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

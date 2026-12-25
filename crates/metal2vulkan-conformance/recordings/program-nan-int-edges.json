@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-nan-int-edges",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/nan_int_edges.ll",
+      "entry": "nan_int_edges",
+      "source_sha256": "6b7f5ca5f4e39427762da37a5cb56ac5440177f335cd737d43d0c0cd9ec12351"
+    },
+    {
+      "fixture": "engine/nan_int_edges.air.ll",
+      "entry": "nan_int_edges",
+      "source_sha256": "9f43a00e3f4475d5a3c98ad87506b3a84fe50b8d4133d8693703165ebd23fdba"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b7f5ca5f4e39427762da37a5cb56ac5440177f335cd737d43d0c0cd9ec12351"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9f43a00e3f4475d5a3c98ad87506b3a84fe50b8d4133d8693703165ebd23fdba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nan-model-float-integer-conversion-edges",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "580e8e12e74e4b550a49a5819b84cc9549ac9021103bc31d0de0c0d290655706"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nan-model-float-integer-conversion-edges",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAgEsAAIBPAHwAfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATwAAgE8AfAB8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAADP//9/TwD8AHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE8AAABPAHwAfAAAAAAAAAAAAAAAAAAAAAAAAAAA////TgEAAE8AfAB8AAAAAAAAAAAAAAAAAAAAAAAAAAACAIBLAACASwB8AHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgMsA739HAPz/ewAAAAAAAAAAAAAAAAAAAAAAAAAAAO9/RwDwf0f/ewB8AAAAAP///3///////38AAP///38A8H9HABAARQB8AGj///9/AAAAgAAAAAAAgP//AAAAgAAAgEcAMABFAHwCaAAAAIAAAAAAAAAAAAAAAAAAAAAAAPB/xwAAAAAA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEABFAACAPwBoADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAEUAAABPAmgAfOD/AAAAAAAAAAAAAAAAAAAAAAAAABAAxQAAAE8A6AB8IAD///////8AAAAA/////wAAAP8AAAAAAACATwAAAHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgL8AAIBLALwAfAAAAAD///9/AAAAgP9/AAD///9/AADgQAAAEEEAR4BIAgAAAAAAAIAAAAAAAID//wAAAIAAAOBAAAAQQQBHgEgCAAAAgP//f4D//3//fwAA////fwAA4EAAABBBAEeASAIAAAAAAACAAAAAAACA//8AAACAAADgQAAAEEEAR4BIAgAAAP///3///////38AAP///38AAOBAAAAQQQBHgEgCAAAA////fwD/////fwAA////fwAA4EAAABBBAEeASAIAAAD/fwAA/38AAP9/AAD/f/9/AADgQAAAEEEAR4BIAgAAAACAAAAAgAAA/38AAACA/38AAOBAAAAQQQBHgEgCAAAA/3///wAAAAAAgP//AAAAgAAA4EAAABBBAEeASAIAAAD//wAA//8AAP9/AAD///9/AADgQAAAEEEAR4BIAgAAAAAAAQAAAAEA/38AAP///38AAOBAAAAQQQBHgEgCAAAAfwAAAH8AAAB/AAAAfwB/fwAA4EAAABBBAEeASAIAAACAAAAAgAAAAIAAAACAAIB/AADgQAAAEEEAR4BIAgAAAH////8AAAAAf////wAAAIAAAOBAAAAQQQBHgEgCAAAA/wAAAP8AAAD/AAAA/wD/fwAA4EAAABBBAEeASAIAAAAAAQAAAAEAAAABAAAAAf9/AADgQAAAEEEAR4BIAgAAAP///3///////38AAP///38AAOBAAAAQQQBHgEgCAAAAAAAAgAAAAAAAgP//AAAAgAAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAADAAAAAwAAAAMAAAADAAMDAADgQAAAEEEAR4BIAgAAAAMAAAADAAAAAwAAAAMAAwMAAOBAAAAQQQBHgEgCAAAAAwAAAAMAAAADAAAAAwADAwAA4EAAABBBAEeASAIAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2048
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 512,
+                            "row_pitch": 2048,
+                            "rows": 1,
+                            "image_pitch": 2048,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

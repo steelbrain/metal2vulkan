@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-frexp-metal41",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/frexp_metal41.ll",
+      "entry": "frexp_float",
+      "source_sha256": "77ccea7ebeac80a8d5e4731218e64deb320173f0accd2fd8c6653c7b937858b9"
+    },
+    {
+      "fixture": "engine/frexp_metal41.air.ll",
+      "entry": "frexp_float",
+      "source_sha256": "e70046345d4973fb9ff757a8a052cc3672dbe88a934045aeedf2927292697a03"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "77ccea7ebeac80a8d5e4731218e64deb320173f0accd2fd8c6653c7b937858b9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e70046345d4973fb9ff757a8a052cc3672dbe88a934045aeedf2927292697a03"
+                        }
+                      }
+                    },
+                    {
+                      "name": "frexp-of-float-as-metal-4-1-compiles-it",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7a3e1ff83bb0fce3740e2134fd418e7f7d6c33ef1e1833c7e004ea31a7ed957e"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "frexp-of-float-as-metal-4-1-compiles-it",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/bP///wAAAD9s////AAAAv2z///8AAAC/bP///wAAAD9t////AAAAP23///8AAAA/gv///wAAAD+C/////v9/P4L////+/38/gv///wAAAD+D////AAAAP4P///8AAAC/g////wAAAL+D//////9/P4P//////38/g////wAAAD8BAAAAAAAAPwEAAAD//38/AAAAAP//fz8AAAAAAAAAvwEAAAAAAAC/AQAAANsPST8CAAAA2w9JPwIAAAAAAAA/AAAAAAAAAD8AAAAAAAAAPwIAAAAAAAA/AgAAAAEAAD8ZAAAAAQAAPxkAAAD//38/gAAAAP//fz+AAAAA//9/v4AAAAD//3+/gAAAAAAAgH8AAAAAAACAfwAAAAAAAID/AAAAAAAAgP8AAAAAAADAfwAAAAAAAMB/AAAAADQSwP8AAAAANBLA/wAAAAABAIB/AAAAAAEAgH8AAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 384
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 96,
+                            "row_pitch": 384,
+                            "rows": 1,
+                            "image_pitch": 384,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

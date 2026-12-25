@@ -1,0 +1,219 @@
+{
+  "format": 1,
+  "case": "program-icb-stage-in-template",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/icb_stage_in_template.ll",
+      "entry": "icb_stage_in_template",
+      "source_sha256": "ebbb4b636ce3b73625cefa231f045820b058856b6c7b1d33ad1676d8527ea7b6"
+    },
+    {
+      "fixture": "engine/icb_stage_in_template.air.ll",
+      "entry": "icb_stage_in_template",
+      "source_sha256": "a96b144f82fb76ea8179877b9b1c877f66865235aee1174dde1015b5447f2a3a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ebbb4b636ce3b73625cefa231f045820b058856b6c7b1d33ad1676d8527ea7b6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a96b144f82fb76ea8179877b9b1c877f66865235aee1174dde1015b5447f2a3a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stage-in-elements-origin-and-size-of-an-executed-command-template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "103628c3f2aec810eb04db2e56fce7d3eed3c5f926ea3e93c0f0822911a6001c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "stage-in-of-a-dynamic-stride-layout-of-an-executed-command-template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c13c42aa349e634935745e62a08eb7e582b8de42c919a2455dd76a74d290a06"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "stage-in-elements-origin-and-size-of-an-executed-command-template",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFAAAAAAAAAIAQEAAAAAAANQAAAAAAAACAEBAAEAAAAGUAAAAAAAAAgBAQACAAAACVAAAAAAAAAIAQEAAwAAAAxQAAAAAAAACAEBAAQAAAAPUAAAAAAAAAgBAQAFAAAAElAAAAAAAAAIAQEABgAAABVQAAAAAAAACAEBAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "stage-in-of-a-dynamic-stride-layout-of-an-executed-command-template",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AFAAAAAAAAAIAQEAAAAAAANQAAAAAAAACAEBAAEAAAAGUAAAAAAAAAgBAQACAAAACVAAAAAAAAAIAQEAAwAAAAxQAAAAAAAACAEBAAQAAAAPUAAAAAAAAAgBAQAFAAAAElAAAAAAAAAIAQEABgAAABVQAAAAAAAACAEBAAcAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

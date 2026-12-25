@@ -1,0 +1,614 @@
+{
+  "format": 1,
+  "case": "program-unk-ulong-atomics",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/unk_ulong_atomics.ll",
+      "entry": "unk_ulong_atomic_rw",
+      "source_sha256": "09343f140154c64be516e8ee0d28e9adebc13128f3c7c67aab410fb6409c630e"
+    },
+    {
+      "fixture": "engine/unk_ulong_atomics.air.ll",
+      "entry": "unk_ulong_atomic_rw",
+      "source_sha256": "700d1642ac720beaff561986324806e44cabab349fafbd4e44c2214148df4d1a"
+    },
+    {
+      "fixture": "engine/unk_ulong_atomics.ll",
+      "entry": "unk_ulong_atomics",
+      "source_sha256": "09343f140154c64be516e8ee0d28e9adebc13128f3c7c67aab410fb6409c630e"
+    },
+    {
+      "fixture": "engine/unk_ulong_atomics.air.ll",
+      "entry": "unk_ulong_atomics",
+      "source_sha256": "700d1642ac720beaff561986324806e44cabab349fafbd4e44c2214148df4d1a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "09343f140154c64be516e8ee0d28e9adebc13128f3c7c67aab410fb6409c630e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "700d1642ac720beaff561986324806e44cabab349fafbd4e44c2214148df4d1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-max-reads-and-writes-on-one-2d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0594c5a711ae149ce198edf6f1e0b25edf0b87eb3b6473a031c88abc90f17f07"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-1d-array-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ad46fb70faafaaea341514673e90645fb4e55848b0294b0a4a5b0561cb4c00d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-1d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "43b67394c99021baa6e22f933a18fde2461aaf7f62eebd127f46488b98f89b15"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-2d-array-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "10230bc632f5e5baa7b8def3842639e0659fee23eaca2448419d6a4ee41f95e1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-2d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6345580c2dcbf1d31f7e1e3ae05be7cabf800644bca212063cb905adb1521274"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-3d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2ae94a7c70413109ddf7d33c9a7ad2025ab0d2ebeec340b77bf7b9f93617e5d3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-atomic-min-and-max-on-a-buffer-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4b2f8eadac82319d1fd7512890b83abfb87870c0a2d48a19dbfe0c47f36559bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-reads-and-writes-beside-an-atomic-texture-on-one-2d-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "668f9e55273f59c884d2f08fb714d530bb244af96d907aad086c4b79b25ca79d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ulong-texture-reads-beside-an-atomic-update-in-and-out-of-bounds",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d507ae56116b74ee5e3a0f95781de5f06cd4716dfb3a1d3bc38723a2391b6319"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ulong-texture-atomic-max-reads-and-writes-on-one-2d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Nv5wkO0bBq7g1YyhhcwOreaRvQGpQmwidzmZITysqGFXHaoDoXfURfkNMf9eOvaSz0dUIOqNp2TXVEa2oc6iRwgA3sAAAA3wCQDewAAADfAKAN7AAAAN8AsA3sAAAA3wUh10w6F32bWO1nPJgCIAushHiuDqjaqU0VSYdqHOr7c="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-1d-array-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oIJP6S8378ZfFvl94u6iyEOalIumXevKP3TffSxtptpU8Cn95ebdeAnvw2XPlwTetFT5ZrlZnr+hv/6DYGn7g0hjo+P7BKu46TvfHV/RKRQ/iwvWpUguGIfXgmEoclGTnFPN4OHriDERTch2ay7RCL9SsBOyGVtZ28esXg5ZLwxQwaf0l5t341cRajCIeeehoJ45I7RBFO6PNYdyxAgevqSx0fF9glVcuS0ccTf8jPrOqWbw8HXEmIOoAFnaJuv9r8Rc+6C/uGGtoJVXTRpaOiKakO3WXKIR9rIgYCVGwRDsFHXVeYcAFcgUsXN/2u2Zkzl0weYLqAKLBgVqdr23KA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-1d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UMGn9Jebd+NV5N+wyHzJoho8jNw6xtXmP3TffSxtptpuNzjpYPpe7bktHHE3/Iz6dDGWcjJk4M+DqABZ2ibr/ZgkS9iToCKcraCVV00aWjoimpDt1lyiERcXM3jZY8wa7BR11XmHABURTch2ay7RCBYNCtTsem9R28esXg5ZLww="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-2d-array-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oIJP6S8378bwIifzTXhxt0ZhyCbzPsS2P3TffSxtptpU8Cn95ebdeAnvw2XPlwTefui++1jaTLWRpegNDbUFwI7rF+q+nuFgVerYS0sZ90qUEDKdgx4OGIfXgmEoclGTnFPN4OHriDERTch2ay7RCMZLYt9U3/dt28esXg5ZLwyGDZOgwp0spUUr63tmrFmgUwMgL6GINTkEzZBDqjO6JkoeVLZaHN4Ewa8lciS/a40L9SJ7D5coXIga3fHjVzTE7yB7kvYT0vQoZ2KpAsDx8frqpVbop6seURlc3AJISV+JbSFkI3xrHsVp+Trin3MbXhdGrjUHUelvX0Ct0xzKKpQv5wZjN6vJ3g++lj7aObiEkgYVUCSiPdXTkgiNXRDwLtMj91jwpQokMlHRDyIVtnpbVsp7mfyWBQKuU9L178fu4OG6I1WgeEXLbd6D1phlTFA0MHsA0ZFHedBr5r2VgKKhN3jreKYoB3uOQvgvHAQ75M1q/Oupzi9TMVGr2psoUMGn9Jebd+NlPfJzURWvgRo8jNw6xtXmjzWHcsQIHr6ksdHxfYJVXLktHHE3/Iz6zqlm8PB1xJiDqABZ2ibr/V0C/W0Den4fraCVV00aWjoimpDt1lyiEdeYKlbADcl27BR11XmHABUEYUoBObTVcRYNCtTsem9RiwYFana9tyg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-2d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oIJP6S8378YVfEp/uXk3nkTz3k0r/+GAP3TffSxtptpU8Cn95ebdeAnvw2XPlwTefui++1jaTLWTZAl7ElSEU7i+NPjU/BAhpWz5JTeUiAvS2Oj4PsEqLofXgmEoclGTnFPN4OHriDERTch2ay7RCILl8brwbwYx28esXg5ZLwxQwaf0l5t34+J0mGBs8luSGjyM3DrG1eaPNYdyxAgevqSx0fF9glVcuS0ccTf8jPrOqWbw8HXEmIOoAFnaJuv9mCRL2JOgIpytoJVXTRpaOiKakO3WXKIRxb7/LXOluzTsFHXVeYcAFQGRv1QzATizFg0K1Ox6b1GLBgVqdr23KA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 2,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-3d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "oIJP6S8378YVfEp/uXk3niuCLfrhQ3uYP3TffSxtpto3fenxvGSl1gnvw2XPlwTefui++1jaTLU/ARJyqKFWtNY8dv4jSlc1Xd/tYrV+4lbS2Oj4PsEqLtk+r/o1CG+SnFPN4OHriDHaqYfI58QyA8ZLYt9U3/dt28esXg5ZLwx4QWA1x6l02jF3fejijIhpD8S220jP90wTSm4eaV8FYq5qt/V+XXJpY3Y7amzLSMNw05MvM+M4xppSrVIgtA7qVqx39TVY5/eFuKoNis1z94biK4kf5gd50tdkqJ0rdsp4bjlSZPi1AtNhAAKPd6vErrn1SoI/QQ5ROMHBA1BNOWnVR7o46NJU5TzG6a/ciVQOwjLcmuO6E45er2f5dEmmWijkxnv8YgOpWWkQOSaSgWRhf2Spy2ua2o06DxgfSHu67obTONi0lgANwt5Z27dtMmBVGeonDF8XlOd+s9WUUW+ASMIum6FT8a+VYLjFZrMexGkB771civVdpSd2OM9tUMGn9Jebd+Pqs2f89pOu9Bo8jNw6xtXmjzWHcsQIHr6ksdHxfYJVXLktHHE3/Iz6yGNinWujvfeDqABZ2ibr/ah0g1TNjr4mraCVV00aWjoimpDt1lyiEdeYKlbADcl27BR11XmHABVR0N+DVEG8dhYNCtTsem9RiwYFana9tyg="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 4,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-atomic-min-and-max-on-a-buffer-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "UMGn9Jebd+NNk1tw7F+NrEx53XC4qFH0P3TffSxtptoz4+I9SA944LktHHE3/Iz6fui++1jaTLWDqABZ2ibr/cJSGAaGd/YYraCVV00aWjoimpDt1lyiEdeYKlbADcl27BR11XmHABURTch2ay7RCBYNCtTsem9R28esXg5ZLww="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-reads-and-writes-beside-an-atomic-texture-on-one-2d-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "li1WLFfYcT3I4zQ9hiFXXmNsIjfStVjmLIKevAxOxnxX4K+R4mtTSK3Rxgp982topNCgO2yAzJxgKu7DN7KwEYwQnqqREM1m0JLuEPSe0fEktR5Yh4iSdlv+eT8y8jbqWaBhxaiKvJThUib5nfFwZNLrMcJyrGGYjARCuLXPQWM="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 2,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ulong-texture-reads-beside-an-atomic-update-in-and-out-of-bounds",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "Nf5wkO0bBq4AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAACWLYjsV9h8zQAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAN/VjKGFzA6tAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAyePq/YYhWq4AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAADlkb0BqUJsIgAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAGFs/PfStVUWAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAdjmZITysqGEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAvgkB8DE7LjAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAFYdqgOhd9RFAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAU+BxUeJrXrgAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAD4DTH/Xjr2kgAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAKjRGMp982aYAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAzkdUIOqNp2QAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAACi0H77bIDBbAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAANZURrahzqJHAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAZyowAzeyveEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 192,
+                            "row_pitch": 768,
+                            "rows": 1,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

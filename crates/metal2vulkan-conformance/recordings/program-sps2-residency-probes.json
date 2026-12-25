@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-sps2-residency-probes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/sps2_residency_probes.ll",
+      "entry": "sps2_residency_probes",
+      "source_sha256": "af2da00f08d84fc1d2afe3f4ecad12f55a3be2f59a9cb6f94f5b4ee48154d0f8"
+    },
+    {
+      "fixture": "engine/sps2_residency_probes.air.ll",
+      "entry": "sps2_residency_probes",
+      "source_sha256": "41c2c90af75fe0eb4114bea1e496955a9b310f0a7e507ee2443ed250325a4114"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af2da00f08d84fc1d2afe3f4ecad12f55a3be2f59a9cb6f94f5b4ee48154d0f8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c2c90af75fe0eb4114bea1e496955a9b310f0a7e507ee2443ed250325a4114"
+                        }
+                      }
+                    },
+                    {
+                      "name": "residency-and-value-of-accesses-outside-an-ordinary-texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c3b27bebae50a98406fac8023b6702fb3a2a1d75473c8e61c30df67381bb826"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "residency-and-value-of-accesses-outside-an-ordinary-texture",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AED6RAAAAAAAAAAAAACAPwEAAAAAAAAAAAAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAAAAAABAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAAAAAAIAAAClBQAAAAAAAAAAAAAAAAAAAACAPwEAAAAAAAAAAwAAAKUFAAAAsDvFAAAAAAAAAAAAAIA/AQAAAAEAAAAEAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAQAAAAUAAAClBQAAAED6RAAAAAAAAAAAAACAPwEAAAACAAAABgAAAKUFAAAAAAAAAAAAAAAAAAAAAIA/AQAAAAIAAAAHAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAgAAAAgAAAClBQAAAFD6RAAAAAAAAAAAAACAPwEAAAADAAAACQAAAKUFAAAAgHpEAAAAAAAAAAAAAIA/AQAAAAMAAAAKAAAApQUAAAAAAAAAAAAAAAAAAAAAgD8BAAAAAwAAAAsAAAClBQAAAED6RABg+kQAwHpEAIB6RAEAAAAEAAAADAAAAKUFAAAAgPpEAAAAAAAAAAAAAHtEAQAAAAQAAAANAAAApQUAAAAAAAAAAAAAAAAAAAAAAAABAAAABAAAAA4AAAClBQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 480
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 120,
+                            "row_pitch": 480,
+                            "rows": 1,
+                            "image_pitch": 480,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "program-kernel-agx-shfl",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/kernel_agx_shfl.ll",
+      "entry": "agx_shfl_pairs",
+      "source_sha256": "0e688b65de6858552c5a3f016192eaa8741bad593798d5d855010f823f7bf6a7"
+    },
+    {
+      "fixture": "engine/kernel_agx_shfl.air.ll",
+      "entry": "agx_shfl_pairs",
+      "source_sha256": "708d365d22308945995b7f7aee640eae892faa0f02cd7f8b59de3a4f58604716"
+    },
+    {
+      "fixture": "engine/kernel_agx_shfl.ll",
+      "entry": "agx_shfl_sweep",
+      "source_sha256": "0e688b65de6858552c5a3f016192eaa8741bad593798d5d855010f823f7bf6a7"
+    },
+    {
+      "fixture": "engine/kernel_agx_shfl.air.ll",
+      "entry": "agx_shfl_sweep",
+      "source_sha256": "708d365d22308945995b7f7aee640eae892faa0f02cd7f8b59de3a4f58604716"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0e688b65de6858552c5a3f016192eaa8741bad593798d5d855010f823f7bf6a7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "708d365d22308945995b7f7aee640eae892faa0f02cd7f8b59de3a4f58604716"
+                        }
+                      }
+                    },
+                    {
+                      "name": "agx-shfl-interleaves-the-bits-of-edge-and-random-pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9d71dcbcd5bb4b7d0c9599e6014ef43187592555bc9c224f4110862179317b64"
+                        }
+                      }
+                    },
+                    {
+                      "name": "agx-shfl-over-every-16-bit-value-matches-the-bit-by-bit-interleave",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c7b51bb5da63292cf3373ca352ffef2c9ebea808481b4ee71febbcdc9f8810c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "agx-shfl-interleaves-the-bits-of-edge-and-random-pairs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAP////9VVVVVqqqqqmZmZmaZmZmZAQAAAAIAAAADAAAAAQAAgAQAAAAIAAAADAAAAAQAACAQAAAAIAAAADAAAAAQAAAIQAAAAIAAAADAAAAAQAAAAgABAAAAAgAAAAMAAAABgAAABAAAAAgAAAAMAAAABCAAABAAAAAgAAAAMAAAABAIAABAAAAAgAAAAMAAAABAAgAAAAEAAAACAAAAAwAAgAEAAAAEAAAACAAAAAwAACAEAAAAEAAAACAAAAAwAAAIEAAAAEAAAACAAAAAwAAAAkAAAAAAAQAAAAIAAAADgAAAAQAAAAQAAAAIAAAADCAAAAQAAAAQAAAAIAAAADAIAAAQAAAAQAAAAIAAAADAAgAAQHrHGKzNVuLF3DjLVxGzgMcox7Ny3xD5Iw485nRpO7b2Ev7HI61VkYcWbQ7o80tsKcA773O/0ZSM5BgUyamkq6FSqkDXx9+NG1ajSSW53lPSIoA05PUzo5wMD99nSVYY4TgvwxEFAieHvuLyT/mu7PxKRrvwldb4/GwJmyir7Qlj+LlVWc2AJ/18fPLumbV96KIx5Nn9HEt2jIhIqmE/PQYQ6EyEJ4mSZx47ZmxZx9tTSN+t4LV1vp9s9pUUC5IcNVhszvlFKbzp1OWaO7Gos9cgxoSWX72xzyzbOnBhiN7pGtnXSq+OQW2cJviSUxIT38iSPCOdCDFazOXcTQn5VOc="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 134,
+                            "row_pitch": 536,
+                            "rows": 1,
+                            "image_pitch": 536,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "agx-shfl-over-every-16-bit-value-matches-the-bit-by-bit-interleave",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAACA/v8AAD1k"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 12
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 3,
+                            "row_pitch": 12,
+                            "rows": 1,
+                            "image_pitch": 12,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

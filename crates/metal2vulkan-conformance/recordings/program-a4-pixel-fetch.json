@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a4-pixel-fetch",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a4_pixel_fetch.ll",
+      "entry": "a4_pixel_fetch",
+      "source_sha256": "6091db21743168f79119de7b9494bb715806daa9810ee8796f4cf9a841082dfc"
+    },
+    {
+      "fixture": "engine/a4_pixel_fetch.air.ll",
+      "entry": "a4_pixel_fetch",
+      "source_sha256": "a0de2f6d9924ff5fc890e451f40297065a16df5e81b34ed02772191f53180b74"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6091db21743168f79119de7b9494bb715806daa9810ee8796f4cf9a841082dfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a0de2f6d9924ff5fc890e451f40297065a16df5e81b34ed02772191f53180b74"
+                        }
+                      }
+                    },
+                    {
+                      "name": "nearest-pixel-sampler-at-texel-centres",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51e02c587c8d99736390fdbe529413f7e54576a767ead0077f2a290585efbfba"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-pixel-sampler-at-texel-centres",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAAAAPwAAgD8AAABAAAAAAAAAAD8AAABAAACAQAAAAAAAAAA/AABAQAAAwEAAAAAAAAAAPwAAgEAAAAAAAABAQAAAAD8AAKBAAAAAQAAAQEAAAAA/AADAQAAAgEAAAEBAAAAAPwAA4EAAAMBAAABAQAAAAD8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

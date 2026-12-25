@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-dsm-uniform",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/dsm_uniform.ll",
+      "entry": "dsm_uniform",
+      "source_sha256": "dd357d4409ed4ec0e4b7bb12fb56df65b4de5fcb20984d4a6487d8c7240221ea"
+    },
+    {
+      "fixture": "engine/dsm_uniform.air.ll",
+      "entry": "dsm_uniform",
+      "source_sha256": "f97890cc625a6b1cf4fd18ea731c820e15243af6df1a614c3b99254a3d37d51f"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dd357d4409ed4ec0e4b7bb12fb56df65b4de5fcb20984d4a6487d8c7240221ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f97890cc625a6b1cf4fd18ea731c820e15243af6df1a614c3b99254a3d37d51f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "dsm-a-uniform-matrix-multiply-add-in-one-whole-simdgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "61b96b5c8eeb0efd7de76f539cf1051c21a7044ef491594d1eebc33a693f49b9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dsm-a-uniform-matrix-multiply-add-in-one-whole-simdgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0MAgJBDAICRQwCAkkMAgJNDAICYQwCAmUMAgJpDAICbQwCAoEMAgKFDAICiQwCAo0MAgKhDAICpQwCAqkMAgKtDAICUQwCAlUMAgJZDAICXQwCAnEMAgJ1DAICeQwCAn0MAgKRDAIClQwCApkMAgKdDAICsQwCArUMAgK5DAICvQwCAkEMAgJFDAICSQwCAk0MAgJhDAICZQwCAmkMAgJtDAICgQwCAoUMAgKJDAICjQwCAqEMAgKlDAICqQwCAq0MAgJRDAICVQwCAlkMAgJdDAICcQwCAnUMAgJ5DAICfQwCApEMAgKVDAICmQwCAp0MAgKxDAICtQwCArkMAgK9DAICQQwCAkUMAgJJDAICTQwCAmEMAgJlDAICaQwCAm0MAgKBDAIChQwCAokMAgKNDAICoQwCAqUMAgKpDAICrQwCAlEMAgJVDAICWQwCAl0MAgJxDAICdQwCAnkMAgJ9DAICkQwCApUMAgKZDAICnQwCArEMAgK1DAICuQwCAr0M="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 512
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 128,
+                            "row_pitch": 512,
+                            "rows": 1,
+                            "image_pitch": 512,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

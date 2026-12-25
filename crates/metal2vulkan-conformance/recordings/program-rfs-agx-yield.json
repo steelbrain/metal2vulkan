@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "program-rfs-agx-yield",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/rfs_agx_yield.ll",
+      "entry": "agx_yield_lookback",
+      "source_sha256": "f953be21e5b32552d5a0c92f41570758aa0009f082c75102854e025234308ebc"
+    },
+    {
+      "fixture": "engine/rfs_agx_yield.air.ll",
+      "entry": "agx_yield_lookback",
+      "source_sha256": "6d4d067758ef20790a02397ff804112fe31f202b0ccf550432967dcaf3861d19"
+    },
+    {
+      "fixture": "engine/rfs_agx_yield.ll",
+      "entry": "agx_yield_between_accesses",
+      "source_sha256": "f953be21e5b32552d5a0c92f41570758aa0009f082c75102854e025234308ebc"
+    },
+    {
+      "fixture": "engine/rfs_agx_yield.air.ll",
+      "entry": "agx_yield_between_accesses",
+      "source_sha256": "6d4d067758ef20790a02397ff804112fe31f202b0ccf550432967dcaf3861d19"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f953be21e5b32552d5a0c92f41570758aa0009f082c75102854e025234308ebc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d4d067758ef20790a02397ff804112fe31f202b0ccf550432967dcaf3861d19"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-decoupled-lookback-chain-that-yields-publishes-every-prefix",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "58378f6ed4ecef4638e947de53e5d0efb6db6525845db2dcd07e515ac0e923f5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "agx-yields-between-device-stores-and-loads-change-no-word",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26aebd57d9b9b6bb5c905007f5301e472476fad63fe3afcaa4e2beea783af6e0"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-decoupled-lookback-chain-that-yields-publishes-every-prefix",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AwAAAAcAAAANAAAAFQAAAB8AAAArAAAAOQAAAEkAAABbAAAAbwAAAIUAAACdAAAAtwAAANMAAADxAAAAEQEAADMBAABXAQAAfQEAAKUBAADPAQAA+wEAACkCAABZAgAAiwIAAL8CAAD1AgAALQMAAGcDAACjAwAA4QMAACEEAABjBAAApwQAAO0EAAA1BQAAfwUAAMsFAAAZBgAAaQYAALsGAAAPBwAAZQcAAL0HAAAXCAAAcwgAANEIAAAxCQAAkwkAAPcJAABdCgAAxQoAAC8LAACbCwAACQwAAHkMAADrDAAAXw0AANUNAABNDgAAxw4AAEMPAADBDwAAQRAAAA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "agx-yields-between-device-stores-and-loads-change-no-word",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAALF5N55i8248E22m2sTm3Xh1YBUXJtpMtddThFOIzbvxOUfzj+rAKi6bOmLMTLSZav0t0QiupwinXyFARRCbd+PBFK+Bco7mHyMIHr7UgVVchfuM+jZ1xJjn7vs2mGgz1UnianP6W6IRq9XZr1xPEU4NyUjsvkKAim+8tyggNu/G0a8mZYIpXgMzo5Wh5BzNP5WWBN5GEDx894lzGqgDq7hZfeJWCvcZ9btwUZNs6ogxHWTAz87d921/Vy8MMNFmquFKnkiSxNXmQz4NhfS3RCOlMXzBVquzXwcl6/24niKcaRhaOhqSkdjLC8l2fIUAFS3/N7PeeG9Rj/Km7wEAAAADAAAAAQAAAAcAAAABAAAAAwAAAAEAAAAPAAAAAQAAAAMAAAABAAAABwAAAAEAAAADAAAAAQAAAD8AAAABAAAAAwAAAAEAAAAHAAAAAQAAAAMAAAABAAAADwAAAAEAAAADAAAAAQAAAAcAAAABAAAAAwAAAAEAAAAfAAAAAQAAAAMAAAABAAAABwAAAAEAAAADAAAAAQAAAA8AAAABAAAAAwAAAAEAAAAHAAAAAQAAAAMAAAABAAAA/wAAAAEAAAADAAAAAQAAAAcAAAABAAAAAwAAAAEAAAAPAAAAAQAAAAMAAAABAAAABwAAAAEAAAADAAAAAQAAAB8AAAAsAQAALQEAAC4BAAAvAQAAMAEAADEBAAAyAQAAMwEAADQBAAA1AQAANgEAADcBAAA4AQAAOQEAADoBAAA7AQAAPAEAAD0BAAA+AQAAPwEAAEABAABBAQAAQgEAAEMBAABEAQAARQEAAEYBAABHAQAASAEAAEkBAABKAQAASwEAAEwBAABNAQAATgEAAE8BAABQAQAAUQEAAFIBAABTAQAAVAEAAFUBAABWAQAAVwEAAFgBAABZAQAAWgEAAFsBAABcAQAAXQEAAF4BAABfAQAAYAEAAGEBAABiAQAAYwEAAGQBAABlAQAAZgEAAGcBAABoAQAAaQEAAGoBAABrAQAA"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 768
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 192,
+                            "row_pitch": 768,
+                            "rows": 1,
+                            "image_pitch": 768,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

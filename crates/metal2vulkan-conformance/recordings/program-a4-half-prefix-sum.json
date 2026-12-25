@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a4-half-prefix-sum",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a4_half_prefix_sum.ll",
+      "entry": "a4_half_prefix_sum",
+      "source_sha256": "cc3dd406270c34c2567d0d01a3fc39cdcb6dbfdf24b93e7cde99c1991230cb04"
+    },
+    {
+      "fixture": "engine/a4_half_prefix_sum.air.ll",
+      "entry": "a4_half_prefix_sum",
+      "source_sha256": "c59e261ebe6e7cee80a98f21462eacee11856651476405b6d35096d6c503da79"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cc3dd406270c34c2567d0d01a3fc39cdcb6dbfdf24b93e7cde99c1991230cb04"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c59e261ebe6e7cee80a98f21462eacee11856651476405b6d35096d6c503da79"
+                        }
+                      }
+                    },
+                    {
+                      "name": "half-prefix-sums-of-small-integers-over-a-simdgroup",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a9ad3841f0179a1fb88b69040bd0ec603bba808a7792c2c6124c53a91c583041"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "half-prefix-sums-of-small-integers-over-a-simdgroup",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "ADwAQgBGAEmASwBMgExATUBOgE/ATyBQgFAAUaBRwFEAUmBS4FKAU6BT4FMgVGBUsFTAVOBUEFVQVaBVsFXQVQA8AEAARABHgEkATEBMwEyATYBOwE8AUEBQoFAgUcBR4FEgUoBSAFOgU8BTAFQwVHBUwFTQVPBUIFVgVbBVwFU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

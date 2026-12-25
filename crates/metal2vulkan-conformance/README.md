@@ -288,6 +288,15 @@ public API, `metal2vulkan-devtools` for fixture paths and `llvm_assemble`, and, 
 The suite's own cases are its **case set** (`src/cases/`). Its recordings are its own, in
 `recordings/`, in its own format; they are not observations and they enter no census.
 
+One family reads the validation crate's **authored cases** as data. An authored case over a committed
+fixture states every byte its shader reads, and which bytes are its answer, so `programs` dispatches
+it and compares with a recording of its own. `programs.tsv`, which
+`scripts/conformance-programs/programs.py` writes, lists every such case and says which the suite
+runs, what another waits for, or why it is left out: 222 rows the family can run wait for a stated bound
+on the device's own arithmetic, conversions or filtering, which move their words. A row that differs is rerun by its case's name alone
+(`conformance replay program-NAME`, one case a fixture); its site is the authored case's name, and
+`src/cases/programs.rs` says where its inputs and its shader's source stand.
+
 A case may read committed Metal measurement files under `fixtures/public/` (`measured`). Those are
 our own measurements over our own fixtures, which is what the boundary allows; a case never edits
 one.
@@ -342,6 +351,7 @@ one.
 | `texture_view_casts` | A cube viewed as a 2D array (every level and face, and some) and as a 2D texture, a 2D texture as a 2D array, and six slices of a square 2D array as a cube: the view rendered into and the parent sampled, then the parent rendered into and the view sampled, and the view's type, levels and array length | run on Metal |
 | `indirect_private_types` | An indirect render command's read-back for each primitive type | carried; the getters are private |
 | `pixel_samplers` | A pixel-coordinate sampler's samples, through a slot, an argument buffer, a normalized control and a constexpr sampler | run on Metal |
+| `programs` | What 142 of the fixtures' kernels compute, over the inputs 499 authored cases state: integer and packing functions, conversions and comparisons, half division of every pair of values, reads, samples, gathers and level queries of every texture shape, texture and buffer atomics, SIMD-group and quad-group functions, function constants, argument buffers, stage inputs and cooperative tensors | run on Metal |
 | `slot_argument_samplers` | A bound texture sampled and gathered, and one of two bound textures sampled, through the sampler an argument buffer holds | run on Metal |
 | `shader_handles` | What a kernel reads, samples and writes through textures, samplers and pointers it finds at run time: at constant and picked places of argument buffers in an array, in its own arrays and structs, by a choice between an argument buffer's and a bound one or between two bound arrays, and in the merged members of two argument buffers; the atomics, reads and level counts of an argument buffer's textures; and run-time offsets at a pixel sampler | run on Metal |
 | `shader_calls` | What kernels answer through visible functions of another library, one that calls itself and one given an argument buffer as plain memory, and one whose calls reach a dynamic library's functions by name and through an address the thread picks; a thread-local global's words, and a loop whose back edge is an inner loop's too, in the forms of compilers other than Metal's front end | run on Metal |

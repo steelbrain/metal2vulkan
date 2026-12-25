@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-txt-level-cube-write",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/txt_level_cube_write.ll",
+      "entry": "txt_level_cube_write",
+      "source_sha256": "0db90a37d6dbdb4ec899f7b544ab3fc3e9a040c8c281c91352970ba5cb241c73"
+    },
+    {
+      "fixture": "engine/txt_level_cube_write.air.ll",
+      "entry": "txt_level_cube_write",
+      "source_sha256": "02649cc8d14a3eca23e098472f1ce330329b5cbfd7074e77fe693e2fdb94639c"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0db90a37d6dbdb4ec899f7b544ab3fc3e9a040c8c281c91352970ba5cb241c73"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "02649cc8d14a3eca23e098472f1ce330329b5cbfd7074e77fe693e2fdb94639c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "write-every-face-of-a-cube-at-a-level-read-from-a-buffer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8ed6d334ddc8797f3c6d89b3c95d42c4e651ecc56aa549d73a7a12a57dd88c77"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "write-every-face-of-a-cube-at-a-level-read-from-a-buffer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAgD8AAABAAAAAAAAAAAAAAIA/AABAQAAAAAAAAAAAAACAPwAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAIA/AAAAQAAAgD8AAAAAAACAPwAAQEAAAIA/AAAAAAAAgD8AAAAAAAAAQAAAAAAAAIA/AACAPwAAAEAAAAAAAACAPwAAAEAAAABAAAAAAAAAgD8AAEBAAAAAQAAAAAAAAIA/AAAAAAAAQEAAAAAAAACAPwAAgD8AAEBAAAAAAAAAgD8AAABAAABAQAAAAAAAAIA/AABAQAAAQEAAAAAAAACAPwAAAAAAAAAAAACAPwAAgD8AAIA/AAAAAAAAgD8AAIA/AAAAQAAAAAAAAIA/AACAPwAAQEAAAAAAAACAPwAAgD8AAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAIA/AACAPwAAAEAAAIA/AACAPwAAgD8AAEBAAACAPwAAgD8AAIA/AAAAAAAAAEAAAIA/AACAPwAAgD8AAABAAACAPwAAgD8AAABAAAAAQAAAgD8AAIA/AABAQAAAAEAAAIA/AACAPwAAAAAAAEBAAACAPwAAgD8AAIA/AABAQAAAgD8AAIA/AAAAQAAAQEAAAIA/AACAPwAAQEAAAEBAAACAPwAAgD8AAAAAAAAAAAAAAEAAAIA/AACAPwAAAAAAAABAAACAPwAAAEAAAAAAAAAAQAAAgD8AAEBAAAAAAAAAAEAAAIA/AAAAAAAAgD8AAABAAACAPwAAgD8AAIA/AAAAQAAAgD8AAABAAACAPwAAAEAAAIA/AABAQAAAgD8AAABAAACAPwAAAAAAAABAAAAAQAAAgD8AAIA/AAAAQAAAAEAAAIA/AAAAQAAAAEAAAABAAACAPwAAQEAAAABAAAAAQAAAgD8AAAAAAABAQAAAAEAAAIA/AACAPwAAQEAAAABAAACAPwAAAEAAAEBAAAAAQAAAgD8AAEBAAABAQAAAAEAAAIA/AAAAAAAAAAAAAEBAAACAPwAAgD8AAAAAAABAQAAAgD8AAABAAAAAAAAAQEAAAIA/AABAQAAAAAAAAEBAAACAPwAAAAAAAIA/AABAQAAAgD8AAIA/AACAPwAAQEAAAIA/AAAAQAAAgD8AAEBAAACAPwAAQEAAAIA/AABAQAAAgD8AAAAAAAAAQAAAQEAAAIA/AACAPwAAAEAAAEBAAACAPwAAAEAAAABAAABAQAAAgD8AAEBAAAAAQAAAQEAAAIA/AAAAAAAAQEAAAEBAAACAPwAAgD8AAEBAAABAQAAAgD8AAABAAABAQAAAQEAAAIA/AABAQAAAQEAAAEBAAACAPwAAAAAAAAAAAACAQAAAgD8AAIA/AAAAAAAAgEAAAIA/AAAAQAAAAAAAAIBAAACAPwAAQEAAAAAAAACAQAAAgD8AAAAAAACAPwAAgEAAAIA/AACAPwAAgD8AAIBAAACAPwAAAEAAAIA/AACAQAAAgD8AAEBAAACAPwAAgEAAAIA/AAAAAAAAAEAAAIBAAACAPwAAgD8AAABAAACAQAAAgD8AAABAAAAAQAAAgEAAAIA/AABAQAAAAEAAAIBAAACAPwAAAAAAAEBAAACAQAAAgD8AAIA/AABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAQEAAAEBAAACAQAAAgD8AAAAAAAAAAAAAoEAAAIA/AACAPwAAAAAAAKBAAACAPwAAAEAAAAAAAACgQAAAgD8AAEBAAAAAAAAAoEAAAIA/AAAAAAAAgD8AAKBAAACAPwAAgD8AAIA/AACgQAAAgD8AAABAAACAPwAAoEAAAIA/AABAQAAAgD8AAKBAAACAPwAAAAAAAABAAACgQAAAgD8AAIA/AAAAQAAAoEAAAIA/AAAAQAAAAEAAAKBAAACAPwAAQEAAAABAAACgQAAAgD8AAAAAAABAQAAAoEAAAIA/AACAPwAAQEAAAKBAAACAPwAAAEAAAEBAAACgQAAAgD8AAEBAAABAQAAAoEAAAIA/"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 1536
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 24,
+                            "image_pitch": 1536,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

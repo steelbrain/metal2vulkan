@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "case": "program-a4-simdgroup-barrier",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/a4_simdgroup_barrier.ll",
+      "entry": "a4_simdgroup_barrier",
+      "source_sha256": "ed150dffec523924d226d59213abfc6fccf8ea2a507baa70de968179eb494644"
+    },
+    {
+      "fixture": "engine/a4_simdgroup_barrier.air.ll",
+      "entry": "a4_simdgroup_barrier",
+      "source_sha256": "7fd38f1ae310a57f6fe7e310ad1a0c9af7f45fa9d04a9201525d804d795d2862"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ed150dffec523924d226d59213abfc6fccf8ea2a507baa70de968179eb494644"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7fd38f1ae310a57f6fe7e310ad1a0c9af7f45fa9d04a9201525d804d795d2862"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a-simdgroup-barrier-orders-threadgroup-words-between-lane-pairs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2a4c5795fce8196dbf7975a8347b9e7f3c43d117a4e50c8e7fc8ec786c366195"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "a-simdgroup-barrier-orders-threadgroup-words-between-lane-pairs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "BAAAAAEAAAAKAAAABwAAABAAAAANAAAAFgAAABMAAAAcAAAAGQAAACIAAAAfAAAAKAAAACUAAAAuAAAAKwAAADQAAAAxAAAAOgAAADcAAABAAAAAPQAAAEYAAABDAAAATAAAAEkAAABSAAAATwAAAFgAAABVAAAAXgAAAFsAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 128
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 128,
+                            "rows": 1,
+                            "image_pitch": 128,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

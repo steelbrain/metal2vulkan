@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "program-selected-texture-packs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/selected_texture_packs.ll",
+      "entry": "stp_helpers",
+      "source_sha256": "c73993178144a383eb5b8c67edf1b4d4db42fad3ae6fd0fb24d8d0390940b791"
+    },
+    {
+      "fixture": "engine/selected_texture_packs.air.ll",
+      "entry": "stp_helpers",
+      "source_sha256": "fcceedc6f5ff1d63b62aed8126804b87f926ae71053be54fca9a937bff006bad"
+    },
+    {
+      "fixture": "engine/selected_texture_packs.ll",
+      "entry": "stp_members",
+      "source_sha256": "c73993178144a383eb5b8c67edf1b4d4db42fad3ae6fd0fb24d8d0390940b791"
+    },
+    {
+      "fixture": "engine/selected_texture_packs.air.ll",
+      "entry": "stp_members",
+      "source_sha256": "fcceedc6f5ff1d63b62aed8126804b87f926ae71053be54fca9a937bff006bad"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c73993178144a383eb5b8c67edf1b4d4db42fad3ae6fd0fb24d8d0390940b791"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fcceedc6f5ff1d63b62aed8126804b87f926ae71053be54fca9a937bff006bad"
+                        }
+                      }
+                    },
+                    {
+                      "name": "selected-texture-packs-helpers-reads-the-texture-of-the-helper-result-a-thread-chooses",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c171ac40e5f4bd57bfad901cff711ade078c0b4826c6e7e401085acef45fa6b4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "selected-texture-packs-members-reads-the-texture-of-the-argument-buffer-pack-a-thread-chooses",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c05d7c2f435f973807e85e875add456bbbf6081209af8b2c3d7dc7bbe848b85a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "selected-texture-packs-helpers-reads-the-texture-of-the-helper-result-a-thread-chooses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACwQQAAF0QAAChCAAB7RA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "selected-texture-packs-members-reads-the-texture-of-the-argument-buffer-pack-a-thread-chooses",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AABAQQAAmEMAALBBAAD8Qw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

@@ -1,0 +1,284 @@
+{
+  "format": 1,
+  "case": "program-handles",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "engine/handles.ll",
+      "entry": "argument_buffer_sample_compare",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "engine/handles.air.ll",
+      "entry": "argument_buffer_sample_compare",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    },
+    {
+      "fixture": "engine/handles.ll",
+      "entry": "argument_buffer_runtime_sampler",
+      "source_sha256": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+    },
+    {
+      "fixture": "engine/handles.air.ll",
+      "entry": "argument_buffer_runtime_sampler",
+      "source_sha256": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "40ec705f9f7fd4b592f7c794d3741f14def2511b82a035a8cc68c1c6cdd31549"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d2690a196e5889705575f056c559536ed6e1fc506e48305b907041e293c68723"
+                        }
+                      }
+                    },
+                    {
+                      "name": "compare-an-argument-buffer-depth-texture-at-texel-centers-and-midpoints",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f7649d7e34b5688979730336952878b88da7c46304076d7add142995d80bc5c7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-an-argument-buffer-texture-through-a-bound-pixel-sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7b6079a4125f5699bd7e8a48f02041ded05f6427f316f2a2d37defda5e4712b0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sample-an-argument-buffer-texture-through-a-bound-sampler",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d080ce85c26eb4c1517e12ae148dffa82e62d08785d7174ad7abeabe5dfd393b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "compare-an-argument-buffer-depth-texture-at-texel-centers-and-midpoints",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 16
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 4,
+                            "row_pitch": 16,
+                            "rows": 1,
+                            "image_pitch": 16,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-an-argument-buffer-texture-through-a-bound-pixel-sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAoEAAAAA/AACAPgAAgD8AAKBAAAAAPwAAgD4AAIA/AACgQAAAAD8AAIA+AACAPwAAoEAAAAA/AACAPgAAgD8AACBBAACAPwAAAD8AAIA/AAAgQQAAgD8AAAA/AACAPwAAIEEAAIA/AAAAPwAAgD8AACBBAACAPwAAAD8AAIA/AABwQQAAwD8AAEA/AACAPwAAcEEAAMA/AABAPwAAgD8AAHBBAADAPwAAQD8AAIA/AABwQQAAwD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 256
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 1,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "sample-an-argument-buffer-texture-through-a-bound-sampler",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAIBAAAAAPwAAgD4AAIA/AAAAQQAAgD8AAAA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 64
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 1,
+                            "image_pitch": 64,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
