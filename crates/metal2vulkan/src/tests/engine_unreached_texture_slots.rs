@@ -2,11 +2,9 @@
 //! interface, in every stage.
 //!
 //! The runtime binds, orders and checks only the texture slots a function's interface lists (its
-//! `Draws::textures` and a kernel's `textures`, "each texture slot a function uses"): a draw
-//! whose object or mesh function lists the slot of a texture its pass renders is refused
-//! (`AttachmentReadCause::ObjectRead`, `AttachmentReadCause::MeshRead`), and one whose vertex or
-//! fragment function lists it moves the image or copies it into a shadow, so a slot listed for a
-//! declaration alone would refuse or slow a draw Metal runs. A slot enters the interface once an
+//! `Draws::textures` and a kernel's `textures`, "each texture slot a function uses"): a draw one of
+//! whose functions lists the slot of a texture its pass renders moves the image or copies it into a
+//! shadow, so a slot listed for a declaration alone would slow a draw. A slot enters the interface once an
 //! operation of the function's code uses it (`lower::texture::slot::SlotPlan::interface`),
 //! decided from the IR, never from a name.
 //!

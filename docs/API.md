@@ -4061,9 +4061,9 @@ named states the rule in full.
   attachment's texture reads the texels from before the pass, whatever the pass's load action or
   draws wrote before the barrier. The runtime orders the draws before such a barrier ahead of the
   next draw that reads an attachment of the pass, which reads what they rendered (the runtime's
-  README, Render encoders). A draw whose vertex function reads the attachment is ordered so too:
-  the runtime pays the barrier before it by ending the rendering around one global barrier, as no
-  barrier inside a rendering reaches the vertex stage
+  README, Render encoders). A draw whose vertex, object or mesh function reads the attachment is
+  ordered so too: the runtime pays the barrier before it by ending the rendering around one global
+  barrier, as no barrier inside a rendering reaches a stage before the fragments'
   (`VUID-vkCmdPipelineBarrier2-srcStageMask-09556`). The conformance cases `pass-start-barrier-*`
   keep the M3 Max's texels and take the Mac2 answer as the one other.
 - **A draw that reads its own pass's color attachment with no barrier reads, at the pass's first

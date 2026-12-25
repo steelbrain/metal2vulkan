@@ -27,10 +27,8 @@
 //!
 //! A draw's read of an attachment of its own pass goes through the attachment feedback loop where
 //! the device has it, the image's textures then read through their second elements
-//! (`crate::arrays`), else through a copy (`crate::shadow`). A mesh draw's object or mesh
-//! function's read of the level and layer the pass renders is refused
-//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]), and so is, through a
-//! copy, a 3D texture's whose depth plane the pass renders
+//! (`crate::arrays`), else through a copy (`crate::shadow`), from any of the draw's functions.
+//! Through a copy, a read of a 3D texture whose depth plane the pass renders is refused
 //! ([`AttachmentReadCause::DepthPlaneShadow`]), as a shadow's copies are of layers.
 //!
 //! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on a device
@@ -7143,7 +7141,7 @@ impl RenderCommandEncoder {
     /// pass's depth or stencil attachment reads it in a rendering that attaches the aspect
     /// read-only ([`render_still`](Self::render_still)). Of a colour one, a texture whose image the
     /// pass renders and that reaches the level and layer of one of the image's attachments reads
-    /// the attachment from the vertex or fragment function, never writing it. Other attachments may
+    /// the attachment from any function of the draw, never writing it. Other attachments may
     /// render the image at other levels and layers, each apart from the others: any of them through
     /// the feedback loop, and without it only beside a view of one level and slice
     /// ([`fixed_slice`](Self::fixed_slice)). Through the feedback loop, one that
@@ -7265,15 +7263,8 @@ impl RenderCommandEncoder {
                 found.sampled |= 1 << color;
                 continue;
             }
-            // Name the first refusal, an object or mesh function's read by its stage.
-            let stage_read = match table {
-                OBJECT => Some(AttachmentReadCause::ObjectRead),
-                MESH => Some(AttachmentReadCause::MeshRead),
-                _ => None,
-            };
             let cause = (texture.attachment_read_cause())
                 .or_else(|| access.writes().then_some(AttachmentReadCause::Written))
-                .or_else(|| stage_read.filter(|_| reaches))
                 .or_else(|| shares().then_some(AttachmentReadCause::SharedImage));
             if let Some(cause) = cause {
                 return Err(attachment_read(cause));
@@ -7300,9 +7291,9 @@ impl RenderCommandEncoder {
             found.looped = true;
             // Beyond the fragments' own pixels: a slot that reaches the attachment but the
             // fragment function's slots it reads only at its own pixel (`Draws::own_pixel`, the
-            // fragment table's alone), in a pass whose regions order such a read. A vertex
-            // function's slot of the same index is beyond them: no barrier inside a rendering
-            // reaches the vertex stage.
+            // fragment table's alone), in a pass whose regions order such a read. A slot of the
+            // same index of another function is beyond them: no barrier inside a rendering
+            // reaches a stage before the fragments'.
             let own_pixel = table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok();
             found.beyond |= reaches && !(regions && own_pixel);
             if reaches && own_pixel {

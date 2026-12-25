@@ -9545,8 +9545,7 @@ cache is answered compile-required on both.
   attachments' (but for colours past the pass's last colour attachment, above), a draw that binds a
   texture whose image the pass renders, where neither the feedback loop nor a copy reads it
   (`AttachmentRead`, its `AttachmentReadCause` naming why): on every device, with the attachment
-  feedback loop or without it, a read of a colour attachment from a mesh draw's object or mesh
-  function at the rendered level and layer (`ObjectRead`, `MeshRead`), a written one, one of the
+  feedback loop or without it, a written one, one of the
   depth or the stencil of the pass's attachment by a draw whose own depth and stencil state writes
   it (`DepthStencil`; a draw that does not write it reads it, Render encoders), one of a texture
   that shares its storage with another attachment (`SharedImage`): two planes of one surface, two

@@ -8880,9 +8880,7 @@ variant	metal2vulkan-runtime::AttachmentReadCause::DepthPlaneShadow	DepthPlaneSh
 variant	metal2vulkan-runtime::AttachmentReadCause::DepthStencil	DepthStencil
 variant	metal2vulkan-runtime::AttachmentReadCause::ImageWithoutReads	ImageWithoutReads
 variant	metal2vulkan-runtime::AttachmentReadCause::LayeredShadow	LayeredShadow
-variant	metal2vulkan-runtime::AttachmentReadCause::MeshRead	MeshRead
 variant	metal2vulkan-runtime::AttachmentReadCause::NoShadowView	NoShadowView
-variant	metal2vulkan-runtime::AttachmentReadCause::ObjectRead	ObjectRead
 variant	metal2vulkan-runtime::AttachmentReadCause::SharedImage	SharedImage
 variant	metal2vulkan-runtime::AttachmentReadCause::StandIn	StandIn
 variant	metal2vulkan-runtime::AttachmentReadCause::StoredPlane	StoredPlane

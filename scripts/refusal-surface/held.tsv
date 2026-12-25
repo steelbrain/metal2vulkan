@@ -281,8 +281,6 @@ rt:Gap	Draw:AttachmentRead/DepthStencil	metal	An M3 Max's validation layer stops
 rt:Gap	Draw:AttachmentRead/ImageWithoutReads	case target-read-through-a-texture-buffer
 rt:Gap	Draw:AttachmentRead/NoShadowView	none	A texture a function reads has a sampled view and an index, and so a view of the shadow
 rt:Gap	Draw:AttachmentRead/Written	no-oracle	Metal orders no write of a function into a render target against the pass's store of it
-rt:Gap	Draw:AttachmentRead/ObjectRead	case attachments-read-beside-their-draws
-rt:Gap	Draw:AttachmentRead/MeshRead	case attachments-read-beside-their-draws
 rt:Gap	Draw:AttachmentRead/SharedImage	case attached-slices-read
 rt:Gap	Draw:AttachmentRead/LayeredShadow	case layered-read-whole-images
 rt:Gap	Draw:AttachmentRead/DepthPlaneShadow	case attachments-read-beside-their-draws
