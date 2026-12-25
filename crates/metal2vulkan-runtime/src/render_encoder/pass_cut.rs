@@ -135,14 +135,13 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where a heap's textures need a segment the command buffer cannot
     /// begin.
     fn carry(&mut self, from: &mut RenderCommandEncoder) -> Result<(), Error> {
-        let (Some(building), Some(before)) =
-            (self.building.as_deref_mut(), from.building.as_deref_mut())
-        else {
+        let Some(before) = from.building.as_deref_mut() else {
             return Ok(());
         };
         for &heap in &from.declared.heaps {
-            building.reads_unmoved(heap, true)?;
+            self.read_heap(heap)?;
         }
+        let building = super::recording(&mut self.building);
         self.declared = carried(&from.declared, building);
         let mut bytes = false;
         for (table, held) in self.tables.iter_mut().zip(from.tables.iter()) {

@@ -52,8 +52,8 @@
 //! command buffer of a texture unmoved as it is encoded, a read among them, is such a check too,
 //! which finds a move owed where the texture is still unmoved as the segment is staged. A segment
 //! that used one of the placement's links before the use ends first, so the move never goes ahead
-//! of that use; inside a rendering nothing ends, and the check goes at the head of the segment
-//! the pass is in. Each heap placement keeps the number of the last commands that used it
+//! of that use. A check inside a rendering can end a segment too: the rendering resumes in
+//! the new segment after the move. Each heap placement keeps the number of the last commands that used it
 //! ([`Placement::used_by`]), linked or not, so a use made before the link is found too. Commands
 //! keep them only while a placement of the device takes part (`crate::hazard::HeapIds::look`), so a
 //! program none of whose heap resources meet pays one test a command. A segment with a command from
