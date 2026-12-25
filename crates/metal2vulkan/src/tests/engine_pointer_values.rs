@@ -913,6 +913,39 @@ exit:
     }
 }
 
+/// The address of a program-scope constant is never null, on either side of the compare, at its
+/// start and at an element the thread picks. `llvm-dis` writes the null test Metal's compiler keeps
+/// as a constant expression as such an instruction.
+#[test]
+fn a_constant_global_is_never_null() {
+    const N: u32 = 4;
+    let globals =
+        "@tab = internal addrspace(2) constant [4 x i32] [i32 1, i32 20, i32 300, i32 4000], align 4";
+    let body = "  %p = getelementptr inbounds [4 x i32], ptr addrspace(2) @tab, i32 0, i32 %t
+  %eq = icmp eq ptr addrspace(2) @tab, null
+  %ne = icmp ne ptr addrspace(2) %p, null
+  %lt = icmp ult ptr addrspace(2) null, %p
+  %ge = icmp uge ptr addrspace(2) null, %p
+  %v = load i32, ptr addrspace(2) %p, align 4
+  %a = select i1 %eq, i32 7, i32 %v
+  %b = select i1 %ne, i32 %a, i32 8
+  %c = select i1 %lt, i32 %b, i32 9
+  %d = select i1 %ge, i32 10, i32 %c
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i32 %t
+  store i32 %d, ptr addrspace(1) %o, align 4
+";
+    let bc = assemble(&kernel("tested", 1, body, globals));
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "tested", &p, &what);
+        assert_eq!(uses(&plan, "access.pointer.compare_null"), 4, "{what}");
+        let slots = vec![vec![0xEE; 4 * N as usize]];
+        let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
+        for out in run_orders(&m, &res, &what) {
+            assert_eq!(le_words(&out[0]), [1, 20, 300, 4000], "{what}");
+        }
+    }
+}
+
 /// Conversions and stores of static pointers: `ptrtoint` of `b1 + 12` to `i64`, `i32`, and `i1`,
 /// and `b1 + 12` and null stored as pointers.
 const CONVERT_BODY: &str = "  %p = getelementptr inbounds i8, ptr addrspace(1) %b1, i64 12

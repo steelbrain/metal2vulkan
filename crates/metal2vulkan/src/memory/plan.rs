@@ -1465,7 +1465,8 @@ impl Planner<'_> {
                             Const::GlobalAddr(_)
                             | Const::FuncAddr(_)
                             | Const::Expr(_)
-                            | Const::InlineAsm(_) => return Err(escaping()),
+                            | Const::InlineAsm(_)
+                            | Const::Unmodeled(..) => return Err(escaping()),
                         };
                         grow(&mut stack, parts.len().saturating_add(1), m)?;
                         stack.push(Step::Exit((c, ty), parts.clone()));
@@ -1629,7 +1630,8 @@ impl Planner<'_> {
                 Const::GlobalAddr(_)
                 | Const::FuncAddr(_)
                 | Const::Expr(_)
-                | Const::InlineAsm(_) => return Err(escaping()),
+                | Const::InlineAsm(_)
+                | Const::Unmodeled(..) => return Err(escaping()),
             }
         }
         Ok(())

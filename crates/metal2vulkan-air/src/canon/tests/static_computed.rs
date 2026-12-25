@@ -1,6 +1,8 @@
 //! Program-scope constants no evaluation gives bytes: the functions that read one compute it, or
 //! are refused, and the others are as they were.
 
+use crate::ir::FloatPredicate;
+
 use super::*;
 
 /// How the initializer of [`module`] makes the constant `s`.

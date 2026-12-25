@@ -8713,6 +8713,7 @@ variant	metal2vulkan-air::ir::Const::Int	Int(u64)
 variant	metal2vulkan-air::ir::Const::Null	Null
 variant	metal2vulkan-air::ir::Const::Poison	Poison
 variant	metal2vulkan-air::ir::Const::Undef	Undef
+variant	metal2vulkan-air::ir::Const::Unmodeled	Unmodeled(ConstantRecord, u32)
 variant	metal2vulkan-air::ir::ConstExpr::BinOp	BinOp { op: BinOp, flags: IntFlags, ops: [ConstId; 2] }
 variant	metal2vulkan-air::ir::ConstExpr::Cast	Cast { op: CastOp, ops: [ConstId; 1] }
 variant	metal2vulkan-air::ir::ConstExpr::Gep	Gep { src_ty: TypeId, inbounds: bool, ops: Box<[ConstId]> }

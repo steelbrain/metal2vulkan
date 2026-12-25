@@ -97,12 +97,17 @@ pub(crate) const CST_INLINEASM_OLD: u32 = 18;
 pub(crate) const CST_INLINEASM_OLD2: u32 = 23;
 pub(crate) const CST_CE_GEP_WITH_INRANGE_INDEX_OLD: u32 = 24;
 pub(crate) const CST_POISON: u32 = 26;
+/// `CE_SELECT`: `[condition, true value, false value]`.
+pub(crate) const CST_CE_SELECT: u32 = 13;
+/// `CE_CMP`: `[operand type, left, right, predicate]`.
+pub(crate) const CST_CE_CMP: u32 = 17;
 /// `INLINEASM_OLD3`: as `INLINEASM_OLD2`, with the unwind bit.
 pub(crate) const CST_INLINEASM_OLD3: u32 = 28;
 /// `INLINEASM`: `[fnty, sideeffect|alignstack|asmdialect|unwind, asmstr, conststr]` (LLVM 13+).
 pub(crate) const CST_INLINEASM: u32 = 30;
 pub(crate) const CST_CE_GEP: u32 = 32;
-/// The constant code LLVM defines that the typed model refuses, by its name ([`ConstantRecord`]):
+/// The constant code LLVM defines that the typed model has no form for, by its name
+/// ([`ConstantRecord`]):
 /// CE_SELECT, CE_EXTRACTELT, CE_INSERTELT, CE_SHUFFLEVEC and CE_SHUFVEC_EX, CE_CMP,
 /// BLOCKADDRESS, CE_UNOP, DSO_LOCAL_EQUIVALENT, NO_CFI_VALUE, CE_GEP_WITH_INRANGE, PTRAUTH and
 /// PTRAUTH2, and BYTE and WIDE_BYTE (LLVM 23: constants of the refused byte type).

@@ -267,6 +267,7 @@ impl Infer<'_, '_> {
             | Const::Null
             | Const::Undef
             | Const::Poison
+            | Const::Unmodeled(..)
             | Const::InlineAsm(_) => leaf(node),
             Const::Aggregate(elems) => {
                 let mut kids = Vec::with_capacity(elems.len());

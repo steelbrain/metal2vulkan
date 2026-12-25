@@ -226,13 +226,11 @@ impl<'a> Code<'a> {
             };
             for inst in body.insts.values() {
                 m.tick(1)?;
-                if let InstKind::Call(Call {
-                    callee: Callee::Direct(callee),
-                    ..
-                }) = &inst.kind
-                {
-                    if seen.insert(*callee) {
-                        work.push(*callee);
+                if let InstKind::Call(call) = &inst.kind {
+                    if let Callee::Direct(callee) = call.callee {
+                        if seen.insert(callee) {
+                            work.push(callee);
+                        }
                     }
                 }
                 let load = matches!(inst.kind, InstKind::Load { .. });

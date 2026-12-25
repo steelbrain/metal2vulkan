@@ -435,6 +435,7 @@ impl<'a> Verifier<'a> {
                         .space(self.p.data_layout.program_space)
                         .is_some_and(|space| *ty == Type::Ptr { space })
             }
+            Const::Unmodeled(..) => true,
             // LLVM types an inline assembly expression `ptr` in address space 0.
             Const::InlineAsm(_) => self
                 .space(0)

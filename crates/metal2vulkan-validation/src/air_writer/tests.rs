@@ -1066,6 +1066,20 @@ fn memory_effects_without_an_old_spelling_are_refused() {
 }
 
 #[test]
+fn a_constant_the_ir_has_no_form_for_is_refused() {
+    let d = decode_opaque(
+        "@g = external addrspace(2) constant i32\ndefine i32 @f() {\n  ret i32 extractelement \
+         (<2 x i32> <i32 1, i32 2>, i32 ptrtoint (ptr addrspace(2) @g to i32))\n}\n",
+    );
+    assert_eq!(
+        write_decoded(&d),
+        Err(super::WriteError::Unsupported(
+            super::Unspellable::Constant(metal2vulkan_air::error::ConstantRecord::ExtractElement)
+        ))
+    );
+}
+
+#[test]
 fn metal_as_never_accepts_garbage() {
     // `metal_as` never panics: it assembles, rejects, or reports the tool missing.
     match metal_as("this is not LLVM text") {

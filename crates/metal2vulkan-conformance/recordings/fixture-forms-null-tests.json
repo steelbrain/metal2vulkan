@@ -1,0 +1,229 @@
+{
+  "format": 1,
+  "case": "fixture-forms-null-tests",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "forms/null_tests.ll",
+      "entry": "constants_tested_for_null",
+      "source_sha256": "fc1aff59329551f85d0edae2bb1a4929579723b4f07700460108437355d50375"
+    },
+    {
+      "fixture": "forms/null_tests.air.ll",
+      "entry": "constants_tested_for_null",
+      "source_sha256": "5a666e6e805eeb976ea2db8f7911dbad6c511d334ba50694603a3cdafe414277"
+    },
+    {
+      "fixture": "forms/null_tests.ll",
+      "entry": "beside_a_null_test",
+      "source_sha256": "fc1aff59329551f85d0edae2bb1a4929579723b4f07700460108437355d50375"
+    },
+    {
+      "fixture": "forms/null_tests.air.ll",
+      "entry": "beside_a_null_test",
+      "source_sha256": "5a666e6e805eeb976ea2db8f7911dbad6c511d334ba50694603a3cdafe414277"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fc1aff59329551f85d0edae2bb1a4929579723b4f07700460108437355d50375"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5a666e6e805eeb976ea2db8f7911dbad6c511d334ba50694603a3cdafe414277"
+                        }
+                      }
+                    },
+                    {
+                      "name": "constants handed to a function that tests its pointer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4a74a32e12b62374d3212d7b11e6ff3cf51955d2fe0910ed89c65da1b17c91e2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "a kernel that reads none of them",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d85b3c07a30df17243aa9d35f3b388a0c4fbef9718f25c9e9d237f534da1475c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "constants handed to a function that tests its pointer",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AADIQgAAy0IAAM5CAADRQgAA0kIAANJCAADSQgAA0kI="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "a kernel that reads none of them",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "answer",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAMAAAAGAAAACQAAAAwAAAAPAAAAEgAAABUAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

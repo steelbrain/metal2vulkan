@@ -26,6 +26,8 @@
 //!   one such span, else the bound address or [`NEAREST`], as below). The blob and a typed
 //!   constant have no Metal address the function can read, so a signed order on them, and any
 //!   compare between them and another object, stays refused.
+//! - A pointer into the constant blob or a typed constant is above null, whose compare with it is
+//!   a constant ([`PointerValue::CompareNull`]).
 //! - Every other compare of static fat pointers, wide pointers, and null compares addresses. A
 //!   static fat pointer's address is its candidate slot's `SlotGuestBase` (the bound buffer's
 //!   `gpu_address + offset`; 0 when the slot is unbound, which is what Metal passes for a `nil`
@@ -63,7 +65,7 @@ use crate::error::{AccessCause, Error, Feature, Unsupported};
 use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
 use crate::memory::handles::null_or_undef;
-use crate::memory::provenance::{gep_displacement, HandleClass, OffsetRange, Repr};
+use crate::memory::provenance::{gep_displacement, HandleClass, OffsetRange, Repr, Root};
 use crate::pipeline::sym::{PushField, SlotRef};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -139,6 +141,9 @@ pub enum PointerValue {
         a: Addr,
         b: Addr,
     },
+    /// `icmp` of a pointer into a program-scope constant with null, whose address is below every
+    /// object's.
+    CompareNull { result: bool },
     /// `ptrtoint` of a buffer pointer to `i<bits>` (at most 64): its address, truncated.
     ToInt { of: Addr, bits: u8 },
     /// A buffer pointer stored as its 8-byte Metal address through a static-root pointer, a wide
@@ -183,6 +188,7 @@ impl PointerValue {
         match self {
             PointerValue::CompareOffsets { .. } => "access.pointer.compare_offsets".into(),
             PointerValue::CompareAddresses { .. } => "access.pointer.compare_addresses".into(),
+            PointerValue::CompareNull { .. } => "access.pointer.compare_null".into(),
             PointerValue::ToInt { .. } => "access.pointer.ptrtoint".into(),
             PointerValue::StorePointer { to, .. } => match &**to {
                 Source::Static(a) => a.reach(slots).qualify("access.pointer.store_pointer"),
@@ -199,6 +205,7 @@ impl PointerValue {
             PointerValue::CompareAddresses { a, b, .. } => {
                 a.words().saturating_add(b.words()).saturating_add(8)
             }
+            PointerValue::CompareNull { .. } => 2,
             PointerValue::ToInt { of, .. } => of.words().saturating_add(16),
             PointerValue::StorePointer { to, value } => {
                 to.words().saturating_add(value.words()).saturating_add(8)
@@ -626,8 +633,33 @@ fn compare(
                 b: address(cx, b, &kb, m)?,
             }
         }
+        (Kind::Constant(_) | Kind::Blob, Kind::Null) if in_an_object(cx, a) => {
+            PointerValue::CompareNull {
+                result: match pred {
+                    IntPredicate::Eq | IntPredicate::Ult | IntPredicate::Ule => false,
+                    IntPredicate::Ne | IntPredicate::Ugt | IntPredicate::Uge => true,
+                    _ => return Err(refuse(AccessCause::PointerCompare)),
+                },
+            }
+        }
+        (Kind::Null, Kind::Constant(_) | Kind::Blob) if in_an_object(cx, b) => {
+            PointerValue::CompareNull {
+                result: match pred {
+                    IntPredicate::Eq | IntPredicate::Ugt | IntPredicate::Uge => false,
+                    IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => true,
+                    _ => return Err(refuse(AccessCause::PointerCompare)),
+                },
+            }
+        }
         _ => return Err(refuse(AccessCause::PointerCompare)),
     }))
+}
+
+/// Whether every root of `v` is an object, so that `v` is never null.
+fn in_an_object(cx: &SelectCx<'_>, v: Value) -> bool {
+    cx.memory
+        .roots_of(v)
+        .is_some_and(|roots| !(roots.iter()).any(|root| matches!(root, Root::Dynamic | Root::Null)))
 }
 
 /// A store of buffer pointer `val` through `ptr`: a leaf store of its address where
@@ -1027,6 +1059,10 @@ pub fn emit(
             let x = emit_address(cx, fb, a)?;
             let y = emit_address(cx, fb, b)?;
             fb.binary(predicate_op(*pred), x, y)?
+        }
+        PointerValue::CompareNull { result } => {
+            let ty = fb.module().ty(SType::Bool)?;
+            fb.scalar_value(ty, u64::from(*result))?
         }
         PointerValue::ToInt { of, bits } => {
             let a = emit_address(cx, fb, of)?;

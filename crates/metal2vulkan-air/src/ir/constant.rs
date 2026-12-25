@@ -10,7 +10,7 @@ use super::inst::{BinOp, CastOp, IntFlags, Value};
 use super::intern::{tag, Index};
 use super::types::{Type, TypeTable};
 use crate::budget::Meter;
-use crate::error::Error;
+use crate::error::{ConstantRecord, Error};
 use crate::error::{InputError, InputErrorKind, Location, VerifyError};
 
 /// A typed constant.
@@ -48,6 +48,9 @@ pub enum Const {
     /// meaning. Decode drops a call of the empty `asm sideeffect "", ""` (`bitcode::function`);
     /// canonicalization refuses a call of any other that an entry reaches.
     InlineAsm(Box<InlineAsm>),
+    /// A constant the bitcode spells with a record this model has no form for, numbered apart from
+    /// every other. Specialization refuses an entry that reads it (`Feature::Constant`).
+    Unmodeled(ConstantRecord, u32),
 }
 
 /// The text and flags of an inline assembly expression ([`Const::InlineAsm`]), as LLVM's
@@ -116,7 +119,8 @@ impl Const {
             | Const::Poison
             | Const::GlobalAddr(_)
             | Const::FuncAddr(_)
-            | Const::InlineAsm(_) => &[],
+            | Const::InlineAsm(_)
+            | Const::Unmodeled(..) => &[],
         }
     }
 
@@ -246,6 +250,14 @@ impl ConstTable {
     /// The constant at `id`.
     pub fn get(&self, id: ConstId) -> Option<&Constant> {
         self.consts.get(id)
+    }
+
+    /// The record of a constant the model has no form for, where the table holds one.
+    pub(crate) fn unmodeled(&self) -> Option<ConstantRecord> {
+        self.consts.values().find_map(|c| match c.value {
+            Const::Unmodeled(record, _) => Some(record),
+            _ => None,
+        })
     }
 
     /// The inline assembly expression `v` is, if it is one.

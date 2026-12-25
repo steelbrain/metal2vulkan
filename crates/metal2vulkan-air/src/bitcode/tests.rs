@@ -1167,16 +1167,21 @@ fn constant_errors_are_typed() {
         bitcode_kind(&e),
         Some(BitcodeError::MalformedRecord { .. })
     ));
-    // Every constant record LLVM defines outside the typed model is refused by its name: the
-    // constant expressions the IR has no form for, block addresses, signed pointers, and LLVM 23's
-    // byte constants.
+    // Every constant record LLVM defines outside the typed model is a constant of its name, which
+    // refuses the entries that read it: the constant expressions the IR has no form for, block
+    // addresses, signed pointers, and LLVM 23's byte constants.
     use crate::error::ConstantRecord as R;
+    let unmodeled = |t: &ModuleTables, i: u64| {
+        let c = t.parts.consts.get(t.value(i).unwrap()).unwrap();
+        match c.value {
+            Const::Unmodeled(record, n) => (record, n),
+            ref other => panic!("{other:?}"),
+        }
+    };
     for (code, record) in [
-        (13u32, R::Select),
-        (14, R::ExtractElement),
+        (14u32, R::ExtractElement),
         (15, R::InsertElement),
         (16, R::ShuffleVector),
-        (17, R::Compare),
         (19, R::ShuffleVector),
         (21, R::BlockAddress),
         (25, R::UnaryOp),
@@ -1188,22 +1193,16 @@ fn constant_errors_are_typed() {
         (35, R::Byte),
         (36, R::Byte),
     ] {
-        let e = constants(&[(1, vec![0]), (u64::from(code), vec![0, 0, 0])]).unwrap_err();
-        assert_eq!(
-            unsupported_feature(&e),
-            Some(&Feature::Constant { record }),
-            "{code}"
-        );
+        let twice = [(1, vec![0]), (u64::from(code), vec![0, 0, 0])];
+        let t = constants(&[&twice[..], &twice[1..]].concat()).unwrap();
+        assert_eq!(unmodeled(&t, 0).0, record, "{code}");
+        // Two of one record are two constants: their values may differ.
+        assert_ne!(unmodeled(&t, 0), unmodeled(&t, 1), "{code}");
     }
     // A `ptrtoaddr` cast expression (CE_CAST with cast opcode 13) too; an opcode past it is no
     // LLVM cast.
-    let e = constants(&[(1, vec![0]), (11, vec![13, 0, 0])]).unwrap_err();
-    assert_eq!(
-        unsupported_feature(&e),
-        Some(&Feature::Constant {
-            record: R::PtrToAddr
-        })
-    );
+    let t = constants(&[(1, vec![0]), (11, vec![13, 0, 0])]).unwrap();
+    assert_eq!(unmodeled(&t, 0).0, R::PtrToAddr);
     let e = constants(&[(1, vec![0]), (11, vec![14, 0, 0])]).unwrap_err();
     assert!(matches!(
         bitcode_kind(&e),
@@ -1224,6 +1223,55 @@ fn constant_errors_are_typed() {
             code: 60
         })
     );
+}
+
+/// Comparisons of addresses the module decides are their answers, and a `select` on one is what it
+/// picks. Values: 0 `@g`, 1 `@h`, 2 their initializer, 3 `i32 7`, 4 `i32 1`, 5 a null pointer.
+#[test]
+fn compared_addresses_decode_as_their_answers() {
+    let t = decode(&stream(2, 0, b"gh", |w| {
+        block(w, codes::TYPE_BLOCK, &good_types());
+        w.unabbrev(3, &chars("e-p:64:64:64-i32:32:32"));
+        for name in [0, 1] {
+            w.unabbrev(7, &[name, 1, 5, 1 | 2 | (2 << 2), 3, 3, 3, 0]);
+        }
+        let (equal, not_equal, above) = (32, 33, 34);
+        block(
+            w,
+            codes::CONSTANTS_BLOCK,
+            &[
+                (1, vec![5]),
+                (7, vec![3, 4]),
+                (1, vec![0]),
+                (4, vec![14]),
+                (4, vec![2]),
+                (1, vec![1]),
+                (2, vec![]),
+                (1, vec![0]),
+                (17, vec![1, 0, 5, equal]),
+                (17, vec![1, 0, 5, not_equal]),
+                (17, vec![1, 0, 1, equal]),
+                (17, vec![1, 0, 0, equal]),
+                (13, vec![7, 3, 4]),
+                (17, vec![0, 3, 4, above]),
+                (13, vec![11, 3, 4]),
+            ],
+        );
+    }))
+    .unwrap();
+    let value = |i: u64| {
+        let c = t.parts.consts.get(t.value(i).unwrap()).unwrap();
+        match c.value {
+            Const::Int(v) => Ok(v),
+            Const::Unmodeled(record, _) => Err(record),
+            ref other => panic!("{other:?}"),
+        }
+    };
+    use crate::error::ConstantRecord as R;
+    let decided: Vec<_> = (6..=10).map(value).collect();
+    assert_eq!(decided, [Ok(0), Ok(1), Ok(0), Ok(1), Ok(7)]);
+    // An ordering of integers, and a `select` on it.
+    assert_eq!([value(11), value(12)], [Err(R::Compare), Err(R::Select)]);
 }
 
 /// `records` in a module-level constants block over [`good_types`] and three more: 6 `void ()`,

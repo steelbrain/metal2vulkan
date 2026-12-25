@@ -888,6 +888,11 @@ pub fn specialize_dynamic(
     let pruned = prune::prune(parts, func, m)?;
     // A program-scope constant whose value is not known is refused where the entry reads it.
     evaluated.known(|g| pruned.gmap.get(g.index()).copied().flatten().is_some())?;
+    if let Some(record) = pruned.parts.consts.unmodeled() {
+        let at = Location::function(name.clone(), None, None);
+        let feature = Feature::Constant { record };
+        return Err(Unsupported::not_implemented(feature).at(at).into());
+    }
     // A program-scope binding whose global the entry still reaches was read other than as a
     // parameter.
     global_binding::left(&ep.name, &abi.global_bindings, |g| {

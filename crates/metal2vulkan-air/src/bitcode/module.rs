@@ -855,6 +855,7 @@ impl<'a> ModuleDecoder<'a> {
             symbols,
             module_md: metadata,
             funcs,
+            globals,
             values: &self.values,
             attr_lists: &self.attr_lists,
             md_kinds: self.kinds.kinds,
@@ -1031,6 +1032,7 @@ impl<'a> ModuleDecoder<'a> {
             bc_types,
             types: &self.parts.types,
             consts: &mut self.parts.consts,
+            globals: &self.parts.globals,
         };
         let base = values.len() as u64;
         let decoded = constants::decode(s, &mut cx, base, &prior, m)?;

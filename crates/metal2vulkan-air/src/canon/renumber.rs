@@ -535,6 +535,11 @@ impl<'a> Renumber<'a> {
                         .flatten()
                         .ok_or_else(|| invariant("function not kept"))?,
                 ),
+                // Numbered apart from every other of the table it goes to.
+                Const::Unmodeled(record, _) => {
+                    let n = u32::try_from(self.consts.len());
+                    Const::Unmodeled(*record, n.map_err(|_| invariant("constants past u32"))?)
+                }
                 Const::Expr(ConstExpr::Cast { op, ops: [v] }) => Const::Expr(ConstExpr::Cast {
                     op: *op,
                     ops: [map(*v)?],

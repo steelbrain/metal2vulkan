@@ -490,6 +490,9 @@ impl Printer<'_, '_> {
             },
             Const::Undef => "undef".into(),
             Const::Poison => "poison".into(),
+            Const::Unmodeled(record, _) => {
+                return Err(WriteError::Unsupported(Unspellable::Constant(*record)))
+            }
             // A call's callee: `asm <flags> "template", "constraints"`.
             Const::InlineAsm(a) => a.spelling(),
             Const::GlobalAddr(g) => {

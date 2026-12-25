@@ -136,6 +136,7 @@ pub(crate) struct FnCx<'c> {
     pub symbols: &'c mut Symbols,
     pub module_md: &'c Arena<MdId, Md>,
     pub funcs: &'c Arena<FuncId, Function>,
+    pub globals: &'c Arena<GlobalId, Global>,
     pub values: &'c [ModuleValue],
     pub attr_lists: &'c [AttrList],
     pub md_kinds: MdKinds,
@@ -346,6 +347,7 @@ impl FnDecoder {
             bc_types: cx.bc_types,
             types: cx.types,
             consts: cx.consts,
+            globals: cx.globals,
         };
         let decoded = constants::decode(s, &mut ccx, u64::from(self.next), &prior, m)?;
         m.reserve(&mut self.local, decoded.len())?;
