@@ -211,6 +211,30 @@ impl BufferInner {
         range.did_modify()
     }
 
+    /// Names `height` rows of `row` bytes to the device copy, `pitch` apart from `start`, that a
+    /// texture over the buffer took from the CPU. A command that may have written the device copy
+    /// may have written what lies between the rows, so each is then named alone; before the first
+    /// one the block's bytes there are the device copy's, or the program's own newer ones, and one
+    /// range from the first row to the last is one copy.
+    pub(crate) fn modify_rows(
+        self: &Arc<Self>,
+        start: u64,
+        row: u64,
+        pitch: u64,
+        height: u64,
+    ) -> Result<(), Error> {
+        let Some(copy) = &self.copy else {
+            return Ok(());
+        };
+        if !copy.written() {
+            return self.modify_only(start, start + (height - 1) * pitch + row);
+        }
+        for start in (0..height).map(|y| start + y * pitch) {
+            self.modify_only(start, start + row)?;
+        }
+        Ok(())
+    }
+
     /// The heap it was placed in ([`Device::new_heap_buffer`]), whose id its uses take in the
     /// hazard sets.
     pub(crate) fn heap(&self) -> Option<&Arc<HeapId>> {

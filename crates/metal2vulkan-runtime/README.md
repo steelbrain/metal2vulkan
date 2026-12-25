@@ -3074,7 +3074,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `bytes_per_row`) and the buffer's end. For an explicit dma-buf plane the memory requirement
   includes its offset from the start of the import. Other usages write only texels,
   so the image may end past them inside the buffer's block. `replace_region` writes the buffer's bytes, and copies the
-  rows' span into a Managed buffer's device copy as `did_modify_range_only` does; `get_bytes` reads
+  region's rows into a Managed buffer's device copy, with the bytes between them only while no
+  command that may write the device copy was recorded; `get_bytes` reads
   the buffer's bytes, with no submission; a dispatch's use of the texture is a use of the buffer in the
   hazard sets, and a write to it reaches the host as a write to a Shared buffer does. The texture
   holds the buffer.

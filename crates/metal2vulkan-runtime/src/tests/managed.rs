@@ -259,9 +259,9 @@ pub(crate) mod on_device {
     use crate::{
         BlitCommandEncoder, Block, BlockId, Buffer, BufferLayout, CommandBuffer,
         CommandBufferError, CommandBufferStatus, ComputePipelineState, Device, DispatchType, Error,
-        ExportHandle, IndexBuffer, IndexClass, IndexType, MemoryClass, PixelFormat, PrimitiveType,
-        Refusal, Resource, ResourceUsage, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, WHOLE_COPY_IN,
+        ExportHandle, HostBytes, IndexBuffer, IndexClass, IndexType, MemoryClass, PixelFormat,
+        PrimitiveType, Refusal, Region, Resource, ResourceUsage, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, WHOLE_COPY_IN,
     };
     use ash::vk;
     use std::sync::atomic::Ordering;
@@ -3853,6 +3853,58 @@ pub(crate) mod on_device {
             );
             drop((texture, managed, pattern, a_read, b_read, later, arena));
             drop((reader, queue));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A part of a texture over a Managed buffer ([`over_texture`]) written by the CPU
+    /// (`replace_region`) while a write of the whole texture is committed and held at an event:
+    /// every texel beside the part is the held write's, though the CPU's bytes there are older. In
+    /// the part, which Metal leaves to the race, a device with two copies holds the CPU's texels:
+    /// the call's rows go in ahead of the reader and behind the write committed before them.
+    #[test]
+    fn every_device_keeps_a_held_write_beside_a_part_of_a_managed_texture_the_cpu_writes() {
+        each_device_in_both_forms(|name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, bytes, texture, form) = over_texture(name, &device, cpu.id, true);
+            let len = over_rows(&bytes).len();
+            let mut arena = Arena::new(&device);
+            let (pattern, out) = (arena.buffer(), arena.buffer());
+            write(&pattern, 0, &vec![0x3C; len]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_shared_event().expect("an event");
+            let writer = queue.command_buffer().expect("a command buffer");
+            (writer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            write_over(&writer, &texture, &pattern);
+            writer.commit().expect("a commit");
+            let part = Region {
+                origin: [1, 1, 0],
+                size: [2, 2, 1],
+            };
+            (texture.replace_region(part, 0, 0, HostBytes::from(&[0xC5; 16][..]), 8, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_ne!(writer.status(), CommandBufferStatus::Completed, "{name}");
+            let reader = queue.command_buffer().expect("a command buffer");
+            read_over(&reader, &texture, &out);
+            reader.commit().expect("a commit");
+            event.set_signaled_value(1);
+            for command_buffer in [&writer, &reader] {
+                finished(name, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            }
+            let two = !device.has_unified_memory();
+            println!("{name}: {form}");
+            for (index, texel) in read(&out, len).chunks(4).enumerate() {
+                let (x, y) = (index as u64 % (OVER_ROW / 4), index as u64 / (OVER_ROW / 4));
+                let inside = (1..3).contains(&x) && (1..3).contains(&y);
+                match inside {
+                    true if two => assert_eq!(texel, [0xC5; 4], "{name}: the part at {x}, {y}"),
+                    true => {}
+                    false => assert_eq!(texel, [0x3C; 4], "{name}: beside it at {x}, {y}"),
+                }
+            }
+            drop((texture, managed, pattern, out, arena, queue, writer, reader));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

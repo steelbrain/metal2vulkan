@@ -9457,13 +9457,12 @@ impl Texture {
                 return Ok(());
             }
             // The image lies in the bytes shaders reach: a Managed buffer's device copy takes the
-            // rows' span, as `did_modify_range_only` copies it; any other buffer is the bytes.
+            // region's rows; any other buffer is the bytes.
             let [x, y, _] = region.origin.map(u64::from);
             let [width, height, _] = region.size.map(u64::from);
             let texel = u64::from(copy.unit.bytes);
             let start = place.offset + y * place.bytes_per_row + x * texel;
-            let span = (height - 1) * place.bytes_per_row + width * texel;
-            return named.buffer.modify_only(start, start + span);
+            return (named.buffer).modify_rows(start, width * texel, place.bytes_per_row, height);
         }
         let core = &inner.core;
         for (index, (start, band)) in copy.bands().enumerate() {
@@ -11511,8 +11510,9 @@ impl Buffer {
     /// it at places Metal gives no plain buffer's: the caller answers its program's call Metal
     /// refuses, by [`Device::minimum_linear_texture_alignment`], before it makes one.
     /// [`Texture::replace_region`] writes the buffer's bytes, and
-    /// of a Managed buffer's device copy copies the rows' span into it as
-    /// [`Buffer::did_modify_range_only`] does; [`Texture::get_bytes`] reads the buffer's bytes, of a
+    /// of a Managed buffer's device copy copies the region's rows into it, with the bytes between
+    /// them only while no command that may write the device copy was recorded, as
+    /// [`Buffer::did_modify_range`] says; [`Texture::get_bytes`] reads the buffer's bytes, of a
     /// Managed buffer the consumer's, as Metal reads a Managed texture's CPU copy. The texture
     /// holds the buffer.
     ///
