@@ -8707,8 +8707,9 @@ cache is answered compile-required on both.
   whatever their encoder holds, as on that Mac.
   Metal restarts lists of points, of lines and of triangles too, as it restarts strips, in a render
   pass whose descriptor has `setOpenGLModeEnabled:` with `YES`, an SPI that OpenGL on Metal sets; the
-  same flag of a pipeline state changes nothing of it (the same probe). The runtime's pass
-  descriptor does not hold the flag. The caller says at the encoder what it means there:
+  same flag of a pipeline state changes nothing of it (the same probe). The flag of the runtime's
+  pass descriptor (`RenderPassDescriptor::open_gl_mode_enabled`, the depth clip volume, below)
+  changes no restart. The caller says at the encoder what the mode means there:
   `PrimitiveRestart::AllOnesInLists` at the encoder's start and for `setPrimitiveRestartEnabled:`
   with `YES`, `IndexInLists` for `setPrimitiveRestartEnabled:index:` with `YES`, and `Never` for a
   `NO` of either, whatever its index.
@@ -8845,6 +8846,20 @@ cache is answered compile-required on both.
   is found when the viewports are set, and whether a draw is refused or goes through the twin
   when they, the pipeline state or the depth clip mode are set, so a draw reads one field for
   it.
+- A pass whose descriptor has `RenderPassDescriptor::open_gl_mode_enabled`, Metal's
+  `openGLModeEnabled` SPI, clips and maps clip space's z as OpenGL does. With `n` and `f` the
+  viewport's near and far, the `Clip` depth clip mode keeps `-w <= z <= w`, and the depth is
+  `n + z / w * (f - n)`, so `z = -w` comes to `2n - f`; the `Clamp` mode clips nothing and clamps the
+  depth to `[2n - f, f]` (an Apple M3 Max, macOS 27.0.1: the conformance suite's
+  `open-gl-pass-depth`). The draw's `VkPipeline` takes `negativeOneToOne`
+  (`VK_EXT_depth_clip_control`, Depth clip control, under Floor), and its viewports are recorded
+  with depths `2n - f` to `f`. The mode is a baked state, as a pass's sample positions are, and part
+  of the pre-rasterization library: a state's creation makes the `VkPipeline` of its own flag
+  (`PrivateRenderState::open_gl_mode_enabled`), the pass decides at the draw, and the first draw of
+  a state in a pass of the other mode makes that one, a front library and a link where the device
+  has pipeline libraries. An encoder of any other pass does no more for it. A `2n - f` outside
+  `[0, 1]`, which no `glDepthRange` gives, draws as Metal's where nothing shows the depth, and is a
+  known gap elsewhere (Known gaps of render encoders).
 - `set_viewports` and `set_scissor_rects` are `setViewports:count:` and
   `setScissorRects:count:`, 1 to 16 each, recorded with their count (`vkCmdSetViewportWithCount`,
   `vkCmdSetScissorWithCount`, so no pipeline is made for a count). A vertex function's
@@ -9437,6 +9452,16 @@ cache is answered compile-required on both.
   Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a pixel
   (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the note
   (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
+- In a pass in OpenGL mode (`RenderPassDescriptor::open_gl_mode_enabled`), a draw through a viewport
+  whose `2 * znear - zfar` lies outside `[0, 1]`, Metal's default viewport among them, goes as in
+  a pass without the mode where its depth shows (the pass has a depth attachment, or the fragment
+  function may read `[[position]]`'s z or w): the `Clip` mode clips it at `z = 0`, where Metal
+  keeps it to `z = -w` and stores its depth cut to `[0, 1]`, and the `Clamp` mode clamps its depth to
+  `znear`, where Metal clamps it to `2 * znear - zfar` cut to `[0, 1]`. Vulkan takes no viewport of
+  such a depth without `VK_EXT_depth_range_unrestricted`, which the runtime does not enable. Where a
+  vertex function selects its viewport, one such viewport of those set decides for all. No depth
+  range OpenGL sets comes to one, `glDepthRange` cutting both its ends to `[0, 1]`. The conformance
+  suite's `open-gl-pass-depth-past-unit` holds it.
 - Which vertex of a tessellated patch's triangles or lines a flat input is read from under either
   provoking vertex mode is the device's own, which Vulkan leaves to it.
 - On a device that reports `triStripVertexOrderIndependentOfProvokingVertex` (none of the devices
@@ -9697,7 +9722,8 @@ cache is answered compile-required on both.
   attachment, a 3D texture's depth or stencil attachment, a 3D resolve texture whatever its
   `resolveDepthPlane` (`TextureType`; a resolve texture of another type is resolved into as at
   plane 0, as Metal with its validation layer off does, probe `resolve_depth_planes.m`), the
-  `CustomSampleDepthStore` store action, a clear of a format only a shader clears (extended
+  `CustomSampleDepthStore` store action, a pass in OpenGL mode on a device without
+  `VK_EXT_depth_clip_control` or its feature (`OpenGlMode`; none of the devices read), a clear of a format only a shader clears (extended
   range but `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a
   `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
@@ -10618,6 +10644,7 @@ Presenting runs on the runtime's own device.
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 | `VK_EXT_primitive_restart_index` | device, where it is reported with its feature | an indexed strip that restarts at an index the encoder names (`RenderCommandEncoder::set_primitive_restart`), through the restart-index feature below (Restart index, below) |
 | `VK_EXT_primitive_topology_list_restart` | device, where it is reported with its feature | an indexed list that restarts (`PrimitiveRestart::AllOnesInLists`, `PrimitiveRestart::IndexInLists`), through the list-restart feature below (Restart index, below) |
+| `VK_EXT_depth_clip_control` | device, where it is reported with its feature | a render pass in OpenGL mode (`RenderPassDescriptor::open_gl_mode_enabled`), through the depth-clip-control feature below (Depth clip control, below) |
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 | `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
@@ -11482,6 +11509,22 @@ all-ones index alone.
 | List-restart feature | Structure | Used for |
 |---|---|---|
 | `primitiveTopologyListRestart` | `VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT` | an indexed list that restarts |
+
+### Depth clip control
+
+Where a device lists `VK_EXT_depth_clip_control` and reports the feature below, device creation
+enables both, and neither otherwise (`floor::DEPTH_CLIP_CONTROL_EXTENSIONS`). With them the device
+takes a render pass in OpenGL mode, and `Device::supports_open_gl_depth_mode` is true. Without them it
+is false and such a pass is refused, `Gap::RenderPass` of `RenderPassKind::OpenGlMode`: the runtime
+moves no depth in the shader instead, so a consumer asks first, leaves the pass's flag unset on such
+a device and maps clip space's z itself. No answer chooses a second form.
+The translator is told of neither. Every device profile of the validation crate but the floor's
+reports both: RADV, ANV, NVIDIA from Pascal on, lavapipe and MoltenVK; and Mesa 26.3.2's KosmicKrisp
+does, by its source.
+
+| Depth-clip-control feature | Structure | Used for |
+|---|---|---|
+| `depthClipControl` | `VkPhysicalDeviceDepthClipControlFeaturesEXT` | a clip volume whose z reaches from `-w` |
 
 ### Mesh stages
 

@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 383 |
 | of those exercised, a case reaching it loosens some site | 344 |
-| case modules | 341 |
-| committed recordings | 2602 |
+| case modules | 342 |
+| committed recordings | 2604 |
 | of those, our side answers nothing of the case on any venue | 145 |
 | distinct SDK items the Metal leg reaches, of any status | 987 |
 | of those, reached only where this cannot name the family | 2 |
@@ -384,13 +384,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 341 |
-| committed recordings | 2602 |
+| case modules | 342 |
+| committed recordings | 2604 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 2056 |
-| cases whose Metal answer is `metal_run` | 2488 |
+| cases running a committed shader fixture | 2058 |
+| cases whose Metal answer is `metal_run` | 2490 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 29 |
@@ -406,7 +406,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 2888 |
 | distinct selectors the leg sends | 841 |
 | of those, resolved to an item of the coverage map | 789 |
-| oracles the recordings name | `apple-m3-max` ×2602 |
+| oracles the recordings name | `apple-m3-max` ×2604 |
 
 ## By family
 
@@ -583,6 +583,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `nil_texture_slots` | 1 | 1 | 0 | every field | 157 |
 | `norm_storage_writes` | 7 | 7 | 0 | every field | 46 |
 | `one_level_filters` | 2 | 2 | 0 | every field | 62 |
+| `open_gl_passes` | 2 | 2 | 0 | every field | 0 |
 | `opencl_arguments` | 11 | 11 | 0 | every field | 93 |
 | `opencl_functions` | 24 | 24 | 0 | 1 tolerance(s): `AcceptedDifference` | 93 |
 | `opencl_kernels` | 3 | 3 | 0 | every field | 0 |

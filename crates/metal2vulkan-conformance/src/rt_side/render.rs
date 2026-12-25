@@ -830,10 +830,11 @@ impl RtSide<'_> {
         descriptor.sample_positions = (pass.positions.iter())
             .map(|p| rt::SamplePosition::new(p.x, p.y))
             .collect();
+        descriptor.open_gl_mode_enabled = pass.opengl_mode;
         let mut encoder = (command_buffer.render_command_encoder(&descriptor)).map_err(of_rt)?;
         notes.extend(descriptor.precision_notes());
         let mode = pass.opengl_mode;
-        // The runtime's descriptor holds no such mode: its encoder is told what lists do in it.
+        // The runtime's encoder is told what lists do in the mode.
         let started = match mode {
             true => encoder.set_primitive_restart(rt::PrimitiveRestart::AllOnesInLists),
             false => Ok(()),

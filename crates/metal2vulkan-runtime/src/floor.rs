@@ -327,6 +327,12 @@ pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr] = &[
     ash::ext::graphics_pipeline_library::NAME,
 ];
 
+/// The device extension of a clip volume whose z reaches from `-w` (`VK_EXT_depth_clip_control`):
+/// device creation enables it, with `depthClipControl`, where the device lists it and reports the
+/// feature, and neither otherwise. A device without it refuses a render pass in OpenGL mode
+/// ([`Capabilities::depth_clip_control`]).
+pub const DEPTH_CLIP_CONTROL_EXTENSIONS: &[&CStr] = &[ash::ext::depth_clip_control::NAME];
+
 /// The device extension of a primitive's flat inputs read from its last vertex
 /// (`VK_EXT_provoking_vertex`, for Apple's `setProvokingVertexMode:`): device creation enables it,
 /// with its feature `provokingVertexLast` and never the transform feedback one, where the device
@@ -704,6 +710,10 @@ pub struct Features {
     /// lists it, and `primitiveTopologyListRestart` enabled where
     /// [`Capabilities::primitive_restart_in_lists`] holds; never its patch lists' feature.
     pub list_restart: vk::PhysicalDevicePrimitiveTopologyListRestartFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceDepthClipControlFeaturesEXT`, of `VK_EXT_depth_clip_control`
+    /// ([`DEPTH_CLIP_CONTROL_EXTENSIONS`]): read where the device lists it, and `depthClipControl`
+    /// enabled where [`Capabilities::depth_clip_control`] holds.
+    pub depth_clip_control: vk::PhysicalDeviceDepthClipControlFeaturesEXT<'static>,
     /// `VkPhysicalDeviceShaderTileImageFeaturesEXT`, of `VK_EXT_shader_tile_image`
     /// ([`TILE_IMAGE_EXTENSIONS`]): read where the device lists it, and
     /// `shaderTileImageColorReadAccess` enabled where
@@ -759,6 +769,7 @@ impl Features {
             mesh,
             restart_index,
             list_restart,
+            depth_clip_control,
             tile_image,
             unified_layouts,
             graphics_pipeline_library,
@@ -802,6 +813,7 @@ impl Features {
             mesh: ash::ext::mesh_shader::NAME;
             restart_index: crate::restart::NAME;
             list_restart: ash::ext::primitive_topology_list_restart::NAME;
+            depth_clip_control: ash::ext::depth_clip_control::NAME;
             tile_image: ash::ext::shader_tile_image::NAME;
             unified_layouts: UNIFIED_LAYOUT_EXTENSIONS[0];
             graphics_pipeline_library: ash::ext::graphics_pipeline_library::NAME;
@@ -925,6 +937,9 @@ macro_rules! feature {
     };
     (@structure list_restart) => {
         "VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT"
+    };
+    (@structure depth_clip_control) => {
+        "VkPhysicalDeviceDepthClipControlFeaturesEXT"
     };
     (@structure tile_image) => {
         "VkPhysicalDeviceShaderTileImageFeaturesEXT"
@@ -1314,6 +1329,13 @@ pub(crate) const RESTART_INDEX: &[Feature] = &[feature!(restart_index.primitive_
 pub(crate) const LIST_RESTART: &[Feature] =
     &[feature!(list_restart.primitive_topology_list_restart)];
 
+/// The feature of a clip volume whose z reaches from `-w` ([`DEPTH_CLIP_CONTROL_EXTENSIONS`]):
+/// enabled with the extension where the device lists it and reports the feature, and neither
+/// otherwise. A device without it refuses a pass in OpenGL mode, so no answer chooses a second form.
+/// The translator does not name it.
+pub(crate) const DEPTH_CLIP_CONTROL: &[Feature] =
+    &[feature!(depth_clip_control.depth_clip_control)];
+
 /// The feature of graphics pipeline libraries ([`PIPELINE_LIBRARY_EXTENSIONS`]): enabled with
 /// both extensions where the device lists them, reports it and answers both properties
 /// [`Capabilities::pipeline_libraries`] reads, on a driver without
@@ -1378,6 +1400,7 @@ pub(crate) const GROUPS: &[Group] = &[
     Group(MESH_EXTENSIONS, MESH_STAGES, |_| true),
     Group(RESTART_INDEX_EXTENSIONS, RESTART_INDEX, |_| true),
     Group(LIST_RESTART_EXTENSIONS, LIST_RESTART, |_| true),
+    Group(DEPTH_CLIP_CONTROL_EXTENSIONS, DEPTH_CLIP_CONTROL, |_| true),
     Group(TILE_IMAGE_EXTENSIONS, TILE_IMAGE, |device| {
         device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
             && (device.tile_image).shader_tile_image_coherent_read_accelerated == vk::TRUE
@@ -1809,6 +1832,13 @@ pub struct Capabilities {
     /// Where it does not hold, both are refused. An index of the second other than the all-ones one
     /// takes [`primitive_restart_index`](Self::primitive_restart_index) too.
     pub primitive_restart_in_lists: bool,
+    /// The device lists [`DEPTH_CLIP_CONTROL_EXTENSIONS`] and reports `depthClipControl`, which
+    /// device creation then enables: a render pass in OpenGL mode
+    /// ([`RenderPassDescriptor::open_gl_mode_enabled`](crate::RenderPassDescriptor::open_gl_mode_enabled))
+    /// clips clip space's z at `-w`
+    /// ([`Device::supports_open_gl_depth_mode`](crate::Device::supports_open_gl_depth_mode)).
+    /// Where it does not hold, such a pass is refused.
+    pub depth_clip_control: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
     /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
@@ -1862,7 +1892,8 @@ pub struct Capabilities {
     /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three,
     /// the restart index's where
     /// [`primitive_restart_index`](Self::primitive_restart_index) holds, the list restart's where
-    /// [`primitive_restart_in_lists`](Self::primitive_restart_in_lists) holds,
+    /// [`primitive_restart_in_lists`](Self::primitive_restart_in_lists) holds, the depth clip
+    /// control's where [`depth_clip_control`](Self::depth_clip_control) holds,
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
     /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds,
     /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds, and
@@ -1881,6 +1912,8 @@ pub struct Capabilities {
     /// [`primitive_restart_index`](Self::primitive_restart_index) holds, then
     /// [`LIST_RESTART_EXTENSIONS`] where
     /// [`primitive_restart_in_lists`](Self::primitive_restart_in_lists) holds, then
+    /// [`DEPTH_CLIP_CONTROL_EXTENSIONS`] where
+    /// [`depth_clip_control`](Self::depth_clip_control) holds, then
     /// [`TILE_IMAGE_EXTENSIONS`] where
     /// [`tile_image_color_read`](Self::tile_image_color_read) holds, then
     /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds, then
@@ -1921,6 +1954,7 @@ impl std::fmt::Debug for Capabilities {
             buffer_device_address_capture_replay,
             primitive_restart_index,
             primitive_restart_in_lists,
+            depth_clip_control,
             tile_image_color_read,
             unified_layouts,
             pipeline_libraries,
@@ -1956,6 +1990,7 @@ impl std::fmt::Debug for Capabilities {
             )
             .field("primitive_restart_index", primitive_restart_index)
             .field("primitive_restart_in_lists", primitive_restart_in_lists)
+            .field("depth_clip_control", depth_clip_control)
             .field("tile_image_color_read", tile_image_color_read)
             .field("unified_layouts", unified_layouts)
             .field("pipeline_libraries", pipeline_libraries)
@@ -2217,6 +2252,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         primitive_restart_index: features.restart_index.primitive_restart_index == vk::TRUE,
         primitive_restart_in_lists: features.list_restart.primitive_topology_list_restart
             == vk::TRUE,
+        depth_clip_control: features.depth_clip_control.depth_clip_control == vk::TRUE,
         tile_image_color_read: features.tile_image.shader_tile_image_color_read_access == vk::TRUE,
         unified_layouts: features.unified_layouts.unified_image_layouts == vk::TRUE,
         pipeline_libraries: features.graphics_pipeline_library.graphics_pipeline_library

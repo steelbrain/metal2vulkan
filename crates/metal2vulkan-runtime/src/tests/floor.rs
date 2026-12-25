@@ -8,10 +8,10 @@ use crate::floor::{
     choose, creation_extensions, decide, flag_names, limits, vulkan_name, BelowFloor, DriverBug,
     Features, Group, IndirectCommandForm, IndirectCommandLimits, MemoryTypes, Missing, Queried,
     ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS, BARYCENTRICS, BARYCENTRIC_EXTENSIONS,
-    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS,
-    GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, LIST_RESTART,
-    LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS, MESH_STAGES, OPTIONAL,
-    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_LIBRARIES,
+    BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS, CALIBRATED_TIMESTAMP_EXTENSIONS, DEPTH_CLIP_CONTROL,
+    DEPTH_CLIP_CONTROL_EXTENSIONS, DEVICE_EXTENSIONS, GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS,
+    INSTANCE_EXTENSIONS, LIST_RESTART, LIST_RESTART_EXTENSIONS, MEMORY_FLAG_NAMES, MESH_EXTENSIONS,
+    MESH_STAGES, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_LIBRARIES,
     PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY, PORTABILITY_STATED,
     PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS, RASTER_ORDER,
     RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RESTART_INDEX, RESTART_INDEX_EXTENSIONS,
@@ -510,6 +510,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.provoking_vertex_last);
     assert!(!capabilities.primitive_restart_index);
     assert!(!capabilities.primitive_restart_in_lists);
+    assert!(!capabilities.depth_clip_control);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -1951,6 +1952,33 @@ fn lists_restart_with_a_restart_index_or_without() {
     );
 }
 
+/// The depth clip control takes its extension and its feature: a device that lacks either enables
+/// neither.
+#[test]
+fn a_depth_clip_control_takes_its_extension_and_its_feature() {
+    let offering = || {
+        let mut device = at_the_floor();
+        (device.extensions).push(DEPTH_CLIP_CONTROL_EXTENSIONS[0].to_owned());
+        device.features.depth_clip_control.depth_clip_control = vk::TRUE;
+        device
+    };
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        [
+            capabilities.depth_clip_control,
+            (capabilities.extensions).contains(&DEPTH_CLIP_CONTROL_EXTENSIONS[0]),
+            capabilities.features.depth_clip_control.depth_clip_control == vk::TRUE,
+        ]
+    };
+    assert_eq!(answer(&offering()), [true; 3], "both offered");
+    let mut device = offering();
+    device.extensions.pop();
+    assert_eq!(answer(&device), [false; 3], "without the extension");
+    let mut device = offering();
+    device.features.depth_clip_control.depth_clip_control = vk::FALSE;
+    assert_eq!(answer(&device), [false; 3], "without depthClipControl");
+}
+
 /// A set layout the created device does not support is named by its set.
 #[test]
 fn a_set_layout_the_device_does_not_support_is_named() {
@@ -2144,6 +2172,11 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, where it is reported with its feature")),
         )
+        .chain(
+            DEPTH_CLIP_CONTROL_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, where it is reported with its feature")),
+        )
         .chain(RASTER_ORDER_EXTENSIONS.iter().map(|name| {
             (
                 name,
@@ -2201,7 +2234,7 @@ fn the_readme_states_the_floor() {
         "Extended-dynamic-state feature",
         "Maintenance feature",
     ];
-    let tables: [(&[&str], &[crate::floor::Feature]); 17] = [
+    let tables: [(&[&str], &[crate::floor::Feature]); 18] = [
         (&["Feature"], REQUIRED),
         (&["Optional feature"], OPTIONAL),
         (&["Portability feature"], PORTABILITY),
@@ -2215,6 +2248,7 @@ fn the_readme_states_the_floor() {
         (&["Mesh-stage feature"], MESH_STAGES),
         (&["Restart-index feature"], RESTART_INDEX),
         (&["List-restart feature"], LIST_RESTART),
+        (&["Depth-clip-control feature"], DEPTH_CLIP_CONTROL),
         (&["Indirect-draw feature"], INDIRECT_DRAWS),
         (&["Unified-layout feature"], UNIFIED_LAYOUTS),
         (&["Pipeline-library feature"], PIPELINE_LIBRARIES),

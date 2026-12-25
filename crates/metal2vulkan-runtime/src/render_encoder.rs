@@ -1103,6 +1103,9 @@ pub struct RenderCommandEncoder {
     /// The viewports set whose depth range reaches past `[0, 1]` (`set_viewport`), bit `i`
     /// viewport `i`, found when they are set.
     past: u16,
+    /// The viewports set whose depth range in OpenGL mode, `2 * znear - zfar` to `zfar`, reaches
+    /// past `[0, 1]`, as `past`; none in a pass that is not in that mode.
+    past_open_gl: u16,
     /// What every draw is refused for while the pipeline state, the viewports and the depth clip
     /// mode are what they are ([`route`](Self::route)), found when any is set, so a draw reads
     /// one field: `AttachmentFormats` where the state does not render into the pass, else
@@ -1359,6 +1362,7 @@ impl CommandBuffer {
             && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
         let raster = Raster {
             positions: pass.positions.is_some(),
+            open_gl: pass.open_gl,
             ..Raster::default()
         };
         let early = state.early;
@@ -1387,6 +1391,8 @@ impl CommandBuffer {
             renders_into: false,
             set_failed: false,
             past: 0,
+            // The first viewport's default depths, 0 to 1.
+            past_open_gl: u16::from(raster.open_gl),
             mapped: 0,
             refused: Some(DrawKind::AttachmentFormats),
             fold: Fold::default(),
@@ -2223,14 +2229,8 @@ impl RenderCommandEncoder {
             return (None, none);
         };
         let selects = compiled.draws.selects_viewport;
-        // The first viewport, or any where the vertex function selects one.
-        let reached = |viewports: u16| match selects {
-            true => viewports != 0,
-            false => viewports & 1 != 0,
-        };
-        let depth =
-            reached(self.past) && (self.pass.depth.is_some() || compiled.reads_position_depth());
-        let maps = reached(self.mapped);
+        let depth = self.depth_shows(self.past);
+        let maps = compiled.reaches(self.mapped);
         // What the buffers bound ask is found with the content (`bind_content`).
         let fold = Fold::new(depth, maps, false);
         if !fold.any() {
@@ -2255,10 +2255,33 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// Whether the pipeline state's draws reach one of `viewports`, bit `i` viewport `i`, and show
+    /// the depth it gives them, in the pass's depth attachment or to a fragment function that may
+    /// read `[[position]]`'s z or w.
+    fn depth_shows(&self, viewports: u16) -> bool {
+        (self.base.as_ref().map(|state| &state.inner.compiled)).is_some_and(|compiled| {
+            compiled.reaches(viewports)
+                && (self.pass.depth.is_some() || compiled.reads_position_depth())
+        })
+    }
+
     /// The pipeline state, the viewports or the depth clip mode changed: finds what every draw is
     /// refused for and which twin draws go through ([`route`](Self::route)), the next draw binding
     /// its content again where the latter changed.
+    ///
+    /// In a pass in OpenGL mode, its draws take that mode's clip volume but where a depth range of
+    /// it Vulkan takes no form of shows, where they draw as in any other pass.
     fn route_draws(&mut self) {
+        if self.pass.open_gl {
+            let open_gl = !self.depth_shows(self.past_open_gl);
+            if open_gl != self.raster.open_gl {
+                self.dirty |= VIEWPORT;
+            }
+            self.set_raster(Raster {
+                open_gl,
+                ..self.raster
+            });
+        }
         // Viewports within Vulkan's bounds and depths ask for nothing.
         let plain = self.renders_into && self.mapped | self.past == 0;
         let (refused, fold) = match plain {
@@ -3281,9 +3304,15 @@ impl RenderCommandEncoder {
             self.push_filled = false;
         }
         let unit = 0.0..=1.0;
-        let past = |v: &Viewport| !unit.contains(&v.znear) || !unit.contains(&v.zfar);
-        let set = self.viewports[..usize::from(count)].iter().enumerate();
-        self.past = set.fold(0, |bits, (at, v)| bits | u16::from(past(v)) << at);
+        let set = &self.viewports[..usize::from(count)];
+        let past = |near: fn(&Viewport) -> f64| {
+            let past = |v: &Viewport| !unit.contains(&near(v)) || !unit.contains(&v.zfar);
+            (set.iter().enumerate()).fold(0, |bits, (at, v)| bits | u16::from(past(v)) << at)
+        };
+        self.past = past(|v| v.znear);
+        if self.pass.open_gl {
+            self.past_open_gl = past(open_gl_near);
+        }
         self.mapped = mapped;
         self.route_draws();
         // A draw through a twin pushes what it folds of the first viewport.
@@ -3491,7 +3520,9 @@ impl RenderCommandEncoder {
     /// A list of points, of lines or of triangles restarts under [`PrimitiveRestart::AllOnesInLists`]
     /// and [`PrimitiveRestart::IndexInLists`] alone, at the index a strip does. They are for the
     /// encoder of a Metal render pass in OpenGL mode (`setOpenGLModeEnabled:` of the pass's
-    /// descriptor, SPI), a flag the runtime's pass descriptor does not hold. Such an encoder is given
+    /// descriptor, SPI). The runtime's flag
+    /// ([`RenderPassDescriptor::open_gl_mode_enabled`](crate::RenderPassDescriptor::open_gl_mode_enabled))
+    /// changes no restart, which this method alone sets: such an encoder is given
     /// [`PrimitiveRestart::AllOnesInLists`] at its start and for `setPrimitiveRestartEnabled:` with
     /// `YES`, [`PrimitiveRestart::IndexInLists`] for a `YES` and an index, and
     /// [`PrimitiveRestart::Never`] for a `NO` of either method, whatever its index. Patches never
@@ -7686,11 +7717,12 @@ impl RenderCommandEncoder {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
                 for (i, at) in viewports[..count].iter_mut().enumerate() {
                     *at = match self.mapped >> i & 1 {
-                        0 => vk_viewport(&self.viewports[i]),
+                        0 => vk_viewport(&self.viewports[i], self.raster.open_gl),
                         // A viewport twin's vertex function folds the map into its position.
                         _ => {
                             let sides = self.core.limits.viewport_sides();
-                            vk_viewport(&mapped(&self.viewports[i], self.pass.area, sides).0)
+                            let mapped = mapped(&self.viewports[i], self.pass.area, sides).0;
+                            vk_viewport(&mapped, self.raster.open_gl)
                         }
                     };
                     // A depth range twin's folds the range.
@@ -9342,20 +9374,28 @@ fn slot(index: u32) -> Result<usize, Error> {
     }
 }
 
+/// The depth `v` gives clip space's `z = -w` in a pass in OpenGL mode, which maps `z / w` of 0 to
+/// `znear` and of 1 to `zfar`.
+fn open_gl_near(v: &Viewport) -> f64 {
+    2.0 * v.znear - v.zfar
+}
+
 /// The Vulkan viewport of `v`: its height negated, from `y + height`, so the draw follows Metal's
 /// clip space; a viewport of no width or height takes one pixel, behind an empty scissor. Its
 /// depths are cut to `[0, 1]`, as Vulkan takes them: a range past it is drawn through only where
 /// nothing reads the depth, or through the depth range twin, whose viewports the encoder records
-/// at `[0, 1]` (`RenderCommandEncoder::route`).
-pub(crate) fn vk_viewport(v: &Viewport) -> vk::Viewport {
+/// at `[0, 1]` (`RenderCommandEncoder::route`). In OpenGL mode (`open_gl`) its least depth is that
+/// mode's ([`open_gl_near`]).
+pub(crate) fn vk_viewport(v: &Viewport, open_gl: bool) -> vk::Viewport {
     let width = if v.width == 0.0 { 1.0 } else { v.width };
     let height = if v.height == 0.0 { 1.0 } else { v.height };
+    let near = if open_gl { open_gl_near(v) } else { v.znear };
     vk::Viewport {
         x: v.origin_x as f32,
         y: (v.origin_y + height) as f32,
         width: width as f32,
         height: (-height) as f32,
-        min_depth: v.znear.clamp(0.0, 1.0) as f32,
+        min_depth: near.clamp(0.0, 1.0) as f32,
         max_depth: v.zfar.clamp(0.0, 1.0) as f32,
     }
 }
@@ -9368,7 +9408,7 @@ pub(crate) fn vk_viewport(v: &Viewport) -> vk::Viewport {
 /// `VK_EXT_depth_range_unrestricted`) are `vk_viewport`'s, which cuts them there: a range past it
 /// is kept, and the draws it would show in are refused or folded (`route`).
 fn fits(v: &Viewport, sides: [f64; 2]) -> [bool; 2] {
-    let vk = vk_viewport(v);
+    let vk = vk_viewport(v, false);
     let axis = |origin: f32, size: f32, side: f64| {
         let (origin, size) = (f64::from(origin), f64::from(size));
         let within = |at: f64| (-2.0 * side..=2.0 * side - 1.0).contains(&at);

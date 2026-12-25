@@ -772,6 +772,9 @@ pub(crate) struct RenderCompiled {
     /// take in a pipeline that rasterizes at custom sample locations
     /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`).
     interpolates_at_sample: bool,
+    /// The descriptor's `openGLModeEnabled` flag, on a device that draws passes in that mode: the
+    /// content's main `VkPipeline`s are those of such a pass ([`usual`](Self::usual)).
+    open_gl: bool,
     /// The fragment function reads a flat input or `[[barycentric_coord]]`
     /// (`metal2vulkan::pipeline::GraphicsState::reads_flat_input`,
     /// `metal2vulkan::pipeline::GraphicsState::reads_barycentric_coord`), where the provoking
@@ -1004,8 +1007,9 @@ impl Polygon {
 /// `setTriangleFillMode:` and `setProvokingVertexMode:`, in
 /// `VkPipelineRasterizationStateCreateInfo`, which only `VK_EXT_extended_dynamic_state3` makes
 /// dynamic, and the floor does not require it, and whether its pass sets sample positions, which
-/// only a pipeline made with `sampleLocationsEnable` takes. The default is Metal's, `Clip`, `Fill`
-/// and the first vertex, at the default positions.
+/// only a pipeline made with `sampleLocationsEnable` takes, and whether its pass is in OpenGL mode.
+/// The default is Metal's, `Clip`, `Fill` and the first vertex, at the default positions, in a pass
+/// that is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Raster {
     /// `MTLDepthClipModeClamp`: `depthClampEnable`.
@@ -1017,6 +1021,10 @@ pub(crate) struct Raster {
     /// its dynamic state (`VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT`), which the encoder records
     /// before the pass's first draw.
     pub(crate) positions: bool,
+    /// The pass is in OpenGL mode and the draws' viewports take it
+    /// (`RenderCommandEncoder::open_gl`): the clip volume's z reaches from `-w`, the viewport state
+    /// chaining `VkPipelineViewportDepthClipControlCreateInfoEXT` with `negativeOneToOne`.
+    pub(crate) open_gl: bool,
     /// Flat inputs are read from a primitive's last vertex: the pipeline chains
     /// `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT`. Of a draw's, only a content
     /// that shows it takes it ([`RenderCompiled::shows_vertex_order`]), so any other draws through
@@ -1133,7 +1141,7 @@ impl Part {
 /// them. At most 84: a front for each module set (the plain modules and the words twin's) and
 /// form at each class's raster states, which are 12 of the triangle or patch class, four of the
 /// line class and two of the point class (72), and a back for each module set, form and positions
-/// (8). Without a fragment function no state reads the provoking vertex, so a front for six, two
+/// (8); and as many fronts again of a content drawn in passes in OpenGL mode and in others. Without a fragment function no state reads the provoking vertex, so a front for six, two
 /// and two raster states and for each positions (80), and a back for each form and positions
 /// (4). The lock is held only to find or enter a cell, never across a make, as in
 /// [`Cells::later_cell`].
@@ -2887,6 +2895,8 @@ struct Content {
     /// Whether its fragment function may read `[[position]]`'s z or w
     /// ([`RenderCompiled::reads_position_depth`]).
     reads_position_depth: bool,
+    /// Its descriptor's `openGLModeEnabled`.
+    open_gl: bool,
     /// A mesh descriptor's threadgroups; `None` for a render pipeline descriptor's.
     mesh: Option<MeshThreads>,
 }
@@ -2963,6 +2973,7 @@ impl RenderCompiled {
             indirect: lowered.support_indirect_command_buffers,
             scaled: (lowered.tessellation).is_some_and(|t| t.factor_scale_enabled),
             made_for: content,
+            open_gl: lowered.private.open_gl_mode_enabled,
             // Lowered, the fragment function is compiled (`lower_stages`, `recorded`).
             reads_position_depth: match &lowered.fragment {
                 None => false,
@@ -2992,6 +3003,7 @@ impl RenderCompiled {
             indirect: d.support_indirect_command_buffers,
             scaled: false,
             made_for: MadeFor::of(Chroma::EXTENDED),
+            open_gl: false,
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
             reads_position_depth: match &d.fragment {
@@ -3140,6 +3152,7 @@ impl RenderCompiled {
             rasterizes_points: pipeline.graphics.writes_point_size
                 || content.class == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
+            open_gl: content.open_gl && core.capabilities.depth_clip_control,
             shows_vertex_order: pipeline.graphics.reads_flat_input
                 || pipeline.graphics.reads_barycentric_coord,
             reads_position_depth: content.reads_position_depth,
@@ -3180,7 +3193,7 @@ impl RenderCompiled {
         let named = self.named.map(|list| (list, &cells.named));
         let mut failed = None;
         for (class, main) in std::iter::once(primary).chain(named) {
-            match main.make_ahead(|| self.make_formed(class, Raster::default(), true)) {
+            match main.make_ahead(|| self.make_formed(class, self.usual(), true)) {
                 Ok(Some(nanos)) => self.core.counters.finished(nanos),
                 Ok(None) => {}
                 Err(error) => failed = failed.or(Some(error)),
@@ -3192,6 +3205,17 @@ impl RenderCompiled {
                 Err(error)
             }
             None => Ok(()),
+        }
+    }
+
+    /// The raster state the content's main `VkPipeline`s are made under: the default one, in a pass
+    /// in OpenGL mode where the descriptor's own flag says that it draws in such passes. The pass
+    /// decides, so a draw in a pass of the other mode takes another `VkPipeline`, made at the first
+    /// one.
+    fn usual(&self) -> Raster {
+        Raster {
+            open_gl: self.open_gl,
+            ..Raster::default()
         }
     }
 
@@ -3244,6 +3268,15 @@ impl RenderCompiled {
         }
         let drawn = self.drawn(self.class(topology));
         drawn == T::LINE_LIST || raster.polygon == Polygon::Edges && drawn != T::POINT_LIST
+    }
+
+    /// Whether a draw of the content reaches one of `viewports`, bit `i` viewport `i`: the first, or
+    /// any where the vertex function selects one.
+    pub(crate) fn reaches(&self, viewports: u16) -> bool {
+        match self.draws.selects_viewport {
+            true => viewports != 0,
+            false => viewports & 1 != 0,
+        }
     }
 
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
@@ -3313,6 +3346,7 @@ impl RenderCompiled {
                 clamp: raster.clamp,
                 polygon: self.polygon(class, raster.polygon),
                 positions: raster.positions,
+                open_gl: raster.open_gl,
                 last: raster.last && self.shows_vertex_order && self.drawn(class) != T::POINT_LIST,
             },
         };
@@ -3378,13 +3412,14 @@ impl RenderCompiled {
         use vk::PrimitiveTopology as T;
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         let counters = (&self.core.counters, &self.origin);
-        if polygons && raster == Raster::default() {
+        let usual = raster == self.usual();
+        if polygons && usual {
             return (cells.primary).pipeline(counters, FirstUse::Unfinished, make);
         }
-        if self.named == Some(class) && raster == Raster::default() {
+        if self.named == Some(class) && usual {
             return (cells.named).pipeline(counters, FirstUse::Unfinished, make);
         }
-        let site = match (class, raster == Raster::default()) {
+        let site = match (class, usual) {
             (T::LINE_LIST, true) => FirstUse::Lines,
             (T::POINT_LIST, true) => FirstUse::Points,
             _ => FirstUse::Raster,
@@ -3505,7 +3540,7 @@ impl RenderCompiled {
         (class, raster): (vk::PrimitiveTopology, Raster),
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<(), Error> {
-        match (class, raster == Raster::default()) {
+        match (class, raster == self.usual()) {
             (vk::PrimitiveTopology::TRIANGLE_LIST | vk::PrimitiveTopology::PATCH_LIST, true) => {
                 cells.primary.make_ahead(make).map(drop)
             }
@@ -3796,6 +3831,7 @@ impl RenderCompiled {
             clamp,
             polygon,
             positions,
+            open_gl,
             last,
         } = raster;
         let lines = polygon == Polygon::Edges;
@@ -3806,11 +3842,12 @@ impl RenderCompiled {
         let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
         // Set for a pipeline that takes the line width alone, so any other keeps the key it has
         // on a device without `wideLines`, for one of the last vertex alone, so one of the
-        // first keeps the key it has on a device without that mode, and for one of `Points`.
+        // first keeps the key it has on a device without that mode, for one of `Points`, and for
+        // one of a pass in OpenGL mode.
         let line_width = front && self.takes_line_width(topology, raster);
         let points = polygon == Polygon::Vertices;
         let bits = bits | u64::from(line_width) << 4 | u64::from(last) << 5;
-        let bits = bits | u64::from(points) << 6;
+        let bits = bits | u64::from(points) << 6 | u64::from(open_gl) << 7;
         let mut taken = (stages.iter())
             .filter(|module| takes(subset, module.stage))
             .peekable();
@@ -3863,7 +3900,12 @@ impl RenderCompiled {
         let tessellation = vk::PipelineTessellationStateCreateInfo::default()
             .patch_control_points(fixed.patch_control_points);
         // The draw sets its viewports and scissors with their count (`VIEWPORT_WITH_COUNT`).
-        let viewport = vk::PipelineViewportStateCreateInfo::default();
+        let mut viewport = vk::PipelineViewportStateCreateInfo::default();
+        let mut depth_clip =
+            vk::PipelineViewportDepthClipControlCreateInfoEXT::default().negative_one_to_one(true);
+        if raster.open_gl {
+            viewport = viewport.push_next(&mut depth_clip);
+        }
         // `Clamp` keeps what lies past the near and far planes and clamps its depth to the
         // viewport's range, as Vulkan's depth clamp does (`depthClamp`, Floor); `Lines` draws each
         // triangle's edges as lines and `Points` its vertices as points (`fillModeNonSolid`, which

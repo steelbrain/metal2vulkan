@@ -204,6 +204,7 @@ pub mod nearest_positions;
 pub mod nil_texture_slots;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
+pub mod open_gl_passes;
 pub mod opencl_arguments;
 pub mod opencl_functions;
 pub mod opencl_kernels;
@@ -590,6 +591,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         vertex_constant_step::all(),
         vertex_step_rate::all(),
         private_render_state::all(),
+        open_gl_passes::all(),
         render_passes::all(),
         draw_facts::all(),
         boxed(pass_nil_attachments::all()),

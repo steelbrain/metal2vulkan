@@ -2877,6 +2877,11 @@ pub enum RenderPassKind {
     /// its last writes', and whose layout transitions without those locations, leave it undefined,
     /// which Metal's depth after a pass at custom positions is not.
     SamplePositions,
+    /// A pass in OpenGL mode
+    /// ([`RenderPassDescriptor::open_gl_mode_enabled`](crate::RenderPassDescriptor::open_gl_mode_enabled))
+    /// on a device without `VK_EXT_depth_clip_control` or its feature
+    /// ([`Device::supports_open_gl_depth_mode`](crate::Device::supports_open_gl_depth_mode)).
+    OpenGlMode,
     /// An attachment that is neither a level of a 2D texture, a 2D array, a cube, a cube array or a
     /// 2D multisample texture or array, nor depth planes of a 3D texture's level that a color
     /// attachment renders: a 1D texture's; a 3D texture's as a depth or stencil attachment, or as

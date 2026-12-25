@@ -107,13 +107,32 @@ fn viewport(x: f64, y: f64, width: f64, height: f64) -> Viewport {
 /// Vulkan's viewport is Metal's flipped; one of no extent is a pixel that covers nothing.
 #[test]
 fn a_viewport_is_vulkans_flipped_and_covers_its_own_pixels() {
-    let v = vk_viewport(&viewport(2.0, 4.0, 8.0, 6.0));
+    let v = vk_viewport(&viewport(2.0, 4.0, 8.0, 6.0), false);
     assert_eq!([v.x, v.y, v.width, v.height], [2.0, 10.0, 8.0, -6.0]);
     // Metal's own flip is a positive Vulkan height.
-    let v = vk_viewport(&viewport(0.0, 8.0, 4.0, -8.0));
+    let v = vk_viewport(&viewport(0.0, 8.0, 4.0, -8.0), false);
     assert_eq!([v.x, v.y, v.width, v.height], [0.0, 0.0, 4.0, 8.0]);
-    let v = vk_viewport(&viewport(1.0, 1.0, 0.0, 0.0));
+    let v = vk_viewport(&viewport(1.0, 1.0, 0.0, 0.0), false);
     assert_eq!([v.width, v.height], [1.0, -1.0]);
+    // In OpenGL mode the least depth is what clip space's `z = -w` comes to, reversed ranges too.
+    for ([znear, zfar], least) in [
+        ([0.5, 1.0], 0.0),
+        ([0.625, 0.75], 0.5),
+        ([0.5, 0.0], 1.0),
+        ([0.375, 0.375], 0.375),
+    ] {
+        let v = Viewport {
+            znear,
+            zfar,
+            ..viewport(0.0, 0.0, 8.0, 8.0)
+        };
+        let depths = |open_gl| {
+            let v = vk_viewport(&v, open_gl);
+            [v.min_depth, v.max_depth]
+        };
+        assert_eq!(depths(true), [least, zfar as f32]);
+        assert_eq!(depths(false), [znear, zfar].map(|d| d as f32));
+    }
     // Fractional edges widen to whole pixels, cut to the area; no extent covers nothing.
     assert_eq!(
         viewport_pixels(&viewport(0.5, 1.25, 3.0, 2.5), [8, 8]),

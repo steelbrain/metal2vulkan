@@ -462,6 +462,8 @@ pub(crate) mod on_device {
         RestartIndex,
         /// `VK_EXT_primitive_topology_list_restart`: an encoder refuses an index that lists restart at.
         ListRestart,
+        /// `VK_EXT_depth_clip_control`: a pass in OpenGL mode is refused.
+        DepthClipControl,
         /// `wideLines`: every line draws 1 pixel wide.
         WideLines,
         /// `fillModeNonSolid`: the triangle fill mode `Lines` is refused, and the one of raw value
@@ -486,6 +488,7 @@ pub(crate) mod on_device {
                 Without::WideLines | Without::NonSolid => &[],
                 Without::RestartIndex => crate::floor::RESTART_INDEX_EXTENSIONS,
                 Without::ListRestart => crate::floor::LIST_RESTART_EXTENSIONS,
+                Without::DepthClipControl => crate::floor::DEPTH_CLIP_CONTROL_EXTENSIONS,
             }
         }
 
@@ -518,6 +521,7 @@ pub(crate) mod on_device {
                 Without::GeneratedCommands => ", without generated commands",
                 Without::RestartIndex => ", without a restart index",
                 Without::ListRestart => ", without a restart in lists",
+                Without::DepthClipControl => ", without a depth clip control",
                 Without::WideLines => ", without wide lines",
                 Without::NonSolid => ", without fill modes",
                 Without::ProvokingVertex => ", without the last provoking vertex",

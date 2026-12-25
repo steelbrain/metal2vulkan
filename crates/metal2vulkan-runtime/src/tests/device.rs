@@ -718,6 +718,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().capabilities.primitive_restart_in_lists {
             expected.extend(floor::LIST_RESTART_EXTENSIONS);
         }
+        // The depth clip control's, likewise.
+        if device.core().capabilities.depth_clip_control {
+            expected.extend(floor::DEPTH_CLIP_CONTROL_EXTENSIONS);
+        }
         // Unified image layouts', where the device reports its feature.
         if unified {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);

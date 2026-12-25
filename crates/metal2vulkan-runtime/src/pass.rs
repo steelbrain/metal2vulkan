@@ -455,6 +455,27 @@ pub struct RenderPassDescriptor {
     /// device does not offer, or in a pass with a depth attachment. A draw whose fragment function interpolates at a sample in such a
     /// pass is not built either ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).
     pub sample_positions: Vec<crate::SamplePosition>,
+    /// `openGLModeEnabled`, Apple SPI, `false` by default: the pass clips and maps clip space's z as
+    /// OpenGL does, whatever its pipeline states' own flag. With `n` and `f` a viewport's `znear`
+    /// and `zfar`, the `Clip` depth clip mode keeps `-w <= z <= w`, and the depth is
+    /// `n + z / w * (f - n)`, so `z / w` of -1 comes to `2n - f`; the `Clamp` mode clips nothing
+    /// and clamps the depth to `[2n - f, f]` (an Apple M3 Max, macOS 27.0.1: the conformance case
+    /// `open-gl-pass-depth`). OpenGL's range of `[0, 1]` is the viewport `0.5` to `1`. Drawn
+    /// through `VK_EXT_depth_clip_control`'s `negativeOneToOne` with viewports of depths `2n - f`
+    /// to `f`.
+    ///
+    /// A `VkPipeline` holds the mode, and a state's creation makes the one of its own flag
+    /// (`PrivateRenderState::open_gl_mode_enabled`): the first draw of a state in a pass of the
+    /// other mode makes another. Metal's mode also restarts the pass's indexed lists, which the
+    /// encoder is told of apart
+    /// ([`PrimitiveRestart::AllOnesInLists`](crate::PrimitiveRestart::AllOnesInLists)).
+    ///
+    /// Where `2n - f` lies outside `[0, 1]` and the draw's depth shows, in a depth attachment or a
+    /// fragment function that may read `[[position]]`'s z or w, the draw goes as in a pass without
+    /// the mode, clipped at `z = 0` (Known gaps of render encoders in the README). Refused
+    /// ([`RenderPassKind::OpenGlMode`]) on a device that does not answer
+    /// [`Device::supports_open_gl_depth_mode`](crate::Device::supports_open_gl_depth_mode).
+    pub open_gl_mode_enabled: bool,
 }
 
 impl RenderPassDescriptor {
@@ -1098,6 +1119,8 @@ pub(crate) struct Pass {
     /// The positions its descriptor sets, as set, which a fragment function that calls
     /// `get_sample_position()` reads (`crate::positions::words`): empty for the defaults.
     pub(crate) set_positions: Vec<crate::SamplePosition>,
+    /// The pass is in OpenGL mode ([`RenderPassDescriptor::open_gl_mode_enabled`]).
+    pub(crate) open_gl: bool,
     /// On a device without the attachment feedback loop, the render pass objects, framebuffer and
     /// clear values its begins name (`crate::render_pass`), which the encoder sets as it begins
     /// the pass; `None` on a device with the loop, where the pass is a dynamic
@@ -1135,6 +1158,7 @@ impl Default for Pass {
             boxes_draws: false,
             positions: None,
             set_positions: Vec::new(),
+            open_gl: false,
             still: 0,
             objects: None,
             stands_in: false,
@@ -1187,8 +1211,8 @@ impl Pass {
 
     /// Whether the pass `d` describes goes on in a rendering of this one, which stored each
     /// attachment ([`left_open`](Self::left_open)): it has the same attachments, each at the same
-    /// level and slice, loads each or does not care for it, renders the same area and layers, and
-    /// resolves nothing.
+    /// level and slice, loads each or does not care for it, renders the same area and layers in
+    /// the same OpenGL mode, and resolves nothing.
     pub(crate) fn goes_on(&self, d: &RenderPassDescriptor) -> bool {
         let layers = d.render_target_array_length.max(1);
         let same = |texture: &Option<Texture>, t: Option<&Target>, [level, slice]: [u32; 2]| match (
@@ -1215,6 +1239,7 @@ impl Pass {
             && [d.render_target_width, d.render_target_height] == self.size
             && d.visibility_result_buffer.is_none()
             && d.sample_positions.is_empty()
+            && d.open_gl_mode_enabled == self.open_gl
             && (d.color_attachments.iter().enumerate()).all(|(at, c)| {
                 let target = self.colors.get(at).and_then(Option::as_ref);
                 same(&c.texture, target, [c.level, c.slice])
@@ -2068,6 +2093,10 @@ impl Pass {
             self.depth.is_some(),
         )?;
         self.set_positions.clone_from(&d.sample_positions);
+        self.open_gl = d.open_gl_mode_enabled;
+        if self.open_gl && !core.capabilities.depth_clip_control {
+            return Err(gap(RenderPassKind::OpenGlMode));
+        }
         self.input_layouts(core.capabilities.feedback_loop);
         self.clears_apart = self.depth.as_ref().is_some_and(|t| {
             // SAFETY: a depth attachment's clear value is its depth and stencil, set above.

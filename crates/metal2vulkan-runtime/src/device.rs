@@ -1281,6 +1281,19 @@ impl Device {
         self.shared.core.capabilities.primitive_restart_in_lists
     }
 
+    /// No Metal counterpart: whether the device takes a render pass in OpenGL mode, Apple's
+    /// `openGLModeEnabled` SPI of the pass descriptor
+    /// ([`RenderPassDescriptor::open_gl_mode_enabled`](crate::RenderPassDescriptor::open_gl_mode_enabled)).
+    /// True where the device lists `VK_EXT_depth_clip_control` and reports its feature
+    /// `depthClipControl`; false elsewhere, where such a pass is refused.
+    ///
+    /// It answers for the depth clip volume alone:
+    /// [`supports_primitive_restart_in_lists`](Self::supports_primitive_restart_in_lists) answers
+    /// for the lists that restart in such a pass.
+    pub fn supports_open_gl_depth_mode(&self) -> bool {
+        self.shared.core.capabilities.depth_clip_control
+    }
+
     /// `programmableSamplePositionsSupported`: whether a render pass rasterizes at the sample
     /// positions its descriptor sets
     /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)).

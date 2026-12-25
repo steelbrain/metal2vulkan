@@ -9,9 +9,14 @@
 //! function, and refuses it without the mode as Metal does ("RasterizationEnabled is true but the
 //! vertex shader's return type is void"; `DescriptorError::RasterizedVoidVertex`).
 //!
+//! A render pass in the mode (`RenderPassDescriptor::open_gl_mode_enabled`) clips clip space's z at
+//! `-w`, whatever its pipeline states' own flag, which says which `VkPipeline` a state's creation
+//! makes: a state drawn in passes of its own mode makes one, and one more at its first draw in a
+//! pass of the other. A device without `VK_EXT_depth_clip_control` refuses the pass.
+//!
 //! Device tests, under a device cfg on every device of the cfg's kind. The functions are those of
-//! the owned fixture `validation/fixtures/public/examples/icb_linked_arguments.ll`; `llvm-as`
-//! assembles them.
+//! the owned fixtures `validation/fixtures/public/examples/icb_linked_arguments.ll` and
+//! `engine/depth_past_range.ll`; `llvm-as` assembles them.
 //!
 //! Not ported from the earlier runtime's tests of this state, for want of the part each tested:
 //! - `only_a_draw_of_points_announces_the_device_s_point_size`: the runtime announces no notice
@@ -29,16 +34,16 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{library, put, read, stage, state, target, Buffers, SIDE};
     use crate::{
-        Buffer, ClearColor, ColorAttachmentDescriptor, Device, Error, IndexClass, Library,
-        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ClearColor, ColorAttachmentDescriptor, Device, Error, Gap, IndexClass, Library,
+        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPassKind,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::error::DescriptorError;
-    use metal2vulkan_devtools::fixtures_dir;
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     /// The texel `tint` holds at (1, 0), which the depth-writing fragment function writes as its
     /// depth.
@@ -182,6 +187,113 @@ mod on_device {
         each_device(|name, _, device| {
             refuses_the_void_vertex_function(name, &device, &library);
             println!("{name}: a rasterizing void vertex function refused without OpenGL mode");
+        });
+    }
+
+    /// The clip-space depths of the columns, over a `w` of 1.
+    const DEPTHS: [f32; SIDE as usize] = [-1.25, -1.0, -0.5, -0.25, 0.0, 0.5, 1.0, 1.25];
+
+    /// The `[[position]].z` of a triangle at each of [`DEPTHS`], a column each, drawn by `state`
+    /// through a viewport of depths 0.5 to 1 into a pass with a depth attachment, in OpenGL mode
+    /// where `gl`; -9 where it drew nothing.
+    fn columns(
+        name: &str,
+        device: &Device,
+        state: &RenderPipelineState,
+        gl: bool,
+    ) -> Result<Vec<f32>, Error> {
+        let color = target(device, PixelFormat::R32Float, TextureUsage::RENDER_TARGET);
+        let depth = target(
+            device,
+            PixelFormat::Depth32Float,
+            TextureUsage::RENDER_TARGET,
+        );
+        let mut pass = RenderPassDescriptor::default();
+        pass.color_attachments[0].texture = Some(color.clone());
+        pass.color_attachments[0].load_action = LoadAction::Clear;
+        pass.color_attachments[0].clear_color = ClearColor::new(-9.0, 0.0, 0.0, 0.0);
+        pass.depth_attachment.texture = Some(depth);
+        pass.depth_attachment.load_action = LoadAction::Clear;
+        pass.open_gl_mode_enabled = gl;
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.render_command_encoder(&pass)?;
+        encoder.set_render_pipeline_state(state)?;
+        encoder.set_viewport(Viewport {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: f64::from(SIDE),
+            height: f64::from(SIDE),
+            znear: 0.5,
+            zfar: 1.0,
+        })?;
+        for (x, z) in (0..).zip(DEPTHS) {
+            encoder.set_scissor_rect(ScissorRect {
+                x,
+                y: 0,
+                width: 1,
+                height: SIDE.into(),
+            });
+            encoder.set_vertex_bytes(&z.to_le_bytes(), 0)?;
+            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)?;
+        }
+        encoder.end_encoding();
+        ran(name, &command_buffer);
+        let row = read(&color, 4);
+        Ok((row[..4 * DEPTHS.len()].as_chunks::<4>().0.iter())
+            .map(|texel| f32::from_le_bytes(*texel))
+            .collect())
+    }
+
+    /// A pass in the mode draws `-w <= z <= w` and one that is not `0 <= z <= w`, by a state with
+    /// the flag and by one without it. A state's creation makes the `VkPipeline` of its own flag's
+    /// pass, and the first draw in a pass of the other mode as many again; no later draw makes one.
+    /// Without the extension the pass is refused, and a state with the flag draws in other passes
+    /// through the one `VkPipeline` its creation made.
+    #[test]
+    fn a_pass_in_opengl_mode_clips_at_minus_w_through_the_pipeline_its_state_was_made_with() {
+        let library = library(&engine_dir().join("depth_past_range.ll"));
+        let nothing = -9.0;
+        let open_gl = [nothing, 0.0, 0.25, 0.375, 0.5, 0.75, 1.0, nothing];
+        let plain = [nothing, nothing, nothing, nothing, 0.5, 0.75, 1.0, nothing];
+        each_device_and_without(Without::DepthClipControl, |name, _, device| {
+            let takes = device.supports_open_gl_depth_mode();
+            assert_eq!(takes, device.core().capabilities.depth_clip_control);
+            let counters = device.counters();
+            let made = || counters.metrics().pipelines_created;
+            for flag in [true, false] {
+                let mut d = descriptor(&library, ("dpr_cover", Some("dpr_position")), flag);
+                d.color_attachments[0] =
+                    Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float));
+                d.depth_format = Some(PixelFormat::Depth32Float);
+                let before = made();
+                let state = state(name, &device, &d);
+                let own = made() - before;
+                assert!(own > 0, "{name}: the state's creation");
+                // Its own mode's pass, the other's, and each again.
+                for (gl, makes) in [(flag, 0), (!flag, own), (flag, 0), (!flag, 0)] {
+                    let before = made();
+                    let drawn = columns(name, &device, &state, gl);
+                    let what = format!("{name}: a state's flag {flag}, a pass's {gl}");
+                    if gl && !takes {
+                        let refused = Error::Unsupported(Gap::RenderPass {
+                            kind: RenderPassKind::OpenGlMode,
+                        });
+                        let drawn = drawn.map_err(|error| error.to_string());
+                        assert_eq!(drawn, Err(refused.to_string()), "{what}");
+                        continue;
+                    }
+                    let drawn = drawn.unwrap_or_else(|error| panic!("{what}: {error}"));
+                    assert_eq!(drawn, if gl { open_gl } else { plain }, "{what}");
+                    let makes = if takes { makes } else { 0 };
+                    assert_eq!(
+                        made() - before,
+                        makes,
+                        "{what}: pipelines made at its draws"
+                    );
+                }
+                println!("{name}: a state's flag {flag}: {own} pipelines at its creation");
+            }
         });
     }
 
