@@ -40,8 +40,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 9 |
 | of those exercised, no case reaching it loosens anything | 406 |
 | of those exercised, a case reaching it loosens some site | 311 |
-| case modules | 318 |
-| committed recordings | 2307 |
+| case modules | 319 |
+| committed recordings | 2316 |
 | of those, our side answers nothing of the case on any venue | 144 |
 | distinct SDK items the Metal leg reaches, of any status | 980 |
 | of those, reached only where this cannot name the family | 0 |
@@ -383,13 +383,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 318 |
-| committed recordings | 2307 |
+| case modules | 319 |
+| committed recordings | 2316 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1763 |
-| cases whose Metal answer is `metal_run` | 2193 |
+| cases running a committed shader fixture | 1772 |
+| cases whose Metal answer is `metal_run` | 2202 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 29 |
@@ -405,7 +405,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 2841 |
 | distinct selectors the leg sends | 835 |
 | of those, resolved to an item of the coverage map | 783 |
-| oracles the recordings name | `apple-m3-max` ×2307 |
+| oracles the recordings name | `apple-m3-max` ×2316 |
 
 ## By family
 
@@ -465,6 +465,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `denormal_word_fetches` | 1 | 1 | 0 | every field | 45 |
 | `depth_clear_codes` | 1 | 1 | 0 | every field | 68 |
 | `depth_colour_reads` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 62 |
+| `depth_hand_overs` | 9 | 9 | 0 | every field | 0 |
 | `depth_past_range` | 2 | 2 | 0 | every field | 147 |
 | `depth_qualifiers` | 2 | 2 | 0 | every field | 146 |
 | `depth_resolve_pairs` | 2 | 2 | 0 | every field | 144 |

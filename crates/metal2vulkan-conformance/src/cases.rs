@@ -87,6 +87,7 @@ pub mod debug_info_library;
 pub mod denormal_word_fetches;
 pub mod depth_clear_codes;
 pub mod depth_colour_reads;
+pub mod depth_hand_overs;
 pub mod depth_past_range;
 pub mod depth_qualifiers;
 pub mod depth_resolve_pairs;
@@ -596,6 +597,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(surface_composites::all()),
         boxed(texture_regions::all()),
         boxed(frame_rounds::all()),
+        boxed(depth_hand_overs::all()),
         boxed(frame_steps::all()),
         boxed(frame_targets::all()),
         boxed(pipeline_reflection::all()),
