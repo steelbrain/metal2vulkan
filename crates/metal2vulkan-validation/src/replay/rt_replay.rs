@@ -3211,6 +3211,77 @@ fn a_copy_of_whole_surfaces_plays_as_region_copies() {
     matched(&report);
 }
 
+/// Command buffer 7 of one blit encoder: buffer 5's 64 bytes into the 4 by 4 texture 3 and back
+/// into buffer 6, both copies by the selector that ends in `options:`, the second's `option`.
+fn copies_with_options(w: &mut StreamWriter<File>, option: u64) -> Written {
+    opened(w)?;
+    target(w, 3, 70, 1)?;
+    let bytes: Vec<u8> = (0..64u8).map(|i| i * 3 + 1).collect();
+    buffer_of(w, 5, &bytes)?;
+    buffer_of(w, 6, &[0; 64])?;
+    w.call("commandBuffer", 2, 7, &[], &[])?;
+    w.call("blitCommandEncoder", 7, 8, &[], &[])?;
+    let origin = || uints(&[("x", 0), ("y", 0), ("z", 0)]);
+    let extent = || uints(&[("width", 4), ("height", 4), ("depth", 1)]);
+    let upload = [
+        Value::Object(5),
+        Value::Uint(0),
+        Value::Uint(16),
+        Value::Uint(64),
+        extent(),
+        Value::Object(3),
+        Value::Uint(0),
+        Value::Uint(0),
+        origin(),
+        Value::Uint(0),
+    ];
+    let selector = "copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:\
+                    toTexture:destinationSlice:destinationLevel:destinationOrigin:options:";
+    w.call(selector, 8, 0, &upload, &[])?;
+    let read = [
+        Value::Object(3),
+        Value::Uint(0),
+        Value::Uint(0),
+        origin(),
+        extent(),
+        Value::Object(6),
+        Value::Uint(0),
+        Value::Uint(16),
+        Value::Uint(64),
+        Value::Uint(option),
+    ];
+    let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
+                    destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:";
+    w.call(selector, 8, 0, &read, &[])?;
+    finished(w, 8, 7)?;
+    checked(w, 6, &bytes)
+}
+
+/// Copies from a buffer to a texture and back that name `MTLBlitOptionNone` play as those without
+/// an option.
+#[test]
+fn copies_that_name_no_blit_option_play() {
+    let dir = ScratchDir::new("rt-replay-blit-options").unwrap();
+    let path = written(&dir, |w| copies_with_options(w, 0));
+    let (report, _) = play("blit-options", &path);
+    none_skipped(&report);
+    matched(&report);
+}
+
+/// A copy to a buffer that names `MTLBlitOptionDepthFromDepthStencil` ends the play with its
+/// refusal: the player plays no blit option.
+#[test]
+fn a_copy_with_a_blit_option_is_refused() {
+    let dir = ScratchDir::new("rt-replay-blit-option").unwrap();
+    let path = written(&dir, |w| copies_with_options(w, 1));
+    let cache = ScratchCache::new().unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+    let mut reader = StreamReader::open(&[path], None).unwrap();
+    let (_, ended) = Player::new(&mut backend).play(&mut reader);
+    let refused = matches!(&ended, Err(PlayError::Refused { why, .. }) if why == "a blit option");
+    assert!(refused, "{:?}", ended.err());
+}
+
 /// A Private buffer, which has no CPU mapping, reads back through a copy into a Shared buffer of
 /// the play's own: a blit's fill of it reads as the fill's bytes.
 #[test]

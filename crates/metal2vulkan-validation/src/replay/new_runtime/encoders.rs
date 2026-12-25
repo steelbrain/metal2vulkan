@@ -70,6 +70,15 @@ fn texture_place(call: &Call, at: usize) -> Result<rt::TexturePlace, PlayError> 
     })
 }
 
+/// Whether a copy between a buffer and a texture, whose tenth argument is its `MTLBlitOption`
+/// where its selector has one, asks for `MTLBlitOptionNone`, the one option the player plays.
+fn no_option(call: &Call) -> Result<(), PlayError> {
+    match call.args.get(9).is_some() && uint(call, 9)? != 0 {
+        true => Err(refuse(call, "a blit option")),
+        false => Ok(()),
+    }
+}
+
 /// `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:
 /// sliceCount:levelCount:` as the runtime's region copies: for each of `levels` levels and
 /// `slices` slices from `from`'s `[slice, level]` and `to`'s, one copy of the source level's whole
@@ -550,20 +559,21 @@ impl NewRuntime {
                     self.buffer_of(call, Self::id(call, 0)?)?,
                     self.texture_of(call, Self::id(call, 5)?)?,
                 );
-                if call.args.get(9).is_some() && uint(call, 9)? != 0 {
-                    return Err(refuse(call, "a blit option"));
-                }
+                no_option(call)?;
                 let (layout, region) = (buffer_layout(call, 1)?, size(call, arg(call, 4)?)?);
                 let place = texture_place(call, 6)?;
                 self.blit(id)
                     .copy_from_buffer(&from, layout, region, &to, place)
             }
             "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
-             destinationOffset:destinationBytesPerRow:destinationBytesPerImage:" => {
+             destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"
+            | "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
+             destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:" => {
                 let (from, to) = (
                     self.texture_of(call, Self::id(call, 0)?)?,
                     self.buffer_of(call, Self::id(call, 5)?)?,
                 );
+                no_option(call)?;
                 let (place, region) = (texture_place(call, 1)?, size(call, arg(call, 4)?)?);
                 let layout = buffer_layout(call, 6)?;
                 self.blit(id)
