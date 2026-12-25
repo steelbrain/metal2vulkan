@@ -82,6 +82,7 @@ pub mod compute_pipeline_descriptors;
 pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod consumers_calls;
+pub mod copy_offsets;
 pub mod copy_out_strides;
 pub mod debug_info_library;
 pub mod denormal_word_fetches;
@@ -424,6 +425,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(format_copies::all()),
         boxed([depth_stencil_copies::DepthStencilCopies]),
         boxed([copy_out_strides::CopyOutStrides]),
+        boxed([copy_offsets::CopiesAtOddOffsets]),
         boxed(nearest_positions::all()),
         boxed(wide_points::all()),
         boxed(primitive_places::all()),
