@@ -390,6 +390,7 @@ pub mod tile_pipeline_reflection;
 pub mod tile_threadgroups;
 pub mod tiled_textures;
 pub mod topology_classes;
+pub mod translated_frames;
 pub mod triangle_layers;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
@@ -723,6 +724,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(mesh_frames::all()),
         boxed(patch_frames::all()),
         boxed(streamed_textures::all()),
+        boxed(translated_frames::all()),
         boxed(drawn_shapes::all()),
         boxed(frame_queues::all()),
         boxed(frame_rounds::all()),
