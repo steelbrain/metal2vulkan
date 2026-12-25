@@ -5733,6 +5733,17 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Single tables of 4 KiB and more spread from 0.54 to 1.13 on the Iris Xe. Known gap: below 4 KiB
   the table stays in the module, where the RTX 2080 reads it 4 to 7 times slower than the
   pipeline's, since the Iris Xe is 26 to 27% slower with the pipeline's at 1 KiB.
+
+  Each such table in the module ends on a 16-byte boundary, its last element again up to it, at most
+  15 bytes. NVIDIA's compiler (615.71.09, an RTX 5080 Laptop GPU) lays a module's constant arrays
+  end to end and fetches four words side by side from 16-byte boundaries alone, so that behind a
+  table of 165 words a kernel read each row of four one word low. An RTX 3090 reads them right, on
+  that driver and on 620.85.02. Three words more on a table of 165 cost a kernel nothing that shows,
+  a million threads that each read it 64 times, every read at an index the one before gave: as the
+  mean of 48 pipelines a side, GPU time with them against without is 1.00 on the RTX 5080, 1.00 on
+  the RX 7900 XTX and 1.01 on the Iris Xe, and 1.00, 1.00 and 0.98 where each read also takes a row
+  of four words from a second table. On the Iris Xe the 48 pipelines of either side run from 12 to
+  24 ms, by where the driver puts the table.
 - `use_heap` is `useHeap:`, for the block a heap's memory is: the command buffer keeps the block
   until it retires, as it keeps a used buffer's block, so a heap given back while the work runs
   stays valid under it. It declares no access (Metal states no retention for it; keeping is the

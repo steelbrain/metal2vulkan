@@ -12,6 +12,8 @@
 //!   holds a constant of that size.
 //! - Below it nothing is pushed: the table is the module's `Private` variable, or where it is
 //!   read through another type the module's words.
+//!   A variable ends on a 16-byte boundary, its table's last element again up to it, so the next
+//!   one starts on one.
 //! - A pointer that walks a table (`*w++`, a run-time count) and a pointer a `switch` takes to one
 //!   of three tables read what Metal's do, on small tables and on large ones.
 //!
@@ -26,7 +28,9 @@ use crate::lower::select::Plan;
 use crate::memory::blob::PIPELINE_BYTES;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile_kept, link_and_validate, profile};
+use crate::pipeline::testing::{
+    compile_kept, engine_dir, link_and_validate, llvm_assemble, profile,
+};
 use crate::spirv::ids::TypeId;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{GlobalVar, StorageClass, Type, TypedModule};
@@ -119,6 +123,17 @@ fn output_beside(
     (threads, input): (u32, &[u32]),
     other: Option<Buffer>,
 ) -> Vec<u32> {
+    output_of(plan, m, (threads, 1), input, other)
+}
+
+/// [`output_beside`] of a kernel whose threads each write `a_thread` words.
+fn output_of(
+    plan: &Plan,
+    m: &TypedModule,
+    (threads, a_thread): (u32, u32),
+    input: &[u32],
+    other: Option<Buffer>,
+) -> Vec<u32> {
     let buffer = |index: u32, bytes: Vec<u8>| Buffer {
         slot: Some(ResourceSlot {
             stage: Stage::Kernel,
@@ -129,7 +144,7 @@ fn output_beside(
         bytes,
     };
     let mut buffers = vec![
-        buffer(0, vec![0xEE; 4 * threads as usize]),
+        buffer(0, vec![0xEE; (4 * threads * a_thread) as usize]),
         buffer(1, input.iter().flat_map(|w| w.to_le_bytes()).collect()),
     ];
     buffers.extend(other);
@@ -152,8 +167,13 @@ fn pushed(plan: &Plan) -> bool {
     (plan.push.fields.iter()).any(|f| f.field == PushField::ConstantDataAddress)
 }
 
-/// The bytes of the constants `m` holds itself: its `Private` variables with an initializer.
+/// The bytes of the constants `m` holds itself.
 fn held(m: &TypedModule) -> u64 {
+    tables(m).iter().sum()
+}
+
+/// The bytes of each constant `m` holds itself: its `Private` variables with an initializer.
+fn tables(m: &TypedModule) -> Vec<u64> {
     fn bytes(m: &TypedModule, ty: TypeId) -> u64 {
         match m.types().get(ty).expect("a type") {
             Type::Bool => 1,
@@ -170,7 +190,7 @@ fn held(m: &TypedModule) -> u64 {
     let constants = |g: &&GlobalVar| g.class == StorageClass::Private && g.init.is_some();
     (m.globals().iter().filter(constants))
         .map(|g| bytes(m, g.pointee))
-        .sum()
+        .collect()
 }
 
 /// A table of 4 KiB or more compiles in every stage, 4, 17, 32 and 212 KiB of it, with no note, and
@@ -216,8 +236,8 @@ fn a_table_of_4_kib_reads_its_elements_at_the_pushed_address() {
     }
 }
 
-/// Below 4 KiB a table is the module's variable, 4,092 bytes of it, and read as bytes the module's
-/// words, 4,080 bytes, a multiple of 16; both count as the thread's.
+/// Below 4 KiB a table is the module's variable, 4,092 bytes in one of 4,096, and read as bytes the
+/// module's words, 4,080 bytes, a multiple of 16; both count as the thread's.
 #[test]
 fn a_table_below_4_kib_is_the_modules() {
     let bytes = "  %q = getelementptr inbounds i8, ptr addrspace(2) @table, i32 %t
@@ -230,17 +250,54 @@ fn a_table_below_4_kib_is_the_modules() {
     let (words, bytes) = (look(1023), assemble(&kernel("bytes", 1, bytes, &decls)));
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
-        for (bc, entry, held_bytes, blob) in
-            [(&words, "look", 4092, false), (&bytes, "bytes", 4080, true)]
-        {
+        for (bc, entry, table_bytes, held_bytes, blob) in [
+            (&words, "look", 4092, 4096, false),
+            (&bytes, "bytes", 4080, 4080, true),
+        ] {
             let (a, plan, m) =
                 compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             assert!(!pushed(&plan), "{stem} {entry}");
             assert_eq!(held(&m), held_bytes, "{stem} {entry}");
             assert_eq!(a.constant_data, None, "{stem} {entry}");
-            assert_eq!(plan.private_bytes, held_bytes, "{stem} {entry}");
+            assert_eq!(plan.private_bytes, table_bytes, "{stem} {entry}");
             let module = plan.families.access.blob.as_ref().map(|b| b.device);
             assert_eq!(module, blob.then_some(false), "{stem} {entry}");
+        }
+    }
+}
+
+/// The fixture's tables of 165 words, of 7 bytes, of 36 words and of 18 `float2`s each end on a
+/// 16-byte boundary: NVIDIA's compiler lays them end to end and fetches a row of four words from
+/// such a boundary alone (`memory::alloca::declare_table`). On the CPU interpreter each row reads its
+/// words.
+#[test]
+fn each_table_of_a_module_ends_on_a_16_byte_boundary() {
+    let bc = llvm_assemble(&engine_dir().join("table_rows.ll"));
+    let entries = ["table_rows_165", "table_rows_bytes", "table_pairs_165"];
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        for entry in entries {
+            let what = format!("{stem} {entry}");
+            let (a, plan, m) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let tables = tables(&m);
+            assert_eq!(tables.len(), 2, "{what}: {tables:?}");
+            assert!(tables.iter().all(|t| t % 16 == 0), "{what}: {tables:?}");
+            let rows = output_of(&plan, &m, (9, 5), &[8, 7, 6, 5, 4, 3, 2, 1, 0], None);
+            let last = |n: u32, j: u32| match entry {
+                "table_rows_165" => 0xb000_0000 + 4 * n + j,
+                "table_rows_bytes" => 0xe000_0000 + 4 * n + j,
+                _ => ((4 * n + j) as f32 / 2.0).to_bits(),
+            };
+            for (i, row) in rows.as_chunks::<5>().0.iter().enumerate() {
+                let n = 8 - i as u32;
+                assert_eq!(
+                    row[..4],
+                    [0, 1, 2, 3].map(|j| last(n, j)),
+                    "{what}: row {n}"
+                );
+            }
         }
     }
 }

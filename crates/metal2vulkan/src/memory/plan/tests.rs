@@ -1046,7 +1046,7 @@ fn a_typed_shape_and_its_initializer_are_built_once_per_type() {
     assert_eq!(types.len(), 41);
     assert_eq!(types.last(), Some(&root));
     assert_eq!(mb.types().len(), 41);
-    alloca::declare_init(&mut mb, &shape, &types, &init).expect("constant");
+    alloca::declare_parts(&mut mb, &shape, &types, &init).expect("constant");
     assert_eq!(mb.consts().len(), 41);
 
     let mut m = meter();

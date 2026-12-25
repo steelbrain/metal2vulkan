@@ -121,6 +121,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   descriptor. The constant blob (the program-scope constants whose address merges, escapes or is
   compared, or that are read through another type than their own) is the module's own there: a
   `Private` array of its words, zero-padded to 16 bytes, which every load is checked against. A
+  program-scope array read through its own type alone is a `Private` array of its elements, its last
+  element again up to 16 bytes, since NVIDIA's compiler lays such arrays end to end and fetches four
+  words side by side from 16-byte boundaries alone (615.71.09, an RTX 5080 Laptop GPU). A
   function's constants of 4 KiB or more together are the pipeline's instead, in every stage:
   the blob, with each of them in it, is `StageModule::constant_data`, whose bytes the consumer keeps
   in memory nothing writes for as long as the pipeline runs, and whose address it pushes

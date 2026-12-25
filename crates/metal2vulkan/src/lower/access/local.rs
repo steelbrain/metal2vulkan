@@ -1251,6 +1251,13 @@ pub fn param_value(
 /// where the plan's threadgroup memory is `zeroed`.
 fn declare_typed(mb: &mut ModuleBuilder, o: &TypedObject, zeroed: bool) -> BResult<GlobalId> {
     let (elem, types) = alloca::spirv_types(mb, &o.ty)?;
+    let (elem, table) = match &o.init {
+        Some(i) => {
+            let (ty, init) = alloca::declare_table(mb, &o.ty, &types, i)?;
+            (ty, Some(init))
+        }
+        None => (elem, None),
+    };
     let u32_ = mb.uint_ty(32)?;
     let len = mb.scalar_const(u32_, u64::from(o.count))?;
     let ty = mb.ty(SType::Array {
@@ -1258,9 +1265,8 @@ fn declare_typed(mb: &mut ModuleBuilder, o: &TypedObject, zeroed: bool) -> BResu
         len,
         stride: None,
     })?;
-    let init = match &o.init {
-        Some(i) => {
-            let one = alloca::declare_init(mb, &o.ty, &types, i)?;
+    let init = match table {
+        Some(one) => {
             let parts = vec![one; o.count as usize];
             Some(mb.constant(Constant::Composite {
                 ty,
