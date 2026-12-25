@@ -1,5 +1,5 @@
-//! Probes of what a handler that does not return holds back, and of the order a queue's handlers
-//! run in.
+//! Probes of what a handler that does not return holds back, of the order a queue's handlers run in,
+//! and of the calls a program makes inside one.
 //!
 //! As [`crate::api_probes`], whose [`Facts`] they answer in: each side writes the program out, and
 //! the two sides state the same names. Every command buffer is one fill of 64 bytes, and every
@@ -7,10 +7,11 @@
 //! over, so no thread of either side stays held.
 
 use crate::api_probes::Facts;
+use crate::case::Answer;
 use crate::event_orders::Status;
 use crate::transcript::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The probes, one a case.
@@ -21,6 +22,18 @@ pub enum HandlerProbe {
     Behind(Kind),
     /// The order the handlers of one queue's command buffers run in, and how many at once.
     InOrder,
+    /// What each of [`CALLS`] answers inside a handler or a listener's block.
+    CallsIn(Caller),
+}
+
+/// Where [`HandlerProbe::CallsIn`] makes its calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// A handler of a command buffer of the probe's first queue.
+    Handler(Kind),
+    /// The block of a shared event's listener, at a value a command buffer of the first queue
+    /// signals.
+    Listener,
 }
 
 /// A handler's kind.
@@ -55,6 +68,93 @@ pub const BESIDE: [&str; 2] = [
     "other-queue/scheduled-handler",
     "other-queue/completed-handler",
 ];
+
+/// The calls of [`HandlerProbe::CallsIn`], in the order they are made, each with what it answers.
+pub const CALLS: [&str; 9] = [
+    // A command buffer of the same queue made, encoded and committed.
+    "this-queue/committed",
+    // One of another queue.
+    "other-queue/committed",
+    // `waitUntilSignaledValue:timeoutMS:` for the value each of them signals.
+    "this-queue/signal-seen",
+    "other-queue/signal-seen",
+    // The other queue's: whether it reads scheduled after `waitUntilScheduled`, and what it reads
+    // after `waitUntilCompleted`.
+    "other-queue/scheduled-after-the-wait",
+    "other-queue/status-after-the-wait",
+    // `waitUntilSignaledValue:timeoutMS:` for a value nothing signals.
+    "wait-for-a-value-not-signalled",
+    // `replaceRegion:` of a Shared texture, then `getBytes:`.
+    "texture/holds-what-was-written",
+    // A Managed buffer made, written and named by `didModifyRange:`, which the other queue copies.
+    "managed-buffer/copied-as-written",
+];
+
+/// The byte each of the first two command buffers of [`CALLS`] fills its [`FILL`] bytes with, the
+/// bytes the texture and the Managed buffer hold, and the wait for a value nothing signals.
+pub const COMMITTED_INSIDE: [u8; 2] = [4, 5];
+pub const WRITTEN: [u8; FILL as usize] = {
+    let mut bytes = [0; FILL as usize];
+    let mut at = 0;
+    while at < bytes.len() {
+        bytes[at] = 3 * at as u8 + 7;
+        at += 1;
+    }
+    bytes
+};
+pub const NOT_SIGNALLED_FOR: Duration = Duration::from_millis(50);
+
+/// The side of the texture of [`CALLS`], in RGBA8 texels: [`WRITTEN`] is all of it.
+pub const TEXTURE_SIDE: u32 = 4;
+
+/// Where a handler says what its calls answered.
+pub struct Said(mpsc::Sender<(&'static str, Value)>);
+
+/// Where the probe's own thread hears it.
+pub struct Heard(mpsc::Receiver<(&'static str, Value)>);
+
+/// Both ends.
+pub fn said() -> (Said, Heard) {
+    let (sender, receiver) = mpsc::channel();
+    (Said(sender), Heard(receiver))
+}
+
+impl Said {
+    /// `call`, one of [`CALLS`], answered `answer`.
+    pub fn say(&self, call: &'static str, answer: Answer<Value>) {
+        let _ = self
+            .0
+            .send((call, answer.unwrap_or_else(|failure| failure.recorded())));
+    }
+}
+
+impl Heard {
+    /// What each of [`CALLS`] answered: one that said nothing before
+    /// [`COMPLETION`](crate::event_orders::COMPLETION) was over never returned.
+    pub fn facts(&self) -> Facts {
+        let until = Instant::now() + crate::event_orders::COMPLETION;
+        CALLS.iter().fold(Facts::new(), |facts, call| {
+            let left = until.saturating_duration_since(Instant::now());
+            let value = match self.0.recv_timeout(left) {
+                Ok((said, value)) if said == *call => value,
+                _ => Status::NeverSettled.value(),
+            };
+            facts.value(*call, value)
+        })
+    }
+}
+
+/// `facts`, with this queue's command buffer as it ended and whether both of the first two filled
+/// their bytes, the first `2 * FILL` of `held`.
+pub fn filled_inside(facts: Facts, own: Status, held: &[u8]) -> Facts {
+    let filled = held
+        .chunks(FILL as usize)
+        .zip(COMMITTED_INSIDE)
+        .all(|(held, byte)| held.iter().all(|held| *held == byte));
+    facts
+        .value("this-queue/status-at-the-end", own.value())
+        .truth("both-filled-their-bytes", filled)
+}
 
 /// The names handlers logged, in the order they ran, with how many were inside one at once.
 #[derive(Clone, Default)]
