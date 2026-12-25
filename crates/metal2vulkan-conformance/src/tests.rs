@@ -3823,8 +3823,13 @@ const ALIKE: [&[&str]; 2] = [
     &["780M", "RX 7900 XTX"],
 ];
 
+/// Each case that one card of a family of [`ALIKE`] answers as Metal and another of it does not, with
+/// that card. The RTX 5080 (NVIDIA 615.71.09) rounds the `half` of a 4:2:2 texel read at a slot, where
+/// the RTX 3090 (NVIDIA 620.85.02) does not, in the same modules: jobs 121654 and 121619.
+const AS_METAL: [(&str, &str); 1] = [("texture-routes-slots", "RTX 5080")];
+
 /// Each case of `rows` that names some cards of a family of [`ALIKE`] and not the others, with the
-/// cards it leaves out.
+/// cards it leaves out but for [`AS_METAL`]'s.
 fn cards_left_out(rows: &[crate::known_gaps::KnownGap]) -> Vec<String> {
     let mut left = Vec::new();
     for family in ALIKE {
@@ -3835,7 +3840,7 @@ fn cards_left_out(rows: &[crate::known_gaps::KnownGap]) -> Vec<String> {
         }
         for (case, cards) in cases {
             let missing: Vec<&str> = (family.iter().copied())
-                .filter(|card| !cards.contains(card))
+                .filter(|card| !cards.contains(card) && !AS_METAL.contains(&(case, *card)))
                 .collect();
             if !cards.is_empty() && !missing.is_empty() {
                 left.push(format!(
@@ -3851,7 +3856,7 @@ fn cards_left_out(rows: &[crate::known_gaps::KnownGap]) -> Vec<String> {
 /// A case that differs from Metal on one card of a family differs on every card of it, so a case
 /// with rows for some of them alone was not replayed on the others, whose next replay would name
 /// its sites as new gaps. The fix is that replay: on the cards left out, and their rows beside the
-/// ones here. Where a card does answer as Metal alone of its family, this test names the case as an
+/// ones here. Where a card does answer as Metal alone of its family, [`AS_METAL`] names the case as an
 /// exception, with the job that showed it.
 #[test]
 fn a_case_with_rows_for_one_card_has_rows_for_the_cards_like_it() {
@@ -3870,7 +3875,12 @@ fn a_case_with_rows_for_one_card_has_rows_for_the_cards_like_it() {
         ["a-case: no row for the RX 7900 XTX"]
     );
     assert!(cards_left_out(&rows(&["780M", "RX 7900 XTX", "*", "Iris(R) Xe"])).is_empty());
-    let left = cards_left_out(&crate::known_gaps::ledger().unwrap());
+    let ledger = crate::known_gaps::ledger().unwrap();
+    for (case, card) in AS_METAL {
+        let named = (ledger.iter()).any(|row| row.case == case && row.venue.contains(card));
+        assert!(!named, "{case}: the {card} has a row");
+    }
+    let left = cards_left_out(&ledger);
     assert!(
         left.is_empty(),
         "known-gaps-rt.tsv leaves out cards of a family it names; replay these there:\n{}",
