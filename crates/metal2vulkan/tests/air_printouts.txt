@@ -308,6 +308,7 @@ int24_products.ll 8b5419aec20b8872
 integer_channel_writes.ll 93f12a5aac66b95e
 integer_words.ll 062fa7c04bc721b2
 interleave_bits.ll 75a0cd64e800f650
+interpolant_run_time_offsets.ll 1138018dcf8fdfea
 intersection_table_entries.ll 3a72a53769da400c
 ipo_primitive_order.ll 462b7b4b101fc268
 ipr_reads.ll 8cdec48b9f82ec7b
@@ -466,6 +467,7 @@ primitive_restart.ll 22709abb4a7d6a1c
 primitive_sizes_and_positions.ll f011b62c54a2e44e
 private_reach_functions.ll b07d1da93e1f6d67
 private_reach_tiles.ll f20400041e81d904
+program_scope_resources.ll 4a2d0e750848f978
 psb_reads.ll 54369fee953f6656
 psc_sample_coverage.ll 5f728aad6ee09827
 pull_model_divergent.ll 0e7ea9c5dc1125f2
@@ -608,6 +610,7 @@ tgz_reads.ll b0af357344f462f9
 thread_pointer_bits.ll d5a6fd23db257fa8
 threadgroup_32k.ll aa8f051e915d15be
 threadgroup_integer_address.ll 391765207f5b6f83
+threadgroup_scan_full.ll f6e73780769aa98c
 tib_clamped_lod_mixed_filters.ll d98f22f904af3b09
 tib_imageblock_slices.ll a3de413b6d700cc8
 tiny_products_flush.ll c45b129b5b4e151a
