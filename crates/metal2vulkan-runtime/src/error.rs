@@ -2152,8 +2152,8 @@ pub enum Gap {
     ///
     /// Basis: ours (what `DrawKind` lists; `DividedBaseInstance` is the device's, which does not
     /// report `supportsNonZeroFirstInstance`, `PrimitiveRestartIndex` that of one without
-    /// `VK_EXT_primitive_restart_index`, and `PrimitiveRestartInLists` that of one without it or
-    /// without `VK_EXT_primitive_topology_list_restart`).
+    /// `VK_EXT_primitive_restart_index`, and `PrimitiveRestartInLists` that of one without
+    /// `VK_EXT_primitive_topology_list_restart`).
     Draw {
         /// What the draw asks for.
         kind: DrawKind,
@@ -2585,8 +2585,9 @@ pub enum DrawKind {
     /// No viewport or scissor rectangle, or more than Metal's 16 (`setViewports:count:`,
     /// `setScissorRects:count:`), which Metal's validation stops.
     Viewports,
-    /// An indexed strip that restarts at an index other than its type's all-ones one
-    /// (`setPrimitiveRestartEnabled:index:`,
+    /// An indexed strip, or a list under
+    /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists), that restarts at
+    /// an index other than its type's all-ones one (`setPrimitiveRestartEnabled:index:`,
     /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart))
     /// on a device without `VK_EXT_primitive_restart_index` or its feature.
     PrimitiveRestartIndex,
@@ -2595,7 +2596,7 @@ pub enum DrawKind {
     /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists),
     /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart)),
     /// on a device without `VK_EXT_primitive_topology_list_restart` or its feature
-    /// `primitiveTopologyListRestart`, or without a restart index of the program's own.
+    /// `primitiveTopologyListRestart`.
     PrimitiveRestartInLists,
     /// A draw through a viewport Vulkan's is not, which no twin of its state draws
     /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)): one of

@@ -1269,13 +1269,16 @@ impl Device {
     /// No Metal counterpart: whether an encoder's indexed lists restart too, as in a Metal render
     /// pass in OpenGL mode
     /// ([`PrimitiveRestart::AllOnesInLists`](crate::PrimitiveRestart::AllOnesInLists),
-    /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists)). True where
-    /// [`supports_primitive_restart_index`](Self::supports_primitive_restart_index) is and the
+    /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists)). True where the
     /// device lists `VK_EXT_primitive_topology_list_restart` and reports its feature
     /// `primitiveTopologyListRestart`; false elsewhere, where both values are refused.
+    ///
+    /// It answers for lists alone. The index of the second value is one of the program's own, as a
+    /// strip's is: other than the index type's all-ones one it is taken where
+    /// [`supports_primitive_restart_index`](Self::supports_primitive_restart_index) is true too, and
+    /// refused elsewhere.
     pub fn supports_primitive_restart_in_lists(&self) -> bool {
-        self.supports_primitive_restart_index()
-            && self.shared.core.capabilities.primitive_restart_in_lists
+        self.shared.core.capabilities.primitive_restart_in_lists
     }
 
     /// `programmableSamplePositionsSupported`: whether a render pass rasterizes at the sample

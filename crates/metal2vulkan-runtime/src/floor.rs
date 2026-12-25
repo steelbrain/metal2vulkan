@@ -307,9 +307,9 @@ pub const RESTART_INDEX_EXTENSIONS: &[&CStr] = &[crate::restart::NAME];
 pub use crate::restart::RestartIndexFeatures;
 
 /// The device extension of lists that restart (`VK_EXT_primitive_topology_list_restart`): device
-/// creation enables it, with `primitiveTopologyListRestart`, where the device lists it, reports the
-/// feature and has [`RESTART_INDEX_EXTENSIONS`] with theirs, and neither otherwise. A device without
-/// it refuses an index that lists restart at too ([`Capabilities::primitive_restart_in_lists`]).
+/// creation enables it, with `primitiveTopologyListRestart`, where the device lists it and reports
+/// the feature, and neither otherwise. A device without it refuses an index that lists restart at
+/// too ([`Capabilities::primitive_restart_in_lists`]).
 pub const LIST_RESTART_EXTENSIONS: &[&CStr] = &[ash::ext::primitive_topology_list_restart::NAME];
 
 /// The device extensions of graphics pipeline libraries (`VK_KHR_pipeline_library`, and
@@ -1309,8 +1309,8 @@ pub(crate) const MESH_STAGES: &[Feature] = &[
 pub(crate) const RESTART_INDEX: &[Feature] = &[feature!(restart_index.primitive_restart_index)];
 
 /// The feature of lists that restart ([`LIST_RESTART_EXTENSIONS`]): enabled with the extension where
-/// the device lists it, reports the feature and takes a restart index ([`RESTART_INDEX`]), and
-/// neither otherwise. No answer chooses a second form, and the translator does not name it.
+/// the device lists it and reports the feature, and neither otherwise. No answer chooses a second
+/// form, and the translator does not name it.
 pub(crate) const LIST_RESTART: &[Feature] =
     &[feature!(list_restart.primitive_topology_list_restart)];
 
@@ -1377,9 +1377,7 @@ pub(crate) const GROUPS: &[Group] = &[
     ),
     Group(MESH_EXTENSIONS, MESH_STAGES, |_| true),
     Group(RESTART_INDEX_EXTENSIONS, RESTART_INDEX, |_| true),
-    Group(LIST_RESTART_EXTENSIONS, LIST_RESTART, |device| {
-        device.offers(RESTART_INDEX_EXTENSIONS, RESTART_INDEX)
-    }),
+    Group(LIST_RESTART_EXTENSIONS, LIST_RESTART, |_| true),
     Group(TILE_IMAGE_EXTENSIONS, TILE_IMAGE, |device| {
         device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
             && (device.tile_image).shader_tile_image_coherent_read_accelerated == vk::TRUE
@@ -1803,13 +1801,13 @@ pub struct Capabilities {
     /// ([`Device::supports_primitive_restart_index`](crate::Device::supports_primitive_restart_index)).
     /// Where it does not hold, an index other than the all-ones one is refused.
     pub primitive_restart_index: bool,
-    /// [`primitive_restart_index`](Self::primitive_restart_index) holds and the device lists
-    /// [`LIST_RESTART_EXTENSIONS`] and reports `primitiveTopologyListRestart`, which device creation
-    /// then enables: an encoder's indexed lists restart under
+    /// The device lists [`LIST_RESTART_EXTENSIONS`] and reports `primitiveTopologyListRestart`,
+    /// which device creation then enables: an encoder's indexed lists restart under
     /// [`PrimitiveRestart::AllOnesInLists`](crate::PrimitiveRestart::AllOnesInLists) and
     /// [`PrimitiveRestart::IndexInLists`](crate::PrimitiveRestart::IndexInLists)
     /// ([`Device::supports_primitive_restart_in_lists`](crate::Device::supports_primitive_restart_in_lists)).
-    /// Where it does not hold, both are refused.
+    /// Where it does not hold, both are refused. An index of the second other than the all-ones one
+    /// takes [`primitive_restart_index`](Self::primitive_restart_index) too.
     pub primitive_restart_in_lists: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports

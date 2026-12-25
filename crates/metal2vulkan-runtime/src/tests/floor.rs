@@ -1636,10 +1636,6 @@ fn a_group_is_enabled_whole_or_not_at_all() {
             if group.0 == TILE_IMAGE_EXTENSIONS {
                 offer(&mut device, &GROUPS[0]);
             }
-            if group.0 == LIST_RESTART_EXTENSIONS {
-                let index = GROUPS.iter().find(|of| of.0 == RESTART_INDEX_EXTENSIONS);
-                offer(&mut device, index.expect("the restart index's group"));
-            }
             device
         };
         let whole = || {
@@ -1912,11 +1908,11 @@ fn the_last_provoking_vertex_takes_the_extension_the_feature_and_the_property() 
     }
 }
 
-/// Lists that restart take their extension and feature with those of a restart index: a device that
-/// lacks any one of the four enables none of the list restart's two, and the patch lists' feature
-/// beside it is never enabled.
+/// Lists that restart take their extension and feature, with a restart index's or without: a device
+/// that lacks either of the two enables neither, and the patch lists' feature beside it is never
+/// enabled.
 #[test]
-fn lists_that_restart_take_the_restart_index_too() {
+fn lists_restart_with_a_restart_index_or_without() {
     let offering = || {
         let mut device = at_the_floor();
         for extensions in [RESTART_INDEX_EXTENSIONS, LIST_RESTART_EXTENSIONS] {
@@ -1939,14 +1935,13 @@ fn lists_that_restart_take_the_restart_index_too() {
         ]
     };
     assert_eq!(answer(&offering()), [true; 3], "everything offered");
-    for lacking in [RESTART_INDEX_EXTENSIONS[0], LIST_RESTART_EXTENSIONS[0]] {
-        let mut device = offering();
-        (device.extensions).retain(|name| name.as_c_str() != lacking);
-        assert_eq!(answer(&device), [false; 3], "without {lacking:?}");
-    }
     let mut device = offering();
+    (device.extensions).retain(|name| name.as_c_str() != RESTART_INDEX_EXTENSIONS[0]);
     device.features.restart_index.primitive_restart_index = vk::FALSE;
-    assert_eq!(answer(&device), [false; 3], "without primitiveRestartIndex");
+    assert_eq!(answer(&device), [true; 3], "without a restart index");
+    let mut device = offering();
+    (device.extensions).retain(|name| name.as_c_str() != LIST_RESTART_EXTENSIONS[0]);
+    assert_eq!(answer(&device), [false; 3], "without the extension");
     let mut device = offering();
     device.features.list_restart.primitive_topology_list_restart = vk::FALSE;
     assert_eq!(
@@ -2144,12 +2139,11 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, where it is reported with its feature")),
         )
-        .chain(LIST_RESTART_EXTENSIONS.iter().map(|name| {
-            (
-                name,
-                "device, with a restart index, where it is reported with its feature",
-            )
-        }))
+        .chain(
+            LIST_RESTART_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, where it is reported with its feature")),
+        )
         .chain(RASTER_ORDER_EXTENSIONS.iter().map(|name| {
             (
                 name,

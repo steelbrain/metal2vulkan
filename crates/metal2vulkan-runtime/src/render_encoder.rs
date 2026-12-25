@@ -3500,20 +3500,17 @@ impl RenderCommandEncoder {
     /// Nothing is recorded for a restart until a draw that restarts comes under it, and nothing ever
     /// for [`PrimitiveRestart::AllOnes`].
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::PrimitiveRestartIndex`] for an index below `0xffff` on a
-    /// device without `VK_EXT_primitive_restart_index`
+    /// Err: [`Gap::Draw`] of [`DrawKind::PrimitiveRestartIndex`] for an index below `0xffff`, of
+    /// strips or of lists too, on a device without `VK_EXT_primitive_restart_index`
     /// ([`Device::supports_primitive_restart_index`](crate::Device::supports_primitive_restart_index)),
     /// the encoder's restart unchanged. An index from there to `0xfffffffe` is the all-ones one of
-    /// 16-bit strips, so the draw of a strip of 32-bit indices refuses it there. [`Gap::Draw`] of
-    /// [`DrawKind::PrimitiveRestartInLists`] for either value for lists, whatever its index, on a
-    /// device that restarts no list
+    /// 16-bit indices, so the draw that would restart at it in 32-bit ones refuses it there.
+    /// [`Gap::Draw`] of [`DrawKind::PrimitiveRestartInLists`] for either value for lists, whatever
+    /// its index, on a device that restarts no list
     /// ([`Device::supports_primitive_restart_in_lists`](crate::Device::supports_primitive_restart_in_lists)),
     /// the encoder's restart unchanged.
     pub fn set_primitive_restart(&mut self, restart: PrimitiveRestart) -> Result<(), Error> {
-        let lists = restart.in_lists();
-        let core = &self.core;
-        if lists && !(core.restart_index.is_some() && core.capabilities.primitive_restart_in_lists)
-        {
+        if restart.in_lists() && !self.core.capabilities.primitive_restart_in_lists {
             return Err(Error::Unsupported(Gap::Draw {
                 kind: DrawKind::PrimitiveRestartInLists,
             }));

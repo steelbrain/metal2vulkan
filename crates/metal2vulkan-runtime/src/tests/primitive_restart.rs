@@ -28,9 +28,10 @@ use crate::tests::draw::on_device::{library, pass, state, texels_of, Buffers};
 use crate::tests::indirect::on_device::{commands, descriptor, each_form, ok};
 use crate::{
     Buffer, ColorAttachmentDescriptor, CommandBuffer, Device, DrawKind, Error, FunctionDescriptor,
-    Gap, IndexBuffer, IndexType, LoadAction, PassCut, PixelFormat, PrimitiveRestart, PrimitiveType,
-    RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage,
-    StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+    Gap, IndexBuffer, IndexType, Instance, LoadAction, PassCut, PixelFormat, PrimitiveRestart,
+    PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+    ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+    Viewport,
 };
 use metal2vulkan::metal::PrimitiveTopologyClass;
 use metal2vulkan_devtools::engine_dir;
@@ -580,23 +581,25 @@ fn every_device_restarts_lists_at_the_index_set_for_them() {
         (IndexInLists(9), UInt32, u32::MAX, false),
     ];
     let bands = 2 * DRAWS.len() as u32;
-    each_device_and_without(Without::ListRestart, |name, _, device| {
+    let restarts_lists = |name: &str, _: &Instance, device: Device| {
         let mut rig = Rig::of(name, &device, bands);
         let takes = device.supports_primitive_restart_in_lists();
         let capabilities = &device.core().capabilities;
         assert_eq!(takes, capabilities.primitive_restart_in_lists, "{name}");
-        assert!(
-            !takes || device.supports_primitive_restart_index(),
-            "{name}"
-        );
+        // Without it, lists restart at their type's all ones alone.
+        let index = device.supports_primitive_restart_index();
         let queue = device.new_command_queue(4).expect("a queue");
         let mut drew = 0;
         for (set, index_type, drawn, restarts) in sets {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut e = rig.encoder(name, &command_buffer, true);
             let result = e.set_primitive_restart(set);
-            if !takes {
-                let kind = DrawKind::PrimitiveRestartInLists;
+            let refuses = match (takes, set.own(UInt16)) {
+                (false, _) => Some(DrawKind::PrimitiveRestartInLists),
+                (true, Some(_)) if !index => Some(DrawKind::PrimitiveRestartIndex),
+                (true, _) => None,
+            };
+            if let Some(kind) = refuses {
                 assert!(refused_as(result, kind), "{name}: {set:?}");
                 // The encoder restarts where it did, its strips alone.
                 let (_, kind, indices) = DRAWS[5];
@@ -619,6 +622,12 @@ fn every_device_restarts_lists_at_the_index_set_for_them() {
                 continue;
             }
             ok(name, result);
+            // An index of 32 bits that is all ones in 16 is refused at the draw.
+            let late = !index && set.own(index_type).is_some();
+            let held = |drawn: Result<(), Error>| match late {
+                true => assert!(refused_as(drawn, DrawKind::PrimitiveRestartIndex), "{name}"),
+                false => ok(name, drawn),
+            };
             for (band, (_, kind, indices)) in (0..).step_by(2).zip(DRAWS) {
                 let indices = at(indices, drawn);
                 let count = indices.len() as u32;
@@ -637,15 +646,17 @@ fn every_device_restarts_lists_at_the_index_set_for_them() {
                 };
                 ok(name, e.set_render_pipeline_state(state));
                 into_band(name, &mut e, band, kind);
-                let drawn = e.draw_indexed_primitives(kind, count, of, 1, base, 0);
-                ok(name, drawn);
+                held(e.draw_indexed_primitives(kind, count, of, 1, base, 0));
                 into_band(name, &mut e, band + 1, kind);
-                let indirect = e.draw_indexed_primitives_indirect(kind, of, &arguments, 0);
-                ok(name, indirect);
+                held(e.draw_indexed_primitives_indirect(kind, of, &arguments, 0));
             }
             e.end_encoding();
             let recorded = command_buffer.restarts_for_test();
             ran(name, &command_buffer);
+            if late {
+                assert_eq!(recorded, [0u32; 0], "{name}: {set:?} of {index_type:?}");
+                continue;
+            }
             // One bind, and one index after it, for both draws of an index buffer.
             let own = set.own(index_type);
             let each = Vec::from_iter(own.into_iter().cycle().take(DRAWS.len()));
@@ -670,16 +681,22 @@ fn every_device_restarts_lists_at_the_index_set_for_them() {
                 drew += 2;
             }
         }
-        println!("primitive_restart: {name}: {drew} draws under an index for lists, taken {takes}");
-    });
+        println!(
+            "primitive_restart: {name}: {drew} draws under a value for lists, lists {takes}, index \
+             {index}"
+        );
+    };
+    each_device_and_without(Without::ListRestart, restarts_lists);
+    each_device_and_without(Without::RestartIndex, restarts_lists);
 }
 
 #[test]
 fn every_device_restarts_lists_under_the_value_for_them_alone() {
     each_device_and_without(Without::GeneratedCommands, |name, _, device| {
-        if !device.supports_primitive_restart_in_lists() {
+        let index = device.supports_primitive_restart_index();
+        if !device.supports_primitive_restart_in_lists() || !index {
             // Held by the refusals of `every_device_restarts_lists_at_the_index_set_for_them`.
-            crate::tests::skips::other_form(name, "no VK_EXT_primitive_topology_list_restart");
+            crate::tests::skips::other_form(name, "no restart in lists at an index");
             return;
         }
         let mut rig = Rig::of(name, &device, 11);

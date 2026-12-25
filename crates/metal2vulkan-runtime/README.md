@@ -9241,13 +9241,13 @@ cache is answered compile-required on both.
   `Device::supports_provoking_vertex_mode` (MoltenVK on an Apple M3 Max, of the devices read)
   (`ProvokingVertex`, `set_provoking_vertex_mode`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
-  strip that restarts at an index other than its type's all-ones one, on a device without
-  `VK_EXT_primitive_restart_index`, which every device read has (`PrimitiveRestartIndex`:
-  `set_primitive_restart` refuses an index below `0xffff`, and the draw of a 32-bit strip any
-  other); a restart of lists too, as in a Metal pass in OpenGL mode
-  (`PrimitiveRestart::AllOnesInLists`, `PrimitiveRestart::IndexInLists`), on a device without that
-  extension or without `VK_EXT_primitive_topology_list_restart` (`PrimitiveRestartInLists`), refused
-  where it is set, the encoder's restart unchanged; a draw through
+  strip or a list that restarts at an index other than its type's all-ones one, on a device without
+  `VK_EXT_primitive_restart_index` (a GTX 1060 under NVIDIA 580.178.04, of the devices read)
+  (`PrimitiveRestartIndex`: `set_primitive_restart` refuses an index below `0xffff`, and the draw of
+  32-bit indices any other); a restart of lists too, as in a Metal pass in OpenGL mode
+  (`PrimitiveRestart::AllOnesInLists`, `PrimitiveRestart::IndexInLists`), on a device without
+  `VK_EXT_primitive_topology_list_restart` (`PrimitiveRestartInLists`), refused where it is set, the
+  encoder's restart unchanged; a draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
@@ -10458,7 +10458,7 @@ Presenting runs on the runtime's own device.
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 | `VK_EXT_primitive_restart_index` | device, where it is reported with its feature | an indexed strip that restarts at an index the encoder names (`RenderCommandEncoder::set_primitive_restart`), through the restart-index feature below (Restart index, below) |
-| `VK_EXT_primitive_topology_list_restart` | device, with a restart index, where it is reported with its feature | an indexed list that restarts (`PrimitiveRestart::AllOnesInLists`, `PrimitiveRestart::IndexInLists`), through the list-restart feature below (Restart index, below) |
+| `VK_EXT_primitive_topology_list_restart` | device, where it is reported with its feature | an indexed list that restarts (`PrimitiveRestart::AllOnesInLists`, `PrimitiveRestart::IndexInLists`), through the list-restart feature below (Restart index, below) |
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 | `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
@@ -11299,7 +11299,7 @@ creation enables both, and neither otherwise (`floor::RESTART_INDEX_EXTENSIONS`)
 encoder's indexed strips restart at any index
 (`Device::supports_primitive_restart_index`); without them an index other than the type's all-ones
 one is refused, `Gap::Draw` of `DrawKind::PrimitiveRestartIndex` (Known gaps of render encoders),
-and no answer chooses a second form. The translator is told of neither. Every device read lists it
+and no answer chooses a second form. The translator is told of neither. These devices list it
 (vulkaninfo on each): the Radeon RX 7900 XTX, RX 550 and 780M (RADV, Mesa 26.3.2), the RTX 3090 and
 RTX 2080 (NVIDIA 620.85.02), the RTX 5080 Laptop (NVIDIA 615.71.09), the Iris Xe (ANV, Mesa 26.2.6)
 and lavapipe (Mesa 26.2.4, 26.2.6 and 26.3.2). MoltenVK and KosmicKrisp were not read.
@@ -11308,16 +11308,17 @@ and lavapipe (Mesa 26.2.4, 26.2.6 and 26.3.2). MoltenVK and KosmicKrisp were not
 |---|---|---|
 | `primitiveRestartIndex` | `VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT` | an indexed strip that restarts at the encoder's own index |
 
-Where such a device also lists `VK_EXT_primitive_topology_list_restart` and reports the feature
-below, device creation enables both, and neither otherwise (`floor::LIST_RESTART_EXTENSIONS`). With
-them an encoder's indexed lists restart too, where it asks for that
-(`Device::supports_primitive_restart_in_lists`); without them it is refused,
-`Gap::Draw` of `DrawKind::PrimitiveRestartInLists`, and no answer chooses a second form. The
+Where a device lists `VK_EXT_primitive_topology_list_restart` and reports the feature below, device
+creation enables both, and neither otherwise (`floor::LIST_RESTART_EXTENSIONS`), whether it has a
+restart index or not. With them an encoder's indexed lists restart too, where it asks for that
+(`Device::supports_primitive_restart_in_lists`): at their type's all-ones index, and at any other
+with a restart index. Without them it is refused, `Gap::Draw` of
+`DrawKind::PrimitiveRestartInLists`, and no answer chooses a second form. The
 feature's twin for patch lists is never enabled, and the translator is told of none of it. Each
 device named above lists this extension and reports its feature too, under the same drivers
 (vulkaninfo on each). A GTX 1060 under NVIDIA 580.178.04 lists it and no restart index
-(`profiles/nvidia-pascal-linux.json` of the validation crate), so its lists restart nowhere and both
-values are refused.
+(`profiles/nvidia-pascal-linux.json` of the validation crate), so its strips and lists restart at the
+all-ones index alone.
 
 | List-restart feature | Structure | Used for |
 |---|---|---|
