@@ -1191,7 +1191,8 @@ pub(crate) mod on_device {
     /// its own cost, over 20 frames each held by an event: a frame that samples the texture copies
     /// nothing, as does one that writes another Managed buffer beside it; one that writes the
     /// buffer whole and then samples the texture takes one copy, in one command buffer or in two
-    /// that go together, with no submission more for it.
+    /// that go together, with no submission more for it. The two are untimed, on a queue of their own:
+    /// a queue sends timed ones one by one where each runs long, which a device's load decides.
     #[test]
     fn every_device_takes_a_managed_buffer_s_write_into_the_texture_over_it_once_a_frame() {
         let sampling = draw::descriptor(
@@ -1255,15 +1256,21 @@ pub(crate) mod on_device {
                 for _ in 0..FRAMES {
                     value += 1;
                     let byte = value as u8 | 0x80;
-                    let mut cb = queue.command_buffer().expect("a command buffer");
+                    let split = program.ends_with("the next command buffer");
+                    let pair = split.then(|| device.new_command_queue(2).expect("a queue"));
+                    let command_buffer = || match &pair {
+                        Some(pair) => pair.untimed_command_buffer(),
+                        None => queue.command_buffer(),
+                    };
+                    let mut cb = command_buffer().expect("a command buffer");
                     ok(cb.encode_wait_for_event(event.as_event(), value));
                     match program {
                         "samples alone" => {}
                         "writes another buffer and samples" => fill_with(&cb, &other, byte),
                         _ => fill_with(&cb, &buffer, byte),
                     }
-                    if program.ends_with("the next command buffer") {
-                        let next = queue.command_buffer().expect("a command buffer");
+                    if split {
+                        let next = command_buffer().expect("a command buffer");
                         ok(cb.commit());
                         cb = next;
                     }
@@ -1283,10 +1290,8 @@ pub(crate) mod on_device {
                     end.barriers - start.barriers,
                     end.passes - start.passes,
                 );
-                // A group goes before its second command buffer now and then, where the first's
-                // GPU run is not known yet or a long one: fewer than one frame in two.
-                let most = *alone.get_or_insert(submissions) + FRAMES / 2;
-                if (took, submissions < most, right) != (copied * FRAMES, true, true) {
+                let alike = *alone.get_or_insert(submissions) == submissions;
+                if (took, alike, right) != (copied * FRAMES, true, true) {
                     wrong.push((program, took, submissions, right));
                 }
             }
