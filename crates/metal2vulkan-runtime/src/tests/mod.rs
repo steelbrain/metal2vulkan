@@ -190,6 +190,8 @@ mod opencl_barriers;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_data;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod opencl_functions;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_kernels;
 mod opencl_lines;
 mod opencl_local;

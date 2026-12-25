@@ -53,7 +53,7 @@ pub(super) fn expand(
 }
 
 /// The IR type of an element `e` of vector data.
-fn element(e: Elem) -> Result<Type, Error> {
+pub(super) fn element(e: Elem) -> Result<Type, Error> {
     Ok(match e {
         Elem::I8 | Elem::I16 | Elem::I32 | Elem::I64 => {
             Type::Int(u8::try_from(e.bits()).map_err(|_| invariant("an element's width"))?)

@@ -1099,6 +1099,11 @@ through buffer arguments it reads at any index.
     (the Radeon Pro 5300M's writes the fourth too). The `half` forms widen each `half` read to
     `float` and narrow each lane stored to `half`; a store's rounding is an accepted difference
     (section 10, Conversions).
+  - OpenCL C's `shuffle` and `shuffle2` of a mask only the run knows (`air.shuffle.<T>.<T>.<mask>`
+    and `air.shuffle2.<T>.<T>.<T>.<mask>`, `Shuffle`; the compiler makes one of a constant mask an
+    IR shuffle) read, for each lane, the element the mask lane's low bits number. The higher bits
+    are read by no lane, as OpenCL C defines.
+  - OpenCL C's `prefetch` (`llvm.prefetch`) changes no answer and is dropped.
 - **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` of a `texture2d`,
   `texture2d_array` or `depth2d` compile. Of any other texture type they are refused
   (`Unsupported` with `UnknownIntrinsic`). An M3 Max (macOS 27.0.1) answers those so:
@@ -2347,7 +2352,8 @@ category, and says what makes an operation carry the note and what may differ. E
   factor other than zero or one records it too: it rounds each product and then the sum, where
   Metal's blend fuses the destination's product into the sum (for a `half` output, computed against
   an Apple M3 Max's recorded words, at most two units in the last place of a `float` at the largest
-  operand). In
+  operand).
+  In
   `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`), and every draw through a viewport twin
   (`RenderCommandEncoder::VIEWPORT_NOTE`). A fast (`arcp`) division is the device's `OpFDiv`, where

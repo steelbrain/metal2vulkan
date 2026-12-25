@@ -527,6 +527,7 @@ impl<'a> Engine<'a> {
                 AirIntrinsic::Math(_)
                 | AirIntrinsic::Convert(_)
                 | AirIntrinsic::Pack(_)
+                | AirIntrinsic::Shuffle(_)
                 | AirIntrinsic::Interleave(_)
                 | AirIntrinsic::Derivative(_)
                 | AirIntrinsic::BoolReduce(_)

@@ -95,6 +95,8 @@ pub(super) struct Families {
     pub block_read: bool,
     /// OpenCL C's vector data loads and stores ([`super::vector_data`]).
     pub vector_data: bool,
+    /// OpenCL C's `shuffle` and `shuffle2` ([`super::shuffle`]).
+    pub shuffle: bool,
     /// Operations of 1D textures OpenCL widens ([`super::opencl_1d`]).
     pub opencl_1d: bool,
 }
@@ -114,6 +116,7 @@ impl Families {
                 Some(AirIntrinsic::Tensor(_)) => out.matmul2d = true,
                 Some(AirIntrinsic::AsyncCopy(_)) => out.async_copy = true,
                 Some(AirIntrinsic::VectorData(_)) => out.vector_data = true,
+                Some(AirIntrinsic::Shuffle(_)) => out.shuffle = true,
                 Some(AirIntrinsic::Texture(t)) => {
                     out.block_read |= t.op == TexOp::BlockRead;
                     out.opencl_1d |= super::opencl_1d::widened(t).is_some();

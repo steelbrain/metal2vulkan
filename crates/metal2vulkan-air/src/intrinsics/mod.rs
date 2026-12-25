@@ -46,6 +46,7 @@ mod math;
 mod matrix;
 mod mesh;
 mod objects;
+mod shuffle;
 mod sig;
 mod simd;
 mod stage;
@@ -75,6 +76,7 @@ pub use objects::{
     AccelerationStructure, AsyncCopy, CommandStage, FunctionTable, IndirectCommand, RenderState,
     Tensor,
 };
+pub use shuffle::Shuffle;
 #[cfg(test)]
 pub use sig::ImmKind;
 pub use sig::{HandleKind, ImageDim, ImageShape, Immediates, Operand, Signature};
@@ -165,6 +167,8 @@ pub enum AirIntrinsic {
     /// OpenCL C's vector data loads and stores: `air.vload[a][_half].<space>.<type>` and
     /// `air.vstore[a][_half].<space>[.<rounding>].<type>`.
     VectorData(VectorData),
+    /// OpenCL C's `shuffle` and `shuffle2`: `air.shuffle[2].<result>.<vector>.<mask>`.
+    Shuffle(Shuffle),
     /// `air.is_{device,thread,threadgroup}_pointer`: which address space a generic pointer points
     /// into (MSL 4.1).
     PointerSpace(PointerSpace),
@@ -226,6 +230,7 @@ impl AirIntrinsic {
             .or_else(|| IndirectCommand::parse(rest).map(A::IndirectCommand))
             .or_else(|| Mesh::parse(rest).map(A::Mesh))
             .or_else(|| VectorData::parse(rest).map(A::VectorData))
+            .or_else(|| Shuffle::parse(rest).map(A::Shuffle))
             .or_else(|| PointerSpace::parse(rest).map(A::PointerSpace))
             .or_else(|| Interleave::parse(rest).map(A::Interleave))
             .or_else(|| Math::parse(rest).map(A::Math))
@@ -285,6 +290,7 @@ impl AirIntrinsic {
             AirIntrinsic::IndirectCommand(c) => c.signature(),
             AirIntrinsic::Mesh(m) => m.signature(),
             AirIntrinsic::VectorData(v) => v.signature(),
+            AirIntrinsic::Shuffle(s) => s.signature(),
             AirIntrinsic::PointerSpace(p) => p.signature(),
         }
     }

@@ -1163,6 +1163,28 @@ fn markers_are_dropped() {
         ),
         DeclClass::Drop(Dropped::Assume)
     );
+    // `llvm.prefetch(ptr, i32, i32, i32)`, whose suffix spells the pointer.
+    let i32s = Operand::Num(NumTy::scalar(Elem::I32));
+    let device = Operand::Ptr(AddrSpace::Device);
+    for name in ["llvm.prefetch.p1", "llvm.prefetch.p1i8"] {
+        assert_eq!(
+            llvm(name, void, &[device, i32s, i32s, i32s]),
+            DeclClass::Drop(Dropped::Prefetch),
+            "{name}"
+        );
+    }
+    for (name, ret, params) in [
+        ("llvm.prefetch.p1", void, &[device, i32s, i32s][..]),
+        ("llvm.prefetch.p1", void, &[device, i32s, i32s, i64s][..]),
+        ("llvm.prefetch.p2", void, &[device, i32s, i32s, i32s][..]),
+        ("llvm.prefetch.p1", i32s, &[device, i32s, i32s, i32s][..]),
+    ] {
+        assert_eq!(
+            llvm(name, ret, params),
+            DeclClass::Mismatch,
+            "{name} {params:?}"
+        );
+    }
     // `llvm.experimental.noalias.scope.decl(metadata)`: no operand kind names a metadata
     // parameter, so its type is built here.
     let mut t = TypeTable::new();
@@ -1212,7 +1234,7 @@ fn markers_are_dropped() {
         );
     }
     let bases: Vec<&str> = BASES.iter().map(|(n, _)| *n).collect();
-    assert_eq!(bases.len(), 34);
+    assert_eq!(bases.len(), 35);
 }
 
 /// `llvm.trap` (MSL's `__builtin_trap`, a call followed by `unreachable`) is outside the closed
@@ -1378,6 +1400,10 @@ fn dropped_family_names_only_the_markers_decode_drops() {
     assert_eq!(dropped_family("llvm.dbg.assign"), None);
     assert_eq!(dropped_family("llvm.dbg.label"), None);
     assert_eq!(dropped_family("llvm.agx3.yield"), Some(Dropped::AgxYield));
+    assert_eq!(
+        dropped_family("llvm.prefetch.p1i8"),
+        Some(Dropped::Prefetch)
+    );
     assert_eq!(dropped_family("llvm.agx3.yield.i16"), None);
     assert_eq!(dropped_family("llvm.agx3.igemm.v8i32.i64.i64.v8i32"), None);
     // Kept intrinsics, a base-name prefix that is not followed by `.`, and non-llvm symbols.
@@ -1500,6 +1526,44 @@ fn mul24_and_mad24_decode_on_32_bit_lanes_alone() {
         "air.mul24.f32",        // integer types only
         "air.mul24.i32",        // a sign token is required
         "air.fast_mul24.u.i32", // no prefix
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}
+
+#[test]
+fn opencl_shuffles_decode_with_a_mask_as_wide_as_the_element() {
+    let n = |elem, lanes| NumTy { elem, lanes };
+    for (name, two, to, from) in [
+        ("air.shuffle.v4f32.v2f32.v4i32", false, n(Elem::F32, 4), 2),
+        ("air.shuffle.v2i8.v16i8.v2i8", false, n(Elem::I8, 2), 16),
+        ("air.shuffle2.v8f16.v4f16.v8i16", true, n(Elem::F16, 8), 4),
+        (
+            "air.shuffle2.v16i64.v8i64.v16i64",
+            true,
+            n(Elem::I64, 16),
+            8,
+        ),
+    ] {
+        let shuffle = Shuffle { two, to, from };
+        assert_eq!(air(name), AirIntrinsic::Shuffle(shuffle), "{name}");
+        assert!(
+            matches!(classify_self(name), DeclClass::Air(_)),
+            "{name} against its own declaration"
+        );
+    }
+    // A vector of 3, a scalar, another element, a mask of another width or length, a name cut
+    // short or run on.
+    for name in [
+        "air.shuffle.v3f32.v4f32.v3i32",
+        "air.shuffle.v4f32.v3f32.v4i32",
+        "air.shuffle.f32.v4f32.i32",
+        "air.shuffle.v4f32.v4i32.v4i32",
+        "air.shuffle.v4f32.v4f32.v4i16",
+        "air.shuffle.v4f32.v4f32.v2i32",
+        "air.shuffle.v4f32.v4f32",
+        "air.shuffle.v4f32.v4f32.v4i32.v4i32",
+        "air.shuffle3.v4f32.v4f32.v4i32",
     ] {
         assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
     }

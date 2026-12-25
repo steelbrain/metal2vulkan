@@ -796,6 +796,8 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         A::VectorData(_) => Route::Refuse(invariant(
             "a vector data function survived canonicalization",
         )),
+        // And every shuffle its element reads.
+        A::Shuffle(_) => Route::Refuse(invariant("a shuffle survived canonicalization")),
         // Canonicalization answers every space query of a generic pointer (`canon::generic`).
         A::PointerSpace(_) => Route::Refuse(invariant(
             "a generic pointer's space query survived canonicalization",

@@ -64,8 +64,9 @@
 //!    of nested arrays whose every index the constants bound (constants, and the counters of loops
 //!    whose trip count they decide), and whose address reaches only element accesses, is allocated
 //!    as far as those indices reach; one index with no bound keeps its declared type (`reach`).
-//!    Before SCCP, each OpenCL C vector data load
-//!    or store becomes its element accesses (`vector_data`), and in OpenCL mode each operation of
+//!    Before SCCP, each OpenCL C vector data load or store becomes its element accesses
+//!    (`vector_data`), each `shuffle` its
+//!    element reads (`shuffle`), and in OpenCL mode each operation of
 //!    a 1D image becomes the 2D texture's that Apple's OpenCL binds for it (`opencl_1d`). After
 //!    the last SCCP, in OpenCL mode, each `air.wg.barrier`'s flags, bound to its call site's
 //!    constants where the barrier is out of line, are read as OpenCL C's `cl_mem_fence_flags`
@@ -160,6 +161,7 @@ mod rewrite;
 mod routine;
 mod sccp;
 mod share;
+mod shuffle;
 mod speculate;
 #[cfg(test)]
 mod speculate_tests;
@@ -644,6 +646,11 @@ pub fn specialize_dynamic(
     // OpenCL C's vector data loads and stores are their element accesses.
     let body = match families.vector_data {
         true => vector_data::expand(body, &mut parts, ep.func, m)?,
+        false => body,
+    };
+    // OpenCL C's shuffles are reads of their operands' elements.
+    let body = match families.shuffle {
+        true => shuffle::expand(body, &mut parts, ep.func, m)?,
         false => body,
     };
     // OpenCL mode: a 1D image's operations are the 2D texture's that Apple's OpenCL binds for it,

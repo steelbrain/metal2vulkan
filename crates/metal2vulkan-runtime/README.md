@@ -7451,6 +7451,10 @@ cache is answered compile-required on both.
   documented Metal, and Macs answer differently (a Radeon Pro 5300M, macOS 26.7.1, reads the 1D
   texture's texels, an Intel UHD Graphics 630 layer 0 of an array, an M3 Max texel 0 at every
   coordinate). Test: `tests::opencl_lines`.
+- A kernel of OpenCL C that calls `printf` is refused by the translator (`Unsupported` with
+  `DirectCall`, naming `printf`): nothing states where its text would go. OpenCL C's functions that
+  Metal's shading language has not and the translator does not know are refused by name too
+  (`UnknownIntrinsic`).
 - A visible-function table's words take a Shared block of their own, 64 KiB at the least, for a
   table of any size.
 - On a device whose Shared type is not host-coherent, the entries of a table a command buffer reaches

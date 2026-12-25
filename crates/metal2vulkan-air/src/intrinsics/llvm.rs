@@ -264,8 +264,8 @@ pub enum LlvmIntrinsic {
 }
 
 /// The markers decode drops: semantic no-ops when their facts are not exploited (dropping a
-/// lifetime marker only extends a lifetime), the debug markers, which execute nothing, and the
-/// AGX yield, whose only effect is a delay.
+/// lifetime marker only extends a lifetime), the debug markers, which execute nothing, the AGX
+/// yield, whose only effect is a delay, and the prefetch, whose only effect is on a cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Dropped {
     /// `llvm.lifetime.start`: the start of an object's lifetime.
@@ -297,6 +297,10 @@ pub enum Dropped {
     /// 0.7 ms at `n = 65535` (10 to 12 ns per unit of a large `n`). A delay is no answer a program
     /// can read, so decode drops the call.
     AgxYield,
+    /// `llvm.prefetch`: `void (ptr, i32 rw, i32 locality, i32 cache)`, a hint that the memory at the
+    /// pointer is about to be read or written, which changes no behaviour of the program (LangRef).
+    /// OpenCL C's `prefetch(p, n)` is it.
+    Prefetch,
 }
 
 /// What a base name decodes to, before its overloads are read.
@@ -354,6 +358,7 @@ pub(super) const BASES: &[(&str, Base)] = &[
     ),
     ("dbg.value", Base::Drop(Dropped::DbgValue)),
     ("dbg.declare", Base::Drop(Dropped::DbgDeclare)),
+    ("prefetch", Base::Drop(Dropped::Prefetch)),
 ];
 
 /// The marker family an `llvm.*` symbol name belongs to when decode drops its calls, judged from
@@ -587,6 +592,15 @@ pub(super) fn parse(
                             && params
                                 .iter()
                                 .all(|&p| matches!(types.get(p), Some(Type::Metadata))),
+                    )?;
+                }
+                Dropped::Prefetch => {
+                    count(1)?;
+                    spells_ptr(0, space(param(0)?)?)?;
+                    check(
+                        params.len() == 4
+                            && (params.iter().skip(1))
+                                .all(|&p| NumTy::of(types, p) == Some(NumTy::scalar(Elem::I32))),
                     )?;
                 }
                 // `void (i16)`: the operand sets only the delay.

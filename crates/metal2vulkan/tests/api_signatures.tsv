@@ -1122,6 +1122,9 @@ field	metal2vulkan-air::intrinsics::Pack.dir	pub dir: PackDir
 field	metal2vulkan-air::intrinsics::Pack.format	pub format: PackFormat
 field	metal2vulkan-air::intrinsics::Pack.ty	pub ty: NumTy
 field	metal2vulkan-air::intrinsics::PointerSpace.space	pub space: AddrSpace
+field	metal2vulkan-air::intrinsics::Shuffle.from	pub from: u32
+field	metal2vulkan-air::intrinsics::Shuffle.to	pub to: NumTy
+field	metal2vulkan-air::intrinsics::Shuffle.two	pub two: bool
 field	metal2vulkan-air::intrinsics::Signature.ret	pub ret: Operand
 field	metal2vulkan-air::intrinsics::SimdgroupSize.ty	pub ty: Elem
 field	metal2vulkan-air::intrinsics::Texture.access	pub access: Option<Access>
@@ -5917,6 +5920,7 @@ method	metal2vulkan-air::intrinsics::Pack::signature	pub fn signature(&self) -> 
 method	metal2vulkan-air::intrinsics::PointerSpace::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::ResultField::operand	pub const fn operand(self) -> Operand
 method	metal2vulkan-air::intrinsics::SamplerOp::signature	pub fn signature(&self) -> Signature
+method	metal2vulkan-air::intrinsics::Shuffle::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::Sign::parse	pub fn parse(token: &str) -> Option<Sign>
 method	metal2vulkan-air::intrinsics::Signature::matches	pub fn matches(&self, types: &TypeTable, fn_ty: TypeId) -> bool
 method	metal2vulkan-air::intrinsics::Signature::new	pub fn new(ret: Operand, params: &[Operand]) -> Signature
@@ -7093,6 +7097,7 @@ struct	metal2vulkan-air::intrinsics::MemFlags	#[derive(Clone, Copy, Debug, Defau
 struct	metal2vulkan-air::intrinsics::NumTy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct NumTy
 struct	metal2vulkan-air::intrinsics::Pack	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Pack
 struct	metal2vulkan-air::intrinsics::PointerSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct PointerSpace
+struct	metal2vulkan-air::intrinsics::Shuffle	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Shuffle
 struct	metal2vulkan-air::intrinsics::Signature	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Signature
 struct	metal2vulkan-air::intrinsics::SimdgroupSize	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SimdgroupSize
 struct	metal2vulkan-air::intrinsics::Texture	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Texture
@@ -8076,6 +8081,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::Mesh	Mesh(Mesh)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Pack	Pack(Pack)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::PointerSpace	PointerSpace(PointerSpace)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Sampler	Sampler(SamplerOp)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::Shuffle	Shuffle(Shuffle)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::SimdMatrix	SimdMatrix(SimdMatrix)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::SimdgroupSize	SimdgroupSize(SimdgroupSize)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Sync	Sync(Sync)
@@ -8125,6 +8131,7 @@ variant	metal2vulkan-air::intrinsics::Dropped::DbgValue	DbgValue
 variant	metal2vulkan-air::intrinsics::Dropped::LifetimeEnd	LifetimeEnd
 variant	metal2vulkan-air::intrinsics::Dropped::LifetimeStart	LifetimeStart
 variant	metal2vulkan-air::intrinsics::Dropped::NoAliasScopeDecl	NoAliasScopeDecl
+variant	metal2vulkan-air::intrinsics::Dropped::Prefetch	Prefetch
 variant	metal2vulkan-air::intrinsics::Elem::BF16	BF16
 variant	metal2vulkan-air::intrinsics::Elem::F16	F16
 variant	metal2vulkan-air::intrinsics::Elem::F32	F32
