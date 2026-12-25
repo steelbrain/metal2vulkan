@@ -221,22 +221,20 @@ impl RtDevice {
 
     /// The next index of `class`, round the class's range: an object made there takes the index
     /// from an earlier one, which a case, making far fewer objects than the range holds, does not
-    /// keep that long. A sampler index a constexpr sampler took is passed over.
+    /// keep that long. A sampler state's range is what [`CONSTEXPR_SAMPLERS`] leaves of its class's,
+    /// so the state that takes an earlier one's index is as many later whatever ran before.
     fn next_index(&self, class: rt::IndexClass) -> u32 {
         let mut indices = self.indices.borrow_mut();
-        let range = class.range();
-        let mut index = *indices.last(class);
-        loop {
-            index = match index + 1 {
-                next if range.contains(&next) => next,
-                _ => range.start,
-            };
-            if class != rt::IndexClass::Sampler || !indices.constexprs.values().any(|&i| i == index)
-            {
-                *indices.last(class) = index;
-                return index;
-            }
+        let mut range = class.range();
+        if class == rt::IndexClass::Sampler {
+            range.start += CONSTEXPR_SAMPLERS;
         }
+        let last = indices.last(class);
+        *last = match *last + 1 {
+            next if range.contains(&next) => next,
+            _ => range.start,
+        };
+        *last
     }
 
     /// The next texture index ([`RtDevice::next_index`]) for a texture of `pf` and `usage` where a
@@ -261,12 +259,15 @@ impl RtDevice {
             .iter()
             .map(|sampler| match sampler {
                 rt::NumberedSampler::Constexpr(words) => {
-                    let taken = self.indices.borrow().constexprs.get(words).copied();
-                    taken.unwrap_or_else(|| {
-                        let index = self.next_index(rt::IndexClass::Sampler);
-                        self.indices.borrow_mut().constexprs.insert(*words, index);
-                        index
-                    })
+                    let constexprs = &mut self.indices.borrow_mut().constexprs;
+                    let next = rt::IndexClass::Sampler.range().start + constexprs.len() as u32;
+                    let index = *constexprs.entry(*words).or_insert(next);
+                    assert!(
+                        index <= CONSTEXPR_SAMPLERS,
+                        "the cases of one replay hold more than {CONSTEXPR_SAMPLERS} constexpr \
+                         samplers"
+                    );
+                    index
                 }
                 _ => 0,
             })
@@ -294,6 +295,10 @@ pub(crate) fn offers_one(
     })
 }
 
+/// How many of the sampler indices, the first of them, are the constexpr samplers' of every case the
+/// side runs, a different one each.
+const CONSTEXPR_SAMPLERS: u32 = 510;
+
 /// The texture and sampler indices the side hands out: the last index of each class taken, and
 /// each constexpr sampler's index by its state words.
 struct Indices {
@@ -308,7 +313,7 @@ impl Indices {
     fn new() -> Self {
         Self {
             texture: rt::IndexClass::Sampler.range().end - 1,
-            sampler: 0,
+            sampler: CONSTEXPR_SAMPLERS,
             constexprs: HashMap::new(),
         }
     }
