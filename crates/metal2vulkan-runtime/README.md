@@ -2388,6 +2388,21 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   A free of a host-pointer import (`Device::import_host_memory`) took a median 0.65 to 0.77 ms and
   up to about 22 ms on the RTX 3090, a median 1.9 to 2.9 ms from 4 MiB up.
 
+  A free of Shared memory costs by the byte on an RTX 2080 in a Thunderbolt enclosure (620.85.02).
+  In one consumer's sessions with a game it took a median 0.4 ms for 0.5 MiB, 1.9 ms for 4.5 MiB,
+  11.8 ms for 16 MiB (one in ten over 18 ms, 32.4 ms at most) and 24.7 ms for 32 MiB, against 0.7 ms
+  for 16 MiB of Private memory, and 0.8 and 0.6 ms for the two on an RTX 5080 Laptop GPU. Linux runs
+  that card behind an IOMMU domain that flushes at each unmap (its group's `type` reads `DMA`); on
+  an RTX 3090, also in an enclosure, whose domain flushes later (`DMA-FQ`), a free of 16 MiB took 2
+  to 3 ms. That the flushes are what a free pays for is a guess. A submit made meanwhile waits the
+  free out, so one unit of Shared memory given back can cost a frame there: in six plays, 28 of the
+  30 frames over 40 ms that were looked at held a free. 19 to 39 allocations go back a play. A
+  recording of the game shows what they hold: buffers it replaces with ones twice as long, 4 MiB
+  each at first and 32 MiB in the end, in memory that live buffers fill to 92 to 96%. So no other
+  placing frees fewer bytes; a buffer of 16 MiB needs one allocation, so no shorter unit splits its
+  free; a longer pause between two frees left 31 such frames in four plays, against 36 in four; and
+  keeping up to 256 MiB for 5 s would have spared 3 of a play's frees at most.
+
   rt frees one idle allocation at a time, once the idle rule finds it due, whatever the queues are
   doing. As each of its allocations and frees returns, the block-maker thread marks the
   `vkQueueSubmit2` calls of rt's inside the driver then, and starts its next one only once all of
