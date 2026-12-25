@@ -593,6 +593,7 @@ struct_call_caller.ll a682c13aa38fed10
 struct_call_functions.ll 2b8a95c71d69ceaf
 stx_stencil.ll d3a3f0d3ffaf4be7
 stx_stencil_ms.ll 622a9e5f8f52e1b1
+switch_arms.ll fa6b1dfa41e7cc6e
 sxc_taps_before_step.ll 33c030c00b39d7b5
 table_arguments.ll 96db47dea11ca7ef
 table_draws.ll 27bfbd1013189eae
